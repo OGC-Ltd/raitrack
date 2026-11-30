@@ -62,6 +62,7 @@ import { useSitePick } from '../../hooks/useSitePick';
 import TatFuelReport from './TatFuelReport';
 import AlarmDistributionReport from './AlarmDistributionReport';
 import MonthlyReport from './MonthlyReport';
+import MonthlyReport2 from './MonthlyReport2';
 import UnauthorizedPassengersReport from './UnauthorizedPassengersReport';
 import FuelConsumptionRateReport from './FuelConsumptionRateReport';
 import FuelGraphReport from './FuelGraphReport';
@@ -148,11 +149,13 @@ const UNIT_REPORTS = new Set(['overspeed']);
 const SHIFT = 'shift';
 const MOVEMENTS = 'movements';
 const MONTHLY = 'monthly';
+const MONTHLY2 = 'monthly2';
 /** The pages with a form of their own, not made from REPORTS (never made on opening). */
 const SERVER_TABS = {
   [SHIFT]: { label: 'Shift' },
   [MOVEMENTS]: { label: 'Movements' },
   [MONTHLY]: { label: 'Monthly report' },
+  [MONTHLY2]: { label: 'Monthly report 2' },
 };
 
 
@@ -2018,7 +2021,8 @@ export default function ReportsScreen({ only = null, active = true } = {}) {
           <i className="ti ti-selector rpt-switch__i" aria-hidden="true" />
         </label>
       )}
-      {key === MONTHLY ? <MonthlyReport key={orgId ?? 'none'} orgId={orgId} orgCode={orgCode} companyName={activeCompany?.name} vehicles={vehicles} can={can} />
+      {key === MONTHLY2 ? <MonthlyReport2 key={orgId ?? 'none'} orgId={orgId} orgCode={orgCode} companyName={activeCompany?.name} vehicles={vehicles} can={can} />
+        : key === MONTHLY ? <MonthlyReport key={orgId ?? 'none'} orgId={orgId} orgCode={orgCode} companyName={activeCompany?.name} vehicles={vehicles} can={can} />
         : key === SHIFT ? <ShiftReport key={orgId ?? 'none'} orgId={orgId} vehicles={vehicles} groups={groups} /> : key === MOVEMENTS ? <MovementsPage key={orgId ?? 'none'} orgId={orgId} vehicles={vehicles} orgCode={orgCode} companyName={activeCompany?.name} tankers={hasTankersTab(can, orgCode)} deliveries={hasDeliveriesTab(can, orgCode)} geofences={hasGeofencesTab(can, orgCode)} tatFuel={hasTatFuelTab(can, orgCode)} recovery={hasRecoveryTab(can, orgCode)} speed={hasSpeedTab(can, orgCode)} probes={hasProbeTab(can, orgCode)} dormant={hasDormantTab(can, orgCode)} alarmDist={hasAlarmDistTab(can)} unauthorizedPassengers={hasUnauthorizedPassengersTab(can)} fuelConsumption={hasFuelConsumptionTab(can, orgCode)} fuelFilled={hasFuelFilledTab(can)} fuellingPlan={hasFuellingPlanTab(can, orgCode)} machinery={hasMachineryTab(can, orgCode)} shiftHours={hasShiftHoursTab(can, orgCode)} whoAmI={by} />
         : (<>
 

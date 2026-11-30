@@ -1,0 +1,489 @@
+/**
+ * Monthly report 2 as a document: five A4 landscape pages of HTML with plain SVG charts, from
+ * lib/execReport's figures (the layout of the executive design sample, 30 Nov 2026). The screen
+ * shows it in a frame and the PDF is drawn from the same HTML (api/letterheadPdf).
+ *
+ * A block whose data does not cover the month keeps its place and says why (a "hold").
+ *
+ * Pure: figures in, HTML out.
+ */
+
+import { esc } from './letterhead';
+import { reportNumber } from './reportLetterhead';
+import { C, n0, n1, icon } from './monthlyReportDoc';
+import { dayMonth } from './execReport';
+
+/** Time over the limit: "18 min" under an hour, else "2 h 15 min" (operator, 30 Nov 2026: minutes, not decimal hours). */
+export function timeWords(hours) {
+  const m = Math.round((Number(hours) || 0) * 60);
+  if (m < 60) return `${m} min`;
+  return m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m / 60} h`;
+}
+const pct = (x) => (Number.isFinite(x) ? `${Math.round(x * 100)}%` : '–');
+const dmy = (ms) => { if (!Number.isFinite(ms)) return '–'; const s = new Date(ms + 3 * 3_600_000).toISOString(); return `${s.slice(8, 10)}/${s.slice(5, 7)}`; };
+const dayWords = (key) => (key ? `${key.slice(8, 10)}/${key.slice(5, 7)}` : 'Before the month');
+
+const CSS = `
+@page { size: A4 landscape; margin: 0 }
+* { box-sizing:border-box; margin:0; padding:0 }
+html, body { background:#fff; color:${C.ink}; font-family:Carlito, Calibri, "Segoe UI", Arial, sans-serif; font-size:8.4pt; line-height:1.3; font-variant-numeric: tabular-nums; -webkit-print-color-adjust:exact; print-color-adjust:exact }
+@media screen { html { background:#8a8f96 } body { padding:18px 0 } .page { margin:0 auto 18px; box-shadow:0 2px 18px rgba(0,0,0,.35) } }
+.page { width:297mm; height:210mm; display:flex; flex-direction:column; overflow:hidden; background:#fff; position:relative }
+.lh { background:#212121; height:17mm; display:flex; align-items:center; justify-content:space-between; padding:0 12mm; flex:none; border-bottom:1.2mm solid #b5b5b5 }
+.lh .rai { height:12.5mm } .lh .ogc { height:7.5mm; opacity:.85 }
+.lh .sec { color:#e8e8e8; font-family:Lora, Georgia, serif; font-size:11pt; letter-spacing:.08em; text-transform:uppercase }
+.body { padding:4.5mm 13mm 0; flex:1; min-height:0; overflow:hidden }
+.top { display:flex; justify-content:space-between; align-items:flex-end; margin-bottom:3.5mm }
+.kick { font-size:7.4pt; letter-spacing:.14em; text-transform:uppercase; color:${C.mut}; font-weight:700 }
+h1 { font-family:Lora, Georgia, serif; font-weight:400; font-size:23pt; line-height:1.1 }
+.ph { font-family:Lora, Georgia, serif; font-weight:400; font-size:15pt; margin-bottom:.6mm }
+.q { color:${C.mut}; font-size:8.6pt; margin-bottom:3mm }
+.facts { display:flex; gap:9mm } .facts div { font-size:8pt } .facts span { display:block; font-size:6.6pt; letter-spacing:.1em; text-transform:uppercase; color:${C.mut} }
+.cards { display:grid; grid-template-columns:repeat(5, 1fr); gap:3.2mm; margin-bottom:4mm }
+.card { background:${C.navy}; color:#fff; border-radius:1.2mm; padding:2.6mm 3.2mm 2.6mm; position:relative; min-height:23mm }
+.card.off { background:#fff; color:${C.mut}; border:.7pt dashed ${C.grey} }
+.card-ic { position:absolute; right:3mm; top:2.6mm; width:8.5mm; height:8.5mm; border-radius:50%; background:rgba(255,255,255,.14); display:flex; align-items:center; justify-content:center }
+.card.off .card-ic { background:#f1f2f3 }
+.card-l { font-size:6.6pt; letter-spacing:.1em; text-transform:uppercase; opacity:.9; padding-right:10mm }
+.card-v { font-family:Lora, Georgia, serif; font-size:16pt; margin:1mm 0 .4mm; white-space:nowrap }
+.card-v small { font-size:9pt }
+.card-s { font-size:6.9pt; opacity:.92 }
+.strip { display:grid; grid-template-columns:repeat(var(--n,6), 1fr); border-top:.7pt solid ${C.ink}; border-bottom:.6pt solid ${C.rule}; margin-bottom:4mm }
+.strip div { padding:1.8mm 2mm 1.8mm 0 } .strip b { display:block; font-family:Lora, Georgia, serif; font-weight:400; font-size:13pt } .strip span { font-size:7pt; color:${C.mut} }
+.cols { display:grid; grid-template-columns:1fr 1fr; gap:8mm } .cols.w { grid-template-columns:1.35fr 1fr } .cols.three { grid-template-columns:1fr 1fr 1fr; gap:6mm }
+.bh { display:flex; justify-content:space-between; align-items:baseline; border-bottom:.7pt solid ${C.ink}; padding-bottom:.9mm; margin:0 0 2mm }
+.bh h2 { font-family:Lora, Georgia, serif; font-weight:400; font-size:11.5pt; display:flex; align-items:center; gap:1.6mm }
+.bh span { font-size:6.8pt; color:${C.mut} }
+.blk { margin-bottom:3.6mm }
+table.t { width:100%; border-collapse:collapse; font-size:7.8pt }
+table.t th { text-align:left; font-weight:700; font-size:7pt; color:${C.mut}; border-bottom:.6pt solid ${C.rule}; padding:.7mm 1.2mm .7mm 0 }
+table.t td { padding:.75mm 1.2mm .75mm 0; border-bottom:.4pt solid #e6e6e6 }
+table.t td + td, table.t th + th { padding-left:2mm }
+table.t .r { text-align:right } table.t tr.all td { font-weight:700; border-top:.7pt solid ${C.ink}; border-bottom:0 }
+.note { font-size:6.8pt; color:${C.mut}; margin-top:1mm }
+.none { color:${C.mut}; font-style:italic; padding:1mm 0 }
+.hold { border:.7pt dashed ${C.grey}; border-radius:1mm; padding:3mm 3.5mm; color:${C.mut}; font-size:7.8pt; margin-bottom:3.6mm }
+.hold b { color:${C.ink}; display:flex; gap:1.4mm; align-items:center; margin-bottom:.6mm }
+ol.pts { padding-left:4.2mm } ol.pts li { margin-bottom:1.5mm; font-size:8.4pt }
+.trust { display:flex; gap:6mm; align-items:center; border:.6pt solid ${C.rule}; border-radius:1mm; padding:2mm 3mm; font-size:7.8pt }
+.trust b { font-family:Lora, Georgia, serif; font-weight:400; font-size:12pt; margin-right:1mm }
+.legend { display:flex; gap:4mm; font-size:7pt; margin-top:.8mm } .legend i { display:inline-block; width:2.6mm; height:2.6mm; margin-right:1.2mm; vertical-align:-.3mm }
+.sign { display:grid; grid-template-columns:repeat(3,1fr); gap:8mm; margin-top:4mm } .sign div { border-top:.6pt solid ${C.ink}; padding-top:1mm; font-size:7.4pt; color:${C.mut} }
+.foot { display:flex; justify-content:space-between; gap:6mm; color:${C.mut}; font-size:6.8pt; padding:2mm 13mm 3.5mm; border-top:.6pt solid ${C.rule}; flex:none }
+.ic { flex:none }
+.notes-blank li { min-height:5mm; padding:0 0 .8mm .6mm; margin-bottom:2mm; border-bottom:.5pt solid ${C.rule} }
+.chip { display:inline-block; width:2.4mm; height:2.4mm; border-radius:.5mm; margin-right:1.4mm; vertical-align:-.2mm }
+.lg { display:flex; flex-wrap:wrap; gap:1mm 3.6mm; font-size:6.9pt; color:${C.ink}; margin-top:1mm }
+.lg span { white-space:nowrap }
+.mini h3 { font-size:7.8pt; font-weight:700; margin-bottom:1mm; display:flex; align-items:center; gap:1.2mm }
+`;
+
+// ── Parts ───────────────────────────────────────────────────────────────────
+
+const card = (label, value, sub, ic) => `<div class="card"><div class="card-ic">${icon(ic, 17, '#fff')}</div><div class="card-l">${esc(label)}</div><div class="card-v">${value}</div><div class="card-s">${esc(sub)}</div></div>`;
+const cardOff = (label, why, ic) => `<div class="card off"><div class="card-ic">${icon(ic, 17, C.grey)}</div><div class="card-l">${esc(label)}</div><div class="card-v">–</div><div class="card-s">${esc(why)}</div></div>`;
+const head = (title, note = '', ic = null) => `<div class="bh"><h2>${ic ? icon(ic, 15, C.navy) : ''}${esc(title)}</h2>${note ? `<span>${esc(note)}</span>` : ''}</div>`;
+const strip = (items) => `<div class="strip" style="--n:${items.length}">${items.map(([v, l]) => `<div><b>${v}</b><span>${esc(l)}</span></div>`).join('')}</div>`;
+const hold = (title, why, ic = 'clock') => `<div class="hold"><b>${icon(ic, 13, C.grey)}${esc(title)}</b>${esc(why)}</div>`;
+function table(cols, rows, all = null) {
+  if (!rows.length) return '<p class="none">None this month.</p>';
+  const cell = (c, i) => `<td${cols[i][1] ? ' class="r"' : ''}>${c ?? '–'}</td>`;
+  return `<table class="t"><thead><tr>${cols.map(([h, r]) => `<th${r ? ' class="r"' : ''}>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.map((row) => `<tr>${row.map(cell).join('')}</tr>`).join('')}${all ? `<tr class="all">${all.map(cell).join('')}</tr>` : ''}</tbody></table>`;
+}
+
+function page({ n, total, section, body, ctx }) {
+  return `<div class="page">
+<div class="lh"><img class="rai" src="${ctx.logos.rai}" alt="RAI Group"><span class="sec">${esc(section)}</span><img class="ogc" src="${ctx.logos.ogc}" alt="OGC Monitoring"></div>
+<div class="body">${body}</div>
+<div class="foot"><span>${esc(ctx.companyName)} · ${esc(ctx.reportNo)}</span><span>Page ${n} of ${total}</span></div>
+</div>`;
+}
+
+const LATER = {
+  lastMonth: 'Comes with the server step that keeps each month’s figures.',
+  fuelRate: 'Left out for now: the server cannot yet read a whole month of it in time.',
+  ops: 'Comes with its server step.',
+};
+
+// ── Colour (operator, 30 Nov 2026: "more visuals but corporate") ─────────────────────────────
+//
+// The brief's palette: navy for the figures, gold to pick out what needs attention (the worst
+// group, a week below the mark, what is still open), light steel and grey for the secondary
+// parts. A group is named beside its bar, never told by colour: eight muted colours cannot be
+// told apart (checked), and a corporate page does not need them. Text stays in ink.
+
+const NAVY = C.navy;
+const GOLD = C.gold;
+const STEEL = '#8fa9c2';
+const LIGHT = '#d9dde1';
+/** A single series (one figure over the weeks, or by group). */
+const ONE = NAVY;
+/** States, each always with its label: the main part navy, the part to act on gold. */
+const STATUS = { good: NAVY, warning: STEEL, serious: GOLD, critical: GOLD, none: LIGHT };
+
+/** Every group in navy: kept as a map so a chart can still ask for a group's colour. */
+export function groupColours(groups) {
+  return new Map(groups.map((g) => [g.kind, NAVY]));
+}
+
+const swatch = (colour) => `<span class="chip" style="background:${colour}"></span>`;
+const legend = (items) => `<div class="lg">${items.map(([label, colour]) => `<span>${swatch(colour)}${esc(label)}</span>`).join('')}</div>`;
+/** In tables a group is its name alone, and a state its word. */
+const chip = () => '';
+const named = (label) => esc(label);
+
+/** Horizontal bars, each in its own colour, its value written beside it. items: [{ label, value, text?, colour }] */
+function bars(items, { width = 400, row = 18, labelW = 116, fmt = n0, size = 9, emph = false } = {}) {
+  const list = items.filter((x) => x.value != null);
+  const top = emph ? list.reduce((m, x) => (x.value > (m?.value ?? 0) ? x : m), null) : null;
+  if (!list.length) return '<p class="none">None this month.</p>';
+  const max = Math.max(...list.map((x) => x.value), 0) || 1;
+  const barW = width - labelW - 52;
+  const out = list.map((x, i) => {
+    const y = i * row;
+    const w = x.value > 0 ? Math.max(2, (x.value / max) * barW) : 0;
+    return `<text x="${labelW - 6}" y="${y + row / 2 + 3}" text-anchor="end" font-size="${size}" fill="${C.ink}">${esc(x.label)}</text>`
+      + (w ? `<rect x="${labelW}" y="${y + 3}" width="${w.toFixed(1)}" height="${row - 6}" rx="2" fill="${x === top ? GOLD : ONE}"/>` : '')
+      + `<text x="${labelW + w + 5}" y="${y + row / 2 + 3}" font-size="${size}" font-weight="700" fill="${C.ink}">${esc(x.text ?? fmt(x.value))}</text>`;
+  }).join('');
+  return `<svg viewBox="0 0 ${width} ${list.length * row}" width="100%" preserveAspectRatio="xMinYMin meet">${out}</svg>`;
+}
+
+/** Columns over the weeks, stacked by series with a gap between parts; the total on top, a legend under. */
+function stackCols(cols, series, { width = 260, height = 130, fmt = n0, legendOn = true } = {}) {
+  const totals = cols.map((c) => series.reduce((t, k) => t + (c.parts[k.key] || 0), 0));
+  const max = Math.max(...totals, 0);
+  const step = max > 0 ? 10 ** Math.floor(Math.log10(max / 4)) * [1, 2, 2.5, 5, 10].find((m) => m * 10 ** Math.floor(Math.log10(max / 4)) >= max / 4) : 1;
+  const top = max > 0 ? Math.ceil(max / step) * step : 1;
+  const left = 36; const bottom = 16; const pad = 12;
+  const plotH = height - bottom - pad; const slot = (width - left - 4) / cols.length; const bw = Math.min(30, slot * 0.58);
+  const y = (v) => pad + plotH - (v / top) * plotH;
+  let out = '';
+  for (let t = 0; t <= top + 1e-9; t += step) {
+    out += `<text x="${left - 5}" y="${y(t) + 3}" text-anchor="end" font-size="7" fill="${C.mut}">${esc(fmt(t))}</text>`
+      + `<line x1="${left}" x2="${width - 4}" y1="${y(t)}" y2="${y(t)}" stroke="${t === 0 ? C.mut : '#ececec'}" stroke-width="${t === 0 ? 0.8 : 0.5}"/>`;
+  }
+  cols.forEach((c, i) => {
+    const x = left + slot * i + (slot - bw) / 2;
+    let base = 0;
+    for (const k of series) {
+      const v = c.parts[k.key] || 0;
+      if (v <= 0) continue;
+      const h = y(base) - y(base + v);
+      out += `<rect x="${x.toFixed(1)}" y="${(y(base + v) + 0.6).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(0.6, h - 1.2).toFixed(1)}" rx="1.5" fill="${k.colour}"/>`;
+      base += v;
+    }
+    out += `<text x="${(x + bw / 2).toFixed(1)}" y="${(y(totals[i]) - 3).toFixed(1)}" text-anchor="middle" font-size="8" font-weight="700" fill="${C.ink}">${esc(c.text ?? fmt(totals[i]))}</text>`
+      + `<text x="${(x + bw / 2).toFixed(1)}" y="${height - 4}" text-anchor="middle" font-size="7" fill="${C.mut}">${esc(c.label)}</text>`;
+  });
+  const key = legendOn && series.length > 1 ? legend(series.filter((k) => cols.some((c) => c.parts[k.key] > 0)).map((k) => [k.label, k.colour])) : '';
+  return `<svg viewBox="0 0 ${width} ${height}" width="100%" preserveAspectRatio="xMinYMin meet">${out}</svg>${key}`;
+}
+
+/** One bar split into states (status colours), each part's count under it in the legend. parts: [{ label, value, colour }] */
+function split(parts, { width = 400, height = 16 } = {}) {
+  const total = parts.reduce((t, x) => t + (x.value || 0), 0);
+  if (!total) return '<p class="none">None.</p>';
+  let at = 0;
+  const rects = parts.filter((x) => x.value > 0).map((x) => {
+    const w = (x.value / total) * width;
+    const r = `<rect x="${(at + 0.6).toFixed(1)}" y="0" width="${Math.max(0.8, w - 1.2).toFixed(1)}" height="${height}" rx="2" fill="${x.colour}"/>`
+      + (w > 26 ? `<text x="${(at + w / 2).toFixed(1)}" y="${height / 2 + 3.2}" text-anchor="middle" font-size="8.5" font-weight="700" fill="#fff">${pct(x.value / total)}</text>` : '');
+    at += w;
+    return r;
+  }).join('');
+  return `<svg viewBox="0 0 ${width} ${height}" width="100%" preserveAspectRatio="none" style="height:${height * 0.27}mm">${rects}</svg>${legend(parts.map((x) => [`${x.label} ${n0(x.value)}`, x.colour]))}`;
+}
+
+/** Per group, one bar split in two states (e.g. worked / did not work), the share written on it. */
+function splitRows(rows, keys, { width = 400, row = 17, labelW = 116 } = {}) {
+  const barW = width - labelW - 40;
+  const out = rows.map((r, i) => {
+    const y = i * row;
+    const total = keys.reduce((t, k) => t + (r[k.key] || 0), 0) || 1;
+    let at = labelW;
+    let svg = `<text x="${labelW - 6}" y="${y + row / 2 + 3}" text-anchor="end" font-size="9" fill="${C.ink}">${esc(r.label)}</text>`;
+    for (const k of keys) {
+      const w = ((r[k.key] || 0) / total) * barW;
+      if (w > 0) svg += `<rect x="${(at + 0.5).toFixed(1)}" y="${y + 3}" width="${Math.max(0.8, w - 1).toFixed(1)}" height="${row - 6}" rx="1.5" fill="${k.colour}"/>`;
+      at += w;
+    }
+    return `${svg}<text x="${labelW + barW + 5}" y="${y + row / 2 + 3}" font-size="8.5" font-weight="700" fill="${C.ink}">${pct((r[keys[0].key] || 0) / total)}</text>`;
+  }).join('');
+  return `<svg viewBox="0 0 ${width} ${rows.length * row}" width="100%" preserveAspectRatio="xMinYMin meet">${out}</svg>${legend(keys.map((k) => [k.label, k.colour]))}`;
+}
+
+// ── Page 1: Executive summary ───────────────────────────────────────────────
+
+function p1(rep, ctx) {
+  const u = rep.use; const s = rep.safety; const f = rep.fuel; const m = rep.monitoring; const col = ctx.colours;
+  const days = Math.round((rep.period.to - rep.period.from) / 86_400_000);
+  return `
+<div class="top"><div><div class="kick">Monthly fleet report</div><h1>${esc(rep.period.label)}</h1></div>
+<div class="facts"><div><span>Organisation</span>${esc(ctx.companyName)}</div><div><span>Period</span>1 – ${days} ${esc(rep.period.label)}${rep.period.complete ? '' : ' (to date)'}</div><div><span>Reference</span>${esc(ctx.reportNo)}</div></div></div>
+<div class="cards">
+${card('Units that worked', `${n0(u.worked)} <small>of ${n0(u.units)}</small>`, `${pct(u.workedShare)} of the fleet`, 'truck')}
+${card('Distance', `${n0(u.km)} km`, u.kmPerWorkingDay != null ? `${n0(u.kmPerWorkingDay)} km per working unit a day` : 'No unit moved', 'road')}
+${card('Overspeeds', n0(s.events), `on ${n0(s.units)} unit${s.units === 1 ? '' : 's'} · ${timeWords(s.hours)} over the limit`, 'gauge')}
+${card('Confirmed theft', `${n0(f.theftL)} L`, `${n0(f.cases.length)} case${f.cases.length === 1 ? '' : 's'} on ${n0(f.theftUnits)} unit${f.theftUnits === 1 ? '' : 's'}`, 'warning')}
+${rep.ops ? card('Tanker trips', n0(rep.ops.trips), rep.ops.avgHours != null ? `${n1(rep.ops.avgHours)} h average, depot to MORL` : 'Depot to MORL', 'drop') : cardOff(ctx.opsLabel, LATER.ops, ctx.opsIcon)}
+</div>
+<div class="cols w">
+  <div>
+    <div class="blk">${head('The fleet this month', `${n0(u.units)} units`, 'truck')}${split([
+      { label: 'Worked', value: u.glance.worked, colour: STATUS.good },
+      { label: 'Did not work, tracker reporting', value: u.glance.idleReporting, colour: STATUS.warning },
+      { label: 'Did not work, tracker silent', value: u.glance.idleSilent, colour: STATUS.critical },
+    ], { width: 560 })}</div>
+    <div class="blk">${head('For your attention', '', 'warning')}${rep.attention.length ? `<ol class="pts">${rep.attention.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>` : '<p class="none">Nothing stands out this month.</p>'}</div>
+    <div class="blk">${head('The month in brief')}<ol class="pts">${rep.brief.map((x) => `<li>${esc(x)}</li>`).join('')}</ol></div>
+  </div>
+  <div>
+    <div class="blk">${head('Distance by group, km', '', 'road')}${bars(u.byGroup.filter((g) => g.km > 0).sort((a, b) => b.km - a.km).map((g) => ({ label: g.label, value: g.km, colour: col.get(g.kind) })), { width: 400, row: 16 })}</div>
+    <div class="blk">${head('Overspeeds by group', '', 'gauge')}${bars(s.byGroup.filter((g) => g.events > 0).sort((a, b) => b.events - a.events).map((g) => ({ label: g.label, value: g.events, colour: col.get(g.kind) })), { width: 400, row: 16, emph: true })}</div>
+    <div class="trust"><span><b>${pct(m.reportingAll)}</b>of trackers reported every week</span><span><b>${pct(f.probes.workingShare)}</b>of fuel probes working</span></div>
+  </div>
+</div>`;
+}
+
+// ── Page 4: Fleet utilization ───────────────────────────────────────────────────────
+
+function p2(rep, ctx) {
+  const u = rep.use; const col = ctx.colours;
+  const all = ['All groups', n0(u.units), n0(u.worked), pct(u.workedShare), n0(u.km), u.kmPerWorkingDay != null ? n0(u.kmPerWorkingDay) : '–', n0(u.units - u.worked)];
+  return `
+<div class="ph">Fleet utilization</div>
+${strip([[n0(u.units), 'units monitored'], [n0(u.worked), 'worked (moved 1 km or more)'], [pct(u.workedShare), 'of the fleet worked'], [`${n0(u.km)} km`, 'distance'], [u.kmPerWorkingDay != null ? `${n0(u.kmPerWorkingDay)} km` : '–', 'per working unit a day'], [n0(u.silent), 'trackers silent at month end']])}
+<div class="cols w">
+  <div>
+    <div class="blk">${head('By fleet group', '', 'clock')}${table([['Group'], ['Units', 1], ['Worked', 1], ['% worked', 1], ['Distance, km', 1], ['km per working unit a day', 1], ['Did not work', 1]],
+      u.byGroup.map((g) => [named(g.label, col.get(g.kind)), n0(g.units), n0(g.worked), pct(g.share), n0(g.km), g.kmPerWorkingDay != null ? n0(g.kmPerWorkingDay) : '–', n0(g.idle)]), all)}</div>
+    <div class="cols">
+      <div class="blk">${head('Distance by week, km', `last week ${rep.weeks[3].days} days`)}${stackCols(u.weeks.map((w) => ({ label: w.label, parts: { v: w.km } })), [{ key: 'v', label: 'Distance', colour: ONE }], { width: 260, height: 130 })}</div>
+      <div class="blk">${head('Share of each group that worked')}${splitRows(u.byGroup.map((g) => ({ label: g.label, worked: g.worked, idle: g.idle })),
+        [{ key: 'worked', label: 'Worked', colour: STATUS.good }, { key: 'idle', label: 'Did not work', colour: STATUS.warning }], { width: 280, row: 16, labelW: 100 })}</div>
+    </div>
+  </div>
+  <div>
+    <div class="blk">${head('Did not work all month', u.idle.length > 10 ? `10 of ${n0(u.idle.length)}, longest idle first` : 'longest idle first', 'nosignal')}${table([['Unit'], ['Group'], ['Last moved'], ['Tracker']],
+      u.idle.slice(0, 10).map((x) => [esc(x.plate), named(x.group, colourOfLabel(rep, col, x.group)), dayWords(x.lastMoved), x.silent ? `${chip(STATUS.critical)}Silent` : `${chip(STATUS.good)}Reporting`]))}</div>
+    <div class="cols">
+      <div class="blk">${head('Most used, km')}${bars(u.most.map((x) => ({ label: x.plate, value: x.km, colour: colourOfLabel(rep, col, x.group) })), { width: 190, row: 15, labelW: 62, size: 8.5 })}</div>
+      <div class="blk">${head('Least used that worked, km')}${bars(u.least.map((x) => ({ label: x.plate, value: x.km, colour: colourOfLabel(rep, col, x.group) })), { width: 190, row: 15, labelW: 62, size: 8.5 })}</div>
+    </div>
+  </div>
+</div>`;
+}
+
+/** A group's colour by its label (rows that carry the label, not the kind). */
+function colourOfLabel(rep, col, label) {
+  const g = rep.groups.find((x) => x.label === label);
+  return g ? col.get(g.kind) : NAVY;
+}
+
+/**
+ * The three policy breaches as parts of the whole (operator, 30 Nov 2026: "a pie chart ... to
+ * show the composition of the policy breaches"): a donut, the total in its middle, each part
+ * named with its count and share. Navy, gold and steel; every part labelled.
+ */
+function breachMix(s, since) {
+  const parts = [
+    { label: 'Overspeeding', value: s.events, colour: NAVY },
+    { label: 'Night driving', value: s.night, colour: GOLD },
+    ...(s.seatbelt ? [{ label: `No seatbelt${since}`, value: s.seatbelt.total, colour: STEEL }] : []),
+  ];
+  const total = parts.reduce((t, x) => t + x.value, 0);
+  if (!total) return `<div class="blk">${head('Policy breaches', '', 'shield')}<p class="none">No policy breaches this month.</p></div>`;
+  const cx = 60; const cy = 60; const r = 54; const r0 = 32;
+  let a = -Math.PI / 2;
+  const pt = (rad, ang) => `${(cx + rad * Math.cos(ang)).toFixed(2)} ${(cy + rad * Math.sin(ang)).toFixed(2)}`;
+  const arcs = parts.filter((x) => x.value > 0).map((x) => {
+    const sweep = (x.value / total) * Math.PI * 2;
+    const b = a + sweep;
+    const big = sweep > Math.PI ? 1 : 0;
+    const path = sweep >= Math.PI * 2 - 1e-6
+      ? `<circle cx="${cx}" cy="${cy}" r="${(r + r0) / 2}" fill="none" stroke="${x.colour}" stroke-width="${r - r0}"/>`
+      : `<path d="M ${pt(r, a)} A ${r} ${r} 0 ${big} 1 ${pt(r, b)} L ${pt(r0, b)} A ${r0} ${r0} 0 ${big} 0 ${pt(r0, a)} Z" fill="${x.colour}" stroke="#fff" stroke-width="1.5"/>`;
+    a = b;
+    return path;
+  }).join('');
+  const svg = `<svg viewBox="0 0 120 120" width="100%" style="max-width:34mm">${arcs}`
+    + `<text x="${cx}" y="${cy + 1}" text-anchor="middle" font-family="Lora, Georgia, serif" font-size="17" fill="${C.ink}">${n0(total)}</text>`
+    + `<text x="${cx}" y="${cy + 13}" text-anchor="middle" font-size="7.5" fill="${C.mut}">breaches</text></svg>`;
+  const rows = parts.map((x) => `<tr><td>${swatch(x.colour)}${esc(x.label)}</td><td class="r">${n0(x.value)}</td><td class="r">${pct(x.value / total)}</td></tr>`).join('');
+  return `<div class="blk">${head('Policy breaches', 'share of all breaches', 'shield')}
+    <div style="display:grid;grid-template-columns:36mm 1fr;gap:6mm;align-items:center">${svg}
+      <table class="t"><thead><tr><th>Breach</th><th class="r">Count</th><th class="r">Share</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
+}
+
+// ── Page 3: Safety ──────────────────────────────────────────────────────────
+
+function p3(rep, ctx) {
+  const s = rep.safety; const col = ctx.colours;
+  const b = s.seatbelt;
+  const since = b && !b.whole ? ` from ${dayMonth(b.from)}` : '';
+  const cols = [['Group'], ['Distance, km', 1], ['Overspeeds', 1], ['Units', 1], ['Time over', 1], ['Night trips', 1], [`No seatbelt${since}`, 1]];
+  const beltCell = (x) => (b ? n0(x) : '–');
+  const rows = s.byGroup.map((g) => [named(g.label, col.get(g.kind)), n0(g.km), n0(g.events), n0(g.units), timeWords(g.hours), n0(g.night), beltCell(g.seatbelt)]);
+  const all = ['All groups', n0(rep.use.km), n0(s.events), n0(s.units), timeWords(s.hours), n0(s.night), beltCell(b?.total)];
+  const byGroup = (pick) => bars(s.byGroup.map((g) => ({ label: g.label, value: pick(g), colour: col.get(g.kind) })).filter((x) => x.value != null).sort((a, c) => c.value - a.value), { width: 170, row: 15, labelW: 82, size: 8.5, emph: true });
+  const belt = b
+    ? `<div class="blk">${head('No seatbelt, top units', since ? `dashcam alarms${since}` : 'dashcam alarms', 'bell')}${b.top.length ? bars(b.top.map((x) => ({ label: x.plate, value: x.alerts, colour: colourOfLabel(rep, col, x.group) })), { width: 400, row: 15, labelW: 80, emph: true }) : '<p class="none">None this month.</p>'}</div>`
+    : hold('No seatbelt', 'No dashcam alarms could be read for this month.', 'bell');
+  return `
+<div class="ph">Safety and driver conduct</div>
+${strip([[n0(s.events), 'overspeeds over 5 seconds'], [timeWords(s.hours), 'driven over the limit'], [n0(s.units), 'units overspeeding'], [n0(s.night), 'night trips (22:00–04:00)'], [b ? n0(b.total) : '–', `no-seatbelt alerts${since}`]])}
+<div class="cols w">
+  <div>
+    <div class="blk">${head('The three breaches by group', '', 'gauge')}${table(cols, rows, all)}</div>
+    ${breachMix(s, since)}
+    <div class="cols three">
+      <div class="mini"><h3>${icon('gauge', 12, C.navy)}Overspeeds</h3>${byGroup((g) => g.events)}</div>
+      <div class="mini"><h3>${icon('moon', 12, C.navy)}Night trips</h3>${byGroup((g) => g.night)}</div>
+      <div class="mini"><h3>${icon('bell', 12, C.navy)}No seatbelt${esc(since)}</h3>${b ? byGroup((g) => g.seatbelt) : '<p class="none">Not read.</p>'}</div>
+    </div>
+  </div>
+  <div>
+    <div class="blk">${head('Top 8 overspeeding units')}${table([['Unit'], ['Group'], ['Driver'], ['Events', 1], ['Time over', 1], ['Top speed', 1]],
+      s.top.slice(0, 8).map((x) => [esc(x.plate), named(x.group, colourOfLabel(rep, col, x.group)), esc(x.driver ?? '–'), n0(x.events), timeWords(x.hours), Number.isFinite(x.peakKmh) ? `${Math.round(x.peakKmh)} / ${Math.round(x.limitKmh)}` : '–']))}</div>
+    <div class="cols">
+      <div class="blk">${head('Overspeeds', `by week · last week ${rep.weeks[3].days} days`)}${stackCols(s.weeks.map((w) => ({ label: w.label, parts: { v: w.events } })), [{ key: 'v', label: 'Overspeeds', colour: ONE }], { width: 220, height: 105 })}</div>
+      <div class="blk">${head('Night trips', 'by week')}${stackCols(s.weeks.map((w) => ({ label: w.label, parts: { v: w.night } })), [{ key: 'v', label: 'Night trips', colour: ONE }], { width: 220, height: 105 })}</div>
+    </div>
+    ${belt}
+  </div>
+</div>`;
+}
+
+// ── Page 4: Fuel ────────────────────────────────────────────────────────────
+
+function p4(rep, ctx) {
+  const f = rep.fuel; const col = ctx.colours;
+  const p = f.probes;
+  return `
+<div class="ph">Fuel</div>
+${strip([[`${n0(f.theftL)} L`, 'confirmed theft'], [n0(f.cases.length), 'cases, confirmed by the control room'], [n0(f.theftUnits), 'units'], [f.filled ? `${n0(f.filled.total)} L` : '–', 'fuel filled'], [pct(p.workingShare), 'of fuel probes working']])}
+<div class="cols">
+  <div>
+    <div class="blk">${head('Fuel measurement', 'probes as they stand at the time of the report', 'drop')}${split([
+      { label: 'Working', value: p.working, colour: STATUS.good },
+      { label: 'Not reporting', value: p.notReporting, colour: STATUS.serious },
+      { label: 'Uncalibrated', value: p.uncalibrated, colour: STATUS.warning },
+      { label: 'None fitted', value: p.none, colour: STATUS.none },
+    ], { width: 560 })}</div>
+    ${f.filled
+      ? `<div class="blk">${head('Fuel filled by group, L', '', 'pump')}${bars(f.filled.byGroup.filter((g) => g.value > 0).sort((a, b) => b.value - a.value).map((g) => ({ label: g.label, value: g.value, colour: col.get(g.kind) })), { width: 400, row: 16 })}</div>`
+      : hold('Fuel filled by group', 'Not read: your account cannot see the fuelling records.', 'pump')}
+    ${f.filled ? `<div class="blk">${head('Fuel filled by week, L', `last week ${rep.weeks[3].days} days`)}${stackCols(f.weeks.map((w) => ({ label: w.label, parts: { v: w.filledL ?? 0 } })), [{ key: 'v', label: 'Filled', colour: ONE }], { width: 400, height: 120 })}</div>` : ''}
+  </div>
+  <div>
+    <div class="blk">${head('Confirmed theft by group, L', '', 'warning')}${f.theftL > 0 ? bars(f.theftByGroup.filter((g) => g.value > 0).sort((a, b) => b.value - a.value).map((g) => ({ label: g.label, value: g.value, colour: col.get(g.kind) })), { width: 400, row: 16, emph: true }) : '<p class="none">No theft was confirmed this month.</p>'}</div>
+    <div class="blk">${head('Confirmed theft, each case', 'as the control room confirmed it')}${table([['Date'], ['Unit'], ['Group'], ['Where'], ['Litres', 1]],
+      f.cases.slice(0, 12).map((c) => [dmy(c.at), esc(c.plate), named(c.group, colourOfLabel(rep, col, c.group)), esc(c.where ?? '–'), n0(c.litres)]),
+      f.cases.length ? ['', '', '', f.cases.length > 12 ? `Total, all ${n0(f.cases.length)} cases` : 'Total', n0(f.theftL)] : null)}</div>
+    ${f.theftL > 0 ? `<div class="blk">${head('Confirmed theft by week, L')}${stackCols(f.weeks.map((w) => ({ label: w.label, parts: { v: w.theftL } })), [{ key: 'v', label: 'Theft', colour: GOLD }], { width: 400, height: 110 })}</div>` : ''}
+  </div>
+</div>`;
+}
+
+/** Page 5's tankers: trips by week and their time, depot to MORL. */
+function tankersBlock(o) {
+  const hours = (x) => (x == null ? '–' : n1(x));
+  return `<div class="blk">${head('Tanker trips', 'Mombasa depot → MORL, by week reached', 'truck')}${stackCols(o.byWeek.map((w) => ({ label: w.label, parts: { v: w.trips } })), [{ key: 'v', label: 'Trips', colour: ONE }], { width: 240, height: 105 })}
+    ${table([['Time, depot to MORL'], ['Hours', 1]], [
+      ['Average, the month', hours(o.avgHours)],
+      ...(o.fastest ? [[`${chip(STATUS.good)}Fastest week (${esc(o.fastest.label)})`, hours(o.fastest.avgHours)]] : []),
+      ...(o.slowest ? [[`${chip(STATUS.serious)}Slowest week (${esc(o.slowest.label)})`, hours(o.slowest.avgHours)]] : []),
+      ...(o.longest ? [[`${chip(STATUS.critical)}Longest trip, ${esc(o.longest.plate)}`, hours(o.longest.hours)]] : []),
+    ])}
+    <p class="note">${n0(o.tankersWithTrip)} of ${n0(o.tankers)} tankers made a trip.</p></div>`;
+}
+
+/**
+ * Key notes (operator, 30 Nov 2026: "a section Key notes, where one can put them in a number list
+ * before printing the PDF"): the notes typed on the screen, numbered; none, and three numbered
+ * lines to write on.
+ */
+function keyNotes(notes) {
+  const list = (notes ?? []).map((x) => String(x).trim()).filter(Boolean);
+  const body = list.length
+    ? `<ol class="pts">${list.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>`
+    // Each line is its own item, ruled under: text typed on it in Edit sits on the line and the line grows with it
+    : `<ol class="pts notes-blank">${[1, 2, 3].map(() => '<li><br></li>').join('')}</ol>`;
+  return `<div class="blk" style="margin-top:2mm">${head('Key notes')}${body}</div>`;
+}
+
+// ── Page 5: Operations and monitoring health ────────────────────────────────
+
+/** A week's share of trackers reporting: under 95% picked out in gold. */
+const reportingState = (x) => (x == null ? STATUS.none : x >= 0.95 ? NAVY : GOLD);
+
+function p5(rep, ctx) {
+  const m = rep.monitoring; const col = ctx.colours;
+  const weeks = m.reportingWeeks.map((w) => ({ label: w.label, value: (w.share ?? 0) * 100, text: pct(w.share), colour: reportingState(w.share) }));
+  const reporting = `<svg viewBox="0 0 240 105" width="100%">${(() => {
+    const left = 30; const plotH = 80; const slot = (240 - left) / weeks.length; const bw = slot * 0.56;
+    let o = '';
+    for (const t of [0, 25, 50, 75, 100]) o += `<text x="${left - 5}" y="${12 + plotH - (t / 100) * plotH + 3}" text-anchor="end" font-size="7" fill="${C.mut}">${t}</text><line x1="${left}" x2="238" y1="${12 + plotH - (t / 100) * plotH}" y2="${12 + plotH - (t / 100) * plotH}" stroke="${t ? '#ececec' : C.mut}" stroke-width="${t ? 0.5 : 0.8}"/>`;
+    weeks.forEach((w, i) => {
+      const x = left + slot * i + (slot - bw) / 2; const h = (w.value / 100) * plotH;
+      o += `<rect x="${x}" y="${12 + plotH - h}" width="${bw}" height="${h}" rx="1.5" fill="${w.colour}"/><text x="${x + bw / 2}" y="${12 + plotH - h - 3}" text-anchor="middle" font-size="8" font-weight="700" fill="${C.ink}">${w.text}</text><text x="${x + bw / 2}" y="101" text-anchor="middle" font-size="7" fill="${C.mut}">${esc(w.label)}</text>`;
+    });
+    return o;
+  })()}</svg>${legend([['95% and over', NAVY], ['Under 95%', GOLD]])}`;
+  return `
+<div class="ph">Operations and monitoring health</div>
+${strip([...(rep.ops ? [[n0(rep.ops.trips), 'tanker trips, depot to MORL']] : []), [pct(m.reportingAll), 'trackers reporting every week'], [n0(m.silent.length), 'trackers silent at month end'], [n0(m.probeFaults), 'fuel probes dead or silent'], [m.repairs ? `${n0(m.repairs.raised)} / ${n0(m.repairs.closed)}` : '–', 'repairs raised / closed']])}
+<div class="cols three">
+  <div>${rep.ops ? tankersBlock(rep.ops) : hold(ctx.opsLabel, `${ctx.opsWords} ${LATER.ops}`, ctx.opsIcon)}</div>
+  <div><div class="blk">${head('Trackers reporting, by week', '', 'bars')}${reporting}</div>
+    ${m.repairs ? `<div class="blk">${head('Repairs this month')}${split([{ label: 'Closed', value: m.repairs.closed, colour: STATUS.good }, { label: 'Still open', value: Math.max(0, m.repairs.raised - m.repairs.closed), colour: GOLD }], { width: 300 })}</div>` : ''}</div>
+  <div><div class="blk">${head('Silent trackers at month end', m.silent.length > 8 ? `8 of ${n0(m.silent.length)}, longest silent first` : '', 'nosignal')}${table([['Unit'], ['Group'], ['Last heard']],
+    m.silent.slice(0, 8).map((x) => [`${chip(STATUS.critical)}${esc(x.plate)}`, named(x.group, colourOfLabel(rep, col, x.group)), x.since ? dmy(x.since) : 'Before the month']))}</div></div>
+</div>
+${keyNotes(ctx.notes)}
+<div class="sign" style="margin-top:6mm"><div>Prepared by</div><div>Reviewed by</div><div>Approved by</div></div>`;
+}
+
+// ── Page 6: Appendix ────────────────────────────────────────────────────────
+
+/** The appendix: every unit on one line, two columns a page. */
+function appendixPages(rep, ctx, first, total) {
+  const rows = rep.units.map((x) => [esc(x.plate), named(x.group, colourOfLabel(rep, ctx.colours, x.group)), n0(x.km), n0(x.overspeed), n0(x.night), x.theftL ? n0(x.theftL) : '–', x.silent ? 'Silent' : 'Reporting']);
+  const cols = [['Unit'], ['Group'], ['km', 1], ['Overspeeds', 1], ['Night trips', 1], ['Theft, L', 1], ['Tracker']];
+  const PER = 34;
+  const out = [];
+  for (let i = 0; i < rows.length; i += PER * 2) {
+    const a = rows.slice(i, i + PER); const b = rows.slice(i + PER, i + PER * 2);
+    out.push(page({ n: first + out.length, total, section: 'Appendix', ctx, body: `
+<div class="ph">Appendix: every unit</div><div class="q">One line per unit, by group.</div>
+<div class="cols">${table(cols, a)}${b.length ? table(cols, b) : '<div></div>'}</div>` }));
+  }
+  return out;
+}
+
+// ── The document ────────────────────────────────────────────────────────────
+
+/** Operations, as each organisation runs on it. */
+const OPS = {
+  MENENGAI: { label: 'Tanker trips', icon: 'drop', words: 'Tanker trips and turnaround, and deliveries.' },
+  SUKARI: { label: 'Turnaround', icon: 'truck', words: 'Turnaround, geofence visits and recovery.' },
+};
+const opsFor = (orgCode) => OPS[String(orgCode ?? '').toUpperCase()] ?? { label: 'Operations', icon: 'truck', words: 'The organisation’s own operations figures.' };
+
+/** `appendix`: every unit on one line after page 5. Off: it made the report long (operator, 30 Nov 2026). */
+export function execReportHtml(rep, { companyName, orgCode, logos, now = Date.now(), appendix = false, notes = [] }) {
+  const ops = opsFor(orgCode);
+  const ctx = { companyName, logos, reportNo: reportNumber('MR2', orgCode, now), opsLabel: ops.label, opsIcon: ops.icon, opsWords: ops.words, colours: groupColours(rep.groups), notes };
+  // Fuel up front, after the summary (operator, 30 Nov 2026: "important information like fuel should go up")
+  const main = [['Executive summary', p1], ['Fuel', p4], ['Safety', p3], ['Fleet utilization', p2], ['Operations', p5]];
+  const appendixCount = appendix ? Math.max(1, Math.ceil(rep.units.length / 68)) : 0;
+  const total = main.length + appendixCount;
+  const pages = main.map(([section, build], i) => page({ n: i + 1, total, section, body: build(rep, ctx), ctx }));
+  if (appendix) pages.push(...appendixPages(rep, ctx, main.length + 1, total));
+  return {
+    reportNo: ctx.reportNo,
+    filename: `Monthly-Report-2-${String(orgCode ?? 'fleet').toUpperCase()}-${rep.period.key}.pdf`,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Monthly Fleet Report ${esc(companyName)} ${esc(rep.period.label)}</title><style>${CSS}</style></head><body>${pages.join('\n')}</body></html>`,
+  };
+}
