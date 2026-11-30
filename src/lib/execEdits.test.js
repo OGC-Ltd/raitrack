@@ -69,7 +69,7 @@ describe('corrections', () => {
     expect(r.brief[1]).toBe(base.brief[1]);
   });
 
-  it('each theft case carries the control room's feedback, corrected or emptied here', () => {
+  it("each theft case carries the control room's feedback, corrected or emptied here", () => {
     const withNote = buildExecReport({
       month: '2026-10', now: NOW, vehicles: MENENGAI, usage: new Map(), overspeeds: new Map(), conduct: [], dashcam: null, fills: null, probes: [], repairs: null,
       thefts: [{ vehicleId: 'v1', beganAt: '2026-10-02T10:00:00Z', reviewStatus: 'CONFIRMED_THEFT', verdict: 'DRAIN', stolenMl: 100_000, reviewNote: 'Driver admitted siphoning at Molo', reviewedBy: { fullName: 'J. Otieno' } }],
