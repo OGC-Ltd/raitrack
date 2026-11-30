@@ -20,7 +20,7 @@ import ChoicePicker from './ChoicePicker';
 import EmptyNote from '../shared/EmptyNote';
 import TableToolbar from '../body/TableToolbar';
 import ReportIcon from '../shared/ReportIcon';
-import { loadUsage, loadOverspeeds, loadConductPeriod, loadFuelDrains } from '../../api/fleetReports';
+import { loadUsage, loadActiveTrackers, loadOverspeeds, loadConductPeriod, loadFuelDrains } from '../../api/fleetReports';
 import { loadFuelFillings } from '../../api/reports';
 import { getProbeHealth } from '../../api/probeHealth';
 import { listAllRepairItems } from '../../api/repairs';
@@ -262,8 +262,11 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
       // Menengai's tankers: their visits to the depot and MORL as their days are read, for the trips
       let watch = null;
       const usage = await attempt('usage', async () => {
-        watch = await tankerWatch(orgId, orgCode, units);
-        const r = await loadUsage({ orgId, vehicles: trackers, from, to, signal, onProgress: progress('usage'), watch, limit: 6 });
+        const [w, active] = await Promise.all([tankerWatch(orgId, orgCode, units), loadActiveTrackers({ orgId, from, to, signal })]);
+        watch = w;
+        // Trackers that sent nothing all period are summed as empty without asking for their days
+        const quiet = active ? new Set(trackers.map((v) => v.vehicleId).filter((id) => !active.has(id))) : null;
+        const r = await loadUsage({ orgId, vehicles: trackers, from, to, signal, onProgress: progress('usage'), watch, quiet, limit: 12 });
         if (r.failed) missed.push(`${r.failed} tracker${r.failed === 1 ? '' : 's'} could not be read for every day`);
         return r.usage;
       }, new Map());
