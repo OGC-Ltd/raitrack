@@ -56,6 +56,7 @@ async function tankerWatch(orgId, orgCode, units) {
 import { execReportHtml } from '../../lib/execReportDoc';
 import { applyEdits, parseTyped } from '../../lib/execEdits';
 import { listDrafts, openDraft, saveDraft, deleteDraft } from '../../api/reportDrafts';
+import { listReportFiles, fileReport, reportFileLink } from '../../api/reportFiles';
 import './MonthlyReport.css';
 
 /** The months offered: this one (to date) and the eleven before it. */
@@ -141,6 +142,18 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
       .catch(() => setDrafts({ status: 'unavailable', items: [] }));
   };
   useEffect(loadDrafts, [orgId, month]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Saved reports (operator, 1 Dec 2026: "ensure we can save the report in an s3 bucket"): Save to
+  // reports files the PDF as shown, kept in S3 under ndoo/reports/ (api/reportFiles), listed here for
+  // the month with who saved it, and downloaded again from the list. A saved report is not changed.
+  const [filed, setFiled] = useState({ status: 'idle', items: [] });     // status: idle | ready | unavailable
+  const loadFiled = () => {
+    if (!orgId) return;
+    listReportFiles({ orgId, kind: 'monthly2', period: month })
+      .then((items) => setFiled({ status: 'ready', items }))
+      .catch(() => setFiled({ status: 'unavailable', items: [] }));
+  };
+  useEffect(loadFiled, [orgId, month]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (run.status === 'loading') return;
@@ -321,21 +334,60 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
   // A4 landscape on the letterhead path the other reports use (api/letterheadPdf)
   const [pdf, setPdf] = useState({ busy: false, words: '', error: null });
   useEffect(() => { setPdf({ busy: false, words: '', error: null }); }, [run]);
+  const makePdf = (keep) => saveLetterheadPdf(pagesOf(false).html, {
+    filename: doc.filename, landscape: true, keep,
+    onProgress: (words) => setPdf((p) => (p.busy ? { ...p, words } : p)),
+  });
   const downloadPdf = async () => {
     if (!doc || pdf.busy) return;
     setBox(null);
     setPdf({ busy: true, words: 'Making the PDF', error: null });
     try {
-      const { html } = pagesOf(false);
-      await saveLetterheadPdf(html, {
-        filename: doc.filename, landscape: true,
-        onProgress: (words) => setPdf((p) => (p.busy ? { ...p, words } : p)),
-      });
+      await makePdf(false);
       setPdf({ busy: false, words: '', error: null });
     } catch (err) {
       setPdf({ busy: false, words: '', error: `The PDF could not be made: ${err?.message ?? err}` });
     }
   };
+  // Save to reports: the same PDF as the PDF button, sent to the server and kept in S3. Asked once
+  // first, since a saved report stays for everyone and is not changed afterwards.
+  const [fileAsk, setFileAsk] = useState(false);
+  const fileIt = async () => {
+    setFileAsk(false);
+    if (!doc || pdf.busy) return;
+    setBox(null);
+    setDraftMsg(null);
+    setPdf({ busy: true, words: 'Making the PDF', error: null });
+    try {
+      const { blob, filename } = await makePdf(true);
+      setPdf((p) => ({ ...p, words: 'Saving to reports' }));
+      const saved = await fileReport({
+        orgId, kind: 'monthly2', period: run.report.period.key, title: run.report.period.label,
+        fileName: filename, draftId: draftId ?? undefined, blob,
+      });
+      setPdf({ busy: false, words: '', error: null });
+      setDraftMsg(`Saved to reports at ${new Date(saved.createdAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}: anyone here can download it from Saved reports`);
+      loadFiled();
+    } catch (err) {
+      setPdf({ busy: false, words: '', error: `The report could not be saved to reports: ${err?.message ?? err}` });
+    }
+  };
+  const getFiled = async (id) => {
+    setDraftMsg(null);
+    try {
+      const { url } = await reportFileLink({ orgId, id });
+      const a = document.createElement('a');
+      a.href = url;
+      a.rel = 'noopener';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    } catch (err) {
+      setDraftMsg(`The saved report could not be downloaded: ${err?.message ?? err}`);
+    }
+  };
+  const mb = (bytes) => `${(bytes / 1024 / 1024).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0)} MB`;
+  const filedWords = (f) => `${f.title || f.period} · ${f.savedBy}, ${new Date(f.createdAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} · ${mb(f.fileSize)}`;
 
   const busy = run.status === 'loading';
   const done = run.status === 'done';
@@ -462,6 +514,11 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
                         options={drafts.items.map((d) => ({ value: d.id, label: draftWords(d) }))}
                         onChange={(id) => { if (id && !busy) guard('Open the draft', () => openIt(id)); }} />
         )}
+        {filed.status === 'ready' && filed.items.length > 0 && (
+          <ChoicePicker icon="ti-archive" label="Saved reports" value={null}
+                        options={[{ value: null, label: `${filed.items.length} saved` }, ...filed.items.map((f) => ({ value: f.id, label: filedWords(f) }))]}
+                        onChange={(id) => { if (id) getFiled(id); }} />
+        )}
         <ChoicePicker icon="ti-calendar-month" label="Month" value={month}
                       options={options} onChange={(v) => pick(v ?? lastKey)} />
         <button type="button" className="sp4-submit-btn frp-run rpt-run"
@@ -506,9 +563,22 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
                           title={edited ? 'The report as a PDF, with your corrections' : 'The report as a PDF'}>
                     <i className="ti ti-file-type-pdf" aria-hidden="true" /> PDF
                   </button>
+                  {filed.status !== 'unavailable' && (
+                    <button type="button" className="sp4-ghost-btn" onClick={() => setFileAsk(true)} disabled={pdf.busy}
+                            title="Keep this PDF in the organisation's saved reports, for anyone here to download">
+                      <i className="ti ti-cloud-upload" aria-hidden="true" /> Save to reports
+                    </button>
+                  )}
                 </>
               ) : null}
             />
+            {fileAsk && (
+              <div className="mvr-confirm" role="alertdialog" aria-labelledby="mr2-file">
+                <span id="mr2-file">Save the report as it stands{edited ? ', with your corrections,' : ''} to Saved reports? Anyone here can download it, and it is not changed afterwards.</span>
+                <button type="button" className="sp4-ghost-btn rpt-log" onClick={() => setFileAsk(false)} autoFocus>Not yet</button>
+                <button type="button" className="sp4-submit-btn frp-run mvr-confirm__go" onClick={fileIt}>Save to reports</button>
+              </div>
+            )}
             {delStep === 1 && (
               <div className="mvr-confirm" role="alertdialog" aria-labelledby="mr2-del1">
                 <span id="mr2-del1">Delete the draft {openDraftRow ? `“${draftWords(openDraftRow)}”` : 'you opened'}?</span>
