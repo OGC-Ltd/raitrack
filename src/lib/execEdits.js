@@ -110,16 +110,17 @@ export function applyEdits(base, edits = {}) {
   const fu = rep.fuel;
   fu.cases.forEach((c, i) => {
     c.litres = v(`fuel.case.${i}.litres`, c.litres);
+    if (f[`fuel.case.${i}.hidden`]) c.hidden = true;
     // The feedback under each case: the control room's, or what was written here
     if (Object.hasOwn(t, `fuel.case.${i}.feedback`)) c.feedback = t[`fuel.case.${i}.feedback`] ?? '';
   });
   for (const g of fu.theftByGroup) {
-    g.value = v(`fuel.g.${g.kind}.theft`, sum(fu.cases.filter((c) => c.group === g.label), (c) => c.litres));
+    g.value = v(`fuel.g.${g.kind}.theft`, sum(fu.cases.filter((c) => c.group === g.label && !c.hidden), (c) => c.litres));
   }
   fu.theftL = v('fuel.theftL', sum(fu.theftByGroup, (g) => g.value));
   fu.theftUnits = v('fuel.theftUnits', fu.theftUnits);
   fu.weeks.forEach((w, i) => {
-    w.theftL = v(`fuel.w.${i}.theftL`, sum(fu.cases.filter((c) => weekOf(c.at) === i), (c) => c.litres));
+    w.theftL = v(`fuel.w.${i}.theftL`, sum(fu.cases.filter((c) => weekOf(c.at) === i && !c.hidden), (c) => c.litres));
     if (w.filledL != null) w.filledL = v(`fuel.w.${i}.filledL`, w.filledL);
   });
   if (fu.filled) {

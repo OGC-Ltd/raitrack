@@ -73,6 +73,9 @@ ol.pts { padding-left:4.2mm } ol.pts li { margin-bottom:1.5mm; font-size:8.4pt }
 .ic { flex:none }
 table.t tr.case td { border-bottom:0; padding-bottom:.2mm }
 table.t tr.fb td { padding-top:0; color:${C.mut}; font-size:7.2pt; font-style:italic; white-space:normal }
+table.t tr.case-hidden td { color:${C.mut}; font-style:italic; border-bottom:0 }
+button.del-case { background:none; border:none; cursor:pointer; color:${C.mut}; font-size:8pt; padding:0 2px; vertical-align:middle }
+button.del-case:hover { color:#c0392b }
 .notes-blank li { min-height:5mm; padding:0 0 .8mm .6mm; margin-bottom:2mm; border-bottom:.5pt solid ${C.rule} }
 .chip { display:inline-block; width:2.4mm; height:2.4mm; border-radius:.5mm; margin-right:1.4mm; vertical-align:-.2mm }
 .lg { display:flex; flex-wrap:wrap; gap:1mm 3.6mm; font-size:6.9pt; color:${C.ink}; margin-top:1mm }
@@ -461,10 +464,19 @@ ${strip([[`${F('fuel.theftL', n0(f.theftL))} L`, 'confirmed theft'], [n0(f.cases
  */
 const CASES_SHOWN = 8;
 function casesTable(f, rep, col) {
-  if (!f.cases.length) return '<p class="none">No theft was confirmed this month.</p>';
-  const rows = f.cases.slice(0, CASES_SHOWN).map((c, i) => `<tr class="case"><td>${dmy(c.at)}</td><td>${esc(c.plate)}</td><td>${named(c.group, colourOfLabel(rep, col, c.group))}</td><td>${esc(c.where ?? '–')}</td><td class="r">${F(`fuel.case.${i}.litres`, n0(c.litres))}</td></tr>`
-    + `<tr class="fb"><td></td><td colspan="4">Feedback: ${TS(`fuel.case.${i}.feedback`, c.feedback)}</td></tr>`).join('');
-  const total = `<tr class="all"><td></td><td></td><td></td><td>${f.cases.length > CASES_SHOWN ? `Total, all ${n0(f.cases.length)} cases` : 'Total'}</td><td class="r">${F('fuel.theftL', n0(f.theftL))}</td></tr>`;
+  const editing = MARK.marks;
+  const visible = f.cases.filter((c) => !c.hidden);
+  if (!visible.length && !editing) return '<p class="none">No theft was confirmed this month.</p>';
+  const rows = f.cases.slice(0, CASES_SHOWN).map((c, i) => {
+    if (c.hidden) {
+      if (!editing) return '';
+      return `<tr class="case case-hidden"><td colspan="4"><em>${esc(c.plate)} – removed from report</em></td><td class="r"><button class="del-case" data-restore-case="${i}" title="Restore case">Restore</button></td></tr>`;
+    }
+    const delBtn = editing ? `<button class="del-case" data-del-case="${i}" title="Remove from report">×</button> ` : '';
+    return `<tr class="case"><td>${delBtn}${dmy(c.at)}</td><td>${esc(c.plate)}</td><td>${named(c.group, colourOfLabel(rep, col, c.group))}</td><td>${esc(c.where ?? '–')}</td><td class="r">${F(`fuel.case.${i}.litres`, n0(c.litres))}</td></tr>`
+      + `<tr class="fb"><td></td><td colspan="4">Feedback: ${TS(`fuel.case.${i}.feedback`, c.feedback)}</td></tr>`;
+  }).join('');
+  const total = `<tr class="all"><td></td><td></td><td></td><td>${f.cases.length > CASES_SHOWN ? `Total, all ${n0(visible.length)} cases` : 'Total'}</td><td class="r">${F('fuel.theftL', n0(f.theftL))}</td></tr>`;
   return `<table class="t"><thead><tr><th>Date</th><th>Unit</th><th>Group</th><th>Where</th><th class="r">Litres</th></tr></thead><tbody>${rows}${total}</tbody></table>`;
 }
 
