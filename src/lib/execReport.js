@@ -113,13 +113,13 @@ export function buildExecReport(o) {
   const silentKeys = new Set(silentRows.map((r) => r.unit.key));
   const use = {
     units: rows.length, worked: worked.length, workedShare: rows.length ? worked.length / rows.length : null,
-    km, kmPerWorkingDay: unitDays ? km / unitDays : null, silent: silentRows.length,
+    km, kmPerWorkingDay: unitDays ? km / unitDays : null, workDays: unitDays, silent: silentRows.length,
     byGroup: groups.map((g) => {
       const mine = inGroup(g.kind);
       const k = sum(mine, (r) => r.km);
       const w = mine.filter((r) => r.moved);
       const ud = sum(mine, (r) => r.movedDays);
-      return { kind: g.kind, label: g.label, units: mine.length, worked: w.length, share: mine.length ? w.length / mine.length : 0, km: k, kmPerWorkingDay: ud ? k / ud : null, idle: mine.length - w.length };
+      return { kind: g.kind, label: g.label, units: mine.length, worked: w.length, share: mine.length ? w.length / mine.length : 0, km: k, kmPerWorkingDay: ud ? k / ud : null, workDays: ud, idle: mine.length - w.length };
     }),
     weeks: weeks.map((w, i) => ({ label: w.label, km: total((r) => r.kmWeek[i]), byGroup: Object.fromEntries(groups.map((g) => [g.kind, sum(inGroup(g.kind), (r) => r.kmWeek[i])])) })),
     // The fleet in three: worked, did not work with its tracker reporting, did not work with it silent
@@ -262,7 +262,8 @@ export function attentionPoints(rep) {
   if (idle?.idle > 0) out.push(`${n0(idle.idle)} of ${n0(idle.units)} ${idle.label} units did not work all month. p.4`);
   const night = [...rep.safety.byGroup].sort((a, b) => b.night - a.night)[0];
   if (night?.night > 0) out.push(`${plural(night.night, 'night trip')} by ${night.label} (22:00–04:00). p.3`);
-  if (rep.monitoring.silent.length) out.push(`${plural(rep.monitoring.silent.length, 'tracker')} silent at month end: their units cannot be seen. p.5`);
+  const silent = rep.monitoring.silentCount ?? rep.monitoring.silent.length;
+  if (silent) out.push(`${plural(silent, 'tracker')} silent at month end: their units cannot be seen. p.5`);
   return out.slice(0, 5);
 }
 

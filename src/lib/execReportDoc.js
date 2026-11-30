@@ -78,9 +78,32 @@ ol.pts { padding-left:4.2mm } ol.pts li { margin-bottom:1.5mm; font-size:8.4pt }
 .mini h3 { font-size:7.8pt; font-weight:700; margin-bottom:1mm; display:flex; align-items:center; gap:1.2mm }
 `;
 
+/** The preview's marks: what can be corrected, and what was. Never in the PDF. */
+const MARK_CSS = `
+.fig, [data-fig], [data-txt] { cursor:pointer }
+.fig:hover, [data-txt]:hover { outline:1px dashed ${C.gold}; outline-offset:1px }
+text[data-fig]:hover { text-decoration:underline }
+.fig.ed, li.ed { background:#fbecc9; box-shadow:0 0 0 1px #e6c27a }
+text.ed { fill:#8a5a00; text-decoration:underline }
+`;
+
 // ── Parts ───────────────────────────────────────────────────────────────────
 
-const card = (label, value, sub, ic) => `<div class="card"><div class="card-ic">${icon(ic, 17, '#fff')}</div><div class="card-l">${esc(label)}</div><div class="card-v">${value}</div><div class="card-s">${esc(sub)}</div></div>`;
+/**
+ * Which figures were corrected, and whether to mark them (the preview marks them; the PDF never
+ * does). Set by execReportHtml for the one document it is building.
+ */
+let MARK = { edited: new Set(), marks: false };
+const isEd = (key) => MARK.marks && MARK.edited.has(key);
+/** A figure the screen can correct: its key (lib/execEdits) on it. */
+const F = (key, text) => `<span class="fig${isEd(key) ? ' ed' : ''}" data-fig="${esc(key)}">${text}</span>`;
+/** The same for a figure drawn in a chart: attributes for its <text>. */
+const FA = (key) => (key ? ` data-fig="${esc(key)}"${isEd(key) ? ' class="ed"' : ''}` : '');
+/** A line of words the screen can correct. */
+const T = (key, text) => `<li data-txt="${esc(key)}"${isEd(key) ? ' class="ed"' : ''}>${esc(text)}</li>`;
+
+
+const card = (label, value, sub, ic) => `<div class="card"><div class="card-ic">${icon(ic, 17, '#fff')}</div><div class="card-l">${esc(label)}</div><div class="card-v">${value}</div><div class="card-s">${sub}</div></div>`;
 const cardOff = (label, why, ic) => `<div class="card off"><div class="card-ic">${icon(ic, 17, C.grey)}</div><div class="card-l">${esc(label)}</div><div class="card-v">–</div><div class="card-s">${esc(why)}</div></div>`;
 const head = (title, note = '', ic = null) => `<div class="bh"><h2>${ic ? icon(ic, 15, C.navy) : ''}${esc(title)}</h2>${note ? `<span>${esc(note)}</span>` : ''}</div>`;
 const strip = (items) => `<div class="strip" style="--n:${items.length}">${items.map(([v, l]) => `<div><b>${v}</b><span>${esc(l)}</span></div>`).join('')}</div>`;
@@ -127,7 +150,7 @@ export function groupColours(groups) {
 }
 
 const swatch = (colour) => `<span class="chip" style="background:${colour}"></span>`;
-const legend = (items) => `<div class="lg">${items.map(([label, colour]) => `<span>${swatch(colour)}${esc(label)}</span>`).join('')}</div>`;
+const legend = (items) => `<div class="lg">${items.map(([label, colour, key, count]) => `<span>${swatch(colour)}${esc(label)}${count != null ? ` ${key ? F(key, n0(count)) : n0(count)}` : ''}</span>`).join('')}</div>`;
 /** In tables a group is its name alone, and a state its word. */
 const chip = () => '';
 const named = (label) => esc(label);
@@ -144,7 +167,7 @@ function bars(items, { width = 400, row = 18, labelW = 116, fmt = n0, size = 9, 
     const w = x.value > 0 ? Math.max(2, (x.value / max) * barW) : 0;
     return `<text x="${labelW - 6}" y="${y + row / 2 + 3}" text-anchor="end" font-size="${size}" fill="${C.ink}">${esc(x.label)}</text>`
       + (w ? `<rect x="${labelW}" y="${y + 3}" width="${w.toFixed(1)}" height="${row - 6}" rx="2" fill="${x === top ? GOLD : ONE}"/>` : '')
-      + `<text x="${labelW + w + 5}" y="${y + row / 2 + 3}" font-size="${size}" font-weight="700" fill="${C.ink}">${esc(x.text ?? fmt(x.value))}</text>`;
+      + `<text x="${labelW + w + 5}" y="${y + row / 2 + 3}" font-size="${size}" font-weight="700" fill="${C.ink}"${FA(x.key)}>${esc(x.text ?? fmt(x.value))}</text>`;
   }).join('');
   return `<svg viewBox="0 0 ${width} ${list.length * row}" width="100%" preserveAspectRatio="xMinYMin meet">${out}</svg>`;
 }
@@ -173,7 +196,7 @@ function stackCols(cols, series, { width = 260, height = 130, fmt = n0, legendOn
       out += `<rect x="${x.toFixed(1)}" y="${(y(base + v) + 0.6).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(0.6, h - 1.2).toFixed(1)}" rx="1.5" fill="${k.colour}"/>`;
       base += v;
     }
-    out += `<text x="${(x + bw / 2).toFixed(1)}" y="${(y(totals[i]) - 3).toFixed(1)}" text-anchor="middle" font-size="8" font-weight="700" fill="${C.ink}">${esc(c.text ?? fmt(totals[i]))}</text>`
+    out += `<text x="${(x + bw / 2).toFixed(1)}" y="${(y(totals[i]) - 3).toFixed(1)}" text-anchor="middle" font-size="8" font-weight="700" fill="${C.ink}"${FA(c.key)}>${esc(c.text ?? fmt(totals[i]))}</text>`
       + `<text x="${(x + bw / 2).toFixed(1)}" y="${height - 4}" text-anchor="middle" font-size="7" fill="${C.mut}">${esc(c.label)}</text>`;
   });
   const key = legendOn && series.length > 1 ? legend(series.filter((k) => cols.some((c) => c.parts[k.key] > 0)).map((k) => [k.label, k.colour])) : '';
@@ -192,7 +215,7 @@ function split(parts, { width = 400, height = 16 } = {}) {
     at += w;
     return r;
   }).join('');
-  return `<svg viewBox="0 0 ${width} ${height}" width="100%" preserveAspectRatio="none" style="height:${height * 0.27}mm">${rects}</svg>${legend(parts.map((x) => [`${x.label} ${n0(x.value)}`, x.colour]))}`;
+  return `<svg viewBox="0 0 ${width} ${height}" width="100%" preserveAspectRatio="none" style="height:${height * 0.27}mm">${rects}</svg>${legend(parts.map((x) => [x.label, x.colour, x.key, x.value]))}`;
 }
 
 /** Per group, one bar split in two states (e.g. worked / did not work), the share written on it. */
@@ -222,26 +245,26 @@ function p1(rep, ctx) {
 <div class="top"><div><div class="kick">Monthly fleet report</div><h1>${esc(rep.period.label)}</h1></div>
 <div class="facts"><div><span>Organisation</span>${esc(ctx.companyName)}</div><div><span>Period</span>1 – ${days} ${esc(rep.period.label)}${rep.period.complete ? '' : ' (to date)'}</div><div><span>Reference</span>${esc(ctx.reportNo)}</div></div></div>
 <div class="cards">
-${card('Units that worked', `${n0(u.worked)} <small>of ${n0(u.units)}</small>`, `${pct(u.workedShare)} of the fleet`, 'truck')}
-${card('Distance', `${n0(u.km)} km`, u.kmPerWorkingDay != null ? `${n0(u.kmPerWorkingDay)} km per working unit a day` : 'No unit moved', 'road')}
-${card('Overspeeds', n0(s.events), `on ${n0(s.units)} unit${s.units === 1 ? '' : 's'} · ${timeWords(s.hours)} over the limit`, 'gauge')}
-${card('Confirmed theft', `${n0(f.theftL)} L`, `${n0(f.cases.length)} case${f.cases.length === 1 ? '' : 's'} on ${n0(f.theftUnits)} unit${f.theftUnits === 1 ? '' : 's'}`, 'warning')}
-${rep.ops ? card('Tanker trips', n0(rep.ops.trips), rep.ops.avgHours != null ? `${n1(rep.ops.avgHours)} h average, depot to MORL` : 'Depot to MORL', 'drop') : cardOff(ctx.opsLabel, LATER.ops, ctx.opsIcon)}
+${card('Units that worked', `${F('use.worked', n0(u.worked))} <small>of ${F('use.units', n0(u.units))}</small>`, `${pct(u.workedShare)} of the fleet`, 'truck')}
+${card('Distance', `${F('use.km', n0(u.km))} km`, u.kmPerWorkingDay != null ? `${F('use.kmPerWorkingDay', n0(u.kmPerWorkingDay))} km per working unit a day` : 'No unit moved', 'road')}
+${card('Overspeeds', F('safety.events', n0(s.events)), `on ${F('safety.units', n0(s.units))} unit${s.units === 1 ? '' : 's'} · ${F('safety.hours', timeWords(s.hours))} over the limit`, 'gauge')}
+${card('Confirmed theft', `${F('fuel.theftL', n0(f.theftL))} L`, `${n0(f.cases.length)} case${f.cases.length === 1 ? '' : 's'} on ${F('fuel.theftUnits', n0(f.theftUnits))} unit${f.theftUnits === 1 ? '' : 's'}`, 'warning')}
+${rep.ops ? card('Tanker trips', F('ops.trips', n0(rep.ops.trips)), rep.ops.avgHours != null ? `${F('ops.avgHours', n1(rep.ops.avgHours))} h average, depot to MORL` : 'Depot to MORL', 'drop') : cardOff(ctx.opsLabel, LATER.ops, ctx.opsIcon)}
 </div>
 <div class="cols w">
   <div>
     <div class="blk">${head('The fleet this month', `${n0(u.units)} units`, 'truck')}${split([
-      { label: 'Worked', value: u.glance.worked, colour: STATUS.good },
-      { label: 'Did not work, tracker reporting', value: u.glance.idleReporting, colour: STATUS.warning },
-      { label: 'Did not work, tracker silent', value: u.glance.idleSilent, colour: STATUS.critical },
+      { label: 'Worked', value: u.glance.worked, colour: STATUS.good, key: 'use.worked' },
+      { label: 'Did not work, tracker reporting', value: u.glance.idleReporting, colour: STATUS.warning, key: 'use.glance.idleReporting' },
+      { label: 'Did not work, tracker silent', value: u.glance.idleSilent, colour: STATUS.critical, key: 'use.glance.idleSilent' },
     ], { width: 560 })}</div>
-    <div class="blk">${head('For your attention', '', 'warning')}${rep.attention.length ? `<ol class="pts">${rep.attention.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>` : '<p class="none">Nothing stands out this month.</p>'}</div>
-    <div class="blk">${head('The month in brief')}<ol class="pts">${rep.brief.map((x) => `<li>${esc(x)}</li>`).join('')}</ol></div>
+    <div class="blk">${head('For your attention', '', 'warning')}${rep.attention.length ? `<ol class="pts">${rep.attention.map((x, i) => T(`att.${i}`, x)).join('')}</ol>` : '<p class="none">Nothing stands out this month.</p>'}</div>
+    <div class="blk">${head('The month in brief')}<ol class="pts">${rep.brief.map((x, i) => T(`brief.${i}`, x)).join('')}</ol></div>
   </div>
   <div>
-    <div class="blk">${head('Distance by group, km', '', 'road')}${bars(u.byGroup.filter((g) => g.km > 0).sort((a, b) => b.km - a.km).map((g) => ({ label: g.label, value: g.km, colour: col.get(g.kind) })), { width: 400, row: 16 })}</div>
-    <div class="blk">${head('Overspeeds by group', '', 'gauge')}${bars(s.byGroup.filter((g) => g.events > 0).sort((a, b) => b.events - a.events).map((g) => ({ label: g.label, value: g.events, colour: col.get(g.kind) })), { width: 400, row: 16, emph: true })}</div>
-    <div class="trust"><span><b>${pct(m.reportingAll)}</b>of trackers reported every week</span><span><b>${pct(f.probes.workingShare)}</b>of fuel probes working</span></div>
+    <div class="blk">${head('Distance by group, km', '', 'road')}${bars(u.byGroup.filter((g) => g.km > 0).sort((a, b) => b.km - a.km).map((g) => ({ label: g.label, value: g.km, colour: col.get(g.kind), key: `use.g.${g.kind}.km` })), { width: 400, row: 16 })}</div>
+    <div class="blk">${head('Overspeeds by group', '', 'gauge')}${bars(s.byGroup.filter((g) => g.events > 0).sort((a, b) => b.events - a.events).map((g) => ({ label: g.label, value: g.events, colour: col.get(g.kind), key: `safety.g.${g.kind}.events` })), { width: 400, row: 16, emph: true })}</div>
+    <div class="trust"><span><b>${F('mon.reportingAll', pct(m.reportingAll))}</b>of trackers reported every week</span><span><b>${F('fuel.p.workingShare', pct(f.probes.workingShare))}</b>of fuel probes working</span></div>
   </div>
 </div>`;
 }
@@ -250,16 +273,16 @@ ${rep.ops ? card('Tanker trips', n0(rep.ops.trips), rep.ops.avgHours != null ? `
 
 function p2(rep, ctx) {
   const u = rep.use; const col = ctx.colours;
-  const all = ['All groups', n0(u.units), n0(u.worked), pct(u.workedShare), n0(u.km), u.kmPerWorkingDay != null ? n0(u.kmPerWorkingDay) : '–', n0(u.units - u.worked)];
+  const all = ['All groups', F('use.units', n0(u.units)), F('use.worked', n0(u.worked)), pct(u.workedShare), F('use.km', n0(u.km)), u.kmPerWorkingDay != null ? F('use.kmPerWorkingDay', n0(u.kmPerWorkingDay)) : '–', n0(u.units - u.worked)];
   return `
 <div class="ph">Fleet utilization</div>
-${strip([[n0(u.units), 'units monitored'], [n0(u.worked), 'worked (moved 1 km or more)'], [pct(u.workedShare), 'of the fleet worked'], [`${n0(u.km)} km`, 'distance'], [u.kmPerWorkingDay != null ? `${n0(u.kmPerWorkingDay)} km` : '–', 'per working unit a day'], [n0(u.silent), 'trackers silent at month end']])}
+${strip([[F('use.units', n0(u.units)), 'units monitored'], [F('use.worked', n0(u.worked)), 'worked (moved 1 km or more)'], [pct(u.workedShare), 'of the fleet worked'], [`${F('use.km', n0(u.km))} km`, 'distance'], [u.kmPerWorkingDay != null ? `${F('use.kmPerWorkingDay', n0(u.kmPerWorkingDay))} km` : '–', 'per working unit a day'], [F('use.silent', n0(u.silent)), 'trackers silent at month end']])}
 <div class="cols w">
   <div>
     <div class="blk">${head('By fleet group', '', 'clock')}${table([['Group'], ['Units', 1], ['Worked', 1], ['% worked', 1], ['Distance, km', 1], ['km per working unit a day', 1], ['Did not work', 1]],
-      u.byGroup.map((g) => [named(g.label, col.get(g.kind)), n0(g.units), n0(g.worked), pct(g.share), n0(g.km), g.kmPerWorkingDay != null ? n0(g.kmPerWorkingDay) : '–', n0(g.idle)]), all)}</div>
+      u.byGroup.map((g) => { const k = `use.g.${g.kind}`; return [named(g.label, col.get(g.kind)), F(`${k}.units`, n0(g.units)), F(`${k}.worked`, n0(g.worked)), pct(g.share), F(`${k}.km`, n0(g.km)), g.kmPerWorkingDay != null ? F(`${k}.kmPerWorkingDay`, n0(g.kmPerWorkingDay)) : '–', n0(g.idle)]; }), all)}</div>
     <div class="cols">
-      <div class="blk">${head('Distance by week, km', `last week ${rep.weeks[3].days} days`)}${stackCols(u.weeks.map((w) => ({ label: w.label, parts: { v: w.km } })), [{ key: 'v', label: 'Distance', colour: ONE }], { width: 260, height: 130 })}</div>
+      <div class="blk">${head('Distance by week, km', `last week ${rep.weeks[3].days} days`)}${stackCols(u.weeks.map((w, i) => ({ label: w.label, parts: { v: w.km }, key: `use.w.${i}.km` })), [{ key: 'v', label: 'Distance', colour: ONE }], { width: 260, height: 130 })}</div>
       <div class="blk">${head('Share of each group that worked')}${splitRows(u.byGroup.map((g) => ({ label: g.label, worked: g.worked, idle: g.idle })),
         [{ key: 'worked', label: 'Worked', colour: STATUS.good }, { key: 'idle', label: 'Did not work', colour: STATUS.warning }], { width: 280, row: 16, labelW: 100 })}</div>
     </div>
@@ -268,8 +291,8 @@ ${strip([[n0(u.units), 'units monitored'], [n0(u.worked), 'worked (moved 1 km or
     <div class="blk">${head('Did not work all month', u.idle.length > 10 ? `10 of ${n0(u.idle.length)}, longest idle first` : 'longest idle first', 'nosignal')}${table([['Unit'], ['Group'], ['Last moved'], ['Tracker']],
       u.idle.slice(0, 10).map((x) => [esc(x.plate), named(x.group, colourOfLabel(rep, col, x.group)), dayWords(x.lastMoved), x.silent ? `${chip(STATUS.critical)}Silent` : `${chip(STATUS.good)}Reporting`]))}</div>
     <div class="cols">
-      <div class="blk">${head('Most used, km')}${bars(u.most.map((x) => ({ label: x.plate, value: x.km, colour: colourOfLabel(rep, col, x.group) })), { width: 190, row: 15, labelW: 62, size: 8.5 })}</div>
-      <div class="blk">${head('Least used that worked, km')}${bars(u.least.map((x) => ({ label: x.plate, value: x.km, colour: colourOfLabel(rep, col, x.group) })), { width: 190, row: 15, labelW: 62, size: 8.5 })}</div>
+      <div class="blk">${head('Most used, km')}${bars(u.most.map((x, i) => ({ label: x.plate, value: x.km, colour: colourOfLabel(rep, col, x.group), key: `use.most.${i}.km` })), { width: 190, row: 15, labelW: 62, size: 8.5 })}</div>
+      <div class="blk">${head('Least used that worked, km')}${bars(u.least.map((x, i) => ({ label: x.plate, value: x.km, colour: colourOfLabel(rep, col, x.group), key: `use.least.${i}.km` })), { width: 190, row: 15, labelW: 62, size: 8.5 })}</div>
     </div>
   </div>
 </div>`;
@@ -288,9 +311,9 @@ function colourOfLabel(rep, col, label) {
  */
 function breachMix(s, since) {
   const parts = [
-    { label: 'Overspeeding', value: s.events, colour: NAVY },
-    { label: 'Night driving', value: s.night, colour: GOLD },
-    ...(s.seatbelt ? [{ label: `No seatbelt${since}`, value: s.seatbelt.total, colour: STEEL }] : []),
+    { label: 'Overspeeding', value: s.events, colour: NAVY, key: 'safety.events' },
+    { label: 'Night driving', value: s.night, colour: GOLD, key: 'safety.night' },
+    ...(s.seatbelt ? [{ label: `No seatbelt${since}`, value: s.seatbelt.total, colour: STEEL, key: 'safety.seatbelt' }] : []),
   ];
   const total = parts.reduce((t, x) => t + x.value, 0);
   if (!total) return `<div class="blk">${head('Policy breaches', '', 'shield')}<p class="none">No policy breaches this month.</p></div>`;
@@ -310,7 +333,7 @@ function breachMix(s, since) {
   const svg = `<svg viewBox="0 0 120 120" width="100%" style="max-width:34mm">${arcs}`
     + `<text x="${cx}" y="${cy + 1}" text-anchor="middle" font-family="Lora, Georgia, serif" font-size="17" fill="${C.ink}">${n0(total)}</text>`
     + `<text x="${cx}" y="${cy + 13}" text-anchor="middle" font-size="7.5" fill="${C.mut}">breaches</text></svg>`;
-  const rows = parts.map((x) => `<tr><td>${swatch(x.colour)}${esc(x.label)}</td><td class="r">${n0(x.value)}</td><td class="r">${pct(x.value / total)}</td></tr>`).join('');
+  const rows = parts.map((x) => `<tr><td>${swatch(x.colour)}${esc(x.label)}</td><td class="r">${F(x.key, n0(x.value))}</td><td class="r">${pct(x.value / total)}</td></tr>`).join('');
   return `<div class="blk">${head('Policy breaches', 'share of all breaches', 'shield')}
     <div style="display:grid;grid-template-columns:36mm 1fr;gap:6mm;align-items:center">${svg}
       <table class="t"><thead><tr><th>Breach</th><th class="r">Count</th><th class="r">Share</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
@@ -323,32 +346,32 @@ function p3(rep, ctx) {
   const b = s.seatbelt;
   const since = b && !b.whole ? ` from ${dayMonth(b.from)}` : '';
   const cols = [['Group'], ['Distance, km', 1], ['Overspeeds', 1], ['Units', 1], ['Time over', 1], ['Night trips', 1], [`No seatbelt${since}`, 1]];
-  const beltCell = (x) => (b ? n0(x) : '–');
-  const rows = s.byGroup.map((g) => [named(g.label, col.get(g.kind)), n0(g.km), n0(g.events), n0(g.units), timeWords(g.hours), n0(g.night), beltCell(g.seatbelt)]);
-  const all = ['All groups', n0(rep.use.km), n0(s.events), n0(s.units), timeWords(s.hours), n0(s.night), beltCell(b?.total)];
-  const byGroup = (pick) => bars(s.byGroup.map((g) => ({ label: g.label, value: pick(g), colour: col.get(g.kind) })).filter((x) => x.value != null).sort((a, c) => c.value - a.value), { width: 170, row: 15, labelW: 82, size: 8.5, emph: true });
+  const beltCell = (key, x) => (b ? F(key, n0(x)) : '–');
+  const rows = s.byGroup.map((g) => { const k = `safety.g.${g.kind}`; return [named(g.label, col.get(g.kind)), F(`use.g.${g.kind}.km`, n0(g.km)), F(`${k}.events`, n0(g.events)), F(`${k}.units`, n0(g.units)), F(`${k}.hours`, timeWords(g.hours)), F(`${k}.night`, n0(g.night)), beltCell(`${k}.seatbelt`, g.seatbelt)]; });
+  const all = ['All groups', F('use.km', n0(rep.use.km)), F('safety.events', n0(s.events)), F('safety.units', n0(s.units)), F('safety.hours', timeWords(s.hours)), F('safety.night', n0(s.night)), beltCell('safety.seatbelt', b?.total)];
+  const byGroup = (pick, field) => bars(s.byGroup.map((g) => ({ label: g.label, value: pick(g), colour: col.get(g.kind), key: `safety.g.${g.kind}.${field}` })).filter((x) => x.value != null).sort((a, c) => c.value - a.value), { width: 170, row: 15, labelW: 82, size: 8.5, emph: true });
   const belt = b
-    ? `<div class="blk">${head('No seatbelt, top units', since ? `dashcam alarms${since}` : 'dashcam alarms', 'bell')}${b.top.length ? bars(b.top.map((x) => ({ label: x.plate, value: x.alerts, colour: colourOfLabel(rep, col, x.group) })), { width: 400, row: 15, labelW: 80, emph: true }) : '<p class="none">None this month.</p>'}</div>`
+    ? `<div class="blk">${head('No seatbelt, top units', since ? `dashcam alarms${since}` : 'dashcam alarms', 'bell')}${b.top.length ? bars(b.top.map((x, i) => ({ label: x.plate, value: x.alerts, colour: colourOfLabel(rep, col, x.group), key: `safety.belt.${i}.alerts` })), { width: 400, row: 15, labelW: 80, emph: true }) : '<p class="none">None this month.</p>'}</div>`
     : hold('No seatbelt', 'No dashcam alarms could be read for this month.', 'bell');
   return `
 <div class="ph">Safety and driver conduct</div>
-${strip([[n0(s.events), 'overspeeds over 5 seconds'], [timeWords(s.hours), 'driven over the limit'], [n0(s.units), 'units overspeeding'], [n0(s.night), 'night trips (22:00–04:00)'], [b ? n0(b.total) : '–', `no-seatbelt alerts${since}`]])}
+${strip([[F('safety.events', n0(s.events)), 'overspeeds over 5 seconds'], [F('safety.hours', timeWords(s.hours)), 'driven over the limit'], [F('safety.units', n0(s.units)), 'units overspeeding'], [F('safety.night', n0(s.night)), 'night trips (22:00–04:00)'], [b ? F('safety.seatbelt', n0(b.total)) : '–', `no-seatbelt alerts${since}`]])}
 <div class="cols w">
   <div>
     <div class="blk">${head('The three breaches by group', '', 'gauge')}${table(cols, rows, all)}</div>
     ${breachMix(s, since)}
     <div class="cols three">
-      <div class="mini"><h3>${icon('gauge', 12, C.navy)}Overspeeds</h3>${byGroup((g) => g.events)}</div>
-      <div class="mini"><h3>${icon('moon', 12, C.navy)}Night trips</h3>${byGroup((g) => g.night)}</div>
-      <div class="mini"><h3>${icon('bell', 12, C.navy)}No seatbelt${esc(since)}</h3>${b ? byGroup((g) => g.seatbelt) : '<p class="none">Not read.</p>'}</div>
+      <div class="mini"><h3>${icon('gauge', 12, C.navy)}Overspeeds</h3>${byGroup((g) => g.events, 'events')}</div>
+      <div class="mini"><h3>${icon('moon', 12, C.navy)}Night trips</h3>${byGroup((g) => g.night, 'night')}</div>
+      <div class="mini"><h3>${icon('bell', 12, C.navy)}No seatbelt${esc(since)}</h3>${b ? byGroup((g) => g.seatbelt, 'seatbelt') : '<p class="none">Not read.</p>'}</div>
     </div>
   </div>
   <div>
     <div class="blk">${head('Top 8 overspeeding units')}${table([['Unit'], ['Group'], ['Driver'], ['Events', 1], ['Time over', 1], ['Top speed', 1]],
-      s.top.slice(0, 8).map((x) => [esc(x.plate), named(x.group, colourOfLabel(rep, col, x.group)), esc(x.driver ?? '–'), n0(x.events), timeWords(x.hours), Number.isFinite(x.peakKmh) ? `${Math.round(x.peakKmh)} / ${Math.round(x.limitKmh)}` : '–']))}</div>
+      s.top.slice(0, 8).map((x, i) => [esc(x.plate), named(x.group, colourOfLabel(rep, col, x.group)), esc(x.driver ?? '–'), F(`safety.top.${i}.events`, n0(x.events)), F(`safety.top.${i}.hours`, timeWords(x.hours)), Number.isFinite(x.peakKmh) ? `${Math.round(x.peakKmh)} / ${Math.round(x.limitKmh)}` : '–']))}</div>
     <div class="cols">
-      <div class="blk">${head('Overspeeds', `by week · last week ${rep.weeks[3].days} days`)}${stackCols(s.weeks.map((w) => ({ label: w.label, parts: { v: w.events } })), [{ key: 'v', label: 'Overspeeds', colour: ONE }], { width: 220, height: 105 })}</div>
-      <div class="blk">${head('Night trips', 'by week')}${stackCols(s.weeks.map((w) => ({ label: w.label, parts: { v: w.night } })), [{ key: 'v', label: 'Night trips', colour: ONE }], { width: 220, height: 105 })}</div>
+      <div class="blk">${head('Overspeeds', `by week · last week ${rep.weeks[3].days} days`)}${stackCols(s.weeks.map((w, i) => ({ label: w.label, parts: { v: w.events }, key: `safety.w.${i}.events` })), [{ key: 'v', label: 'Overspeeds', colour: ONE }], { width: 220, height: 105 })}</div>
+      <div class="blk">${head('Night trips', 'by week')}${stackCols(s.weeks.map((w, i) => ({ label: w.label, parts: { v: w.night }, key: `safety.w.${i}.night` })), [{ key: 'v', label: 'Night trips', colour: ONE }], { width: 220, height: 105 })}</div>
     </div>
     ${belt}
   </div>
@@ -362,26 +385,26 @@ function p4(rep, ctx) {
   const p = f.probes;
   return `
 <div class="ph">Fuel</div>
-${strip([[`${n0(f.theftL)} L`, 'confirmed theft'], [n0(f.cases.length), 'cases, confirmed by the control room'], [n0(f.theftUnits), 'units'], [f.filled ? `${n0(f.filled.total)} L` : '–', 'fuel filled'], [pct(p.workingShare), 'of fuel probes working']])}
+${strip([[`${F('fuel.theftL', n0(f.theftL))} L`, 'confirmed theft'], [n0(f.cases.length), 'cases, confirmed by the control room'], [F('fuel.theftUnits', n0(f.theftUnits)), 'units'], [f.filled ? `${F('fuel.filled', n0(f.filled.total))} L` : '–', 'fuel filled'], [F('fuel.p.workingShare', pct(p.workingShare)), 'of fuel probes working']])}
 <div class="cols">
   <div>
     <div class="blk">${head('Fuel measurement', 'probes as they stand at the time of the report', 'drop')}${split([
-      { label: 'Working', value: p.working, colour: STATUS.good },
-      { label: 'Not reporting', value: p.notReporting, colour: STATUS.serious },
-      { label: 'Uncalibrated', value: p.uncalibrated, colour: STATUS.warning },
-      { label: 'None fitted', value: p.none, colour: STATUS.none },
+      { label: 'Working', value: p.working, colour: STATUS.good, key: 'fuel.p.working' },
+      { label: 'Not reporting', value: p.notReporting, colour: STATUS.serious, key: 'fuel.p.notReporting' },
+      { label: 'Uncalibrated', value: p.uncalibrated, colour: STATUS.warning, key: 'fuel.p.uncalibrated' },
+      { label: 'None fitted', value: p.none, colour: STATUS.none, key: 'fuel.p.none' },
     ], { width: 560 })}</div>
     ${f.filled
-      ? `<div class="blk">${head('Fuel filled by group, L', '', 'pump')}${bars(f.filled.byGroup.filter((g) => g.value > 0).sort((a, b) => b.value - a.value).map((g) => ({ label: g.label, value: g.value, colour: col.get(g.kind) })), { width: 400, row: 16 })}</div>`
+      ? `<div class="blk">${head('Fuel filled by group, L', '', 'pump')}${bars(f.filled.byGroup.filter((g) => g.value > 0).sort((a, b) => b.value - a.value).map((g) => ({ label: g.label, value: g.value, colour: col.get(g.kind), key: `fuel.fill.${g.kind}` })), { width: 400, row: 16 })}</div>`
       : hold('Fuel filled by group', 'Not read: your account cannot see the fuelling records.', 'pump')}
-    ${f.filled ? `<div class="blk">${head('Fuel filled by week, L', `last week ${rep.weeks[3].days} days`)}${stackCols(f.weeks.map((w) => ({ label: w.label, parts: { v: w.filledL ?? 0 } })), [{ key: 'v', label: 'Filled', colour: ONE }], { width: 400, height: 120 })}</div>` : ''}
+    ${f.filled ? `<div class="blk">${head('Fuel filled by week, L', `last week ${rep.weeks[3].days} days`)}${stackCols(f.weeks.map((w, i) => ({ label: w.label, parts: { v: w.filledL ?? 0 }, key: `fuel.w.${i}.filledL` })), [{ key: 'v', label: 'Filled', colour: ONE }], { width: 400, height: 120 })}</div>` : ''}
   </div>
   <div>
-    <div class="blk">${head('Confirmed theft by group, L', '', 'warning')}${f.theftL > 0 ? bars(f.theftByGroup.filter((g) => g.value > 0).sort((a, b) => b.value - a.value).map((g) => ({ label: g.label, value: g.value, colour: col.get(g.kind) })), { width: 400, row: 16, emph: true }) : '<p class="none">No theft was confirmed this month.</p>'}</div>
+    <div class="blk">${head('Confirmed theft by group, L', '', 'warning')}${f.theftL > 0 ? bars(f.theftByGroup.filter((g) => g.value > 0).sort((a, b) => b.value - a.value).map((g) => ({ label: g.label, value: g.value, colour: col.get(g.kind), key: `fuel.g.${g.kind}.theft` })), { width: 400, row: 16, emph: true }) : '<p class="none">No theft was confirmed this month.</p>'}</div>
     <div class="blk">${head('Confirmed theft, each case', 'as the control room confirmed it')}${table([['Date'], ['Unit'], ['Group'], ['Where'], ['Litres', 1]],
-      f.cases.slice(0, 12).map((c) => [dmy(c.at), esc(c.plate), named(c.group, colourOfLabel(rep, col, c.group)), esc(c.where ?? '–'), n0(c.litres)]),
-      f.cases.length ? ['', '', '', f.cases.length > 12 ? `Total, all ${n0(f.cases.length)} cases` : 'Total', n0(f.theftL)] : null)}</div>
-    ${f.theftL > 0 ? `<div class="blk">${head('Confirmed theft by week, L')}${stackCols(f.weeks.map((w) => ({ label: w.label, parts: { v: w.theftL } })), [{ key: 'v', label: 'Theft', colour: GOLD }], { width: 400, height: 110 })}</div>` : ''}
+      f.cases.slice(0, 12).map((c, i) => [dmy(c.at), esc(c.plate), named(c.group, colourOfLabel(rep, col, c.group)), esc(c.where ?? '–'), F(`fuel.case.${i}.litres`, n0(c.litres))]),
+      f.cases.length ? ['', '', '', f.cases.length > 12 ? `Total, all ${n0(f.cases.length)} cases` : 'Total', F('fuel.theftL', n0(f.theftL))] : null)}</div>
+    ${f.theftL > 0 ? `<div class="blk">${head('Confirmed theft by week, L')}${stackCols(f.weeks.map((w, i) => ({ label: w.label, parts: { v: w.theftL }, key: `fuel.w.${i}.theftL` })), [{ key: 'v', label: 'Theft', colour: GOLD }], { width: 400, height: 110 })}</div>` : ''}
   </div>
 </div>`;
 }
@@ -389,14 +412,14 @@ ${strip([[`${n0(f.theftL)} L`, 'confirmed theft'], [n0(f.cases.length), 'cases, 
 /** Page 5's tankers: trips by week and their time, depot to MORL. */
 function tankersBlock(o) {
   const hours = (x) => (x == null ? '–' : n1(x));
-  return `<div class="blk">${head('Tanker trips', 'Mombasa depot → MORL, by week reached', 'truck')}${stackCols(o.byWeek.map((w) => ({ label: w.label, parts: { v: w.trips } })), [{ key: 'v', label: 'Trips', colour: ONE }], { width: 240, height: 105 })}
+  return `<div class="blk">${head('Tanker trips', 'Mombasa depot → MORL, by week reached', 'truck')}${stackCols(o.byWeek.map((w, i) => ({ label: w.label, parts: { v: w.trips }, key: `ops.w.${i}.trips` })), [{ key: 'v', label: 'Trips', colour: ONE }], { width: 240, height: 105 })}
     ${table([['Time, depot to MORL'], ['Hours', 1]], [
-      ['Average, the month', hours(o.avgHours)],
+      ['Average, the month', F('ops.avgHours', hours(o.avgHours))],
       ...(o.fastest ? [[`${chip(STATUS.good)}Fastest week (${esc(o.fastest.label)})`, hours(o.fastest.avgHours)]] : []),
       ...(o.slowest ? [[`${chip(STATUS.serious)}Slowest week (${esc(o.slowest.label)})`, hours(o.slowest.avgHours)]] : []),
       ...(o.longest ? [[`${chip(STATUS.critical)}Longest trip, ${esc(o.longest.plate)}`, hours(o.longest.hours)]] : []),
     ])}
-    <p class="note">${n0(o.tankersWithTrip)} of ${n0(o.tankers)} tankers made a trip.</p></div>`;
+    <p class="note">${F('ops.tankersWithTrip', n0(o.tankersWithTrip))} of ${n0(o.tankers)} tankers made a trip.</p></div>`;
 }
 
 /**
@@ -420,24 +443,24 @@ const reportingState = (x) => (x == null ? STATUS.none : x >= 0.95 ? NAVY : GOLD
 
 function p5(rep, ctx) {
   const m = rep.monitoring; const col = ctx.colours;
-  const weeks = m.reportingWeeks.map((w) => ({ label: w.label, value: (w.share ?? 0) * 100, text: pct(w.share), colour: reportingState(w.share) }));
+  const weeks = m.reportingWeeks.map((w, i) => ({ label: w.label, value: (w.share ?? 0) * 100, text: pct(w.share), colour: reportingState(w.share), key: `mon.w.${i}.share` }));
   const reporting = `<svg viewBox="0 0 240 105" width="100%">${(() => {
     const left = 30; const plotH = 80; const slot = (240 - left) / weeks.length; const bw = slot * 0.56;
     let o = '';
     for (const t of [0, 25, 50, 75, 100]) o += `<text x="${left - 5}" y="${12 + plotH - (t / 100) * plotH + 3}" text-anchor="end" font-size="7" fill="${C.mut}">${t}</text><line x1="${left}" x2="238" y1="${12 + plotH - (t / 100) * plotH}" y2="${12 + plotH - (t / 100) * plotH}" stroke="${t ? '#ececec' : C.mut}" stroke-width="${t ? 0.5 : 0.8}"/>`;
     weeks.forEach((w, i) => {
       const x = left + slot * i + (slot - bw) / 2; const h = (w.value / 100) * plotH;
-      o += `<rect x="${x}" y="${12 + plotH - h}" width="${bw}" height="${h}" rx="1.5" fill="${w.colour}"/><text x="${x + bw / 2}" y="${12 + plotH - h - 3}" text-anchor="middle" font-size="8" font-weight="700" fill="${C.ink}">${w.text}</text><text x="${x + bw / 2}" y="101" text-anchor="middle" font-size="7" fill="${C.mut}">${esc(w.label)}</text>`;
+      o += `<rect x="${x}" y="${12 + plotH - h}" width="${bw}" height="${h}" rx="1.5" fill="${w.colour}"/><text x="${x + bw / 2}" y="${12 + plotH - h - 3}" text-anchor="middle" font-size="8" font-weight="700" fill="${C.ink}"${FA(w.key)}>${w.text}</text><text x="${x + bw / 2}" y="101" text-anchor="middle" font-size="7" fill="${C.mut}">${esc(w.label)}</text>`;
     });
     return o;
   })()}</svg>${legend([['95% and over', NAVY], ['Under 95%', GOLD]])}`;
   return `
 <div class="ph">Operations and monitoring health</div>
-${strip([...(rep.ops ? [[n0(rep.ops.trips), 'tanker trips, depot to MORL']] : []), [pct(m.reportingAll), 'trackers reporting every week'], [n0(m.silent.length), 'trackers silent at month end'], [n0(m.probeFaults), 'fuel probes dead or silent'], [m.repairs ? `${n0(m.repairs.raised)} / ${n0(m.repairs.closed)}` : '–', 'repairs raised / closed']])}
+${strip([...(rep.ops ? [[F('ops.trips', n0(rep.ops.trips)), 'tanker trips, depot to MORL']] : []), [F('mon.reportingAll', pct(m.reportingAll)), 'trackers reporting every week'], [F('mon.silentCount', n0(m.silentCount ?? m.silent.length)), 'trackers silent at month end'], [F('mon.probeFaults', n0(m.probeFaults)), 'fuel probes dead or silent'], [m.repairs ? `${F('mon.repairs.raised', n0(m.repairs.raised))} / ${F('mon.repairs.closed', n0(m.repairs.closed))}` : '–', 'repairs raised / closed']])}
 <div class="cols three">
   <div>${rep.ops ? tankersBlock(rep.ops) : hold(ctx.opsLabel, `${ctx.opsWords} ${LATER.ops}`, ctx.opsIcon)}</div>
   <div><div class="blk">${head('Trackers reporting, by week', '', 'bars')}${reporting}</div>
-    ${m.repairs ? `<div class="blk">${head('Repairs this month')}${split([{ label: 'Closed', value: m.repairs.closed, colour: STATUS.good }, { label: 'Still open', value: Math.max(0, m.repairs.raised - m.repairs.closed), colour: GOLD }], { width: 300 })}</div>` : ''}</div>
+    ${m.repairs ? `<div class="blk">${head('Repairs this month')}${split([{ label: 'Closed', value: m.repairs.closed, colour: STATUS.good, key: 'mon.repairs.closed' }, { label: 'Still open', value: Math.max(0, m.repairs.raised - m.repairs.closed), colour: GOLD }], { width: 300 })}</div>` : ''}</div>
   <div><div class="blk">${head('Silent trackers at month end', m.silent.length > 8 ? `8 of ${n0(m.silent.length)}, longest silent first` : '', 'nosignal')}${table([['Unit'], ['Group'], ['Last heard']],
     m.silent.slice(0, 8).map((x) => [`${chip(STATUS.critical)}${esc(x.plate)}`, named(x.group, colourOfLabel(rep, col, x.group)), x.since ? dmy(x.since) : 'Before the month']))}</div></div>
 </div>
@@ -472,7 +495,12 @@ const OPS = {
 const opsFor = (orgCode) => OPS[String(orgCode ?? '').toUpperCase()] ?? { label: 'Operations', icon: 'truck', words: 'The organisation’s own operations figures.' };
 
 /** `appendix`: every unit on one line after page 5. Off: it made the report long (operator, 30 Nov 2026). */
-export function execReportHtml(rep, { companyName, orgCode, logos, now = Date.now(), appendix = false, notes = [] }) {
+/**
+ * `edited`: the keys corrected (lib/execEdits applyEdits gives them as rep.edited); `marks`: show
+ * which figures can be corrected and which were, for the preview. The PDF is built without marks.
+ */
+export function execReportHtml(rep, { companyName, orgCode, logos, now = Date.now(), appendix = false, notes = [], marks = false }) {
+  MARK = { edited: rep.edited ?? new Set(), marks };
   const ops = opsFor(orgCode);
   const ctx = { companyName, logos, reportNo: reportNumber('MR2', orgCode, now), opsLabel: ops.label, opsIcon: ops.icon, opsWords: ops.words, colours: groupColours(rep.groups), notes };
   // Fuel up front, after the summary (operator, 30 Nov 2026: "important information like fuel should go up")
@@ -484,6 +512,6 @@ export function execReportHtml(rep, { companyName, orgCode, logos, now = Date.no
   return {
     reportNo: ctx.reportNo,
     filename: `Monthly-Report-2-${String(orgCode ?? 'fleet').toUpperCase()}-${rep.period.key}.pdf`,
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Monthly Fleet Report ${esc(companyName)} ${esc(rep.period.label)}</title><style>${CSS}</style></head><body>${pages.join('\n')}</body></html>`,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Monthly Fleet Report ${esc(companyName)} ${esc(rep.period.label)}</title><style>${CSS}${marks ? MARK_CSS : ''}</style></head><body>${pages.join('\n')}</body></html>`,
   };
 }

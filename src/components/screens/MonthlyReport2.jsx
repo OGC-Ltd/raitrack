@@ -53,6 +53,7 @@ async function tankerWatch(orgId, orgCode, units) {
   return { group, ids, placeOf: (p) => storageAt(p, places)?.key ?? null };
 }
 import { execReportHtml } from '../../lib/execReportDoc';
+import { applyEdits, parseTyped } from '../../lib/execEdits';
 import './MonthlyReport.css';
 
 /** The months offered: this one (to date) and the eleven before it. */
@@ -107,31 +108,63 @@ export default function MonthlyReport2({ orgId, orgCode, companyName, vehicles, 
   /** Stop: the reads are dropped and the steps go back to waiting. */
   const halt = () => { stop(); setRun({ status: 'idle' }); };
 
-  // Edit (operator, 28 Nov 2026: "the report should be editable"): the report's own pages turn
-  // editable in place, so its charts stay; any text is changed by clicking into it. A new run
-  // replaces it, so with edits it asks first. The PDF draws from the frame's document once
-  // edited (downloadPdf), so the edits are in it.
+  // Corrections (operator, 30 Nov 2026: "when one changes something the figures and charts should
+  // update accordingly", "correct any figure"): a click on a figure or a line in the preview opens a
+  // box to correct it, and the report is worked out again from the corrections (lib/execEdits). The
+  // report as read is kept as it was; a correction can always be reset. A new run asks first.
   const frameRef = useRef(null);
-  const [editing, setEditing] = useState(false);
-  const [edited, setEdited] = useState(false);
-  const [frameKey, setFrameKey] = useState(0);
-  const [confirm, setConfirm] = useState(null);           // { words, go }
-  useEffect(() => { setEditing(false); setEdited(false); }, [run]);
+  const wrapRef = useRef(null);
+  const scrollRef = useRef({ x: 0, y: 0 });
+  const NO_EDITS = { figures: {}, texts: {} };
+  const [edits, setEdits] = useState(NO_EDITS);
+  const [box, setBox] = useState(null);            // { key, kind: 'fig' | 'txt', value, top, left, error }
+  const [confirm, setConfirm] = useState(null);    // { words, go }
+  const editCount = Object.keys(edits.figures).length + Object.keys(edits.texts).length;
+  const edited = editCount > 0;
+  useEffect(() => { if (run.status !== 'loading') { setEdits(NO_EDITS); setBox(null); scrollRef.current = { x: 0, y: 0 }; } }, [run.status, run.made]); // eslint-disable-line react-hooks/exhaustive-deps
   const frameDoc = () => frameRef.current?.contentDocument ?? null;
+  /** One correction set, or cleared (value null). */
+  const correct = (kind, key, value) => setEdits((e) => {
+    const part = kind === 'fig' ? 'figures' : 'texts';
+    const next = { ...e[part] };
+    if (value == null) delete next[key]; else next[key] = value;
+    return { ...e, [part]: next };
+  });
+  // The preview is drawn again after each correction: it keeps its place, and a click on a figure opens the box
   const armFrame = () => {
     const d = frameDoc();
-    if (!d) return;
-    d.designMode = editing ? 'on' : 'off';
-    d.addEventListener('input', () => setEdited(true));
+    const win = d?.defaultView;
+    if (!d || !win) return;
+    win.scrollTo(scrollRef.current.x, scrollRef.current.y);
+    win.addEventListener('scroll', () => { scrollRef.current = { x: win.scrollX, y: win.scrollY }; });
+    d.addEventListener('click', (ev) => {
+      const el = ev.target?.closest?.('[data-fig],[data-txt]');
+      if (!el || !wrapRef.current || !frameRef.current) return;
+      const fig = el.getAttribute('data-fig');
+      const r = el.getBoundingClientRect();
+      const f = frameRef.current.getBoundingClientRect();
+      const w = wrapRef.current.getBoundingClientRect();
+      setBox({
+        key: fig ?? el.getAttribute('data-txt'), kind: fig ? 'fig' : 'txt', value: el.textContent.trim(), error: null,
+        top: f.top - w.top + r.bottom + 6, left: Math.max(4, f.left - w.left + r.left + wrapRef.current.scrollLeft),
+      });
+    });
   };
-  useEffect(() => { const d = frameDoc(); if (d) d.designMode = editing ? 'on' : 'off'; }, [editing]);
+  const saveBox = (raw) => {
+    if (!box) return;
+    if (box.kind === 'txt') { correct('txt', box.key, String(raw).trim() || null); setBox(null); return; }
+    const n = parseTyped(box.key, raw);
+    if (n == null) { setBox((b) => ({ ...b, error: 'Type a number' })); return; }
+    correct('fig', box.key, n);
+    setBox(null);
+  };
+  const boxEdited = box ? Object.hasOwn(box.kind === 'fig' ? edits.figures : edits.texts, box.key) : false;
   useEffect(() => {
     if (!edited) return undefined;
     const warn = (ev) => { ev.preventDefault(); ev.returnValue = ''; };
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
   }, [edited]);
-  const undoEdits = () => { setEdited(false); setEditing(false); setFrameKey((k) => k + 1); };
   const guard = (words, go) => (edited ? setConfirm({ words, go }) : go());
 
   const blocks = useMemo(() => blocksFor(can), [can]);
@@ -176,7 +209,7 @@ export default function MonthlyReport2({ orgId, orgCode, companyName, vehicles, 
       let watch = null;
       const usage = await attempt('usage', async () => {
         watch = await tankerWatch(orgId, orgCode, units);
-        const r = await loadUsage({ orgId, vehicles: trackers, from, to, signal, onProgress: progress('usage'), watch });
+        const r = await loadUsage({ orgId, vehicles: trackers, from, to, signal, onProgress: progress('usage'), watch, limit: 6 });
         if (r.failed) missed.push(`${r.failed} tracker${r.failed === 1 ? '' : 's'} could not be read for every day`);
         return r.usage;
       }, new Map());
@@ -217,9 +250,10 @@ export default function MonthlyReport2({ orgId, orgCode, companyName, vehicles, 
 
   // Key notes, typed here and printed numbered at the end of the report (operator, 30 Nov 2026)
   const [notes, setNotes] = useState('');
-  const doc = useMemo(() => (run.status === 'done'
-    ? execReportHtml(run.report, { companyName: companyName ?? orgCode ?? 'Fleet', orgCode, logos: letterheadLogos(), now: run.made, notes: notes.split('\n') })
-    : null), [run, companyName, orgCode, notes]);
+  // The report with its corrections, and its pages: the preview marks what can be corrected, the PDF does not
+  const shown = useMemo(() => (run.status === 'done' ? applyEdits(run.report, edits) : null), [run, edits]);
+  const pagesOf = (marks) => execReportHtml(shown, { companyName: companyName ?? orgCode ?? 'Fleet', orgCode, logos: letterheadLogos(), now: run.made, notes: notes.split('\n'), marks });
+  const doc = useMemo(() => (shown ? pagesOf(true) : null), [shown, companyName, orgCode, notes]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The PDF: the pages as shown, edits and all (the frame's document once edited), drawn
   // A4 landscape on the letterhead path the other reports use (api/letterheadPdf)
@@ -227,11 +261,10 @@ export default function MonthlyReport2({ orgId, orgCode, companyName, vehicles, 
   useEffect(() => { setPdf({ busy: false, words: '', error: null }); }, [run]);
   const downloadPdf = async () => {
     if (!doc || pdf.busy) return;
-    setEditing(false);
+    setBox(null);
     setPdf({ busy: true, words: 'Making the PDF', error: null });
     try {
-      const shown = frameDoc();
-      const html = edited && shown ? `<!doctype html>${shown.documentElement.outerHTML}` : doc.html;
+      const { html } = pagesOf(false);
       await saveLetterheadPdf(html, {
         filename: doc.filename, landscape: true,
         onProgress: (words) => setPdf((p) => (p.busy ? { ...p, words } : p)),
@@ -328,16 +361,17 @@ export default function MonthlyReport2({ orgId, orgCode, companyName, vehicles, 
               summary={summary}
               actions={done ? (
                 <>
-                  {editing && <span className="rpt-sub" role="status">Click any text on the report to change it.</span>}
-                  {edited && <button type="button" className="sp4-ghost-btn" onClick={undoEdits}>Undo edits</button>}
-                  <button type="button" className="sp4-ghost-btn" aria-pressed={editing}
-                          onClick={() => setEditing((e) => !e)} title="Change any text on the report">
-                    <i className={`ti ${editing ? 'ti-check' : 'ti-pencil'}`} aria-hidden="true" /> {editing ? 'Done' : edited ? 'Edited' : 'Edit'}
-                  </button>
+                  <span className="rpt-sub">Click any figure or line on the report to correct it.</span>
+                  {edited && (
+                    <button type="button" className="sp4-ghost-btn" onClick={() => { setEdits(NO_EDITS); setBox(null); }}
+                            title="Back to the figures as read">
+                      <i className="ti ti-arrow-back-up" aria-hidden="true" /> Reset {editCount} correction{editCount === 1 ? '' : 's'}
+                    </button>
+                  )}
                   {pdf.busy ? <span className="rpt-sub" role="status">{pdf.words}…</span>
                     : pdf.error ? <span className="rpt-warn" role="status">{pdf.error}</span> : null}
                   <button type="button" className="sp4-ghost-btn" onClick={downloadPdf} disabled={pdf.busy}
-                          title={edited ? 'The report as a PDF, with your edits' : 'The report as a PDF'}>
+                          title={edited ? 'The report as a PDF, with your corrections' : 'The report as a PDF'}>
                     <i className="ti ti-file-type-pdf" aria-hidden="true" /> PDF
                   </button>
                 </>
@@ -345,10 +379,10 @@ export default function MonthlyReport2({ orgId, orgCode, companyName, vehicles, 
             />
             {confirm && (
               <div className="mvr-confirm" role="alertdialog" aria-labelledby="mr-confirm-words">
-                <span id="mr-confirm-words">{confirm.words} and lose your edits?</span>
-                <button type="button" className="sp4-ghost-btn rpt-log" onClick={() => setConfirm(null)} autoFocus>Keep editing</button>
+                <span id="mr-confirm-words">{confirm.words} and lose your corrections?</span>
+                <button type="button" className="sp4-ghost-btn rpt-log" onClick={() => setConfirm(null)} autoFocus>Keep them</button>
                 <button type="button" className="sp4-submit-btn frp-run mvr-confirm__go"
-                        onClick={() => { const { go } = confirm; setConfirm(null); go(); }}>Discard edits</button>
+                        onClick={() => { const { go } = confirm; setConfirm(null); go(); }}>Discard corrections</button>
               </div>
             )}
             <div className="mr-scroll">
@@ -361,15 +395,30 @@ export default function MonthlyReport2({ orgId, orgCode, companyName, vehicles, 
               {done && (
                 <label className="mr2-notes">
                   <span className="mr2-notes__l">Key notes</span>
-                  <textarea className="rpt-select mr2-notes__t" rows={3} value={notes} disabled={edited}
+                  <textarea className="rpt-select mr2-notes__t" rows={3} value={notes}
                             placeholder="One note per line; they print numbered at the end of the report."
                             onChange={(e) => setNotes(e.target.value)} />
                 </label>
               )}
               {done ? (
-                <div className={`mr-frame-wrap${editing ? ' mr-frame-wrap--editing' : ''}`} tabIndex={0} role="region" aria-label="Report pages, scroll sideways">
-                  <iframe key={frameKey} ref={frameRef} onLoad={armFrame} className="mr-frame"
-                          title={editing ? 'Monthly report 2, editable' : 'Monthly report 2 preview'} srcDoc={doc.html} />
+                <div ref={wrapRef} className="mr-frame-wrap mr2-wrap" tabIndex={0} role="region" aria-label="Report pages, scroll sideways">
+                  <iframe ref={frameRef} onLoad={armFrame} className="mr-frame" title="Monthly report 2: click a figure to correct it" srcDoc={doc.html} />
+                  {box && (
+                    <form className="mr2-box" style={{ top: box.top, left: box.left }} role="dialog" aria-label="Correct this figure"
+                          onSubmit={(e) => { e.preventDefault(); saveBox(e.currentTarget.elements.v.value); }}
+                          onKeyDown={(e) => { if (e.key === 'Escape') setBox(null); }}>
+                      <span className="mr2-box__l">{box.kind === 'fig' ? 'Correct this figure' : 'Correct this line'}</span>
+                      {box.kind === 'txt'
+                        ? <textarea name="v" className="rpt-select" rows={3} defaultValue={box.value} autoFocus />
+                        : <input name="v" className="rpt-select" defaultValue={box.value} autoFocus onFocus={(e) => e.target.select()} />}
+                      {box.error && <span className="rpt-warn" role="status">{box.error}</span>}
+                      <span className="mr2-box__b">
+                        <button type="submit" className="sp4-submit-btn frp-run">Save</button>
+                        {boxEdited && <button type="button" className="sp4-ghost-btn" onClick={() => { correct(box.kind, box.key, null); setBox(null); }}>Reset</button>}
+                        <button type="button" className="sp4-ghost-btn" onClick={() => setBox(null)}>Cancel</button>
+                      </span>
+                    </form>
+                  )}
                 </div>
               ) : (
                 <table className="sp4-table rpt-table mr-steps">

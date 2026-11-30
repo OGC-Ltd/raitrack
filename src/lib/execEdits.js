@@ -1,0 +1,149 @@
+/**
+ * Corrections to Monthly report 2 (operator, 30 Nov 2026: "when one changes something the
+ * figures and charts should update accordingly", and "I should be able to correct any figure").
+ *
+ * The report read from the platform is the base and is never changed. A correction is a value
+ * for one figure's key ("safety.g.mg:Tankers.events"); applyEdits lays them over the base and
+ * works out again everything made from them, the way a sheet's formulas do:
+ *
+ *   a group's figure        → the fleet total, its share, the charts and the attention points
+ *   a theft case's litres   → its group, its week and the total
+ *   a total corrected itself  stands as typed; its parts stay as they are
+ *
+ * Words (the attention points, the month in brief) are written again from the corrected figures,
+ * unless one was corrected itself (edits.texts).
+ *
+ * Pure.
+ */
+
+import { attentionPoints, briefPoints } from './execReport';
+import { per1000, weekOf } from './monthlyReport';
+
+const sum = (list, f) => list.reduce((s, x) => s + (Number(f(x)) || 0), 0);
+
+/** What a key holds, for reading what was typed: a share, a time in hours, or a plain number. */
+export function keyKind(key) {
+  if (/(share|reportingAll|workingShare)$/i.test(key)) return 'share';
+  if (/\.hours$|avgHours$/.test(key)) return 'hours';
+  return 'number';
+}
+
+/**
+ * What was typed, as the key's value: "1,234 km" → 1234; "96%" → 0.96; "2 h 15 min" → 2.25 hours,
+ * "19 min" → 0.3167. Null when it is not a number.
+ */
+export function parseTyped(key, text) {
+  const s = String(text ?? '').trim().toLowerCase().replace(/,/g, '');
+  if (!s) return null;
+  const kind = keyKind(key);
+  if (kind === 'hours') {
+    const h = s.match(/(\d+(?:\.\d+)?)\s*h/); const m = s.match(/(\d+(?:\.\d+)?)\s*min/);
+    if (h || m) return (h ? Number(h[1]) : 0) + (m ? Number(m[1]) / 60 : 0);
+  }
+  const n = Number((s.match(/-?\d+(?:\.\d+)?/) ?? [])[0]);
+  if (!Number.isFinite(n)) return null;
+  if (kind === 'share') return s.includes('%') || n > 1 ? n / 100 : n;
+  return n;
+}
+
+/**
+ * The report with the corrections laid over it, everything made from them worked out again.
+ * `edits`: { figures: { key: number }, texts: { key: string } }. The result carries `edited`,
+ * the keys corrected, so the page can mark them.
+ */
+export function applyEdits(base, edits = {}) {
+  const f = edits.figures ?? {};
+  const t = edits.texts ?? {};
+  const rep = structuredClone(base);
+  const v = (key, x) => (Object.hasOwn(f, key) && f[key] != null && Number.isFinite(Number(f[key])) ? Number(f[key]) : x);
+
+  // ── Fleet use: groups, then the fleet ─────────────────────────────────────
+  const u = rep.use;
+  for (const g of u.byGroup) {
+    const k = `use.g.${g.kind}`;
+    g.units = v(`${k}.units`, g.units);
+    g.worked = v(`${k}.worked`, g.worked);
+    g.km = v(`${k}.km`, g.km);
+    g.idle = Math.max(0, g.units - g.worked);
+    g.share = g.units ? g.worked / g.units : 0;
+    g.kmPerWorkingDay = v(`${k}.kmPerWorkingDay`, g.workDays ? g.km / g.workDays : g.kmPerWorkingDay);
+  }
+  u.units = v('use.units', sum(u.byGroup, (g) => g.units));
+  u.worked = v('use.worked', sum(u.byGroup, (g) => g.worked));
+  u.km = v('use.km', sum(u.byGroup, (g) => g.km));
+  u.workedShare = u.units ? u.worked / u.units : null;
+  u.kmPerWorkingDay = v('use.kmPerWorkingDay', u.workDays ? u.km / u.workDays : u.kmPerWorkingDay);
+  u.silent = v('use.silent', u.silent);
+  u.glance.worked = u.worked;
+  u.glance.idleReporting = v('use.glance.idleReporting', u.glance.idleReporting);
+  u.glance.idleSilent = v('use.glance.idleSilent', u.glance.idleSilent);
+  u.weeks.forEach((w, i) => { w.km = v(`use.w.${i}.km`, w.km); });
+  u.most.forEach((x, i) => { x.km = v(`use.most.${i}.km`, x.km); });
+  u.least.forEach((x, i) => { x.km = v(`use.least.${i}.km`, x.km); });
+
+  // ── Safety ───────────────────────────────────────────────────────────────
+  const s = rep.safety;
+  for (const g of s.byGroup) {
+    const k = `safety.g.${g.kind}`;
+    g.events = v(`${k}.events`, g.events);
+    g.units = v(`${k}.units`, g.units);
+    g.hours = v(`${k}.hours`, g.hours);
+    g.night = v(`${k}.night`, g.night);
+    if (g.seatbelt != null) g.seatbelt = v(`${k}.seatbelt`, g.seatbelt);
+    g.km = u.byGroup.find((x) => x.kind === g.kind)?.km ?? g.km;
+    g.per1000 = per1000(g.events, g.km);
+  }
+  s.events = v('safety.events', sum(s.byGroup, (g) => g.events));
+  s.units = v('safety.units', sum(s.byGroup, (g) => g.units));
+  s.hours = v('safety.hours', sum(s.byGroup, (g) => g.hours));
+  s.night = v('safety.night', sum(s.byGroup, (g) => g.night));
+  s.per1000 = per1000(s.events, u.km);
+  if (s.seatbelt) {
+    s.seatbelt.top.forEach((x, i) => { x.alerts = v(`safety.belt.${i}.alerts`, x.alerts); });
+    s.seatbelt.total = v('safety.seatbelt', sum(s.byGroup, (g) => g.seatbelt));
+    s.seatbelt.units = v('safety.seatbeltUnits', s.seatbelt.units);
+  }
+  s.weeks.forEach((w, i) => { w.events = v(`safety.w.${i}.events`, w.events); w.night = v(`safety.w.${i}.night`, w.night); });
+  s.top.forEach((x, i) => { x.events = v(`safety.top.${i}.events`, x.events); x.hours = v(`safety.top.${i}.hours`, x.hours); });
+
+  // ── Fuel: theft cases, then their groups and weeks, then the total ───────
+  const fu = rep.fuel;
+  fu.cases.forEach((c, i) => { c.litres = v(`fuel.case.${i}.litres`, c.litres); });
+  for (const g of fu.theftByGroup) {
+    g.value = v(`fuel.g.${g.kind}.theft`, sum(fu.cases.filter((c) => c.group === g.label), (c) => c.litres));
+  }
+  fu.theftL = v('fuel.theftL', sum(fu.theftByGroup, (g) => g.value));
+  fu.theftUnits = v('fuel.theftUnits', fu.theftUnits);
+  fu.weeks.forEach((w, i) => {
+    w.theftL = v(`fuel.w.${i}.theftL`, sum(fu.cases.filter((c) => weekOf(c.at) === i), (c) => c.litres));
+    if (w.filledL != null) w.filledL = v(`fuel.w.${i}.filledL`, w.filledL);
+  });
+  if (fu.filled) {
+    for (const g of fu.filled.byGroup) g.value = v(`fuel.fill.${g.kind}`, g.value);
+    fu.filled.total = v('fuel.filled', sum(fu.filled.byGroup, (g) => g.value));
+  }
+  const p = fu.probes;
+  for (const k of ['working', 'notReporting', 'uncalibrated', 'none']) p[k] = v(`fuel.p.${k}`, p[k]);
+  p.workingShare = v('fuel.p.workingShare', p.working + p.notReporting ? p.working / (p.working + p.notReporting) : null);
+
+  // ── Monitoring and operations ────────────────────────────────────────────
+  const m = rep.monitoring;
+  m.reportingWeeks.forEach((w, i) => { w.share = v(`mon.w.${i}.share`, w.share); });
+  m.reportingAll = v('mon.reportingAll', m.reportingAll);
+  m.silentCount = v('mon.silentCount', m.silent.length);
+  m.probeFaults = v('mon.probeFaults', m.probeFaults);
+  if (m.repairs) { m.repairs.raised = v('mon.repairs.raised', m.repairs.raised); m.repairs.closed = v('mon.repairs.closed', m.repairs.closed); }
+  if (rep.ops) {
+    const o = rep.ops;
+    o.byWeek.forEach((w, i) => { w.trips = v(`ops.w.${i}.trips`, w.trips); w.avgHours = v(`ops.w.${i}.avgHours`, w.avgHours); });
+    o.trips = v('ops.trips', sum(o.byWeek, (w) => w.trips));
+    o.avgHours = v('ops.avgHours', o.avgHours);
+    o.tankersWithTrip = v('ops.tankersWithTrip', o.tankersWithTrip);
+  }
+
+  // ── Words, written again from the corrected figures ──────────────────────
+  rep.attention = attentionPoints(rep).map((x, i) => t[`att.${i}`] ?? x);
+  rep.brief = briefPoints(rep).map((x, i) => t[`brief.${i}`] ?? x);
+  rep.edited = new Set([...Object.keys(f).filter((k) => f[k] != null), ...Object.keys(t).filter((k) => t[k] != null)]);
+  return rep;
+}

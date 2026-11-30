@@ -101,7 +101,7 @@ describe('Monthly report 2', () => {
     expect(r.ops.longest).toMatchObject({ plate: 'KCH 012A', hours: 26 });
     expect(r.ops.fastest.label).toBe('1–7');
     const { html } = execReportHtml(r, { companyName: 'Test', orgCode: 'MENENGAI', logos: { rai: '', ogc: '' }, now: NOW });
-    expect(html).toContain('23.0 h average, depot to MORL');
+    expect(html.replace(/<[^>]+>/g, '')).toContain('23.0 h average, depot to MORL');
     expect(buildExecReport(base()).ops).toBeNull();
   });
 
