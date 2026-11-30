@@ -305,6 +305,46 @@ export async function loadDistances({ orgId, vehicles, windows, signal, onProgre
   return { perVehicle, failed: failedUnits.size };
 }
 
+/** Statuses that mean "not now" rather than "no": the rate limit, or the app restarting behind nginx. */
+const RETRY_STATUS = new Set([429, 502, 503, 504]);
+const RETRY_WAITS_MS = [800, 2000, 5000];
+
+function pause(ms, signal) {
+  return new Promise((resolve, reject) => {
+    const id = setTimeout(resolve, ms);
+    signal?.addEventListener('abort', () => { clearTimeout(id); reject(signal.reason); }, { once: true });
+  });
+}
+
+/** A unit-day, asked again after a wait when the server says not now. */
+async function readDayPatiently(orgId, vehicleId, day, signal) {
+  for (let i = 0; ; i++) {
+    try {
+      return await readDayOnce(orgId, vehicleId, day, signal);
+    } catch (err) {
+      if (signal?.aborted || i >= RETRY_WAITS_MS.length || !RETRY_STATUS.has(err?.status)) throw err;
+      await pause(RETRY_WAITS_MS[i], signal);
+    }
+  }
+}
+
+/**
+ * The trackers with any reading in [from, to) (GET …/telemetry/active-vehicles), as a Set of
+ * vehicle ids; null where the server cannot say (an older server, or a failure), and every
+ * tracker is then read.
+ */
+export async function loadActiveTrackers({ orgId, from, to, signal }) {
+  try {
+    const q = new URLSearchParams({ from: new Date(from).toISOString(), to: new Date(to).toISOString() });
+    const res = await apiFetch(`/api/v1/organisations/${orgId}/telemetry/active-vehicles?${q}`, { signal });
+    const ids = res?.data?.vehicleIds;
+    return Array.isArray(ids) ? new Set(ids) : null;
+  } catch (err) {
+    if (signal?.aborted) throw err;
+    return null;
+  }
+}
+
 /**
  * A long period of each tracker, a unit-day at a time, summed and let go (the
  * Monthly report): each day's distance, use, day-shift distance, readings and
@@ -314,10 +354,17 @@ export async function loadDistances({ orgId, vehicles, windows, signal, onProgre
  * one day still inside an open night. A few trackers at a time.
  * `watch` ({ ids, placeOf }): for these trackers, each visit to a place as well (`visits`, lib/tankerTrips),
  * for Monthly report 2's tanker trips.
+ * `quiet`: trackers known to have sent nothing in the period (loadActiveTrackers). Their days are
+ * summed as the empty days they are, without asking for them: on Menengai that was 416 of 644
+ * trackers, two thirds of the requests (30 Nov 2026).
+ *
+ * The time is the round trip, not the server: from Kenya each day costs ~0.35 s, of which the
+ * server is ~0.03 s (30 Nov 2026). So more trackers are read at once, and a day refused for
+ * load (429, 502–504) is asked again rather than counted as unread.
  *
  * @returns {{ usage: Map<vehicleId, { days, nights, failedDays, visits? }>, failed: number }}
  */
-export async function loadUsage({ orgId, vehicles, from, to, signal, onProgress = () => {}, limit = 4, watch = null }) {
+export async function loadUsage({ orgId, vehicles, from, to, signal, onProgress = () => {}, limit = 4, watch = null, quiet = null }) {
   const days = daysCovering(from, to);
   const nights = nightWindows(from, to);
   const total = vehicles.length * days.length;
@@ -331,11 +378,12 @@ export async function loadUsage({ orgId, vehicles, from, to, signal, onProgress 
     const track = watch?.ids.has(v.vehicleId) ? { visits: [], open: null } : null;
     let carry = [];
     let ni = 0;
+    const silent = quiet?.has(v.vehicleId) ?? false;
     for (const day of days) {
       signal?.throwIfAborted();
       let pings = [];
       try {
-        pings = [...(await readDayOnce(orgId, v.vehicleId, day, signal)).pings].sort((a, b) => a.t - b.t);
+        if (!silent) pings = [...(await readDayPatiently(orgId, v.vehicleId, day, signal)).pings].sort((a, b) => a.t - b.t);
       } catch (err) {
         if (signal?.aborted) throw err;
         rec.failedDays += 1;
