@@ -167,6 +167,14 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
     win.scrollTo(scrollRef.current.x, scrollRef.current.y);
     win.addEventListener('scroll', () => { scrollRef.current = { x: win.scrollX, y: win.scrollY }; });
     d.addEventListener('click', (ev) => {
+      const delEl = ev.target?.closest?.('[data-del-case],[data-restore-case]');
+      if (delEl) {
+        ev.stopPropagation();
+        const idx = delEl.getAttribute('data-del-case') ?? delEl.getAttribute('data-restore-case');
+        const hide = delEl.hasAttribute('data-del-case');
+        correct('fig', `fuel.case.${idx}.hidden`, hide ? 1 : null);
+        return;
+      }
       const el = ev.target?.closest?.('[data-fig],[data-txt]');
       if (!el || !wrapRef.current || !frameRef.current) return;
       const fig = el.getAttribute('data-fig');
