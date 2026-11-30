@@ -21,6 +21,7 @@ import { fetchVssCameraCount, fetchVssWindow } from './vssAlarms';
 import { getSpeedingSummary, getSpeedingIncidents } from './incidents';
 import { apiFetch } from '../services/api';
 import { loadDay, readDayOnce } from '../lib/vehicleDay';
+import { addVisits, visitsOf } from '../lib/tankerTrips';
 import { settleLimited } from '../lib/settleLimited';
 import { daysCovering, summariseWindows, peakFix, dayStart, fleetDay, nightWindows } from '../lib/fleetReports';
 import { dayShiftOf } from '../lib/monthlyReport';
@@ -311,10 +312,12 @@ export async function loadDistances({ orgId, vehicles, windows, signal, onProgre
  * the same sums as Vehicle utilization and Night driving. The readings are
  * never kept: a tracker's days are read in order, holding only the part of
  * one day still inside an open night. A few trackers at a time.
+ * `watch` ({ ids, placeOf }): for these trackers, each visit to a place as well (`visits`, lib/tankerTrips),
+ * for Monthly report 2's tanker trips.
  *
- * @returns {{ usage: Map<vehicleId, { days, nights, failedDays }>, failed: number }}
+ * @returns {{ usage: Map<vehicleId, { days, nights, failedDays, visits? }>, failed: number }}
  */
-export async function loadUsage({ orgId, vehicles, from, to, signal, onProgress = () => {}, limit = 4 }) {
+export async function loadUsage({ orgId, vehicles, from, to, signal, onProgress = () => {}, limit = 4, watch = null }) {
   const days = daysCovering(from, to);
   const nights = nightWindows(from, to);
   const total = vehicles.length * days.length;
@@ -324,6 +327,8 @@ export async function loadUsage({ orgId, vehicles, from, to, signal, onProgress 
   let failed = 0;
   await settleLimited(vehicles, limit, async (v) => {
     const rec = { days: {}, nights: [], failedDays: 0 };
+    // `watch`: these trackers' visits to its places as the days are read (lib/tankerTrips), never their readings
+    const track = watch?.ids.has(v.vehicleId) ? { visits: [], open: null } : null;
     let carry = [];
     let ni = 0;
     for (const day of days) {
@@ -335,6 +340,7 @@ export async function loadUsage({ orgId, vehicles, from, to, signal, onProgress 
         if (signal?.aborted) throw err;
         rec.failedDays += 1;
       }
+      if (track) addVisits(pings, watch.placeOf, track);
       const a = Math.max(from, dayStart(day));
       const b = Math.min(to, dayStart(day) + DAY_MS);
       const s = summariseWindows(pings, [[a, b]]);
@@ -358,6 +364,7 @@ export async function loadUsage({ orgId, vehicles, from, to, signal, onProgress 
       done += 1;
       if (done % 10 === 0 || done === total) onProgress({ done, total });
     }
+    if (track) rec.visits = visitsOf(track);
     if (rec.failedDays) failed += 1;
     usage.set(v.vehicleId, rec);
   });

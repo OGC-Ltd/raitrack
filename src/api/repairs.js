@@ -51,6 +51,25 @@ export async function listRepairItems({
 }
 
 /**
+ * Every repair job, open and signed off, a page of 200 at a time (Monthly report 2 counts the
+ * month's raised and closed). Stops after `maxPages`.
+ */
+export async function listAllRepairItems({ orgId, maxPages = 20, signal } = {}) {
+  if (!orgId) return [];
+  const out = [];
+  let cursor = null;
+  for (let page = 0; page < maxPages; page++) {
+    const qs = new URLSearchParams({ status: "all", limit: "200" });
+    if (cursor) qs.set("cursor", cursor);
+    const res = await apiFetch(`${base(orgId)}/items?${qs}`, { signal });
+    out.push(...(res.data ?? []));
+    cursor = res.meta?.cursor ?? null;
+    if (!res.meta?.hasNextPage || !cursor) break;
+  }
+  return out;
+}
+
+/**
  * Assign one open repair job.
  *
  * technicianId is REQUIRED: a person, or null to unassign. Omitting it used to

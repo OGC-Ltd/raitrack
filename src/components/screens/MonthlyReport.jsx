@@ -1,6 +1,11 @@
 /*
- * Monthly Fleet Report (Reports › Monthly report): an organisation's month in
- * one document, every report it has summed by the map's fleet groups.
+ * Monthly report (Reports › Monthly report): the executive monthly report
+ * (operator, 30 Nov 2026), five pages. Built as "Monthly report 2" beside the
+ * first monthly report, and put in its place the same day (operator).
+ * Only what holds for a whole month: fleet use, overspeeding and night
+ * driving, harsh driving as indicative, dashcam for a month covered whole,
+ * confirmed theft, fuel filled, probes, trackers and repairs. Fuel against
+ * target, last month and operations are blanks until their server steps.
  *
  * Each report is read with its own loader, one after another (never all at
  * once: a month of every unit is heavy), with the progress shown. The figures
@@ -11,44 +16,66 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
 import ChoicePicker from './ChoicePicker';
 import EmptyNote from '../shared/EmptyNote';
 import TableToolbar from '../body/TableToolbar';
 import ReportIcon from '../shared/ReportIcon';
 import { loadUsage, loadOverspeeds, loadConductPeriod, loadFuelDrains } from '../../api/fleetReports';
-import { loadFuelConsumptionRate, loadAlarmDistribution, loadUnauthorizedPassengers } from '../../api/reports';
+import { loadFuelFillings } from '../../api/reports';
 import { getProbeHealth } from '../../api/probeHealth';
+import { listAllRepairItems } from '../../api/repairs';
 import * as conductApi from '../../api/driverConduct';
 import { letterheadLogos, saveLetterheadPdf } from '../../api/letterheadPdf';
-import { fleetListEntries } from '../../hooks/useFleetList';
-import { fleetEntriesFor } from '../../lib/fleetListFile';
-import { withTypeTargets } from '../../lib/fuelTargets';
 import { behaviourRows, fleetDay, daysCovering } from '../../lib/fleetReports';
-import { buildMonthlyReport, monthPeriod, monthUnits, monthlyBlocks, lastCompleteMonth, previousMonth } from '../../lib/monthlyReport';
-import { monthlyReportHtml } from '../../lib/monthlyReportDoc';
+import { monthPeriod, monthUnits, lastCompleteMonth, previousMonth } from '../../lib/monthlyReport';
+import { buildExecReport, trendPoint, TREND_FROM, TREND_MONTHS } from '../../lib/execReport';
+import { templateFor } from '../../lib/reportTemplates';
+import { fleetTypeLabel } from '../../lib/vehicleMap';
+import { findStorages, storageAt } from '../../lib/deliveriesReport';
+import { MOMBASA_LOADING } from '../../lib/movementReport';
+import { loadZones } from '../../hooks/useEstateZones';
+
+/** The Mombasa loading point, as the Tankers report has it: a trip starts on leaving it. */
+const DEPOT = { key: 'depot', label: 'Mombasa depot', marginM: 0,
+  feature: { type: 'Feature', properties: { name: 'Mombasa depot', radiusM: MOMBASA_LOADING.radiusM }, geometry: { type: 'Point', coordinates: [MOMBASA_LOADING.lng, MOMBASA_LOADING.lat] } } };
+
+/**
+ * The tankers' places, for an organisation with the Tankers report: the depot, and MORL as the
+ * Deliveries report finds it (the yard's geofences, else its point). Null for any other.
+ */
+async function tankerWatch(orgId, orgCode, units) {
+  const group = templateFor('tankers', orgCode)?.group;
+  if (!group) return null;
+  const ids = new Set(units.filter((u) => fleetTypeLabel(u.kind) === group).flatMap((u) => u.vehicles.map((v) => v.vehicleId)));
+  if (!ids.size) return null;
+  const zones = await loadZones(orgId).catch(() => null);
+  const morl = findStorages(zones).find((x) => x.key === 'morl');
+  const places = [DEPOT, morl].filter(Boolean);
+  return { group, ids, placeOf: (p) => storageAt(p, places)?.key ?? null };
+}
+import { execReportHtml } from '../../lib/execReportDoc';
+import { applyEdits, parseTyped } from '../../lib/execEdits';
+import { listDrafts, openDraft, saveDraft, deleteDraft } from '../../api/reportDrafts';
 import './MonthlyReport.css';
 
-const DAY = 86_400_000;
 /** The months offered: this one (to date) and the eleven before it. */
 const MONTHS_BACK = 12;
-/** Dashcam alarms are kept this many days (fleet-server ALARM_MAX_DAYS). */
-const ALARM_DAYS = 7;
 
-/** Reports made in this tab, by organisation and month: the previous month's, for the variance. */
-const made = new Map();
+/** What the viewer may read, for the steps. */
+function blocksFor(can) {
+  return { thefts: can('fuel_theft:read'), fills: can('fuel_filling:read'), probes: can('sensor:read'), repairs: can('repair:read') };
+}
 
 /** The run's steps for this organisation, in order; each says what it reads. */
 function stepsFor(blocks) {
   return [
     { key: 'usage', words: 'Reading each unit’s days' },
     { key: 'overspeed', words: 'Reading overspeeds, unit' },
-    { key: 'conduct', words: 'Reading harsh driving and dashcam alarms, day' },
-    blocks.passengers && { key: 'passengers', words: 'Reading unauthorised passengers' },
-    blocks.fuelRate && { key: 'fuelRate', words: 'Reading fuel consumption' },
+    { key: 'conduct', words: 'Reading driver conduct (no seatbelt), day' },
     blocks.thefts && { key: 'thefts', words: 'Reading fuel drains' },
+    blocks.fills && { key: 'fills', words: 'Reading fuel filled' },
     blocks.probes && { key: 'probes', words: 'Reading fuel probes' },
-    blocks.alarms && { key: 'alarms', words: 'Reading dashcam alarms' },
+    blocks.repairs && { key: 'repairs', words: 'Reading repairs' },
   ].filter(Boolean);
 }
 
@@ -72,7 +99,6 @@ function monthOptions(now) {
 }
 
 export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, can }) {
-  const qc = useQueryClient();
   const [now] = useState(() => Date.now());
   const options = useMemo(() => monthOptions(now), [now]);
   const [month, setMonth] = useState(() => lastCompleteMonth(now));
@@ -84,38 +110,101 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
   /** Stop: the reads are dropped and the steps go back to waiting. */
   const halt = () => { stop(); setRun({ status: 'idle' }); };
 
-  // Edit (operator, 28 Nov 2026: "the report should be editable"): the report's own pages turn
-  // editable in place, so its charts stay; any text is changed by clicking into it. A new run
-  // replaces it, so with edits it asks first. The PDF draws from the frame's document once
-  // edited (downloadPdf), so the edits are in it.
+  // Corrections (operator, 30 Nov 2026: "when one changes something the figures and charts should
+  // update accordingly", "correct any figure"): a click on a figure or a line in the preview opens a
+  // box to correct it, and the report is worked out again from the corrections (lib/execEdits). The
+  // report as read is kept as it was; a correction can always be reset. A new run asks first.
   const frameRef = useRef(null);
-  const [editing, setEditing] = useState(false);
-  const [edited, setEdited] = useState(false);
-  const [frameKey, setFrameKey] = useState(0);
-  const [confirm, setConfirm] = useState(null);           // { words, go }
-  useEffect(() => { setEditing(false); setEdited(false); }, [run]);
+  const wrapRef = useRef(null);
+  const scrollRef = useRef({ x: 0, y: 0 });
+  const NO_EDITS = { figures: {}, texts: {} };
+  const [edits, setEdits] = useState(NO_EDITS);
+  const [box, setBox] = useState(null);            // { key, kind: 'fig' | 'txt', value, top, left, error }
+  const [confirm, setConfirm] = useState(null);    // { words, go }
+  const editCount = Object.keys(edits.figures).length + Object.keys(edits.texts).length;
+  const edited = editCount > 0;
+  // Key notes, typed here and printed numbered at the end of the report (operator, 30 Nov 2026)
+  const [notes, setNotes] = useState('');
+
+  // Saved drafts (operator, 30 Nov 2026: "people should be able to access a saved draft so that they
+  // dont have to keep running the same thing"): the report as it stood, corrections and key notes, kept
+  // on the server for the organisation (api/reportDrafts). A draft opened, or a report made, starts
+  // from its own corrections and notes.
+  const [drafts, setDrafts] = useState({ status: 'idle', items: [] });   // status: idle | ready | unavailable
+  const [draftId, setDraftId] = useState(null);
+  const [draftMsg, setDraftMsg] = useState(null);
+  const opening = useRef(null);   // the draft's data while it is being opened
+  const loadDrafts = () => {
+    if (!orgId) return;
+    listDrafts({ orgId, kind: 'monthly2', period: month })
+      .then((items) => setDrafts({ status: 'ready', items }))
+      .catch(() => setDrafts({ status: 'unavailable', items: [] }));
+  };
+  useEffect(loadDrafts, [orgId, month]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (run.status === 'loading') return;
+    const d = opening.current;
+    opening.current = null;
+    setEdits(d?.edits ? { figures: d.edits.figures ?? {}, texts: d.edits.texts ?? {} } : NO_EDITS);
+    if (d) setNotes(d.notes ?? '');
+    setBox(null);
+    scrollRef.current = { x: 0, y: 0 };
+  }, [run.status, run.made]); // eslint-disable-line react-hooks/exhaustive-deps
   const frameDoc = () => frameRef.current?.contentDocument ?? null;
+  /** One correction set, or cleared (value null). */
+  const correct = (kind, key, value) => setEdits((e) => {
+    const part = kind === 'fig' ? 'figures' : 'texts';
+    const next = { ...e[part] };
+    if (value == null) delete next[key]; else next[key] = value;
+    return { ...e, [part]: next };
+  });
+  // The preview is drawn again after each correction: it keeps its place, and a click on a figure opens the box
   const armFrame = () => {
     const d = frameDoc();
-    if (!d) return;
-    d.designMode = editing ? 'on' : 'off';
-    d.addEventListener('input', () => setEdited(true));
+    const win = d?.defaultView;
+    if (!d || !win) return;
+    win.scrollTo(scrollRef.current.x, scrollRef.current.y);
+    win.addEventListener('scroll', () => { scrollRef.current = { x: win.scrollX, y: win.scrollY }; });
+    d.addEventListener('click', (ev) => {
+      const el = ev.target?.closest?.('[data-fig],[data-txt]');
+      if (!el || !wrapRef.current || !frameRef.current) return;
+      const fig = el.getAttribute('data-fig');
+      const r = el.getBoundingClientRect();
+      const f = frameRef.current.getBoundingClientRect();
+      const w = wrapRef.current.getBoundingClientRect();
+      setBox({
+        key: fig ?? el.getAttribute('data-txt'), kind: fig ? 'fig' : 'txt', value: el.hasAttribute('data-empty') ? '' : el.textContent.trim(), error: null,
+        top: f.top - w.top + r.bottom + 6, left: Math.max(4, f.left - w.left + r.left + wrapRef.current.scrollLeft),
+      });
+    });
   };
-  useEffect(() => { const d = frameDoc(); if (d) d.designMode = editing ? 'on' : 'off'; }, [editing]);
+  const saveBox = (raw) => {
+    if (!box) return;
+    // Words: a line emptied on purpose stays empty (a feedback line), rather than going back to what was read
+    if (box.kind === 'txt') { const v = String(raw).trim(); correct('txt', box.key, v || (box.key.endsWith('.feedback') ? '' : null)); setBox(null); return; }
+    const n = parseTyped(box.key, raw);
+    if (n == null) { setBox((b) => ({ ...b, error: 'Type a number' })); return; }
+    correct('fig', box.key, n);
+    setBox(null);
+  };
+  const boxEdited = box ? Object.hasOwn(box.kind === 'fig' ? edits.figures : edits.texts, box.key) : false;
   useEffect(() => {
     if (!edited) return undefined;
     const warn = (ev) => { ev.preventDefault(); ev.returnValue = ''; };
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
   }, [edited]);
-  const undoEdits = () => { setEdited(false); setEditing(false); setFrameKey((k) => k + 1); };
   const guard = (words, go) => (edited ? setConfirm({ words, go }) : go());
 
-  const blocks = useMemo(() => monthlyBlocks(orgCode, can), [orgCode, can]);
+  const blocks = useMemo(() => blocksFor(can), [can]);
 
   const execute = async () => {
     if (!orgId || !vehicles.length) return;
     stop();
+    setDraftId(null);
+    setDraftMsg(null);
+    setDelStep(0);
     const ac = new AbortController();
     ctl.current = ac;
     const { signal } = ac;
@@ -149,8 +238,11 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
     };
 
     try {
+      // Menengai's tankers: their visits to the depot and MORL as their days are read, for the trips
+      let watch = null;
       const usage = await attempt('usage', async () => {
-        const r = await loadUsage({ orgId, vehicles: trackers, from, to, signal, onProgress: progress('usage') });
+        watch = await tankerWatch(orgId, orgCode, units);
+        const r = await loadUsage({ orgId, vehicles: trackers, from, to, signal, onProgress: progress('usage'), watch, limit: 6 });
         if (r.failed) missed.push(`${r.failed} tracker${r.failed === 1 ? '' : 's'} could not be read for every day`);
         return r.usage;
       }, new Map());
@@ -159,38 +251,28 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
         if (r.failed) missed.push(`${r.failed} unit${r.failed === 1 ? '' : 's'}’ overspeeds could not be read`);
         return r.byVehicle;
       }, new Map());
+      // No seatbelt: from when the dashcams' alarms reach in the month (null: no dashcams, or not read)
+      let dashcam = null;
       const conduct = await attempt('conduct', async () => {
         const [{ harsh, cam }, logged] = await Promise.all([
           loadConductPeriod({ orgId, from, to, signal, onHarsh: progress('conduct'), onDashcam: progress('conduct') }),
           conductApi.listIncidents(orgId).catch(() => []),
         ]);
+        dashcam = cam.cameras > 0 && !cam.failed ? { from: Number.isFinite(cam.reach) ? Math.max(from, cam.reach) : from } : null;
         // Harsh cornering is not counted over more than a day (Driver conduct's own rule, #155)
         return behaviourRows(units, harsh.events, cam.alarms, { from, to, dashcams: cam.cameras > 0 && !cam.failed, logged, runs: null });
       }, []);
-      const passengers = await attempt('passengers', async () => (await loadUnauthorizedPassengers({ orgId, from: firstDay, to: lastDay }))?.incidents ?? [], []);
-      const fuelRate = await attempt('fuelRate', async () => {
-        const [data, list] = await Promise.all([
-          loadFuelConsumptionRate({ orgId, from: firstDay, to: lastDay }),
-          fleetListEntries(qc, orgId).catch(() => null),
-        ]);
-        return withTypeTargets(data?.rows ?? [], fleetEntriesFor(orgCode, list));
-      }, []);
       const thefts = await attempt('thefts', () => loadFuelDrains({ orgId, from, to, signal, onProgress: progress('thefts') }), []);
+      const fills = await attempt('fills', async () => {
+        const r = await loadFuelFillings({ orgId, from: firstDay, to: lastDay });
+        if (r.capped) missed.push('fuel filled: more fills than one read takes, so the total is short');
+        return r.fills;
+      }, null);
       const probes = await attempt('probes', async () => (await getProbeHealth({ orgId }))?.rows ?? [], []);
-      // The dashcams keep a week: the month's last week, where it is still within it
-      const alarmFrom = Math.max(from, to - ALARM_DAYS * DAY);
-      const alarmsReach = Date.now() - alarmFrom < (ALARM_DAYS + 1) * DAY;
-      const alarms = await attempt('alarms', async () => (alarmsReach
-        ? (await loadAlarmDistribution({ orgId, from: fleetDay(alarmFrom), to: lastDay }))?.rows ?? []
-        : null), null);
+      const repairs = await attempt('repairs', () => listAllRepairItems({ orgId, signal }), null);
       if (!live()) return;
 
-      const previous = made.get(`${orgId}|${previousMonth(month)}`) ?? null;
-      const report = buildMonthlyReport({
-        month, now: Date.now(), vehicles, blocks, usage, overspeeds, conduct, passengers, fuelRate, thefts, alarms, probes, previous,
-      });
-      report.alarmsFrom = alarms ? alarmFrom : null;
-      made.set(`${orgId}|${month}`, report);
+      const report = buildExecReport({ month, now: Date.now(), vehicles, usage, overspeeds, conduct, dashcam, thefts, fills, probes, repairs, tankerGroup: watch?.group ?? null });
       setRun({ status: 'done', report, missed, made: Date.now() });
     } catch (err) {
       if (live()) setRun({ status: 'error', message: err?.message ?? String(err) });
@@ -199,9 +281,33 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
     }
   };
 
-  const doc = useMemo(() => (run.status === 'done'
-    ? monthlyReportHtml(run.report, { companyName: companyName ?? orgCode ?? 'Fleet', orgCode, logos: letterheadLogos(), now: run.made })
-    : null), [run, companyName, orgCode]);
+  // The report with its corrections, and its pages: the preview marks what can be corrected, the PDF does not
+  const shown = useMemo(() => (run.status === 'done' ? applyEdits(run.report, edits) : null), [run, edits]);
+  // Month by month (from 1 Nov 2026): the months saved before this one, a point each from its newest draft as corrected
+  const [history, setHistory] = useState([]);
+  const period = run.status === 'done' ? run.report.period.key : null;
+  useEffect(() => {
+    setHistory([]);
+    if (!orgId || !period) return undefined;
+    let live = true;
+    (async () => {
+      const all = await listDrafts({ orgId, kind: 'monthly2' }).catch(() => []);
+      const newest = new Map();
+      for (const d of all) if (d.period >= TREND_FROM && d.period < period && !newest.has(d.period)) newest.set(d.period, d);
+      const pick = [...newest.values()].sort((a, b) => b.period.localeCompare(a.period)).slice(0, TREND_MONTHS - 1);
+      const points = [];
+      for (const d of pick) {
+        try {
+          const full = await openDraft({ orgId, id: d.id });
+          if (full?.data?.report) points.push(trendPoint(applyEdits(full.data.report, full.data.edits ?? {})));
+        } catch { /* a month that cannot be opened is left off the trend */ }
+      }
+      if (live) setHistory(points);
+    })();
+    return () => { live = false; };
+  }, [orgId, period]);
+  const pagesOf = (marks) => execReportHtml(shown, { companyName: companyName ?? orgCode ?? 'Fleet', orgCode, logos: letterheadLogos(), now: run.made, notes: notes.split('\n'), marks, history });
+  const doc = useMemo(() => (shown ? pagesOf(true) : null), [shown, companyName, orgCode, notes, history]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The PDF: the pages as shown, edits and all (the frame's document once edited), drawn
   // A4 landscape on the letterhead path the other reports use (api/letterheadPdf)
@@ -209,11 +315,10 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
   useEffect(() => { setPdf({ busy: false, words: '', error: null }); }, [run]);
   const downloadPdf = async () => {
     if (!doc || pdf.busy) return;
-    setEditing(false);
+    setBox(null);
     setPdf({ busy: true, words: 'Making the PDF', error: null });
     try {
-      const shown = frameDoc();
-      const html = edited && shown ? `<!doctype html>${shown.documentElement.outerHTML}` : doc.html;
+      const { html } = pagesOf(false);
       await saveLetterheadPdf(html, {
         filename: doc.filename, landscape: true,
         onProgress: (words) => setPdf((p) => (p.busy ? { ...p, words } : p)),
@@ -258,9 +363,63 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
   const quick = [options.find((o) => o.value === lastKey), options[0].value !== lastKey ? options[0] : null].filter(Boolean);
   const pick = (v) => { if (!busy) setMonth(v); };
 
+  const openIt = async (id) => {
+    setDraftMsg(null);
+    setDelStep(0);
+    try {
+      const d = await openDraft({ orgId, id });
+      const data = d?.data ?? {};
+      if (!data.report) throw new Error('This draft holds no report');
+      stop();
+      opening.current = data;
+      setDraftId(d.id);
+      setMonth(d.period);
+      setRun({ status: 'done', report: data.report, missed: data.missed ?? [], leftOut: data.leftOut, made: data.made ?? Date.now(), draft: d.id });
+      setDraftMsg(`Opened the draft saved by ${d.savedBy} on ${new Date(d.updatedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`);
+    } catch (err) {
+      setDraftMsg(`The draft could not be opened: ${err?.message ?? err}`);
+    }
+  };
+  const [saving, setSaving] = useState(false);
+  const saveIt = async () => {
+    if (!done || saving) return;
+    setSaving(true);
+    setDraftMsg(null);
+    try {
+      const period = run.report.period.key;
+      const saved = await saveDraft({
+        orgId, id: draftId, kind: 'monthly2', period, title: run.report.period.label,
+        data: { v: 1, report: run.report, edits, notes, missed: run.missed, leftOut: run.leftOut, made: run.made },
+      });
+      setDraftId(saved.id);
+      setDraftMsg(`Saved at ${new Date(saved.updatedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}: anyone here can open it from Drafts`);
+      loadDrafts();
+    } catch (err) {
+      setDraftMsg(`The draft could not be saved: ${err?.message ?? err}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+  // Deleting a draft asks twice (operator, 30 Nov 2026: "so not to delete a good progress by mistake")
+  const [delStep, setDelStep] = useState(0);   // 0 none, 1 asked once, 2 asked twice
+  const openDraftRow = drafts.items.find((d) => d.id === draftId) ?? null;
+  const deleteIt = async () => {
+    try {
+      await deleteDraft({ orgId, id: draftId });
+      setDraftId(null);
+      setDelStep(0);
+      setDraftMsg('The draft was deleted. The report stays on screen until you leave or run again.');
+      loadDrafts();
+    } catch (err) {
+      setDelStep(0);
+      setDraftMsg(`The draft could not be deleted: ${err?.message ?? err}`);
+    }
+  };
+  const draftWords = (d) => `${d.title || d.period} · ${d.savedBy}, ${new Date(d.updatedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`;
+
   const current = busy ? steps[run.step - 1] : null;
   const summary = done ? (
-    <><strong>Monthly fleet report</strong><span className="rpt-sub"> for {scope.label}, made at {new Date(run.made).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</span></>
+    <><strong>Monthly report</strong><span className="rpt-sub"> for {scope.label}, made at {new Date(run.made).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</span></>
   ) : busy ? (
     <><strong>Step {run.step} of {steps.length}</strong><span className="rpt-sub">: reading {stepName(current.words).toLowerCase()}{run.total ? `, ${n0(run.done)} of ${n0(run.total)}` : ''}</span></>
   ) : (
@@ -290,6 +449,11 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
             </button>
           ))}
         </div>
+        {drafts.status === 'ready' && drafts.items.length > 0 && (
+          <ChoicePicker icon="ti-file-description" label="Drafts" value={draftId}
+                        options={drafts.items.map((d) => ({ value: d.id, label: draftWords(d) }))}
+                        onChange={(id) => { if (id && !busy) guard('Open the draft', () => openIt(id)); }} />
+        )}
         <ChoicePicker icon="ti-calendar-month" label="Month" value={month}
                       options={options} onChange={(v) => pick(v ?? lastKey)} />
         <button type="button" className="sp4-submit-btn frp-run rpt-run"
@@ -310,40 +474,90 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
               summary={summary}
               actions={done ? (
                 <>
-                  {editing && <span className="rpt-sub" role="status">Click any text on the report to change it.</span>}
-                  {edited && <button type="button" className="sp4-ghost-btn" onClick={undoEdits}>Undo edits</button>}
-                  <button type="button" className="sp4-ghost-btn" aria-pressed={editing}
-                          onClick={() => setEditing((e) => !e)} title="Change any text on the report">
-                    <i className={`ti ${editing ? 'ti-check' : 'ti-pencil'}`} aria-hidden="true" /> {editing ? 'Done' : edited ? 'Edited' : 'Edit'}
-                  </button>
+                  <span className="rpt-sub">Click any figure or line on the report to correct it.</span>
+                  {edited && (
+                    <button type="button" className="sp4-ghost-btn" onClick={() => { setEdits(NO_EDITS); setBox(null); }}
+                            title="Back to the figures as read">
+                      <i className="ti ti-arrow-back-up" aria-hidden="true" /> Reset {editCount} correction{editCount === 1 ? '' : 's'}
+                    </button>
+                  )}
                   {pdf.busy ? <span className="rpt-sub" role="status">{pdf.words}…</span>
                     : pdf.error ? <span className="rpt-warn" role="status">{pdf.error}</span> : null}
+                  {drafts.status !== 'unavailable' && (
+                    <button type="button" className="sp4-ghost-btn" onClick={saveIt} disabled={saving}
+                            title={draftId ? 'Save over the draft you opened' : 'Save the report as it stands, for anyone here to open'}>
+                      <i className="ti ti-device-floppy" aria-hidden="true" /> {saving ? 'Saving…' : draftId ? 'Save draft' : 'Save as draft'}
+                    </button>
+                  )}
+                  {draftId && drafts.status === 'ready' && (
+                    <button type="button" className="sp4-ghost-btn" onClick={() => setDelStep(1)} title="Delete this draft for everyone">
+                      <i className="ti ti-trash" aria-hidden="true" /> Delete draft
+                    </button>
+                  )}
                   <button type="button" className="sp4-ghost-btn" onClick={downloadPdf} disabled={pdf.busy}
-                          title={edited ? 'The report as a PDF, with your edits' : 'The report as a PDF'}>
+                          title={edited ? 'The report as a PDF, with your corrections' : 'The report as a PDF'}>
                     <i className="ti ti-file-type-pdf" aria-hidden="true" /> PDF
                   </button>
                 </>
               ) : null}
             />
+            {delStep === 1 && (
+              <div className="mvr-confirm" role="alertdialog" aria-labelledby="mr2-del1">
+                <span id="mr2-del1">Delete the draft {openDraftRow ? `“${draftWords(openDraftRow)}”` : 'you opened'}?</span>
+                <button type="button" className="sp4-ghost-btn rpt-log" onClick={() => setDelStep(0)} autoFocus>Keep it</button>
+                <button type="button" className="sp4-submit-btn frp-run mvr-confirm__go" onClick={() => setDelStep(2)}>Delete</button>
+              </div>
+            )}
+            {delStep === 2 && (
+              <div className="mvr-confirm" role="alertdialog" aria-labelledby="mr2-del2">
+                <span id="mr2-del2">This cannot be undone, and the draft goes for everyone. Delete it for good?</span>
+                <button type="button" className="sp4-ghost-btn rpt-log" onClick={() => setDelStep(0)} autoFocus>Keep it</button>
+                <button type="button" className="sp4-submit-btn frp-run mvr-confirm__go" onClick={deleteIt}>Delete for good</button>
+              </div>
+            )}
             {confirm && (
               <div className="mvr-confirm" role="alertdialog" aria-labelledby="mr-confirm-words">
-                <span id="mr-confirm-words">{confirm.words} and lose your edits?</span>
-                <button type="button" className="sp4-ghost-btn rpt-log" onClick={() => setConfirm(null)} autoFocus>Keep editing</button>
+                <span id="mr-confirm-words">{confirm.words} and lose your corrections?</span>
+                <button type="button" className="sp4-ghost-btn rpt-log" onClick={() => setConfirm(null)} autoFocus>Keep them</button>
                 <button type="button" className="sp4-submit-btn frp-run mvr-confirm__go"
-                        onClick={() => { const { go } = confirm; setConfirm(null); go(); }}>Discard edits</button>
+                        onClick={() => { const { go } = confirm; setConfirm(null); go(); }}>Discard corrections</button>
               </div>
             )}
             <div className="mr-scroll">
+              {draftMsg && <p className="rpt-sub mr2-draftmsg" role="status">{draftMsg}</p>}
               {done && run.missed.length > 0 && (
                 <div className="mr-missed" role="status">
                   <p className="mr-missed__title">Not all of the month could be read</p>
                   <ul>{run.missed.map((m) => <li key={m}>{m}</li>)}</ul>
                 </div>
               )}
+              {done && (
+                <label className="mr2-notes">
+                  <span className="mr2-notes__l">Key notes</span>
+                  <textarea className="rpt-select mr2-notes__t" rows={3} value={notes}
+                            placeholder="One note per line; they print numbered at the end of the report."
+                            onChange={(e) => setNotes(e.target.value)} />
+                </label>
+              )}
               {done ? (
-                <div className={`mr-frame-wrap${editing ? ' mr-frame-wrap--editing' : ''}`} tabIndex={0} role="region" aria-label="Report pages, scroll sideways">
-                  <iframe key={frameKey} ref={frameRef} onLoad={armFrame} className="mr-frame"
-                          title={editing ? 'Monthly Fleet Report, editable' : 'Monthly Fleet Report preview'} srcDoc={doc.html} />
+                <div ref={wrapRef} className="mr-frame-wrap mr2-wrap" tabIndex={0} role="region" aria-label="Report pages, scroll sideways">
+                  <iframe ref={frameRef} onLoad={armFrame} className="mr-frame" title="Monthly report: click a figure to correct it" srcDoc={doc.html} />
+                  {box && (
+                    <form className="mr2-box" style={{ top: box.top, left: box.left }} role="dialog" aria-label="Correct this figure"
+                          onSubmit={(e) => { e.preventDefault(); saveBox(e.currentTarget.elements.v.value); }}
+                          onKeyDown={(e) => { if (e.key === 'Escape') setBox(null); }}>
+                      <span className="mr2-box__l">{box.kind === 'fig' ? 'Correct this figure' : 'Correct this line'}</span>
+                      {box.kind === 'txt'
+                        ? <textarea name="v" className="rpt-select" rows={3} defaultValue={box.value} autoFocus />
+                        : <input name="v" className="rpt-select" defaultValue={box.value} autoFocus onFocus={(e) => e.target.select()} />}
+                      {box.error && <span className="rpt-warn" role="status">{box.error}</span>}
+                      <span className="mr2-box__b">
+                        <button type="submit" className="sp4-submit-btn frp-run">Save</button>
+                        {boxEdited && <button type="button" className="sp4-ghost-btn" onClick={() => { correct(box.kind, box.key, null); setBox(null); }}>Reset</button>}
+                        <button type="button" className="sp4-ghost-btn" onClick={() => setBox(null)}>Cancel</button>
+                      </span>
+                    </form>
+                  )}
                 </div>
               ) : (
                 <table className="sp4-table rpt-table mr-steps">
