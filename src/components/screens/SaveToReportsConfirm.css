@@ -1,0 +1,64 @@
+/* Hallmark · component: confirm panel (Save to reports) · genre: modern-minimal · theme: sp4 (project tokens) · states: 8 · contrast: pass · redesign: full, this confirm only · v2.0.0 */
+/* Hallmark · pre-emit critique: P4 H5 E4 S4 R5 V3 · weakest: V, a confirm is a known pattern and should stay one; kept it an inline panel under its button, not a modal, so the report stays in view while deciding */
+
+/* Saving is not dangerous: the page's own surface, a hairline edge, quiet text and the app's one
+   primary button. The amber stays with the confirms that delete or discard (.mvr-confirm). */
+.stc {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px;
+  width: min(100% - 32px, 34rem);
+  margin: 8px 16px 4px auto;
+  padding: 16px 16px 12px;
+  border: 1px solid var(--sp4-line-hi);
+  border-radius: 8px;
+  background: var(--sp4-surface);
+  box-shadow: 0 8px 24px -12px color-mix(in srgb, var(--sp4-text-1) 28%, transparent);
+  color: var(--sp4-text-2);
+  font-size: 13px;
+  line-height: 1.45;
+  animation: stc-in 140ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes stc-in { from { opacity: 0; transform: translateY(-4px); } }
+
+.stc__icon { padding-top: 1px; font-size: 18px; line-height: 1.2; color: var(--sp4-text-3); }
+.stc__body { min-width: 0; }
+.stc__title {
+  margin: 0; font-size: 14px; font-weight: 600; line-height: 1.35; color: var(--sp4-text-1);
+  overflow-wrap: break-word; min-width: 0;
+}
+.stc__facts { display: grid; gap: 2px; max-width: 60ch; margin: 4px 0 0; padding: 0; list-style: none; }
+
+.stc__actions { grid-column: 2; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.stc__btn {
+  position: relative; display: inline-flex; align-items: center; justify-content: center;
+  min-height: 32px; padding: 0 16px; font-size: 13px; white-space: nowrap;
+  transition: background-color 120ms ease-out, border-color 120ms ease-out, color 120ms ease-out, transform 80ms ease-out;
+}
+/* 44px to a finger, 32px to the eye */
+.stc__btn::before { content: ""; position: absolute; inset: -6px -4px; }
+@media (hover: hover) {
+  .stc .sp4-submit-btn:hover {
+    background: color-mix(in srgb, var(--sp4-accent-fill) 84%, var(--sp4-text-1));
+    border-color: color-mix(in srgb, var(--sp4-accent-fill) 84%, var(--sp4-text-1));
+  }
+}
+.stc .sp4-submit-btn.is-hover {
+  background: color-mix(in srgb, var(--sp4-accent-fill) 84%, var(--sp4-text-1));
+  border-color: color-mix(in srgb, var(--sp4-accent-fill) 84%, var(--sp4-text-1));
+}
+.stc__btn:focus-visible, .stc__btn.is-focus { outline: 2px solid var(--sp4-accent); outline-offset: 2px; }
+.stc__btn:active, .stc__btn.is-active { transform: translateY(1px); }
+.stc__btn:disabled, .stc__btn[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; transform: none; }
+.stc__btn[aria-busy="true"] { cursor: progress; }
+
+@media (max-width: 480px) {
+  .stc { width: auto; margin: 8px 12px 4px; }
+  .stc__actions { grid-column: 1 / -1; }
+  .stc__btn { flex: 1 1 0; min-height: 40px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .stc { animation: none; }
+  .stc__btn { transition: none; }
+  .stc__btn:active, .stc__btn.is-active { transform: none; }
+}

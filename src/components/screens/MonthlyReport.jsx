@@ -57,6 +57,7 @@ import { execReportHtml } from '../../lib/execReportDoc';
 import { applyEdits, parseTyped } from '../../lib/execEdits';
 import { listDrafts, openDraft, saveDraft, deleteDraft } from '../../api/reportDrafts';
 import { listReportFiles, fileReport, reportFileLink } from '../../api/reportFiles';
+import SaveToReportsConfirm from './SaveToReportsConfirm';
 import './MonthlyReport.css';
 
 /** The months offered: this one (to date) and the eleven before it. */
@@ -576,11 +577,13 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
               ) : null}
             />
             {fileAsk && (
-              <div className="mvr-confirm" role="alertdialog" aria-labelledby="mr2-file">
-                <span id="mr2-file">Save the report as it stands{edited ? ', with your corrections,' : ''} to Saved reports? Anyone here can download it, and it is not changed afterwards.</span>
-                <button type="button" className="sp4-ghost-btn rpt-log" onClick={() => setFileAsk(false)} autoFocus>Not yet</button>
-                <button type="button" className="sp4-submit-btn frp-run mvr-confirm__go" onClick={fileIt}>Save to reports</button>
-              </div>
+              <SaveToReportsConfirm
+                periodLabel={run.report?.period?.label}
+                corrections={editCount}
+                alreadySaved={filed.status === 'ready' && run.report?.period?.key === month ? filed.items.length : 0}
+                onCancel={() => setFileAsk(false)}
+                onSave={fileIt}
+              />
             )}
             {delStep === 1 && (
               <div className="mvr-confirm" role="alertdialog" aria-labelledby="mr2-del1">

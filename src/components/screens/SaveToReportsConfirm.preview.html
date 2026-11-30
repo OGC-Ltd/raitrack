@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Save to reports confirm, every state</title>
+  <meta name="description" content="Every state of the Monthly report's Save to reports confirm panel, for review." />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css" />
+  <link rel="stylesheet" href="../../index.css" />
+  <link rel="stylesheet" href="../body/SensorPanel.css" />
+  <link rel="stylesheet" href="./SaveToReportsConfirm.css" />
+  <style>
+    /* Hallmark · component preview: confirm panel (Save to reports) · genre: modern-minimal · theme: sp4 (project tokens) · states: 8 · v2.0.0 */
+    html, body { overflow-x: clip; }
+    body { background: var(--sp4-bg); font-family: var(--font-body); color: var(--sp4-text-2); }
+    .pv { max-width: 60rem; margin: 0 auto; padding: 24px 16px 48px; }
+    .pv h1 { text-wrap: balance; margin: 0 0 4px; font-size: 18px; font-weight: 600; color: var(--sp4-text-1); }
+    .pv > p { margin: 0 0 20px; font-size: 13px; max-width: 65ch; }
+    .pv section { padding: 16px 0; border-top: 1px solid var(--sp4-line); }
+    .pv h2 { text-wrap: balance; margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--sp4-text-1); }
+    .pv .stc { animation: none; }
+  </style>
+</head>
+<body class="app--light">
+  <div class="sp4-root pv">
+    <h1>Save to reports, every state</h1>
+    <p>The Monthly report asks once before its PDF goes to Saved reports. Errors and success belong to the toolbar’s status line, which reports the save after this panel closes.</p>
+
+    <section>
+      <h2>Default</h2>
+      <div class="stc" role="alertdialog" aria-labelledby="t1">
+        <i class="ti ti-cloud-upload stc__icon" aria-hidden="true"></i>
+        <div class="stc__body">
+          <p class="stc__title" id="t1">Save the November 2026 report as it stands?</p>
+          <ul class="stc__facts"><li>Anyone here can download it from Saved reports, and it is not changed afterwards.</li></ul>
+        </div>
+        <div class="stc__actions">
+          <button type="button" class="sp4-ghost-btn stc__btn">Not yet</button>
+          <button type="button" class="sp4-submit-btn stc__btn">Save to reports</button>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>With corrections, and a month that already has saved reports</h2>
+      <div class="stc" role="alertdialog" aria-labelledby="t2">
+        <i class="ti ti-cloud-upload stc__icon" aria-hidden="true"></i>
+        <div class="stc__body">
+          <p class="stc__title" id="t2">Save the November 2026 report as it stands?</p>
+          <ul class="stc__facts">
+            <li>Anyone here can download it from Saved reports, and it is not changed afterwards.</li>
+            <li>It includes your 3 corrections.</li>
+            <li>November 2026 already has 2 saved reports; this adds another.</li>
+          </ul>
+        </div>
+        <div class="stc__actions">
+          <button type="button" class="sp4-ghost-btn stc__btn">Not yet</button>
+          <button type="button" class="sp4-submit-btn stc__btn">Save to reports</button>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Hover</h2>
+      <div class="stc" role="alertdialog" aria-labelledby="t3">
+        <i class="ti ti-cloud-upload stc__icon" aria-hidden="true"></i>
+        <div class="stc__body"><p class="stc__title" id="t3">Save the November 2026 report as it stands?</p></div>
+        <div class="stc__actions">
+          <button type="button" class="sp4-ghost-btn stc__btn is-hover">Not yet</button>
+          <button type="button" class="sp4-submit-btn stc__btn is-hover">Save to reports</button>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Focus (keyboard), the panel opens on Not yet</h2>
+      <div class="stc" role="alertdialog" aria-labelledby="t4">
+        <i class="ti ti-cloud-upload stc__icon" aria-hidden="true"></i>
+        <div class="stc__body"><p class="stc__title" id="t4">Save the November 2026 report as it stands?</p></div>
+        <div class="stc__actions">
+          <button type="button" class="sp4-ghost-btn stc__btn is-focus">Not yet</button>
+          <button type="button" class="sp4-submit-btn stc__btn is-focus">Save to reports</button>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Active (pressed)</h2>
+      <div class="stc" role="alertdialog" aria-labelledby="t5">
+        <i class="ti ti-cloud-upload stc__icon" aria-hidden="true"></i>
+        <div class="stc__body"><p class="stc__title" id="t5">Save the November 2026 report as it stands?</p></div>
+        <div class="stc__actions">
+          <button type="button" class="sp4-ghost-btn stc__btn is-active">Not yet</button>
+          <button type="button" class="sp4-submit-btn stc__btn is-active">Save to reports</button>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Disabled and loading</h2>
+      <div class="stc" role="alertdialog" aria-labelledby="t6">
+        <i class="ti ti-cloud-upload stc__icon" aria-hidden="true"></i>
+        <div class="stc__body"><p class="stc__title" id="t6">Save the November 2026 report as it stands?</p></div>
+        <div class="stc__actions">
+          <button type="button" class="sp4-ghost-btn stc__btn" disabled>Not yet</button>
+          <button type="button" class="sp4-submit-btn stc__btn" aria-busy="true" disabled>Saving to reports</button>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Error and success</h2>
+      <p>Not drawn here: the panel closes as the save starts, and the toolbar’s status line says “Saving to reports”, then either “Saved to reports at 14:05” or what went wrong.</p>
+    </section>
+  </div>
+</body>
+</html>
