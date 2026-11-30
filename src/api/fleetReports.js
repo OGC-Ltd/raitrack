@@ -20,7 +20,7 @@ import { listDays } from './driverConduct';
 import { fetchVssCameraCount, fetchVssWindow } from './vssAlarms';
 import { getSpeedingSummary, getSpeedingIncidents } from './incidents';
 import { apiFetch } from '../services/api';
-import { loadDay, readDayOnce } from '../lib/vehicleDay';
+import { loadDay, readDayOnce, readDayRun, decodeColumns } from '../lib/vehicleDay';
 import { addVisits, visitsOf } from '../lib/tankerTrips';
 import { settleLimited } from '../lib/settleLimited';
 import { daysCovering, summariseWindows, peakFix, dayStart, fleetDay, nightWindows } from '../lib/fleetReports';
@@ -328,6 +328,26 @@ async function readDayPatiently(orgId, vehicleId, day, signal) {
   }
 }
 
+/** Days asked for in one request (GET …/telemetry/days): one round trip instead of ten. */
+export const RUN_DAYS = 10;
+
+/**
+ * A run of a tracker's days, asked again after a wait when the server says not now: Map(day →
+ * columns), or null when the days are to be read one at a time instead (a server without the
+ * route, or a run that failed for another reason).
+ */
+async function readRunPatiently(orgId, vehicleId, run, signal) {
+  for (let i = 0; ; i++) {
+    try {
+      return await readDayRun(orgId, vehicleId, run[0], run[run.length - 1], signal);
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      if (i >= RETRY_WAITS_MS.length || !RETRY_STATUS.has(err?.status)) return null;
+      await pause(RETRY_WAITS_MS[i], signal);
+    }
+  }
+}
+
 /**
  * The trackers with any reading in [from, to) (GET …/telemetry/active-vehicles), as a Set of
  * vehicle ids; null where the server cannot say (an older server, or a failure), and every
@@ -360,7 +380,10 @@ export async function loadActiveTrackers({ orgId, from, to, signal }) {
  *
  * The time is the round trip, not the server: from Kenya each day costs ~0.35 s, of which the
  * server is ~0.03 s (30 Nov 2026). So more trackers are read at once, and a day refused for
- * load (429, 502–504) is asked again rather than counted as unread.
+ * load (429, 502–504) is asked again rather than counted as unread. And a tracker's days are
+ * asked for RUN_DAYS at a time (readDayRun): Menengai's November was 6,900 requests and
+ * 3 min 50 s one day at a time (1 Dec 2026). Each day of a run is decoded only when it is
+ * summed, so a run in hand is its compact columns, not ping objects.
  *
  * @returns {{ usage: Map<vehicleId, { days, nights, failedDays, visits? }>, failed: number }}
  */
@@ -379,11 +402,18 @@ export async function loadUsage({ orgId, vehicles, from, to, signal, onProgress 
     let carry = [];
     let ni = 0;
     const silent = quiet?.has(v.vehicleId) ?? false;
-    for (const day of days) {
+    let held = null;      // the run in hand: Map(day → columns), or null to read day by day
+    for (let di = 0; di < days.length; di++) {
+      const day = days[di];
       signal?.throwIfAborted();
+      if (!silent && di % RUN_DAYS === 0) held = await readRunPatiently(orgId, v.vehicleId, days.slice(di, di + RUN_DAYS), signal);
       let pings = [];
       try {
-        if (!silent) pings = [...(await readDayPatiently(orgId, v.vehicleId, day, signal)).pings].sort((a, b) => a.t - b.t);
+        if (!silent) {
+          const got = held ? (held.has(day) ? decodeColumns(held.get(day)) : []) : (await readDayPatiently(orgId, v.vehicleId, day, signal)).pings;
+          held?.delete(day);
+          pings = [...got].sort((a, b) => a.t - b.t);
+        }
       } catch (err) {
         if (signal?.aborted) throw err;
         rec.failedDays += 1;

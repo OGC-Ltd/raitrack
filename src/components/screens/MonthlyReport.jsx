@@ -239,30 +239,34 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
     const trackers = units.flatMap((u) => u.vehicles);
     const missed = [];
 
-    // The steps, one after another; each says what it reads
+    // The steps, each with its own state: each unit's days are read alongside the rest, which
+    // follow one another (1 Dec 2026: the rest took 18 s after a 3 min 50 s first step)
     const steps = stepsFor(blocks);
-    const show = (i, done = 0, total = 0) => {
-      if (live()) setRun({ status: 'loading', step: i + 1, steps: steps.length, words: steps[i].words, done, total });
+    setRun({ status: 'loading', prog: Object.fromEntries(steps.map((st) => [st.key, { state: 'waiting', done: 0, total: 0 }])) });
+    const mark = (key, patch) => {
+      if (live()) setRun((r) => (r.status === 'loading' ? { ...r, prog: { ...r.prog, [key]: { ...r.prog[key], ...patch } } } : r));
     };
     const at = (key) => steps.findIndex((s) => s.key === key);
-    const progress = (key) => ({ done, total }) => show(at(key), done, total);
+    const progress = (key) => ({ done, total }) => mark(key, { state: 'reading', done, total });
     /** A step that fails is said on the page, and the report is made without it. */
     const attempt = async (key, fn, fallback) => {
       if (at(key) < 0) return fallback;
-      show(at(key));
+      mark(key, { state: 'reading' });
       try {
         return await fn();
       } catch (err) {
         if (signal.aborted) throw err;
         missed.push(`${steps[at(key)].words.replace(/^Reading /, '').replace(/, (unit|day)$/, '')}: ${err?.message ?? err}`);
         return fallback;
+      } finally {
+        mark(key, { state: 'read' });
       }
     };
 
     try {
       // Menengai's tankers: their visits to the depot and MORL as their days are read, for the trips
       let watch = null;
-      const usage = await attempt('usage', async () => {
+      const usageRead = attempt('usage', async () => {
         const [w, active] = await Promise.all([tankerWatch(orgId, orgCode, units), loadActiveTrackers({ orgId, from, to, signal })]);
         watch = w;
         // Trackers that sent nothing all period are summed as empty without asking for their days
@@ -271,6 +275,8 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
         if (r.failed) missed.push(`${r.failed} tracker${r.failed === 1 ? '' : 's'} could not be read for every day`);
         return r.usage;
       }, new Map());
+      // A failure there must not leave the rest unread before it is seen
+      usageRead.catch(() => {});
       const overspeeds = await attempt('overspeed', async () => {
         const r = await loadOverspeeds({ orgId, from, to, vehicleIds: trackers.map((v) => v.vehicleId), onProgress: progress('overspeed') });
         if (r.failed) missed.push(`${r.failed} unit${r.failed === 1 ? '' : 's'}’ overspeeds could not be read`);
@@ -295,6 +301,7 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
       }, null);
       const probes = await attempt('probes', async () => (await getProbeHealth({ orgId }))?.rows ?? [], []);
       const repairs = await attempt('repairs', () => listAllRepairItems({ orgId, signal }), null);
+      const usage = await usageRead;
       if (!live()) return;
 
       const report = buildExecReport({ month, now: Date.now(), vehicles, usage, overspeeds, conduct, dashcam, thefts, fills, probes, repairs, tankerGroup: watch?.group ?? null });
@@ -395,7 +402,7 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
 
   const busy = run.status === 'loading';
   const done = run.status === 'done';
-  const share = busy && run.total ? Math.min(1, run.done / run.total) : null;
+  const progOf = (key) => (busy ? run.prog?.[key] ?? null : null);
 
   // What the month will read, before, during and after a run
   const steps = useMemo(() => stepsFor(blocks), [blocks]);
@@ -408,9 +415,9 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
   const stateOf = (i) => {
     if (done) return 'read';
     if (!busy) return 'waiting';
-    return i < run.step - 1 ? 'read' : i === run.step - 1 ? 'reading' : 'waiting';
+    return progOf(steps[i].key)?.state ?? 'waiting';
   };
-  const readCount = done ? steps.length : busy ? run.step - 1 : 0;
+  const readCount = done ? steps.length : busy ? steps.filter((_, i) => stateOf(i) === 'read').length : 0;
   const missedCount = done ? run.missed.length : null;
 
   // The figures strip, as Movements has it: what the month covers, and how far the run has got
@@ -481,13 +488,15 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
   };
   const draftWords = (d) => `${d.title || d.period} · ${d.savedBy}, ${new Date(d.updatedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`;
 
-  const current = busy ? steps[run.step - 1] : null;
+  // While running: the steps being read, and how far the longest of them has got
+  const readingNow = busy ? steps.filter((_, i) => stateOf(i) === 'reading') : [];
+  const lead = readingNow.map((st) => progOf(st.key)).find((pr) => pr?.total > 0) ?? null;
   const summary = done ? (
     <><strong>Monthly report</strong><span className="rpt-sub"> for {scope.label}, made at {new Date(run.made).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</span></>
   ) : busy ? (
-    <><strong>Step {run.step} of {steps.length}</strong><span className="rpt-sub">: reading {stepName(current.words).toLowerCase()}{run.total ? `, ${n0(run.done)} of ${n0(run.total)}` : ''}</span></>
+    <><strong>{readCount} of {steps.length} steps read</strong><span className="rpt-sub">{readingNow.length ? `: reading ${readingNow.map((st) => stepName(st.words).toLowerCase()).join(' and ')}` : ''}{lead ? `, ${n0(lead.done)} of ${n0(lead.total)}` : ''}</span></>
   ) : (
-    <><strong>{steps.length} steps</strong><span className="rpt-sub"> for {scope.label}, read one after another. Nothing is read until you run it; a month of every unit takes several minutes.</span></>
+    <><strong>{steps.length} steps</strong><span className="rpt-sub"> for {scope.label}: each unit’s days are read alongside the others. Nothing is read until you run it; a month of every unit takes a minute or more.</span></>
   );
 
   return (
@@ -662,6 +671,7 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
                     {steps.map((st, i) => {
                       const state = stateOf(i);
                       const reading = state === 'reading';
+                      const pr = reading ? progOf(st.key) : null;
                       return (
                         <tr key={st.key} className="sp4-tr mr-step" data-state={state} aria-current={reading ? 'step' : undefined}>
                           <td className="mr-steps__n">
@@ -669,14 +679,14 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
                           </td>
                           <td>
                             <span className="mr-step__name">{stepName(st.words)}</span>
-                            {reading && run.total > 0 && (
+                            {pr?.total > 0 && (
                               <span className="mr-step__bar" aria-hidden="true">
-                                <span style={{ transform: `scaleX(${share ?? 0})` }} />
+                                <span style={{ transform: `scaleX(${Math.min(1, pr.done / pr.total)})` }} />
                               </span>
                             )}
                           </td>
                           <td className="rpt-num mr-step__state" role={reading ? 'status' : undefined}>
-                            {reading && run.total ? `${n0(run.done)} of ${n0(run.total)}` : reading && run.done ? n0(run.done) : STATE_WORDS[state]}
+                            {pr?.total ? `${n0(pr.done)} of ${n0(pr.total)}` : pr?.done ? n0(pr.done) : STATE_WORDS[state]}
                           </td>
                         </tr>
                       );
