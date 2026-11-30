@@ -27,7 +27,7 @@ import * as conductApi from '../../api/driverConduct';
 import { letterheadLogos, saveLetterheadPdf } from '../../api/letterheadPdf';
 import { behaviourRows, fleetDay, daysCovering } from '../../lib/fleetReports';
 import { monthPeriod, monthUnits, lastCompleteMonth, previousMonth } from '../../lib/monthlyReport';
-import { buildExecReport } from '../../lib/execReport';
+import { buildExecReport, trendPoint, TREND_FROM, TREND_MONTHS } from '../../lib/execReport';
 import { templateFor } from '../../lib/reportTemplates';
 import { fleetTypeLabel } from '../../lib/vehicleMap';
 import { findStorages, storageAt } from '../../lib/deliveriesReport';
@@ -282,8 +282,31 @@ export default function MonthlyReport2({ orgId, orgCode, companyName, vehicles, 
 
   // The report with its corrections, and its pages: the preview marks what can be corrected, the PDF does not
   const shown = useMemo(() => (run.status === 'done' ? applyEdits(run.report, edits) : null), [run, edits]);
-  const pagesOf = (marks) => execReportHtml(shown, { companyName: companyName ?? orgCode ?? 'Fleet', orgCode, logos: letterheadLogos(), now: run.made, notes: notes.split('\n'), marks });
-  const doc = useMemo(() => (shown ? pagesOf(true) : null), [shown, companyName, orgCode, notes]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Month by month (from 1 Nov 2026): the months saved before this one, a point each from its newest draft as corrected
+  const [history, setHistory] = useState([]);
+  const period = run.status === 'done' ? run.report.period.key : null;
+  useEffect(() => {
+    setHistory([]);
+    if (!orgId || !period) return undefined;
+    let live = true;
+    (async () => {
+      const all = await listDrafts({ orgId, kind: 'monthly2' }).catch(() => []);
+      const newest = new Map();
+      for (const d of all) if (d.period >= TREND_FROM && d.period < period && !newest.has(d.period)) newest.set(d.period, d);
+      const pick = [...newest.values()].sort((a, b) => b.period.localeCompare(a.period)).slice(0, TREND_MONTHS - 1);
+      const points = [];
+      for (const d of pick) {
+        try {
+          const full = await openDraft({ orgId, id: d.id });
+          if (full?.data?.report) points.push(trendPoint(applyEdits(full.data.report, full.data.edits ?? {})));
+        } catch { /* a month that cannot be opened is left off the trend */ }
+      }
+      if (live) setHistory(points);
+    })();
+    return () => { live = false; };
+  }, [orgId, period]);
+  const pagesOf = (marks) => execReportHtml(shown, { companyName: companyName ?? orgCode ?? 'Fleet', orgCode, logos: letterheadLogos(), now: run.made, notes: notes.split('\n'), marks, history });
+  const doc = useMemo(() => (shown ? pagesOf(true) : null), [shown, companyName, orgCode, notes, history]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The PDF: the pages as shown, edits and all (the frame's document once edited), drawn
   // A4 landscape on the letterhead path the other reports use (api/letterheadPdf)

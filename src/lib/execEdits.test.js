@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { applyEdits, parseTyped } from './execEdits';
-import { buildExecReport } from './execReport';
+import { buildExecReport, trendMonths, trendPoint } from './execReport';
 import { execReportHtml } from './execReportDoc';
 
 const at = (s) => Date.parse(`${s}+03:00`);
@@ -80,6 +80,30 @@ describe('corrections', () => {
     expect(base.fuel.cases[0].feedback).toBe('');
     const { html } = execReportHtml(applyEdits(withNote, {}), { companyName: 'T', orgCode: 'MENENGAI', logos: { rai: '', ogc: '' }, now: NOW });
     expect(html).toContain('Feedback: <span data-txt="fuel.case.0.feedback">Confirmed by J. Otieno: Driver admitted siphoning at Molo</span>');
+  });
+
+  it('month by month from 1 November: one point a month, the newest saved, this month last, at most six', () => {
+    const cur = { period: '2027-03', label: 'Mar', overspeeds: 5 };
+    const saved = [
+      { period: '2027-01', label: 'Jan', overspeeds: 9 }, { period: '2027-01', label: 'Jan', overspeeds: 1 },
+      { period: '2026-10', label: 'Oct', overspeeds: 40 }, { period: '2026-11', label: 'Nov', overspeeds: 12 },
+      { period: '2027-04', label: 'Apr', overspeeds: 2 },
+    ];
+    expect(trendMonths(cur, saved).map((m) => [m.label, m.overspeeds])).toEqual([['Nov', 12], ['Jan', 9], ['Mar', 5]]);
+    const many = Array.from({ length: 9 }, (_, i) => ({ period: `2027-0${i + 1}`.replace('2027-010', '2027-10'), label: `m${i}`, overspeeds: i }));
+    expect(trendMonths({ period: '2027-12', label: 'Dec', overspeeds: 0 }, many)).toHaveLength(6);
+  });
+
+  it('page 1: week by week until there are two months, then month by month', () => {
+    const logos = { rai: '', ogc: '' };
+    const one = execReportHtml(applyEdits(base, {}), { companyName: 'T', orgCode: 'MENENGAI', logos, now: NOW }).html;
+    expect(one).toContain('The month week by week');
+    expect(one).not.toContain('Month by month');
+    const prev = { ...trendPoint(base), period: '2026-09', label: 'Sep' };
+    const nov = { ...trendPoint(base), period: '2026-11', label: 'Nov' };
+    const two = execReportHtml(applyEdits({ ...base, period: { ...base.period, key: '2026-12', label: 'December 2026' } }, {}), { companyName: 'T', orgCode: 'MENENGAI', logos, now: NOW, history: [prev, nov] }).html;
+    expect(two).toContain('Month by month');
+    expect(two).toContain('Nov – Dec');
   });
 
   it('reads what was typed', () => {

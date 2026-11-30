@@ -11,7 +11,7 @@
 import { esc } from './letterhead';
 import { reportNumber } from './reportLetterhead';
 import { C, n0, n1, icon } from './monthlyReportDoc';
-import { dayMonth } from './execReport';
+import { dayMonth, trendPoint, trendMonths } from './execReport';
 
 /** Time over the limit: "18 min" under an hour, else "2 h 15 min" (operator, 30 Nov 2026: minutes, not decimal hours). */
 export function timeWords(hours) {
@@ -240,6 +240,48 @@ function splitRows(rows, keys, { width = 400, row = 17, labelW = 116 } = {}) {
   return `<svg viewBox="0 0 ${width} ${rows.length * row}" width="100%" preserveAspectRatio="xMinYMin meet">${out}</svg>${legend(keys.map((k) => [k.label, k.colour]))}`;
 }
 
+/**
+ * One figure as a line over a few points (months or weeks): navy line and markers, each point's
+ * value written above it, the scale from zero. The last point is picked out in gold. Pure.
+ */
+function line(points, { width = 170, height = 92, fmt = n0 } = {}) {
+  const vals = points.map((p) => (Number.isFinite(p.value) ? p.value : null));
+  const max = Math.max(...vals.filter((x) => x != null), 0) || 1;
+  const left = 10; const right = 10; const top = 14; const bottom = 16;
+  const x = (i) => left + (points.length === 1 ? (width - left - right) / 2 : (i / (points.length - 1)) * (width - left - right));
+  const y = (v) => top + (height - top - bottom) * (1 - v / max);
+  let out = `<line x1="${left}" x2="${width - right}" y1="${y(0)}" y2="${y(0)}" stroke="${C.mut}" stroke-width="0.8"/>`;
+  const drawn = points.map((p, i) => (vals[i] == null ? null : [x(i), y(vals[i])])).filter(Boolean);
+  if (drawn.length > 1) out += `<polyline points="${drawn.map(([a, b]) => `${a.toFixed(1)},${b.toFixed(1)}`).join(' ')}" fill="none" stroke="${NAVY}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+  points.forEach((p, i) => {
+    if (vals[i] == null) return;
+    const last = i === points.length - 1;
+    out += `<circle cx="${x(i).toFixed(1)}" cy="${y(vals[i]).toFixed(1)}" r="3" fill="${last ? GOLD : NAVY}" stroke="#fff" stroke-width="1"/>`
+      + `<text x="${x(i).toFixed(1)}" y="${(y(vals[i]) - 6).toFixed(1)}" text-anchor="middle" font-size="8" font-weight="700" fill="${C.ink}">${esc(fmt(vals[i]))}</text>`;
+  });
+  points.forEach((p, i) => { out += `<text x="${x(i).toFixed(1)}" y="${height - 3}" text-anchor="middle" font-size="7" fill="${C.mut}">${esc(p.label)}</text>`; });
+  return `<svg viewBox="0 0 ${width} ${height}" width="100%" preserveAspectRatio="xMinYMin meet">${out}</svg>`;
+}
+
+/**
+ * Is it getting better? Month by month from the saved months (ctx.history, from 1 November 2026)
+ * once there are two to compare; until then the month's own weeks. One figure a chart, one scale.
+ */
+function trendBlock(rep, ctx) {
+  const months = trendMonths(trendPoint(rep), ctx.history);
+  const mini = (title, ic, points, size = {}) => `<div class="mini"><h3>${icon(ic, 12, C.navy)}${esc(title)}</h3>${line(points, size)}</div>`;
+  const big = { width: 128, height: 104 };
+  if (months.length >= 2) {
+    const of = (k) => months.map((m) => ({ label: m.label, value: m[k] }));
+    return `<div class="blk">${head('Month by month', `${months[0].label} – ${months[months.length - 1].label}`)}<div class="cols" style="grid-template-columns:repeat(4,1fr);gap:4mm">
+      ${mini('Overspeeds', 'gauge', of('overspeeds'), big)}${mini('Night trips', 'moon', of('night'), big)}${mini('No seatbelt', 'bell', of('seatbelt'), big)}${mini('Confirmed theft, L', 'warning', of('theftL'), big)}</div></div>`;
+  }
+  const s = rep.safety; const f = rep.fuel;
+  const weeks = (pick) => rep.weeks.map((w, i) => ({ label: w.label, value: pick(i) }));
+  return `<div class="blk">${head('The month week by week', `last week ${rep.weeks[3].days} days`)}<div class="cols three">
+    ${mini('Overspeeds', 'gauge', weeks((i) => s.weeks[i].events))}${mini('Night trips', 'moon', weeks((i) => s.weeks[i].night))}${mini('Confirmed theft, L', 'warning', weeks((i) => f.weeks[i].theftL))}</div></div>`;
+}
+
 // ── Page 1: Executive summary ───────────────────────────────────────────────
 
 function p1(rep, ctx) {
@@ -264,6 +306,7 @@ ${rep.ops ? card('Tanker trips', F('ops.trips', n0(rep.ops.trips)), rep.ops.avgH
     ], { width: 560 })}</div>
     <div class="blk">${head('For your attention', '', 'warning')}${rep.attention.length ? `<ol class="pts">${rep.attention.map((x, i) => T(`att.${i}`, x)).join('')}</ol>` : '<p class="none">Nothing stands out this month.</p>'}</div>
     <div class="blk">${head('The month in brief')}<ol class="pts">${rep.brief.map((x, i) => T(`brief.${i}`, x)).join('')}</ol></div>
+    ${trendBlock(rep, ctx)}
   </div>
   <div>
     <div class="blk">${head('Distance by group, km', '', 'road')}${bars(u.byGroup.filter((g) => g.km > 0).sort((a, b) => b.km - a.km).map((g) => ({ label: g.label, value: g.km, colour: col.get(g.kind), key: `use.g.${g.kind}.km` })), { width: 400, row: 16 })}</div>
@@ -515,10 +558,10 @@ const opsFor = (orgCode) => OPS[String(orgCode ?? '').toUpperCase()] ?? { label:
  * `edited`: the keys corrected (lib/execEdits applyEdits gives them as rep.edited); `marks`: show
  * which figures can be corrected and which were, for the preview. The PDF is built without marks.
  */
-export function execReportHtml(rep, { companyName, orgCode, logos, now = Date.now(), appendix = false, notes = [], marks = false }) {
+export function execReportHtml(rep, { companyName, orgCode, logos, now = Date.now(), appendix = false, notes = [], marks = false, history = [] }) {
   MARK = { edited: rep.edited ?? new Set(), marks };
   const ops = opsFor(orgCode);
-  const ctx = { companyName, logos, reportNo: reportNumber('MR2', orgCode, now), opsLabel: ops.label, opsIcon: ops.icon, opsWords: ops.words, colours: groupColours(rep.groups), notes };
+  const ctx = { companyName, logos, reportNo: reportNumber('MR2', orgCode, now), opsLabel: ops.label, opsIcon: ops.icon, opsWords: ops.words, colours: groupColours(rep.groups), notes, history };
   // Fuel up front, after the summary (operator, 30 Nov 2026: "important information like fuel should go up")
   const main = [['Executive summary', p1], ['Fuel', p4], ['Safety', p3], ['Fleet utilization', p2], ['Operations', p5]];
   const appendixCount = appendix ? Math.max(1, Math.ceil(rep.units.length / 68)) : 0;

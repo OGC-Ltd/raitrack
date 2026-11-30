@@ -215,6 +215,36 @@ export function buildExecReport(o) {
   return rep;
 }
 
+// ── Month by month (operator, 30 Nov 2026: "a chart of line graphs showing if there is improvement";
+// "we only start from 1st November") ──────────────────────────────────────────────────────────
+
+/** The first month the trend reaches back to. */
+export const TREND_FROM = '2026-11';
+/** At most this many months on the trend, the latest last. */
+export const TREND_MONTHS = 6;
+
+/** A month's point on the trend, from its report as corrected. */
+export function trendPoint(rep) {
+  return {
+    period: rep.period.key,
+    label: rep.period.label.slice(0, 3),
+    overspeeds: rep.safety.events,
+    night: rep.safety.night,
+    seatbelt: rep.safety.seatbelt?.total ?? null,
+    theftL: rep.fuel.theftL,
+  };
+}
+
+/**
+ * The months for the trend: this report's month and the saved ones before it, from TREND_FROM,
+ * one point a month (the newest draft of each), oldest first, at most TREND_MONTHS.
+ */
+export function trendMonths(current, saved) {
+  const byMonth = new Map();
+  for (const p of saved ?? []) if (p.period >= TREND_FROM && p.period < current.period && !byMonth.has(p.period)) byMonth.set(p.period, p);
+  return [...[...byMonth.values()].sort((a, b) => a.period.localeCompare(b.period)), current].slice(-TREND_MONTHS);
+}
+
 // ── Tanker trips ────────────────────────────────────────────────────────────
 
 /** The month's tanker trips, depot → MORL (lib/tankerTrips), from the visits the usage read kept. */
