@@ -54,6 +54,7 @@ async function tankerWatch(orgId, orgCode, units) {
 }
 import { execReportHtml } from '../../lib/execReportDoc';
 import { applyEdits, parseTyped } from '../../lib/execEdits';
+import { listDrafts, openDraft, saveDraft } from '../../api/reportDrafts';
 import './MonthlyReport.css';
 
 /** The months offered: this one (to date) and the eleven before it. */
@@ -121,7 +122,34 @@ export default function MonthlyReport2({ orgId, orgCode, companyName, vehicles, 
   const [confirm, setConfirm] = useState(null);    // { words, go }
   const editCount = Object.keys(edits.figures).length + Object.keys(edits.texts).length;
   const edited = editCount > 0;
-  useEffect(() => { if (run.status !== 'loading') { setEdits(NO_EDITS); setBox(null); scrollRef.current = { x: 0, y: 0 }; } }, [run.status, run.made]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Key notes, typed here and printed numbered at the end of the report (operator, 30 Nov 2026)
+  const [notes, setNotes] = useState('');
+
+  // Saved drafts (operator, 30 Nov 2026: "people should be able to access a saved draft so that they
+  // dont have to keep running the same thing"): the report as it stood, corrections and key notes, kept
+  // on the server for the organisation (api/reportDrafts). A draft opened, or a report made, starts
+  // from its own corrections and notes.
+  const [drafts, setDrafts] = useState({ status: 'idle', items: [] });   // status: idle | ready | unavailable
+  const [draftId, setDraftId] = useState(null);
+  const [draftMsg, setDraftMsg] = useState(null);
+  const opening = useRef(null);   // the draft's data while it is being opened
+  const loadDrafts = () => {
+    if (!orgId) return;
+    listDrafts({ orgId, kind: 'monthly2', period: month })
+      .then((items) => setDrafts({ status: 'ready', items }))
+      .catch(() => setDrafts({ status: 'unavailable', items: [] }));
+  };
+  useEffect(loadDrafts, [orgId, month]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (run.status === 'loading') return;
+    const d = opening.current;
+    opening.current = null;
+    setEdits(d?.edits ? { figures: d.edits.figures ?? {}, texts: d.edits.texts ?? {} } : NO_EDITS);
+    if (d) setNotes(d.notes ?? '');
+    setBox(null);
+    scrollRef.current = { x: 0, y: 0 };
+  }, [run.status, run.made]); // eslint-disable-line react-hooks/exhaustive-deps
   const frameDoc = () => frameRef.current?.contentDocument ?? null;
   /** One correction set, or cleared (value null). */
   const correct = (kind, key, value) => setEdits((e) => {
@@ -172,6 +200,8 @@ export default function MonthlyReport2({ orgId, orgCode, companyName, vehicles, 
   const execute = async () => {
     if (!orgId || !vehicles.length) return;
     stop();
+    setDraftId(null);
+    setDraftMsg(null);
     const ac = new AbortController();
     ctl.current = ac;
     const { signal } = ac;
@@ -248,8 +278,6 @@ export default function MonthlyReport2({ orgId, orgCode, companyName, vehicles, 
     }
   };
 
-  // Key notes, typed here and printed numbered at the end of the report (operator, 30 Nov 2026)
-  const [notes, setNotes] = useState('');
   // The report with its corrections, and its pages: the preview marks what can be corrected, the PDF does not
   const shown = useMemo(() => (run.status === 'done' ? applyEdits(run.report, edits) : null), [run, edits]);
   const pagesOf = (marks) => execReportHtml(shown, { companyName: companyName ?? orgCode ?? 'Fleet', orgCode, logos: letterheadLogos(), now: run.made, notes: notes.split('\n'), marks });
@@ -309,6 +337,44 @@ export default function MonthlyReport2({ orgId, orgCode, companyName, vehicles, 
   const quick = [options.find((o) => o.value === lastKey), options[0].value !== lastKey ? options[0] : null].filter(Boolean);
   const pick = (v) => { if (!busy) setMonth(v); };
 
+  const openIt = async (id) => {
+    setDraftMsg(null);
+    try {
+      const d = await openDraft({ orgId, id });
+      const data = d?.data ?? {};
+      if (!data.report) throw new Error('This draft holds no report');
+      stop();
+      opening.current = data;
+      setDraftId(d.id);
+      setMonth(d.period);
+      setRun({ status: 'done', report: data.report, missed: data.missed ?? [], leftOut: data.leftOut, made: data.made ?? Date.now(), draft: d.id });
+      setDraftMsg(`Opened the draft saved by ${d.savedBy} on ${new Date(d.updatedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`);
+    } catch (err) {
+      setDraftMsg(`The draft could not be opened: ${err?.message ?? err}`);
+    }
+  };
+  const [saving, setSaving] = useState(false);
+  const saveIt = async () => {
+    if (!done || saving) return;
+    setSaving(true);
+    setDraftMsg(null);
+    try {
+      const period = run.report.period.key;
+      const saved = await saveDraft({
+        orgId, id: draftId, kind: 'monthly2', period, title: run.report.period.label,
+        data: { v: 1, report: run.report, edits, notes, missed: run.missed, leftOut: run.leftOut, made: run.made },
+      });
+      setDraftId(saved.id);
+      setDraftMsg(`Saved at ${new Date(saved.updatedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}: anyone here can open it from Drafts`);
+      loadDrafts();
+    } catch (err) {
+      setDraftMsg(`The draft could not be saved: ${err?.message ?? err}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+  const draftWords = (d) => `${d.title || d.period} · ${d.savedBy}, ${new Date(d.updatedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`;
+
   const current = busy ? steps[run.step - 1] : null;
   const summary = done ? (
     <><strong>Monthly report 2</strong><span className="rpt-sub"> for {scope.label}, made at {new Date(run.made).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</span></>
@@ -341,6 +407,11 @@ export default function MonthlyReport2({ orgId, orgCode, companyName, vehicles, 
             </button>
           ))}
         </div>
+        {drafts.status === 'ready' && drafts.items.length > 0 && (
+          <ChoicePicker icon="ti-file-description" label="Drafts" value={draftId}
+                        options={drafts.items.map((d) => ({ value: d.id, label: draftWords(d) }))}
+                        onChange={(id) => { if (id && !busy) guard('Open the draft', () => openIt(id)); }} />
+        )}
         <ChoicePicker icon="ti-calendar-month" label="Month" value={month}
                       options={options} onChange={(v) => pick(v ?? lastKey)} />
         <button type="button" className="sp4-submit-btn frp-run rpt-run"
@@ -370,6 +441,12 @@ export default function MonthlyReport2({ orgId, orgCode, companyName, vehicles, 
                   )}
                   {pdf.busy ? <span className="rpt-sub" role="status">{pdf.words}…</span>
                     : pdf.error ? <span className="rpt-warn" role="status">{pdf.error}</span> : null}
+                  {drafts.status !== 'unavailable' && (
+                    <button type="button" className="sp4-ghost-btn" onClick={saveIt} disabled={saving}
+                            title={draftId ? 'Save over the draft you opened' : 'Save the report as it stands, for anyone here to open'}>
+                      <i className="ti ti-device-floppy" aria-hidden="true" /> {saving ? 'Saving…' : draftId ? 'Save draft' : 'Save as draft'}
+                    </button>
+                  )}
                   <button type="button" className="sp4-ghost-btn" onClick={downloadPdf} disabled={pdf.busy}
                           title={edited ? 'The report as a PDF, with your corrections' : 'The report as a PDF'}>
                     <i className="ti ti-file-type-pdf" aria-hidden="true" /> PDF
@@ -386,6 +463,7 @@ export default function MonthlyReport2({ orgId, orgCode, companyName, vehicles, 
               </div>
             )}
             <div className="mr-scroll">
+              {draftMsg && <p className="rpt-sub mr2-draftmsg" role="status">{draftMsg}</p>}
               {done && run.missed.length > 0 && (
                 <div className="mr-missed" role="status">
                   <p className="mr-missed__title">Not all of the month could be read</p>
