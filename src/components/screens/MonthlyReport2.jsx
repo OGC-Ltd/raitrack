@@ -54,7 +54,7 @@ async function tankerWatch(orgId, orgCode, units) {
 }
 import { execReportHtml } from '../../lib/execReportDoc';
 import { applyEdits, parseTyped } from '../../lib/execEdits';
-import { listDrafts, openDraft, saveDraft } from '../../api/reportDrafts';
+import { listDrafts, openDraft, saveDraft, deleteDraft } from '../../api/reportDrafts';
 import './MonthlyReport.css';
 
 /** The months offered: this one (to date) and the eleven before it. */
@@ -202,6 +202,7 @@ export default function MonthlyReport2({ orgId, orgCode, companyName, vehicles, 
     stop();
     setDraftId(null);
     setDraftMsg(null);
+    setDelStep(0);
     const ac = new AbortController();
     ctl.current = ac;
     const { signal } = ac;
@@ -339,6 +340,7 @@ export default function MonthlyReport2({ orgId, orgCode, companyName, vehicles, 
 
   const openIt = async (id) => {
     setDraftMsg(null);
+    setDelStep(0);
     try {
       const d = await openDraft({ orgId, id });
       const data = d?.data ?? {};
@@ -371,6 +373,21 @@ export default function MonthlyReport2({ orgId, orgCode, companyName, vehicles, 
       setDraftMsg(`The draft could not be saved: ${err?.message ?? err}`);
     } finally {
       setSaving(false);
+    }
+  };
+  // Deleting a draft asks twice (operator, 30 Nov 2026: "so not to delete a good progress by mistake")
+  const [delStep, setDelStep] = useState(0);   // 0 none, 1 asked once, 2 asked twice
+  const openDraftRow = drafts.items.find((d) => d.id === draftId) ?? null;
+  const deleteIt = async () => {
+    try {
+      await deleteDraft({ orgId, id: draftId });
+      setDraftId(null);
+      setDelStep(0);
+      setDraftMsg('The draft was deleted. The report stays on screen until you leave or run again.');
+      loadDrafts();
+    } catch (err) {
+      setDelStep(0);
+      setDraftMsg(`The draft could not be deleted: ${err?.message ?? err}`);
     }
   };
   const draftWords = (d) => `${d.title || d.period} · ${d.savedBy}, ${new Date(d.updatedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`;
@@ -447,6 +464,11 @@ export default function MonthlyReport2({ orgId, orgCode, companyName, vehicles, 
                       <i className="ti ti-device-floppy" aria-hidden="true" /> {saving ? 'Saving…' : draftId ? 'Save draft' : 'Save as draft'}
                     </button>
                   )}
+                  {draftId && drafts.status === 'ready' && (
+                    <button type="button" className="sp4-ghost-btn" onClick={() => setDelStep(1)} title="Delete this draft for everyone">
+                      <i className="ti ti-trash" aria-hidden="true" /> Delete draft
+                    </button>
+                  )}
                   <button type="button" className="sp4-ghost-btn" onClick={downloadPdf} disabled={pdf.busy}
                           title={edited ? 'The report as a PDF, with your corrections' : 'The report as a PDF'}>
                     <i className="ti ti-file-type-pdf" aria-hidden="true" /> PDF
@@ -454,6 +476,20 @@ export default function MonthlyReport2({ orgId, orgCode, companyName, vehicles, 
                 </>
               ) : null}
             />
+            {delStep === 1 && (
+              <div className="mvr-confirm" role="alertdialog" aria-labelledby="mr2-del1">
+                <span id="mr2-del1">Delete the draft {openDraftRow ? `“${draftWords(openDraftRow)}”` : 'you opened'}?</span>
+                <button type="button" className="sp4-ghost-btn rpt-log" onClick={() => setDelStep(0)} autoFocus>Keep it</button>
+                <button type="button" className="sp4-submit-btn frp-run mvr-confirm__go" onClick={() => setDelStep(2)}>Delete</button>
+              </div>
+            )}
+            {delStep === 2 && (
+              <div className="mvr-confirm" role="alertdialog" aria-labelledby="mr2-del2">
+                <span id="mr2-del2">This cannot be undone, and the draft goes for everyone. Delete it for good?</span>
+                <button type="button" className="sp4-ghost-btn rpt-log" onClick={() => setDelStep(0)} autoFocus>Keep it</button>
+                <button type="button" className="sp4-submit-btn frp-run mvr-confirm__go" onClick={deleteIt}>Delete for good</button>
+              </div>
+            )}
             {confirm && (
               <div className="mvr-confirm" role="alertdialog" aria-labelledby="mr-confirm-words">
                 <span id="mr-confirm-words">{confirm.words} and lose your corrections?</span>
