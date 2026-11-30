@@ -143,6 +143,40 @@ describe('Monthly report 2', () => {
     const withList = execReportHtml(r, { companyName: 'Test', orgCode: 'MENENGAI', logos: { rai: '', ogc: '' }, now: NOW, appendix: true }).html;
     expect(withList).toContain('Page 6 of 6');
         expect(html).toContain('No dashcam alarms could be read for this month.');
-    expect(html).toContain('Tanker trips');
+    // No placeholder for figures that do not exist yet (operator, 1 Dec 2026: the whitespace)
+    expect(html).not.toContain('Comes with its server step');
+  });
+
+  it('a thin month leaves out what only repeats a total, and the pages after the summary may share a page', () => {
+    // Only the tankers moved: one group with distance, and no theft
+    const r = buildExecReport(base({ usage: new Map([['v1', usageOf({ 1: 500, 9: 500 })], ['v2', usageOf({ 2: 250 })]]) }));
+    expect(r.use.byGroup.filter((g) => g.km > 0).length).toBe(1);
+    const { html } = execReportHtml(r, { companyName: 'Test', orgCode: 'MENENGAI', logos: { rai: '', ogc: '' }, now: NOW });
+    // One group drove: no one-bar distance or overspeed chart by group
+    expect(html).not.toContain('Distance by group, km');
+    expect(html).not.toContain('Overspeeds by group');
+    // No theft: one line, not two empty blocks and an empty case table
+    expect(html).toContain('No theft was confirmed this month.');
+    expect(html).not.toContain('Confirmed theft, each case');
+    expect(html).not.toContain('Confirmed theft by group, L');
+    // Four cards, no dashed placeholder card
+    expect(html).toContain('class="cards" style="--n:4"');
+    expect(html).not.toContain('card off');
+    // The summary keeps its own page; the four after it are packed in the document itself
+    expect(html.match(/<div class="page" data-pack/g)).toHaveLength(4);
+    expect(html).toContain('<div id="flow">');
+    expect(html).toContain('data-pages');
+  });
+
+  it('a month with groups to compare and theft keeps its charts and case table', () => {
+    const r = buildExecReport(base({
+      usage: new Map([['v1', usageOf({ 1: 500 })], ['v3', usageOf({ 3: 1000 })], ['v4', usageOf({ 4: 200 })]]),
+      thefts: [{ vehicleId: 'v1', beganAt: '2026-10-02T10:00:00Z', reviewStatus: 'CONFIRMED_THEFT', verdict: 'DRAIN', stolenMl: 80_000, cleanDropMl: 60_000, initialLocation: 'Molo' }],
+    }));
+    expect(r.use.byGroup.filter((g) => g.km > 0).length).toBeGreaterThan(1);
+    const { html } = execReportHtml(r, { companyName: 'Test', orgCode: 'MENENGAI', logos: { rai: '', ogc: '' }, now: NOW });
+    expect(html).toContain('Distance by group, km');
+    expect(html).toContain('Confirmed theft, each case');
+    expect(html).toContain('Confirmed theft by group, L');
   });
 });
