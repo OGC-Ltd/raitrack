@@ -1,5 +1,5 @@
 /**
- * Monthly report 2 as a document: five A4 landscape pages of HTML with plain SVG charts, from
+ * The Monthly report (built as Monthly report 2) as a document: five A4 landscape pages of HTML with plain SVG charts, from
  * lib/execReport's figures (the layout of the executive design sample, 30 Nov 2026). The screen
  * shows it in a frame and the PDF is drawn from the same HTML (api/letterheadPdf).
  *
@@ -561,7 +561,7 @@ const opsFor = (orgCode) => OPS[String(orgCode ?? '').toUpperCase()] ?? { label:
 export function execReportHtml(rep, { companyName, orgCode, logos, now = Date.now(), appendix = false, notes = [], marks = false, history = [] }) {
   MARK = { edited: rep.edited ?? new Set(), marks };
   const ops = opsFor(orgCode);
-  const ctx = { companyName, logos, reportNo: reportNumber('MR2', orgCode, now), opsLabel: ops.label, opsIcon: ops.icon, opsWords: ops.words, colours: groupColours(rep.groups), notes, history };
+  const ctx = { companyName, logos, reportNo: reportNumber('MR', orgCode, now), opsLabel: ops.label, opsIcon: ops.icon, opsWords: ops.words, colours: groupColours(rep.groups), notes, history };
   // Fuel up front, after the summary (operator, 30 Nov 2026: "important information like fuel should go up")
   const main = [['Executive summary', p1], ['Fuel', p4], ['Safety', p3], ['Fleet utilization', p2], ['Operations', p5]];
   const appendixCount = appendix ? Math.max(1, Math.ceil(rep.units.length / 68)) : 0;
@@ -570,7 +570,7 @@ export function execReportHtml(rep, { companyName, orgCode, logos, now = Date.no
   if (appendix) pages.push(...appendixPages(rep, ctx, main.length + 1, total));
   return {
     reportNo: ctx.reportNo,
-    filename: `Monthly-Report-2-${String(orgCode ?? 'fleet').toUpperCase()}-${rep.period.key}.pdf`,
+    filename: `Monthly-Report-${String(orgCode ?? 'fleet').toUpperCase()}-${rep.period.key}.pdf`,
     html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Monthly Fleet Report ${esc(companyName)} ${esc(rep.period.label)}</title><style>${CSS}${marks ? MARK_CSS : ''}</style></head><body>${pages.join('\n')}</body></html>`,
   };
 }

@@ -18,8 +18,6 @@ export const REPORT_NODES = [
   { key: 'movements', label: 'Movements' },
   // Every report of the month in one document, by fleet group (Monthly Fleet Report brief, 27 Nov 2026)
   { key: 'monthly', label: 'Monthly report' },
-  // The executive monthly report, beside the first while it is shaped (operator, 30 Nov 2026)
-  { key: 'monthly2', label: 'Monthly report 2' },
   ...REPORT_ORDER.map((k) => ({ key: k, label: REPORTS[k].label })),
 ].sort((a, b) => a.label.localeCompare(b.label, 'en', { sensitivity: 'base' }));
 
@@ -163,7 +161,7 @@ const KEYS = new Set(REPORT_NODES.map((n) => n.key));
 export function reportKeysFor(can, orgCode = null) {
   return REPORT_NODES.map((n) => n.key).filter((k) =>
     k === 'shift' ? can('analytics:read') && can('weighbridge:read')
-      : k === 'movements' || k === 'monthly' || k === 'monthly2' ? can('telemetry:read')
+      : k === 'movements' || k === 'monthly' ? can('telemetry:read')
         : isTemplated(k) ? can('telemetry:read') && templateFor(k, orgCode) != null
           : true);
 }
