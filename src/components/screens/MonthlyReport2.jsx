@@ -173,14 +173,15 @@ export default function MonthlyReport2({ orgId, orgCode, companyName, vehicles, 
       const f = frameRef.current.getBoundingClientRect();
       const w = wrapRef.current.getBoundingClientRect();
       setBox({
-        key: fig ?? el.getAttribute('data-txt'), kind: fig ? 'fig' : 'txt', value: el.textContent.trim(), error: null,
+        key: fig ?? el.getAttribute('data-txt'), kind: fig ? 'fig' : 'txt', value: el.hasAttribute('data-empty') ? '' : el.textContent.trim(), error: null,
         top: f.top - w.top + r.bottom + 6, left: Math.max(4, f.left - w.left + r.left + wrapRef.current.scrollLeft),
       });
     });
   };
   const saveBox = (raw) => {
     if (!box) return;
-    if (box.kind === 'txt') { correct('txt', box.key, String(raw).trim() || null); setBox(null); return; }
+    // Words: a line emptied on purpose stays empty (a feedback line), rather than going back to what was read
+    if (box.kind === 'txt') { const v = String(raw).trim(); correct('txt', box.key, v || (box.key.endsWith('.feedback') ? '' : null)); setBox(null); return; }
     const n = parseTyped(box.key, raw);
     if (n == null) { setBox((b) => ({ ...b, error: 'Type a number' })); return; }
     correct('fig', box.key, n);

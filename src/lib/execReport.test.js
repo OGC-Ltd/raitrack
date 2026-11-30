@@ -70,7 +70,7 @@ describe('Monthly report 2', () => {
       { vehicleId: 'v3', beganAt: '2026-10-20T10:00:00Z', verdict: 'DRAIN', drainCause: 'SIPHON', stolenMl: 30_000 },
     ] }));
     expect(r.fuel.theftL).toBe(60);
-    expect(r.fuel.cases).toEqual([{ at: Date.parse('2026-10-02T10:00:00Z'), plate: 'KCH 012A', group: 'Tankers', where: 'Molo', litres: 60 }]);
+    expect(r.fuel.cases).toEqual([{ at: Date.parse('2026-10-02T10:00:00Z'), plate: 'KCH 012A', group: 'Tankers', where: 'Molo', litres: 60, feedback: '' }]);
     expect(r.attention[0]).toBe('Tankers lost 60 L to confirmed theft on 1 unit (KCH 012A). p.2');
   });
 

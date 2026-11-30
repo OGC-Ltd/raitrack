@@ -49,7 +49,7 @@ h1 { font-family:Lora, Georgia, serif; font-weight:400; font-size:23pt; line-hei
 .card-v small { font-size:9pt }
 .card-s { font-size:6.9pt; opacity:.92 }
 .strip { display:grid; grid-template-columns:repeat(var(--n,6), 1fr); border-top:.7pt solid ${C.ink}; border-bottom:.6pt solid ${C.rule}; margin-bottom:4mm }
-.strip div { padding:1.8mm 2mm 1.8mm 0 } .strip b { display:block; font-family:Lora, Georgia, serif; font-weight:400; font-size:13pt } .strip span { font-size:7pt; color:${C.mut} }
+.strip div { padding:1.8mm 2mm 1.8mm 0 } .strip b { display:block; font-family:Lora, Georgia, serif; font-weight:400; font-size:13pt } .strip div > span { font-size:7pt; color:${C.mut} }
 .cols { display:grid; grid-template-columns:1fr 1fr; gap:8mm } .cols.w { grid-template-columns:1.35fr 1fr } .cols.three { grid-template-columns:1fr 1fr 1fr; gap:6mm }
 .bh { display:flex; justify-content:space-between; align-items:baseline; border-bottom:.7pt solid ${C.ink}; padding-bottom:.9mm; margin:0 0 2mm }
 .bh h2 { font-family:Lora, Georgia, serif; font-weight:400; font-size:11.5pt; display:flex; align-items:center; gap:1.6mm }
@@ -71,6 +71,8 @@ ol.pts { padding-left:4.2mm } ol.pts li { margin-bottom:1.5mm; font-size:8.4pt }
 .sign { display:grid; grid-template-columns:repeat(3,1fr); gap:8mm; margin-top:4mm } .sign div { border-top:.6pt solid ${C.ink}; padding-top:1mm; font-size:7.4pt; color:${C.mut} }
 .foot { display:flex; justify-content:space-between; gap:6mm; color:${C.mut}; font-size:6.8pt; padding:2mm 13mm 3.5mm; border-top:.6pt solid ${C.rule}; flex:none }
 .ic { flex:none }
+table.t tr.case td { border-bottom:0; padding-bottom:.2mm }
+table.t tr.fb td { padding-top:0; color:${C.mut}; font-size:7.2pt; font-style:italic; white-space:normal }
 .notes-blank li { min-height:5mm; padding:0 0 .8mm .6mm; margin-bottom:2mm; border-bottom:.5pt solid ${C.rule} }
 .chip { display:inline-block; width:2.4mm; height:2.4mm; border-radius:.5mm; margin-right:1.4mm; vertical-align:-.2mm }
 .lg { display:flex; flex-wrap:wrap; gap:1mm 3.6mm; font-size:6.9pt; color:${C.ink}; margin-top:1mm }
@@ -99,6 +101,8 @@ const isEd = (key) => MARK.marks && MARK.edited.has(key);
 const F = (key, text) => `<span class="fig${isEd(key) ? ' ed' : ''}" data-fig="${esc(key)}">${text}</span>`;
 /** The same for a figure drawn in a chart: attributes for its <text>. */
 const FA = (key) => (key ? ` data-fig="${esc(key)}"${isEd(key) ? ' class="ed"' : ''}` : '');
+/** Words inside a line the screen can correct; `empty` shows what to click in the preview, and – in the PDF. */
+const TS = (key, text) => `<span data-txt="${esc(key)}"${isEd(key) ? ' class="ed"' : ''}${text ? '' : ' data-empty="1"'}>${text ? esc(text) : MARK.marks ? '<i>click to add</i>' : '–'}</span>`;
 /** A line of words the screen can correct. */
 const T = (key, text) => `<li data-txt="${esc(key)}"${isEd(key) ? ' class="ed"' : ''}>${esc(text)}</li>`;
 
@@ -397,16 +401,28 @@ ${strip([[`${F('fuel.theftL', n0(f.theftL))} L`, 'confirmed theft'], [n0(f.cases
     ${f.filled
       ? `<div class="blk">${head('Fuel filled by group, L', '', 'pump')}${bars(f.filled.byGroup.filter((g) => g.value > 0).sort((a, b) => b.value - a.value).map((g) => ({ label: g.label, value: g.value, colour: col.get(g.kind), key: `fuel.fill.${g.kind}` })), { width: 400, row: 16 })}</div>`
       : hold('Fuel filled by group', 'Not read: your account cannot see the fuelling records.', 'pump')}
-    ${f.filled ? `<div class="blk">${head('Fuel filled by week, L', `last week ${rep.weeks[3].days} days`)}${stackCols(f.weeks.map((w, i) => ({ label: w.label, parts: { v: w.filledL ?? 0 }, key: `fuel.w.${i}.filledL` })), [{ key: 'v', label: 'Filled', colour: ONE }], { width: 400, height: 120 })}</div>` : ''}
+    ${f.filled ? `<div class="blk">${head('Fuel filled by week, L', `last week ${rep.weeks[3].days} days`)}${stackCols(f.weeks.map((w, i) => ({ label: w.label, parts: { v: w.filledL ?? 0 }, key: `fuel.w.${i}.filledL` })), [{ key: 'v', label: 'Filled', colour: ONE }], { width: 400, height: 100 })}</div>` : ''}
+    ${f.theftL > 0 ? `<div class="blk">${head('Confirmed theft by week, L')}${stackCols(f.weeks.map((w, i) => ({ label: w.label, parts: { v: w.theftL }, key: `fuel.w.${i}.theftL` })), [{ key: 'v', label: 'Theft', colour: GOLD }], { width: 400, height: 100 })}</div>` : ''}
   </div>
   <div>
     <div class="blk">${head('Confirmed theft by group, L', '', 'warning')}${f.theftL > 0 ? bars(f.theftByGroup.filter((g) => g.value > 0).sort((a, b) => b.value - a.value).map((g) => ({ label: g.label, value: g.value, colour: col.get(g.kind), key: `fuel.g.${g.kind}.theft` })), { width: 400, row: 16, emph: true }) : '<p class="none">No theft was confirmed this month.</p>'}</div>
-    <div class="blk">${head('Confirmed theft, each case', 'as the control room confirmed it')}${table([['Date'], ['Unit'], ['Group'], ['Where'], ['Litres', 1]],
-      f.cases.slice(0, 12).map((c, i) => [dmy(c.at), esc(c.plate), named(c.group, colourOfLabel(rep, col, c.group)), esc(c.where ?? '–'), F(`fuel.case.${i}.litres`, n0(c.litres))]),
-      f.cases.length ? ['', '', '', f.cases.length > 12 ? `Total, all ${n0(f.cases.length)} cases` : 'Total', F('fuel.theftL', n0(f.theftL))] : null)}</div>
-    ${f.theftL > 0 ? `<div class="blk">${head('Confirmed theft by week, L')}${stackCols(f.weeks.map((w, i) => ({ label: w.label, parts: { v: w.theftL }, key: `fuel.w.${i}.theftL` })), [{ key: 'v', label: 'Theft', colour: GOLD }], { width: 400, height: 110 })}</div>` : ''}
+    <div class="blk">${head('Confirmed theft, each case', 'with the feedback given')}${casesTable(f, rep, col)}</div>
   </div>
 </div>`;
+}
+
+/**
+ * Each confirmed theft case with the feedback under it (operator, 30 Nov 2026: "below each row of an
+ * incident ... the feedback that was provided ... part of the pdf editing"): the control room's own
+ * note where it gave one, else blank; the line is corrected like any other.
+ */
+const CASES_SHOWN = 8;
+function casesTable(f, rep, col) {
+  if (!f.cases.length) return '<p class="none">No theft was confirmed this month.</p>';
+  const rows = f.cases.slice(0, CASES_SHOWN).map((c, i) => `<tr class="case"><td>${dmy(c.at)}</td><td>${esc(c.plate)}</td><td>${named(c.group, colourOfLabel(rep, col, c.group))}</td><td>${esc(c.where ?? '–')}</td><td class="r">${F(`fuel.case.${i}.litres`, n0(c.litres))}</td></tr>`
+    + `<tr class="fb"><td></td><td colspan="4">Feedback: ${TS(`fuel.case.${i}.feedback`, c.feedback)}</td></tr>`).join('');
+  const total = `<tr class="all"><td></td><td></td><td></td><td>${f.cases.length > CASES_SHOWN ? `Total, all ${n0(f.cases.length)} cases` : 'Total'}</td><td class="r">${F('fuel.theftL', n0(f.theftL))}</td></tr>`;
+  return `<table class="t"><thead><tr><th>Date</th><th>Unit</th><th>Group</th><th>Where</th><th class="r">Litres</th></tr></thead><tbody>${rows}${total}</tbody></table>`;
 }
 
 /** Page 5's tankers: trips by week and their time, depot to MORL. */

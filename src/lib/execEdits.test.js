@@ -69,6 +69,19 @@ describe('corrections', () => {
     expect(r.brief[1]).toBe(base.brief[1]);
   });
 
+  it('each theft case carries the control room's feedback, corrected or emptied here', () => {
+    const withNote = buildExecReport({
+      month: '2026-10', now: NOW, vehicles: MENENGAI, usage: new Map(), overspeeds: new Map(), conduct: [], dashcam: null, fills: null, probes: [], repairs: null,
+      thefts: [{ vehicleId: 'v1', beganAt: '2026-10-02T10:00:00Z', reviewStatus: 'CONFIRMED_THEFT', verdict: 'DRAIN', stolenMl: 100_000, reviewNote: 'Driver admitted siphoning at Molo', reviewedBy: { fullName: 'J. Otieno' } }],
+    });
+    expect(withNote.fuel.cases[0].feedback).toBe('Confirmed by J. Otieno: Driver admitted siphoning at Molo');
+    expect(applyEdits(withNote, { texts: { 'fuel.case.0.feedback': 'Driver dismissed, 2 Nov' } }).fuel.cases[0].feedback).toBe('Driver dismissed, 2 Nov');
+    expect(applyEdits(withNote, { texts: { 'fuel.case.0.feedback': '' } }).fuel.cases[0].feedback).toBe('');
+    expect(base.fuel.cases[0].feedback).toBe('');
+    const { html } = execReportHtml(applyEdits(withNote, {}), { companyName: 'T', orgCode: 'MENENGAI', logos: { rai: '', ogc: '' }, now: NOW });
+    expect(html).toContain('Feedback: <span data-txt="fuel.case.0.feedback">Confirmed by J. Otieno: Driver admitted siphoning at Molo</span>');
+  });
+
   it('reads what was typed', () => {
     expect(parseTyped('use.km', '1,234 km')).toBe(1234);
     expect(parseTyped('mon.reportingAll', '96%')).toBeCloseTo(0.96);
