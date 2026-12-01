@@ -21,6 +21,7 @@ import { initialsOf, avatarHue } from '../../lib/avatar';
 import { requestTour } from '../../lib/productTour';
 import { refreshPush } from '../../lib/pushNotifications';
 import ManualIcon from './ManualIcon';
+import BackgroundTasks from './BackgroundTasks';
 import { isUnread, useFeedReads } from '../../lib/feedReads';
 import { claimSidePanel, onSidePanelClaim } from '../../lib/sidePanels';
 
@@ -377,6 +378,8 @@ export default function AppHeader() {
         )}
 
         {/* Notification bell — not rendered without rights to the fleet. */}
+        {/* A report still running on a tab left behind, or ready there */}
+        <BackgroundTasks />
         {!limited && (
         <button
           data-tour="alerts"

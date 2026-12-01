@@ -9,24 +9,45 @@
  * anything that replaces it goes through `guard` first.
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { isEdited, pdfDoc } from '../../lib/shiftDoc';
 import { makeReportDoc } from '../../api/reports';
 import ShiftDocument from './ShiftDocument';
+import { dropWork, fingerprint, readWork, saveWork } from '../../api/workState';
 
 export function useReportEditor({ orgId, source, build }) {
   const [sheet, setSheet] = useState({ original: null, doc: null, version: 0 });
   const [open, setOpen] = useState(false);
   const [confirm, setConfirm] = useState(null);           // { words, go }
   const [problem, setProblem] = useState(null);
+  // The edits kept per user as they are made (api/workState, operator 1 Dec 2026: "editing a file
+  // and switch a tab ... my data or progress not lost"), under the fingerprint of the report the
+  // sheet was drawn from: the same report, opened to edit again after a reload or elsewhere,
+  // brings them back. `note` says so.
+  const workKey = useRef(null);
+  const [note, setNote] = useState(null);
   const edited = isEdited(sheet.original, sheet.doc);
 
   useEffect(() => {
     setSheet((s) => ({ original: null, doc: null, version: s.version + 1 }));
     setOpen(false);
     setProblem(null);
+    setNote(null);
+    workKey.current = null;
   }, [source]);
+
+  // Each change kept a second after the last; undone back to the report, let go
+  useEffect(() => {
+    const key = workKey.current;
+    if (!key || !sheet.doc) return undefined;
+    const t = setTimeout(() => {
+      if (workKey.current !== key) return;
+      if (edited) saveWork(orgId, key, { doc: sheet.doc });
+      else dropWork(orgId, key);
+    }, 1000);
+    return () => clearTimeout(t);
+  }, [sheet.doc, edited, orgId]);
 
   // Closing or reloading the browser tab would lose the edits: the browser asks first.
   useEffect(() => {
@@ -51,11 +72,20 @@ export function useReportEditor({ orgId, source, build }) {
       setSheet((s) => ({ ...s, original: doc, doc }));
       setProblem(null);
       setOpen(true);
+      // This report edited before and not saved: the edits come back
+      const key = `sheet:${fingerprint(doc)}`;
+      workKey.current = key;
+      readWork(orgId, key).then(({ data, savedAt }) => {
+        if (workKey.current !== key || !data?.doc || !isEdited(doc, data.doc)) return;
+        setSheet((s) => (s.original === doc ? { ...s, doc: data.doc, version: s.version + 1 } : s));
+        const at = savedAt ? new Date(savedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : null;
+        setNote(`Your edits${at ? ` from ${at}` : ''} are back. Undo edits starts again from the report.`);
+      }).catch(() => {});
     } catch (err) {
       setProblem(`The report could not be opened to edit: ${err?.message ?? err}`);
     }
   };
-  const undo = () => setSheet((s) => ({ ...s, doc: s.original, version: s.version + 1 }));
+  const undo = () => { setNote(null); setSheet((s) => ({ ...s, doc: s.original, version: s.version + 1 })); };
   const guard = (words, go) => (edited ? setConfirm({ words, go }) : go());
   /** The edited PDF: `{ blob, filename }`, the way up picked; with none picked, the way the report was made. */
   const make = (landscape) => makeReportDoc({ orgId, doc: pdfDoc(sheet.doc), landscape: landscape ?? Boolean(sheet.doc.landscape) });
@@ -63,6 +93,7 @@ export function useReportEditor({ orgId, source, build }) {
   const button = (
     <>
       {problem && <span className="rpt-warn">{problem}</span>}
+      {note && !problem && <span className="rpt-note">{note}</span>}
       {edited && <button type="button" className="sp4-ghost-btn" onClick={undo}>Undo edits</button>}
       <button type="button" className="sp4-ghost-btn" onClick={() => startEditing()}
               title="Change any text on the report, leave rows or sections out, add notes">

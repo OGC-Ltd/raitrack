@@ -53,6 +53,10 @@ import AccountScreen     from './components/screens/AccountScreen';
 import UserAdminScreen   from './components/screens/UserAdminScreen';
 import { readSetupToken } from './lib/setupLink';
 import { claimSidePanel, onSidePanelClaim } from './lib/sidePanels';
+import Freeze from './lib/Freeze';
+
+/** The tabs kept once opened (see keptPanel in App). */
+const KEPT_TABS = ['analytics', 'reports', 'planner', 'fuelReport', 'usageReview'];
 
 function AppShell() {
   const { activeCompanyId, previousCompanyId, desktopActiveTab, selectedVehicleId } = useAppFields("activeCompanyId", "previousCompanyId", "desktopActiveTab", "selectedVehicleId");
@@ -114,6 +118,25 @@ function AppShell() {
     const tab = NAV_ITEMS.find(t => t.key === key);
     return Boolean(tab) && desktopActiveTab === key && can(tab.permission);
   };
+  // Screens where reports are made or documents edited stay once opened (operator, 1 Dec 2026:
+  // "I am generating a report and switch tab ... the task [should] continue running and my data or
+  // progress not lost"): another tab freezes them (lib/Freeze) rather than taking them down, so a
+  // report keeps reading and its corrections stay, and coming back shows them as they were.
+  const [keptTabs, setKeptTabs] = useState([]);
+  useEffect(() => {
+    if (KEPT_TABS.includes(desktopActiveTab)) setKeptTabs((k) => (k.includes(desktopActiveTab) ? k : [...k, desktopActiveTab]));
+  }, [desktopActiveTab]);
+  const kept = (key) => {
+    const tab = NAV_ITEMS.find(t => t.key === key);
+    return Boolean(tab) && can(tab.permission) && (desktopActiveTab === key || keptTabs.includes(key));
+  };
+  const keptPanel = (key, label, screen) => kept(key) && (
+    <div className={`app-tab-panel app-tab-panel--screen${show(key) ? '' : ' app-tab-panel--hidden'}`}>
+      <ErrorBoundary label={label} fullSection>
+        <Freeze frozen={!show(key)}>{screen}</Freeze>
+      </ErrorBoundary>
+    </div>
+  );
 
   return (
     <div className="app-container app--light">
@@ -225,21 +248,9 @@ function AppShell() {
               </ErrorBoundary>
             </div>
           )}
-          {show('analytics') && (
-            <div className="app-tab-panel app-tab-panel--screen">
-              <ErrorBoundary label="Analytics" fullSection>
-                <AnalyticsScreen />
-              </ErrorBoundary>
-            </div>
-          )}
+          {keptPanel('analytics', 'Analytics', <AnalyticsScreen />)}
 
-          {show('reports') && (
-            <div className="app-tab-panel app-tab-panel--screen">
-              <ErrorBoundary label="Reports" fullSection>
-                <ReportsScreen />
-              </ErrorBoundary>
-            </div>
-          )}
+          {keptPanel('reports', 'Reports', <ReportsScreen />)}
 
           {show('fuel') && (
             <div className="app-tab-panel app-tab-panel--screen">
@@ -265,13 +276,7 @@ function AppShell() {
             </div>
           )}
 
-          {show('planner') && (
-            <div className="app-tab-panel app-tab-panel--screen">
-              <ErrorBoundary label="Planner" fullSection>
-                <PlannerScreen />
-              </ErrorBoundary>
-            </div>
-          )}
+          {keptPanel('planner', 'Planner', <PlannerScreen />)}
 
           {show('workshop') && (
             <div className="app-tab-panel app-tab-panel--screen">
@@ -289,21 +294,9 @@ function AppShell() {
             </div>
           )}
 
-          {show('fuelReport') && (
-            <div className="app-tab-panel app-tab-panel--screen">
-              <ErrorBoundary label="Fuel Metrics" fullSection>
-                <FuelReportScreen />
-              </ErrorBoundary>
-            </div>
-          )}
+          {keptPanel('fuelReport', 'Fuel Metrics', <FuelReportScreen />)}
 
-          {show('usageReview') && (
-            <div className="app-tab-panel app-tab-panel--screen">
-              <ErrorBoundary label="Logbook" fullSection>
-                <UsageReviewScreen />
-              </ErrorBoundary>
-            </div>
-          )}
+          {keptPanel('usageReview', 'Logbook', <UsageReviewScreen />)}
 
           {allowedTabs.length === 0 && (
             <div className="app-tab-panel app-tab-panel--screen">
