@@ -60,8 +60,8 @@ export default function ProbeReconView({ recon, orgId, orgCode, fleet, onClose, 
   const unitWords = find.trim() && shownUnits.length === 1 ? shownUnits[0] : '';
   const words = s.from ? (s.from === s.to ? dmyOf(s.from) : `${dmyOf(s.from)} to ${dmyOf(s.to)}`) : '';
 
-  const doc = () => probeReconDoc(rows, { fleet, unit: unitWords, orgCode, sheet: recon.name });
-  const makePdf = (landscape) => makeReportDoc({ orgId, landscape, doc: doc() });
+  const doc = (landscape = false) => probeReconDoc(rows, { fleet, unit: unitWords, orgCode, sheet: recon.name, landscape });
+  const makePdf = (landscape) => makeReportDoc({ orgId, landscape, doc: doc(landscape) });
   const preview = usePdfPreview(makePdf);
   const save = async (as, landscape = false) => {
     if (file.busy) return;

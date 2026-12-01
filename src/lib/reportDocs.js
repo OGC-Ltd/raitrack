@@ -784,11 +784,17 @@ export function flowDoc({ parts, landscape, filename }, parse = browserParse) {
  * Fuel reconciliation (Fuel Filled › Reconcile a sheet): the sheet's rows with
  * the probe's litres beside the records' and the variance (lib/probeRecon).
  */
-export function probeReconDoc(rows, { fleet, unit = '', orgCode, sheet = '', now = Date.now() }) {
+export function probeReconDoc(rows, { fleet, unit = '', orgCode, sheet = '', landscape = false, now = Date.now() }) {
   const s = reconSummary(rows);
   const words = s.from ? (s.from === s.to ? dmyOf(s.from) : `${dmyOf(s.from)} to ${dmyOf(s.to)}`) : '';
-  const cols = [{ w: 18 }, { w: 20 }, { w: 22 }, { w: 24 }, { w: 18 }, { w: 30 }, { w: 0, wrap: true }]
-    .map((c, i) => (RECON_FIGURES.has(i) ? { ...c, align: 'right' } : c));
+  // Across the whole page, upright or turned (operator, 2026-12-01: the headings were cut short
+  // and the turned page left a wide empty margin). Comment was the only column free to grow, so
+  // it took every spare millimetre while the rest stayed squeezed; these shares spread it instead,
+  // the long headings ("Filling as per Fuel Probes") getting the room they need to read in full.
+  // The shares are each heading's own width upright, at the 7.2pt the heads are set in, so even
+  // the narrowest page spells them out; Comment takes what is left and wraps.
+  const cols = columns([17, 17, 31, 37, 16, 28, 38], landscape ? LANDSCAPE_MM : PORTRAIT_MM,
+                       { figures: RECON_FIGURES, wrap: new Set([6]) });
   const notes = [
     s.noFill > 0 && `${plural(s.noFill, 'row')} had no probe refuel for that unit on that day: left blank.`,
     s.before > 0 && `${plural(s.before, 'row')} are dated before the fuel records begin and were not checked; their probe and variance are left blank.`,

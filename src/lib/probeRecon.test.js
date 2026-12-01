@@ -226,4 +226,17 @@ describe('the reconciliation report', () => {
     expect(table.rows[6].map((c) => c.text)).toEqual(['22/01/2026', 'KBY 767G', '236.86', '253.72', '-16.86', CHECK.FILLED, '']);
     expect(reconCells(report[5])).toEqual(['13/01/2026', 'KBY 767G', '20.00', '', '', CHECK.NO_FILL, '']);
   });
+
+  it('fills the page either way up, so no column is left squeezed', () => {
+    const widths = (landscape) => probeReconDoc(report, { fleet: 'Aquamist Ltd', orgCode: 'AQUAMIST', landscape })
+      .blocks.find((b) => b.kind === 'table').cols.map((c) => c.w);
+    const round = (ws) => Math.round(ws.reduce((a, x) => a + x, 0));
+    // The whole body width is used, upright (184 mm) and turned (271 mm): no wide empty margin
+    expect(round(widths(false))).toBe(184);
+    expect(round(widths(true))).toBe(271);
+    // Turned, every column is wider than upright — the room goes to all of them, not just Comment
+    widths(true).forEach((w, i) => expect(w).toBeGreaterThan(widths(false)[i]));
+    // The longest heading, "Filling as per Fuel Probes", gets the widest column of the figures
+    expect(widths(false)[3]).toBeGreaterThanOrEqual(36);
+  });
 });
