@@ -139,7 +139,7 @@ export default function ProbeReconUpload({ orgId, onDone, primary = false, label
     }
   };
 
-  const run = async (file, sheets, sheet, days) => {
+  const run = async (file, sheets, sheet, days, { markOther = true } = {}) => {
     try {
       const items = inDays(sheet.items, days.from, days.to);
       if (!items.length) throw new Error('No rows on those days');
@@ -158,7 +158,7 @@ export default function ProbeReconUpload({ orgId, onDone, primary = false, label
       // Name the sheet too where the workbook offered a choice, so the report says which was read
       const name = sheets.length > 1 ? `${file.name} · ${sheet.name}` : file.name;
       setState({ status: 'idle' });
-      onDone?.({ name, ext, rows: reconRows(items, matches, sheet.rows, sheet.cols), tally, coveredFrom, saveSheet });
+      onDone?.({ name, ext, rows: reconRows(items, matches, sheet.rows, sheet.cols), tally, coveredFrom, markOther, saveSheet });
     } catch (err) {
       setState({ status: 'error', text: err?.message ?? String(err) });
     }
@@ -177,7 +177,7 @@ export default function ProbeReconUpload({ orgId, onDone, primary = false, label
       {state.status === 'error' && <span className="rpt-warn" role="alert">The sheet could not be reconciled: {state.text}</span>}
       {state.status === 'picking' && (
         <ProbeReconPick sheets={state.sheets} onCancel={() => setState({ status: 'idle' })}
-                        onRun={(sheet, days) => run(state.file, state.sheets, sheet, days)} />
+                        onRun={(sheet, days, opts) => run(state.file, state.sheets, sheet, days, opts)} />
       )}
     </>
   );

@@ -385,6 +385,12 @@ export const RECON_FIGURES = new Set([2, 3, 4]);
 const two = (v) => (typeof v === 'number' ? v.toFixed(2) : v ?? '');
 /** The Check column names the fleet when the unit is another one's, so the figure is not taken for this fleet's. */
 export const checkWords = (r) => (r.fleet ? `${r.check} · ${r.fleet}` : r.check);
+/**
+ * Behind a row whose unit belongs to another fleet, when the reader asked for them
+ * to stand out. Blue, not the amber a no-fill row gets: another fleet's unit is
+ * something to notice, not something wrong.
+ */
+export const OTHER_FLEET_TINT = '#e6eef8';
 export const reconCells = (r) => [dmyOf(r.day), r.plate, two(r.qty), two(r.probe), two(r.variance), checkWords(r), r.comment];
 
 // ── CSV ─────────────────────────────────────────────────────────────────────

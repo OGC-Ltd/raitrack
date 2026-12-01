@@ -42,6 +42,8 @@
   background: none; border: 1px solid var(--sp4-line-hi); border-radius: 6px;
 }
 .prp__note { margin: 6px 0 0; color: var(--sp4-text-3); }
+.prp__mark { display: inline-flex; align-items: center; gap: 7px; margin-top: 10px; color: var(--sp4-text-1); cursor: pointer; }
+.prp__mark input { width: 14px; height: 14px; accent-color: var(--sp4-accent); cursor: pointer; }
 
 .prp__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 .prp__actions button { min-height: 32px; padding: 0 16px; font-size: 13px; white-space: nowrap; }

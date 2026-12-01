@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  applyToRows, dayCandidates, daySpan, findColumns, resolveDayChoices, resolveDays, fillPlan, inDays, matchRows, numberOf, outName, parseCsv, parseDay, requestsFor, sheetItems, toCsv, unitsByKey, varianceOf, CHECK, RECON_HEADS, reconCells, reconRows, reconSummary,
+  applyToRows, dayCandidates, daySpan, findColumns, resolveDayChoices, resolveDays, fillPlan, inDays, matchRows, numberOf, outName, parseCsv, parseDay, requestsFor, sheetItems, toCsv, unitsByKey, varianceOf, CHECK, OTHER_FLEET_TINT, RECON_HEADS, reconCells, reconRows, reconSummary,
 } from './probeRecon';
 import { probeReconDoc } from './reportDocs';
 
@@ -238,6 +238,18 @@ describe('the reconciliation report', () => {
     // The row still filters as a probe fill, and says whose unit it is
     expect(reconCells(row)[5]).toBe('Probe fill · Menengai Oil Refineries Ltd');
     expect(reconCells({ ...row, fleet: undefined })[5]).toBe('Probe fill');
+  });
+
+  it('tints another fleet\'s rows in the PDF only when asked', () => {
+    const marked = [{ ...report[6], fleet: 'Menengai Oil Refineries Ltd' }];
+    const table = (markOther) => probeReconDoc(marked, { fleet: 'Aquamist Ltd', orgCode: 'AQUAMIST', markOther })
+      .blocks.find((b) => b.kind === 'table');
+    // Every cell of the row carries the tint, which is how the drawer shades a whole row
+    expect(table(true).rows[0].every((c) => c.fill === OTHER_FLEET_TINT)).toBe(true);
+    expect(table(false).rows[0].some((c) => c.fill)).toBe(false);
+    // This fleet's own rows are never tinted
+    expect(probeReconDoc(report, { fleet: 'Aquamist Ltd', orgCode: 'AQUAMIST' })
+      .blocks.find((b) => b.kind === 'table').rows.flat().some((c) => c.fill)).toBe(false);
   });
 
   it('fills the page either way up, so no column is left squeezed', () => {

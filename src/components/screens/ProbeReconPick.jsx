@@ -20,6 +20,7 @@ export default function ProbeReconPick({ sheets, onCancel, onRun }) {
   // The fullest sheet is the one meant, far more often than the first
   const [pick, setPick] = useState(() => sheets.reduce((best, s, i) => (s.items.length > sheets[best].items.length ? i : best), 0));
   const [days, setDays] = useState(() => sheets[pick].span);
+  const [markOther, setMarkOther] = useState(true);
 
   const sheet = sheets[pick];
   const choose = (i) => { setPick(i); setDays(sheets[i].span); };
@@ -58,11 +59,20 @@ export default function ProbeReconPick({ sheets, onCancel, onRun }) {
           {!whole && <button type="button" className="prp__all" onClick={() => setDays(sheet.span)}>All days</button>}
         </div>
         <p className="prp__note">Rows outside these days are left as they are.</p>
+
+        <label className="prp__mark">
+          <input type="checkbox" checked={markOther} onChange={(e) => setMarkOther(e.target.checked)} />
+          Mark units of other fleets
+        </label>
+        <p className="prp__note">
+          A unit this fleet does not hold is looked for in the other fleets you may open. Marked, its row
+          is tinted here and in the PDF; either way the Check column names the fleet.
+        </p>
       </div>
 
       <div className="prp__actions">
         <button type="button" className="sp4-ghost-btn" onClick={onCancel}>Cancel</button>
-        <button type="button" className="sp4-submit-btn" disabled={!rows} onClick={() => onRun(sheet, days)}>
+        <button type="button" className="sp4-submit-btn" disabled={!rows} onClick={() => onRun(sheet, days, { markOther })}>
           Reconcile {fmt(rows)} {rows === 1 ? 'row' : 'rows'}
         </button>
       </div>

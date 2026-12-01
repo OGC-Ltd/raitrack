@@ -41,4 +41,10 @@ describe('the sheet and days panel', () => {
   it('counts one row in the singular', () => {
     expect(html([sheet('One', ['2026-10-27'])])).toContain('Reconcile 1 row');
   });
+
+  it('offers to mark other fleets\' units, on by default', () => {
+    const out = html([SIGONA]);
+    expect(out).toContain('Mark units of other fleets');
+    expect(out).toContain('type="checkbox" checked=""');
+  });
 });
