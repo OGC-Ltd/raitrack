@@ -158,13 +158,19 @@ export function numberOf(v) {
  * found by name, or are new columns after the last heading.
  * @returns {{ head, date, reg, qty, probe, variance, added: string[] } | null}
  */
+/** Headings that name the registration column. */
+const REG_HEADS = ['reg no', 'reg no.', 'registration', 'plate', 'unit'];
+/** How far down a sheet the heading row is looked for. */
+const HEAD_ROWS = 20;
+const isQtyHead = (c) => c === norm(HEAD_QTY) || /^qty .*records?$/.test(c);
+
 export function findColumns(rows) {
-  for (let head = 0; head < Math.min(rows.length, 20); head++) {
+  for (let head = 0; head < Math.min(rows.length, HEAD_ROWS); head++) {
     const h = (rows[head] ?? []).map(norm);
-    const qty = h.findIndex((c) => c === norm(HEAD_QTY) || /^qty .*records?$/.test(c));
+    const qty = h.findIndex(isQtyHead);
     if (qty < 0) continue;
     const date = h.indexOf('date');
-    const reg = h.findIndex((c) => c === 'reg no' || c === 'reg no.' || c === 'registration' || c === 'plate' || c === 'unit');
+    const reg = h.findIndex((c) => REG_HEADS.includes(c));
     if (date < 0 || reg < 0) return null;
     let last = h.length - 1;
     while (last >= 0 && !h[last]) last -= 1;
@@ -177,6 +183,34 @@ export function findColumns(rows) {
     return { head, date, reg, qty, probe, variance, comment, added };
   }
   return null;
+}
+
+/** A heading row as the reader sees it, for a message about it. */
+function headWords(row) {
+  const cells = Array.from(row ?? [], (c) => String(c ?? '').trim()).filter(Boolean);
+  // 30 so the sheet's own longest real heading, "Filling as per Fuel Probes", reads whole
+  const shown = cells.slice(0, 8).map((c) => (c.length > 30 ? `${c.slice(0, 29)}…` : c));
+  return shown.join(' | ') + (cells.length > shown.length ? ' | …' : '');
+}
+
+/**
+ * Why a sheet cannot be reconciled, in the reader's words, or null when it can be.
+ *
+ * A sheet used to be dropped in silence: Aquamist's "Msa" has every column but its
+ * registration heading reads "043a" instead of "Reg No", and all 815 rows went
+ * unmentioned (operator, 2026-12-01: "if an excel file has issue, i think it would be
+ * much better to show a message whre its failing"). Naming the row and what it reads
+ * is usually enough to spot the cell that is wrong.
+ */
+export function sheetProblem(rows) {
+  if (findColumns(rows)) return null;
+  const head = rows.slice(0, HEAD_ROWS).findIndex((r) => Array.from(r ?? [], norm).some(isQtyHead));
+  if (head < 0) return `no "${HEAD_QTY}" heading in the first ${HEAD_ROWS} rows`;
+  const h = Array.from(rows[head] ?? [], norm);
+  const missing = [];
+  if (h.indexOf('date') < 0) missing.push('Date');
+  if (h.findIndex((c) => REG_HEADS.includes(c)) < 0) missing.push('Reg No');
+  return `row ${head + 1} has "${HEAD_QTY}" but no ${missing.join(' or ')} heading — it reads: ${headWords(rows[head])}`;
 }
 
 /** The sheet's fuel rows: those with a day, a plate and a quantity. */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  applyToRows, dayCandidates, daySpan, findColumns, resolveDayChoices, resolveDays, fillPlan, inDays, matchRows, numberOf, outName, parseCsv, parseDay, requestsFor, sheetItems, toCsv, unitsByKey, varianceOf, CHECK, OTHER_FLEET_TINT, RECON_HEADS, reconCells, reconRows, reconSummary,
+  applyToRows, dayCandidates, daySpan, findColumns, sheetProblem, resolveDayChoices, resolveDays, fillPlan, inDays, matchRows, numberOf, outName, parseCsv, parseDay, requestsFor, sheetItems, toCsv, unitsByKey, varianceOf, CHECK, OTHER_FLEET_TINT, RECON_HEADS, reconCells, reconRows, reconSummary,
 } from './probeRecon';
 import { probeReconDoc } from './reportDocs';
 
@@ -107,6 +107,16 @@ describe('a sheet', () => {
     ]);
     const all = requestsFor(sheetItems(rows, cols));
     expect(all.flatMap((r) => r.plates).filter((p, i, a) => a.indexOf(p) === i)).toEqual(['KCJ 100X', 'KBP 167E', 'KBY 767G', 'KDM 148L']);
+  });
+
+  it('says why a sheet cannot be read, naming the row and what it holds', () => {
+    expect(sheetProblem(rows)).toBeNull();
+    // Aquamist's "Msa": every column, but the registration heading reads "043a"
+    const msa = [['Date', '043a', 'Qty per Aqmst Records', 'Filling as per Fuel Probes', 'Variance', 'Comment']];
+    expect(sheetProblem(msa)).toBe('row 1 has "Qty per Aqmst Records" but no Reg No heading — it reads: Date | 043a | Qty per Aqmst Records | Filling as per Fuel Probes | Variance | Comment');
+    expect(sheetProblem([['Date', 'Reg No', 'Litres']])).toBe('no "Qty per Aqmst Records" heading in the first 20 rows');
+    expect(sheetProblem([['Reg No', 'Qty per Aqmst Records']])).toContain('no Date heading');
+    expect(sheetProblem([['Qty per Aqmst Records']])).toContain('no Date or Reg No heading');
   });
 
   it('gives the days its rows cover, for the day picker', () => {

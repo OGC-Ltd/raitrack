@@ -26,7 +26,7 @@ const union = (chosen) => ({
   to: chosen.map((s) => s.span.to).filter(Boolean).sort().at(-1) ?? null,
 });
 
-export default function ProbeReconPick({ sheets, onCancel, onRun }) {
+export default function ProbeReconPick({ sheets, skipped = [], onCancel, onRun }) {
   // The fullest sheet is the one meant, far more often than the first
   const [on, setOn] = useState(() => {
     const best = sheets.reduce((b, s, i) => (s.items.length > sheets[b].items.length ? i : b), 0);
@@ -83,6 +83,15 @@ export default function ProbeReconPick({ sheets, onCancel, onRun }) {
           Rows outside these days are left as they are.
           {chosen.length > 1 && ` The filled workbook keeps every tab; ${fmt(chosen.length)} are written.`}
         </p>
+
+        {skipped.length > 0 && (
+          <details className="prp__skipped">
+            <summary>{fmt(skipped.length)} {skipped.length === 1 ? 'sheet was' : 'sheets were'} not read</summary>
+            <ul>
+              {skipped.map((s) => <li key={s.name}><b>{s.name}</b> — {s.why}</li>)}
+            </ul>
+          </details>
+        )}
 
         <label className="prp__mark">
           <input type="checkbox" checked={markOther} onChange={(e) => setMarkOther(e.target.checked)} />

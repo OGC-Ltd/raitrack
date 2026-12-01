@@ -21,7 +21,7 @@ import { loadProbeFills } from '../../api/reports';
 import { loadBootstrap } from '../../api/org';
 import { saveFile } from '../../api/tripReport';
 import {
-  HEAD_PROBE, HEAD_VARIANCE, applyToRows, daySpan, findColumns, fillPlan, inDays, matchRows, outName, parseCsv, reconRows, requestsFor, sheetItems, toCsv, unitsByKey,
+  HEAD_PROBE, HEAD_VARIANCE, applyToRows, daySpan, findColumns, fillPlan, inDays, matchRows, outName, parseCsv, reconRows, requestsFor, sheetItems, sheetProblem, toCsv, unitsByKey,
 } from '../../lib/probeRecon';
 import ProbeReconPick from './ProbeReconPick';
 
@@ -46,7 +46,7 @@ async function readSheets(file) {
   if (/\.csv$/i.test(file.name)) {
     const rows = parseCsv(await file.text());
     const cols = findColumns(rows);
-    return cols ? [{ kind: 'csv', name: file.name, rows, cols }] : [];
+    return cols ? [{ kind: 'csv', name: file.name, rows, cols }] : [{ name: file.name, why: sheetProblem(rows) }];
   }
   const { default: ExcelJS } = await import('exceljs');
   const wb = new ExcelJS.Workbook();
@@ -61,7 +61,8 @@ async function readSheets(file) {
     });
     const all = Array.from(rows, (r) => r ?? []);
     const cols = findColumns(all);
-    if (cols) out.push({ kind: 'xlsx', name: ws.name, wb, ws, rows: all, cols });
+    // A sheet that cannot be read is carried too, with the reason, so it is never dropped in silence
+    out.push(cols ? { kind: 'xlsx', name: ws.name, wb, ws, rows: all, cols } : { name: ws.name, why: sheetProblem(all) });
   }
   return out;
 }
@@ -139,12 +140,19 @@ export default function ProbeReconUpload({ orgId, onDone, primary = false, label
     setState({ status: 'reading', text: `Reading ${file.name}…` });
     try {
       const found = await readSheets(file);
-      const sheets = found
-        .map((s) => { const items = sheetItems(s.rows, s.cols); return { ...s, items, span: daySpan(items) }; })
-        .filter((s) => s.items.length);
-      if (!found.length) throw new Error('No sheet has the columns Date, Reg No and Qty per Aqmst Records');
-      if (!sheets.length) throw new Error('No rows with a date, a unit and a quantity');
-      setState({ status: 'picking', file, sheets });
+      const read = found.filter((s) => s.cols)
+        .map((s) => { const items = sheetItems(s.rows, s.cols); return { ...s, items, span: daySpan(items) }; });
+      const sheets = read.filter((s) => s.items.length);
+      const skipped = [
+        ...found.filter((s) => !s.cols).map((s) => ({ name: s.name, why: s.why })),
+        ...read.filter((s) => !s.items.length).map((s) => ({ name: s.name, why: 'no rows with a date, a unit and a quantity' })),
+      ];
+      if (!sheets.length) {
+        throw new Error(skipped.length
+          ? `no sheet could be read.\n${skipped.map((s) => `• ${s.name}: ${s.why}`).join('\n')}`
+          : 'the file has no sheets');
+      }
+      setState({ status: 'picking', file, sheets, skipped });
     } catch (err) {
       setState({ status: 'error', text: err?.message ?? String(err) });
     }
@@ -203,9 +211,11 @@ export default function ProbeReconUpload({ orgId, onDone, primary = false, label
       <input ref={input} type="file" accept=".xlsx,.csv" hidden tabIndex={-1}
              onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; open(f); }} />
       {busy && <span className="rpt-sub" role="status">{state.text}</span>}
-      {state.status === 'error' && <span className="rpt-warn" role="alert">The sheet could not be reconciled: {state.text}</span>}
+      {state.status === 'error' && (
+        <span className="rpt-warn" role="alert" style={{ whiteSpace: 'pre-line' }}>The sheet could not be reconciled: {state.text}</span>
+      )}
       {state.status === 'picking' && (
-        <ProbeReconPick sheets={state.sheets} onCancel={() => setState({ status: 'idle' })}
+        <ProbeReconPick sheets={state.sheets} skipped={state.skipped} onCancel={() => setState({ status: 'idle' })}
                         onRun={(picked, days, opts) => run(state.file, state.sheets, picked, days, opts)} />
       )}
     </>
