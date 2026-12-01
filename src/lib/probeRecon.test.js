@@ -227,6 +227,19 @@ describe('the reconciliation report', () => {
     expect(reconCells(report[5])).toEqual(['13/01/2026', 'KBY 767G', '20.00', '', '', CHECK.NO_FILL, '']);
   });
 
+  it('names the fleet when the unit belongs to another one', () => {
+    // KDM 128L is Menengai's, fuelled at Aquamist's Sigona station (operator, 2026-12-01)
+    const items = [{ row: 1, day: '2026-10-27', plate: 'KDM 128L', key: 'KDM128L', qty: 123.55, was: '' }];
+    const byKey = new Map([['KDM128L', { fills: [{ at: at('2026-10-27', '09:10:00'), litres: 120 }], note: null, fleet: 'Menengai Oil Refineries Ltd' }]]);
+    const matches = matchRows(items, byKey, '2025-11-03');
+    expect(matches.get(1)).toMatchObject({ litres: 120, fleet: 'Menengai Oil Refineries Ltd' });
+    const [row] = reconRows(items, matches, [[], []], { head: 0, date: 0, reg: 1, qty: 2, probe: 3, variance: 4, comment: -1 });
+    expect(row).toMatchObject({ probe: 120, variance: 3.55, check: CHECK.FILLED, fleet: 'Menengai Oil Refineries Ltd' });
+    // The row still filters as a probe fill, and says whose unit it is
+    expect(reconCells(row)[5]).toBe('Probe fill · Menengai Oil Refineries Ltd');
+    expect(reconCells({ ...row, fleet: undefined })[5]).toBe('Probe fill');
+  });
+
   it('fills the page either way up, so no column is left squeezed', () => {
     const widths = (landscape) => probeReconDoc(report, { fleet: 'Aquamist Ltd', orgCode: 'AQUAMIST', landscape })
       .blocks.find((b) => b.kind === 'table').cols.map((c) => c.w);

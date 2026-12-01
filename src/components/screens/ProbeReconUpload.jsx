@@ -18,6 +18,7 @@
 
 import { useRef, useState } from 'react';
 import { loadProbeFills } from '../../api/reports';
+import { loadBootstrap } from '../../api/org';
 import { saveFile } from '../../api/tripReport';
 import {
   HEAD_PROBE, HEAD_VARIANCE, applyToRows, daySpan, findColumns, fillPlan, inDays, matchRows, outName, parseCsv, reconRows, requestsFor, sheetItems, toCsv, unitsByKey,
@@ -82,6 +83,40 @@ async function writeSheet(sheet, writes) {
   return new Blob([await wb.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
 }
 
+/**
+ * The units this fleet does not hold, looked up in the other fleets this account may
+ * open (operator, 2026-12-01: KDM 128L and KDM 148L are Menengai's, fuelled at
+ * Aquamist's Sigona station, and came back "Not on the platform").
+ *
+ * A registration belongs to one unit across the whole platform, so the first fleet
+ * holding it is the right one and the search stops there. Each fleet is asked only
+ * for the plates still missing, and only through this account's own access — a
+ * fleet it may not open answers 403 and is passed over. The fills are tagged with
+ * the fleet's name, which the Check column then shows.
+ */
+async function addOtherFleets(byKey, { orgId, items, requests, say }) {
+  const left = new Set([...byKey].filter(([, u]) => u.note).map(([k]) => k));
+  if (!left.size) return;
+  const plateOf = new Map(items.map((it) => [it.key, it.plate]));
+  let orgs = [];
+  try { orgs = (await loadBootstrap())?.orgs ?? []; } catch { return; }
+  for (const org of orgs.filter((o) => o.id && o.id !== orgId)) {
+    if (!left.size) break;
+    const plates = [...left].map((k) => plateOf.get(k)).filter(Boolean);
+    say?.(`Looking for ${fmt(plates.length)} units in ${org.name ?? org.code}…`);
+    const got = [];
+    for (const r of requests) {
+      try { got.push(await loadProbeFills({ orgId: org.id, plates, from: r.from, to: r.to })); } catch { /* no access, or none there */ }
+    }
+    if (!got.length) continue;
+    for (const [key, unit] of unitsByKey(got)) {
+      if (unit.note || !left.has(key)) continue;
+      byKey.set(key, { ...unit, fleet: org.name ?? org.code });
+      left.delete(key);
+    }
+  }
+}
+
 // `primary`: the page's main action, on the right of the filters (the reconciled sheet's view)
 export default function ProbeReconUpload({ orgId, onDone, primary = false, label = 'Reconcile a sheet' }) {
   const input = useRef(null);
@@ -114,7 +149,9 @@ export default function ProbeReconUpload({ orgId, onDone, primary = false, label
       const answers = [];
       for (const r of requests) answers.push(await loadProbeFills({ orgId, ...r }));
       const coveredFrom = answers.map((x) => x?.coveredFrom).filter(Boolean).sort()[0] ?? null;
-      const matches = matchRows(items, unitsByKey(answers), coveredFrom);
+      const byKey = unitsByKey(answers);
+      await addOtherFleets(byKey, { orgId, items, requests, say: (text) => setState({ status: 'reading', text }) });
+      const matches = matchRows(items, byKey, coveredFrom);
       const { writes, tally } = fillPlan(items, matches);
       const ext = sheet.kind === 'csv' ? 'csv' : 'xlsx';
       const saveSheet = async () => saveFile(await writeSheet(sheet, writes), outName(file.name, ext));
