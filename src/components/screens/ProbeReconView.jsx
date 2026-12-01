@@ -159,7 +159,7 @@ export default function ProbeReconView({ recon, orgId, orgCode, fleet, onClose, 
                               {TABLE_COLS.map((i) => {
                                 const v = cells[i];
                                 return (
-                                  <td key={RECON_HEADS[i]} className={i === 1 ? 'rpt-unit' : RECON_FIGURES.has(i) ? 'rpt-num' : i === CHECK_COL ? 'rpt-nowrap' : undefined}
+                                  <td key={RECON_HEADS[i]} className={i === 1 ? 'rpt-unit' : RECON_FIGURES.has(i) ? 'rpt-num' : i === CHECK_COL && !r.fleet ? 'rpt-nowrap' : undefined}
                                       title={i === CHECK_COL && r.kept ? 'Not checked: no probe record, so left blank' : undefined}>
                                     {v === '' || v == null ? '-' : v}
                                   </td>

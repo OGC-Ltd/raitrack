@@ -792,9 +792,12 @@ export function probeReconDoc(rows, { fleet, unit = '', orgCode, sheet = '', lan
   // it took every spare millimetre while the rest stayed squeezed; these shares spread it instead,
   // the long headings ("Filling as per Fuel Probes") getting the room they need to read in full.
   // The shares are each heading's own width upright, at the 7.2pt the heads are set in, so even
-  // the narrowest page spells them out; Comment takes what is left and wraps.
-  const cols = columns([17, 17, 31, 37, 16, 28, 38], landscape ? LANDSCAPE_MM : PORTRAIT_MM,
-                       { figures: RECON_FIGURES, wrap: new Set([6]) });
+  // the narrowest page spells them out. Check and Comment wrap and share what is left: Check
+  // carries the fleet's whole name on another fleet's row ("Probe fill · Menengai Oil Refineries
+  // Ltd"), which no sensible column width fits on one line, and a cut-off fleet name is worse
+  // than a second line.
+  const cols = columns([17, 17, 30, 36, 16, 34, 34], landscape ? LANDSCAPE_MM : PORTRAIT_MM,
+                       { figures: RECON_FIGURES, wrap: new Set([5, 6]) });
   const notes = [
     s.noFill > 0 && `${plural(s.noFill, 'row')} had no probe refuel for that unit on that day: left blank.`,
     s.before > 0 && `${plural(s.before, 'row')} are dated before the fuel records begin and were not checked; their probe and variance are left blank.`,

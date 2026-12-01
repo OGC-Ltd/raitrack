@@ -264,4 +264,11 @@ describe('the reconciliation report', () => {
     // The longest heading, "Filling as per Fuel Probes", gets the widest column of the figures
     expect(widths(false)[3]).toBeGreaterThanOrEqual(36);
   });
+
+  it('wraps Check, so another fleet\'s name is never cut short', () => {
+    const cols = probeReconDoc(report, { fleet: 'Aquamist Ltd', orgCode: 'AQUAMIST' })
+      .blocks.find((b) => b.kind === 'table').cols;
+    expect(cols[5]).toMatchObject({ wrap: true });
+    expect(cols[6]).toMatchObject({ wrap: true });
+  });
 });
