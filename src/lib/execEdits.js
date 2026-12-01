@@ -151,10 +151,12 @@ export function applyEdits(base, edits = {}) {
     const FIELDS = ['shifts', 'notRun', 'hoursPlanned', 'hoursRun', 'fuelPlannedL', 'fuelIssuedL'];
     mc.byDept.forEach((d, i) => {
       for (const k of FIELDS) d[k] = v(`mach.d.${i}.${k}`, d[k]);
-      d.runShare = d.hoursPlanned ? d.hoursRun / d.hoursPlanned : null;
+      // The share run is of the planned hours the trackers could judge (lib/execReport machineryPlan)
+      d.runShare = d.hoursTracked ? Math.min(1, d.hoursRun / d.hoursTracked) : null;
     });
     for (const k of FIELDS) mc[k] = v(`mach.${k}`, sum(mc.byDept, (d) => d[k]));
-    mc.runShare = v('mach.runShare', mc.hoursPlanned ? mc.hoursRun / mc.hoursPlanned : null);
+    mc.hoursTracked = sum(mc.byDept, (d) => d.hoursTracked);
+    mc.runShare = v('mach.runShare', mc.hoursTracked ? Math.min(1, mc.hoursRun / mc.hoursTracked) : null);
     mc.noPlanCount = v('mach.noPlanCount', mc.noPlanCount);
   }
 

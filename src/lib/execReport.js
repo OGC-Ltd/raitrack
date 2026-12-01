@@ -89,6 +89,7 @@ const lastMovedDay = (r) => Object.entries(r.kmDays).filter(([, km]) => km >= MO
  * @param {object[]|null} o.fills  GET /fuel/fillings rows, null where not read
  * @param {object[]} o.probes  probe-health rows (as they stand now)
  * @param {object[]|null} o.repairs  repair jobs, null where not read
+ * @param {{ cards: object[] }|null} [o.jobCards]  FactorySuite's job cards over the month (Mufindi), null where not kept or read
  * @param {string|null} [o.tankerGroup]  the group whose trips depot → MORL count (Menengai's Tankers), from the usage's visits
  */
 export function buildExecReport(o) {
@@ -190,7 +191,7 @@ export function buildExecReport(o) {
   fuel.probes.workingShare = fitted ? fuel.probes.working / fitted : null;
 
   // ── Monitoring health ────────────────────────────────────────────────────
-  const repairs = o.repairs ? (() => {
+  const repairs = o.jobCards?.cards ? workshopMonth(o.jobCards.cards, period) : o.repairs ? (() => {
     const inMonth = (iso) => { const t = Date.parse(iso); return t >= period.from && t < period.to; };
     return { raised: o.repairs.filter((r) => inMonth(r.createdAt)).length, closed: o.repairs.filter((r) => r.resolvedAt && inMonth(r.resolvedAt)).length };
   })() : null;
@@ -211,6 +212,8 @@ export function buildExecReport(o) {
   const rep = { period, weeks, groups, use, safety, fuel, monitoring, units: list, fillsRead: Boolean(filled) };
   rep.ops = o.tankerGroup ? tankerOps(units, o.usage, o.tankerGroup, period, weeks) : null;
   rep.machinery = o.plans ? machineryPlan(o.plans, rows, period, weeks) : null;
+  rep.fuel.split = rep.machinery ? fuelSplit(o.plans.fuel, rows, o.fills, period, weeks, groups) : null;
+  rep.use.split = rep.machinery ? utilizationSplit(o.plans.fuel, rows, period, weeks, groups, silentKeys) : null;
   rep.attention = attentionPoints(rep);
   rep.brief = briefPoints(rep);
   return rep;
@@ -276,8 +279,12 @@ export function tankerOps(units, usage, group, period, weeks) {
 // ── Machinery against the work plan ─────────────────────────────────────────
 // (operator, 1 Dec 2026: "on mufindi, we have the job plan, and fuel plan that we can use for machinery")
 
-/** Plans whose lines never reached the field: left out, as the Supervisors scorecard leaves them. */
-const PLAN_LEFT_OUT = new Set(['DRAFT', 'CANCELLED']);
+/**
+ * Only approved plans count, as FactorySuite counts them: a DRAFT or CANCELLED plan never reached
+ * the field, and a MISSED one is a plan whose day passed before anyone decided it (Mufindi,
+ * November 2026: 125 lines, 1,337 h, counted as planned until 1 Dec).
+ */
+const PLAN_COUNTS = new Set(['APPROVED']);
 /** Run hours below this mean the machine did not work its shift (factory-supervisors NOT_RUN_HOURS). */
 export const NOT_RUN_HOURS = 0.25;
 const deptOf = (l) => String(l.department ?? '').trim() || 'No department';
@@ -304,7 +311,7 @@ export function machineryPlan(plans, rows, period, weeks) {
   const first = fleetDay(period.from);
   const last = fleetDay(period.to - 1);
   const inMonth = (d) => d >= first && d <= last;
-  const lines = (fuel.lines ?? []).filter((l) => inMonth(l.day) && !PLAN_LEFT_OUT.has(String(l.planStatus ?? '').toUpperCase()));
+  const lines = (fuel.lines ?? []).filter((l) => inMonth(l.day) && PLAN_COUNTS.has(String(l.planStatus ?? '').toUpperCase()));
   if (!lines.length) return null;
   const tracked = new Set((fuel.machines ?? []).filter((m) => m.vehicleId).map((m) => String(m.reference).toUpperCase()));
   const keptOf = new Map((kept?.shifts ?? []).map((k) => [k.lineId, k]));
@@ -327,22 +334,46 @@ export function machineryPlan(plans, rows, period, weeks) {
     }
   }
   const ranOf = (list) => list.filter((l) => st(l) === 'ran').length;
+  // Hours planned are FactorySuite's own: every approved line's planned hours. Hours run are what the
+  // trackers measured in the shifts they could judge, and the run share is taken over those shifts'
+  // own planned windows, so a machine with no tracker does not count as not run.
   const hoursOf = (pick) => {
     const ws = [...windows.values()].filter((w) => pick(w.line));
-    return { hoursPlanned: sum(ws, (w) => w.planned), hoursRun: sum(ws, (w) => w.run) };
+    const tracked = sum(ws, (w) => w.planned);
+    const run = sum(ws, (w) => w.run);
+    return { hoursPlanned: sum(lines.filter(pick), (l) => l.plannedHours), hoursTracked: tracked, hoursRun: run, runShare: tracked ? run / tracked : null };
   };
 
+  // Fuel issued is every fuelling at the pump in the month, by the department FactorySuite gives it
+  // (its Consumption report: Mufindi, November 2026, 88,588.9 L), not only the fuel against plan lines
+  const issues = (fuel.issues ?? []).filter((x) => inMonth(x.day));
+  const deptKey = (name) => String(name ?? '').trim().toUpperCase();
+  const issuedBy = new Map();
+  for (const x of issues) {
+    const k = deptKey(x.department) || 'NO DEPARTMENT';
+    const had = issuedBy.get(k) ?? { label: String(x.department ?? '').trim() || 'No department', litres: 0, fuellings: 0 };
+    had.litres += Number(x.litres) || 0;
+    had.fuellings += 1;
+    issuedBy.set(k, had);
+  }
   const names = [...new Set(lines.map(deptOf))];
-  const byDept = names.map((label) => {
+  const planned = names.map((label) => {
     const mine = lines.filter((l) => deptOf(l) === label);
     const j = mine.filter((l) => st(l) === 'ran' || st(l) === 'not-run');
-    const { hoursPlanned, hoursRun } = hoursOf((l) => deptOf(l) === label);
+    const h = hoursOf((l) => deptOf(l) === label);
+    const pump = issuedBy.get(deptKey(label));
     return {
       label, machines: new Set(mine.map((l) => String(l.machine).toUpperCase())).size, shifts: mine.length, judged: j.length, ran: ranOf(j), notRun: j.length - ranOf(j),
-      hoursPlanned, hoursRun, runShare: hoursPlanned ? hoursRun / hoursPlanned : null,
-      fuelPlannedL: sum(mine, plannedLitres), fuelIssuedL: sum(mine, (l) => l.issuedLitres),
+      ...h, fuelPlannedL: sum(mine, plannedLitres), fuelIssuedL: pump?.litres ?? 0, fuellings: pump?.fuellings ?? 0,
     };
-  }).sort((a, b) => b.shifts - a.shifts || a.label.localeCompare(b.label));
+  });
+  // Departments the pump fuelled with no plan (Transport's buses, Security, the workshop)
+  const unplanned = [...issuedBy.entries()].filter(([k]) => !names.some((n) => deptKey(n) === k)).map(([, x]) => ({
+    label: x.label, machines: 0, shifts: 0, judged: 0, ran: 0, notRun: 0, hoursPlanned: 0, hoursTracked: 0, hoursRun: 0, runShare: null,
+    fuelPlannedL: 0, fuelIssuedL: x.litres, fuellings: x.fuellings, noPlan: true,
+  }));
+  const byDept = [...planned.sort((a, b) => b.hoursPlanned - a.hoursPlanned || a.label.localeCompare(b.label)),
+    ...unplanned.sort((a, b) => b.fuelIssuedL - a.fuelIssuedL)];
 
   // Each machine's month: the shifts judged and how many it ran
   const byMachine = new Map();
@@ -356,8 +387,9 @@ export function machineryPlan(plans, rows, period, weeks) {
   const neverRan = [...byMachine.values()].filter((m) => m.judged > 0 && m.ran === 0)
     .sort((a, b) => b.judged - a.judged || a.machine.localeCompare(b.machine, 'en', { numeric: true }));
 
-  // Worked with no plan: a register machine on one of our units that moved on days of the month
-  // the plans cover, with no plan line all month. Vehicle requests (buses, hired vehicles) are
+  // Worked with no plan: a register machine on one of our units whose engine ran (NOT_RUN_HOURS or
+  // more a day; machinery is judged on hours, not distance) on days the plans cover, with no plan
+  // line all month. Vehicle requests (buses, hired vehicles) are
   // fuelled without a work plan, so they are not counted.
   const planFrom = lines.reduce((m, l) => (l.day < m ? l.day : m), last);
   const onRequest = new Set((fuel.vehicleRequests ?? []).map((r) => String(r.machine).toUpperCase()));
@@ -367,25 +399,185 @@ export function machineryPlan(plans, rows, period, weeks) {
     const k = String(m.reference).toUpperCase();
     if (!m.vehicleId || byMachine.has(k) || onRequest.has(k)) continue;
     const r = rowOf.get(m.vehicleId);
-    const days = r ? Object.entries(r.kmDays ?? {}).filter(([d, km]) => d >= planFrom && km >= MOVED_KM).length : 0;
-    if (days) noPlan.push({ machine: m.reference, plate: r.unit.plate, group: fleetTypeLabel(r.kind), days });
+    const ran = r ? Object.entries(r.engineDays ?? {}).filter(([d, min]) => d >= planFrom && min >= NOT_RUN_HOURS * 60) : [];
+    if (ran.length) noPlan.push({ machine: m.reference, plate: r.unit.plate, group: fleetTypeLabel(r.kind), days: ran.length, hours: sum(ran, ([, min]) => min) / 60 });
   }
-  noPlan.sort((a, b) => b.days - a.days || a.machine.localeCompare(b.machine, 'en', { numeric: true }));
+  noPlan.sort((a, b) => b.hours - a.hours || a.machine.localeCompare(b.machine, 'en', { numeric: true }));
 
-  const { hoursPlanned, hoursRun } = hoursOf(() => true);
+  const all = hoursOf(() => true);
   return {
     planFrom, whole: planFrom <= first,
     shifts: lines.length, machines: byMachine.size, judged: judged.length, ran: ranOf(judged), notRun: judged.length - ranOf(judged),
-    hoursPlanned, hoursRun, runShare: hoursPlanned ? hoursRun / hoursPlanned : null,
-    fuelPlannedL: sum(byDept, (d) => d.fuelPlannedL), fuelIssuedL: sum(byDept, (d) => d.fuelIssuedL),
-    pumpL: sum((fuel.issues ?? []).filter((x) => inMonth(x.day)), (x) => x.litres),
+    ...all,
+    fuelPlannedL: sum(byDept, (d) => d.fuelPlannedL), fuelIssuedL: sum(issues, (x) => x.litres), fuellings: issues.length,
     byDept,
     weeks: weeks.map((w) => {
-      const { hoursPlanned: p, hoursRun: r } = hoursOf((l) => weekOf(l.day) === w.index);
-      return { label: w.label, hoursPlanned: p, hoursRun: r };
+      const h = hoursOf((l) => weekOf(l.day) === w.index);
+      return { label: w.label, hoursPlanned: h.hoursPlanned, hoursTracked: h.hoursTracked, hoursRun: h.hoursRun };
     }),
     neverRan: neverRan.slice(0, 8), neverRanCount: neverRan.length,
     noPlan: noPlan.slice(0, 8), noPlanCount: noPlan.length,
+  };
+}
+
+// ── Fuel: machinery and the other units apart ───────────────────────────────
+// (operator, 1 Dec 2026: "cover the machinery and no-machinery separately ... for machinery we use
+// our factorysuite data but for the other unit we can use the probe data")
+
+/**
+ * Machinery's fuel is what FactorySuite's pump issued in the month (every fuelling, by department, as
+ * its Consumption report adds it up); the other units' is what their probes saw filled. A unit is
+ * machinery when it is on FactorySuite's machine register. Pure.
+ */
+export function fuelSplit(fuel, rows, fills, period, weeks, groups) {
+  const first = fleetDay(period.from);
+  const last = fleetDay(period.to - 1);
+  const issues = (fuel?.issues ?? []).filter((x) => x.day >= first && x.day <= last);
+  const depts = new Map();
+  for (const x of issues) {
+    const label = String(x.department ?? '').trim() || 'No department';
+    const k = label.toUpperCase();
+    const d = depts.get(k) ?? { label, value: 0, fuellings: 0, flagged: 0 };
+    d.value += Number(x.litres) || 0;
+    d.fuellings += 1;
+    if (x.flags?.length) d.flagged += 1;
+    depts.set(k, d);
+  }
+  const onRegister = new Set((fuel?.machines ?? []).filter((m) => m.vehicleId).map((m) => m.vehicleId));
+  const isMachine = (r) => r.unit.vehicles.some((v) => onRegister.has(v.vehicleId));
+  const others = rows.filter((r) => !isMachine(r));
+  const otherIds = new Set(others.flatMap((r) => r.unit.vehicles.map((v) => v.vehicleId)));
+  const otherFills = fills ? fills.filter((f) => otherIds.has(f.vehicleId)) : null;
+  const filled = otherFills ? filledByUnit(otherFills, unitFinder(others.map((r) => r.unit)), period) : null;
+  const probed = others.filter((r) => r.probe);
+  const fitted = probed.filter((r) => r.probe !== 'uncalibrated').length;
+  return {
+    machinery: {
+      litres: sum(issues, (x) => x.litres), fuellings: issues.length, flagged: issues.filter((x) => x.flags?.length).length,
+      machines: new Set(issues.map((x) => String(x.machine).toUpperCase())).size,
+      byDept: [...depts.values()].sort((a, b) => b.value - a.value),
+      weeks: weeks.map((w) => ({ label: w.label, litres: sum(issues.filter((x) => weekOf(x.day) === w.index), (x) => x.litres) })),
+    },
+    others: {
+      units: others.length,
+      filled: filled ? [...filled.values()].reduce((s, x) => s + x, 0) : null,
+      byGroup: filled ? groups.map((g) => ({ kind: g.kind, label: g.label, value: sum(others.filter((r) => r.kind === g.kind), (r) => filled.get(r.unit.key)) })).filter((g) => g.value > 0).sort((a, b) => b.value - a.value) : [],
+      weeks: otherFills ? filledByWeek(otherFills, period) : null,
+      probes: {
+        working: probed.filter((r) => r.probe === 'working').length,
+        notReporting: probed.filter((r) => r.probe === 'notReporting').length,
+        uncalibrated: probed.filter((r) => r.probe === 'uncalibrated').length,
+        none: others.length - probed.length,
+        workingShare: fitted ? probed.filter((r) => r.probe === 'working').length / fitted : null,
+      },
+    },
+  };
+}
+
+// ── Fleet utilization: machinery in hours, the other units in km ────────────
+// (operator, 1 Dec 2026: "fleet utilization we need to cover both machinery which its data is coming
+// from factorysuite but also ... the rest of the units"; "the machinery is all about hours not distance")
+
+/**
+ * Machinery (units on FactorySuite's machine register) by engine hours against FactorySuite's planned
+ * hours; the other units by distance, as the page always counted them. A machine worked when its
+ * engine ran NOT_RUN_HOURS or more on a day. Pure.
+ */
+export function utilizationSplit(fuel, rows, period, weeks, groups, silentKeys = new Set()) {
+  const first = fleetDay(period.from);
+  const last = fleetDay(period.to - 1);
+  const refsOf = new Map();
+  for (const m of fuel?.machines ?? []) if (m.vehicleId) refsOf.set(m.vehicleId, [...(refsOf.get(m.vehicleId) ?? []), String(m.reference).toUpperCase()]);
+  const plannedOf = new Map();
+  for (const l of fuel?.lines ?? []) {
+    if (!(l.day >= first && l.day <= last) || !PLAN_COUNTS.has(String(l.planStatus ?? '').toUpperCase())) continue;
+    const k = String(l.machine).toUpperCase();
+    plannedOf.set(k, (plannedOf.get(k) ?? 0) + (Number(l.plannedHours) || 0));
+  }
+  const refs = (r) => r.unit.vehicles.flatMap((v) => refsOf.get(v.vehicleId) ?? []);
+  const machines = rows.filter((r) => refs(r).length);
+  const others = rows.filter((r) => !refs(r).length);
+  const ranDays = (r) => Object.entries(r.engineDays ?? {}).filter(([, min]) => min >= NOT_RUN_HOURS * 60);
+  const engineH = (r) => (r.engineOnMin || 0) / 60;
+  const plannedH = (r) => sum(refs(r), (k) => plannedOf.get(k));
+  const mach = (list) => {
+    const worked = list.filter((r) => ranDays(r).length);
+    const days = sum(list, (r) => ranDays(r).length);
+    const h = sum(list, engineH);
+    return { units: list.length, worked: worked.length, share: list.length ? worked.length / list.length : null, engineH: h, plannedH: sum(list, plannedH), perDay: days ? h / days : null, idle: list.length - worked.length };
+  };
+  const dist = (list) => {
+    const worked = list.filter((r) => r.moved);
+    const days = sum(list, (r) => r.movedDays);
+    const km = sum(list, (r) => r.km);
+    return { units: list.length, worked: worked.length, share: list.length ? worked.length / list.length : null, km, perDay: days ? km / days : null, idle: list.length - worked.length };
+  };
+  const byGroup = (list, f) => groups.map((g) => ({ kind: g.kind, label: g.label, ...f(list.filter((r) => r.kind === g.kind)) })).filter((g) => g.units > 0);
+  const idleOf = (list, worked) => list.filter((r) => !worked(r))
+    .map((r) => ({ plate: r.unit.plate, group: fleetTypeLabel(r.kind), lastMoved: lastMovedDay(r), silent: silentKeys.has(r.unit.key) }))
+    .sort((a, b) => (a.lastMoved ?? '').localeCompare(b.lastMoved ?? '') || a.plate.localeCompare(b.plate, 'en', { numeric: true }));
+  const movedOthers = others.filter((r) => r.moved);
+  return {
+    machinery: {
+      ...mach(machines), byGroup: byGroup(machines, mach),
+      weeks: weeks.map((w) => ({ label: w.label, engineH: sum(machines, (r) => sum(Object.entries(r.engineDays ?? {}).filter(([d]) => weekOf(d) === w.index), ([, min]) => min)) / 60 })),
+      idle: idleOf(machines, (r) => ranDays(r).length > 0),
+      most: [...machines].sort((a, b) => engineH(b) - engineH(a)).slice(0, 5).map((r) => ({ plate: r.unit.plate, hours: engineH(r) })),
+    },
+    others: {
+      ...dist(others), byGroup: byGroup(others, dist),
+      weeks: weeks.map((w, i) => ({ label: w.label, km: sum(others, (r) => r.kmWeek[i]) })),
+      idle: idleOf(others, (r) => r.moved),
+      most: [...movedOthers].sort((a, b) => b.km - a.km).slice(0, 5).map((r) => ({ plate: r.unit.plate, km: r.km })),
+    },
+  };
+}
+
+// ── Repairs from FactorySuite's job cards ───────────────────────────────────
+// (operator, 1 Dec 2026: "repair this month should reflect what is from factory suite")
+
+const CATEGORY = { MINOR: 'Minor', MAJOR: 'Major', OTHER: 'Other' };
+const SOURCE = { WORKSHOP_RAISED: 'Workshop', DEPARTMENT_REPORT: 'Department report', SUPERVISOR_REPORT: 'Supervisor report', SCHEDULED_SERVICE: 'Scheduled service' };
+
+/**
+ * The month in FactorySuite's Auto Workshop: job cards opened (checked in) in the month, released in
+ * it, work done but not yet released and still being worked on at the month's end; by category and
+ * by who raised them; the median time from check-in to release; the machines in most often.
+ * Cancelled cards are left out. Pure.
+ */
+export function workshopMonth(cards, period) {
+  const t = (iso) => (iso ? Date.parse(iso) : NaN);
+  const inMonth = (iso) => { const x = t(iso); return x >= period.from && x < period.to; };
+  const live = (cards ?? []).filter((c) => String(c.status ?? '').toUpperCase() !== 'CANCELLED');
+  const opened = live.filter((c) => inMonth(c.checkedInAt));
+  const released = live.filter((c) => inMonth(c.releasedAt));
+  // In at the month's end: checked in before it ended and not released by then
+  const end = period.to;
+  const inAtEnd = live.filter((c) => t(c.checkedInAt) < end && !(t(c.releasedAt) < end));
+  const doneWaiting = inAtEnd.filter((c) => t(c.workCompletedAt) < end).length;
+  const count = (list, f, names) => {
+    const m = new Map();
+    for (const c of list) { const k = String(f(c) ?? '').toUpperCase(); m.set(k, (m.get(k) ?? 0) + 1); }
+    return [...m.entries()].map(([k, n]) => ({ label: names[k] ?? (k ? k.charAt(0) + k.slice(1).toLowerCase().replace(/_/g, ' ') : 'Not given'), value: n })).sort((a, b) => b.value - a.value);
+  };
+  const hours = released.filter((c) => Number.isFinite(t(c.checkedInAt))).map((c) => (t(c.releasedAt) - t(c.checkedInAt)) / 3_600_000).sort((a, b) => a - b);
+  const byMachine = new Map();
+  for (const c of opened) {
+    const k = String(c.machine ?? '').toUpperCase();
+    const m = byMachine.get(k) ?? { machine: c.machine ?? '–', cards: 0, major: 0 };
+    m.cards += 1;
+    if (String(c.category).toUpperCase() === 'MAJOR') m.major += 1;
+    byMachine.set(k, m);
+  }
+  return {
+    source: 'factorysuite',
+    raised: opened.length, closed: released.length, inAtEnd: inAtEnd.length, doneWaiting, stillIn: inAtEnd.length - doneWaiting,
+    major: opened.filter((c) => String(c.category).toUpperCase() === 'MAJOR').length,
+    medianHours: hours.length ? hours[Math.floor(hours.length / 2)] : null,
+    byCategory: count(opened, (c) => c.category, CATEGORY),
+    bySource: count(opened, (c) => c.source, SOURCE),
+    weeks: monthWeeks(period).map((w) => ({ label: w.label, opened: opened.filter((c) => weekOf(t(c.checkedInAt)) === w.index).length, released: released.filter((c) => weekOf(t(c.releasedAt)) === w.index).length })),
+    top: [...byMachine.values()].sort((a, b) => b.cards - a.cards || a.machine.localeCompare(b.machine, 'en', { numeric: true })).slice(0, 8),
   };
 }
 

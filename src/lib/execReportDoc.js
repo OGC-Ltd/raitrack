@@ -40,7 +40,7 @@ h1 { font-family:Lora, Georgia, serif; font-weight:400; font-size:23pt; line-hei
 .q { color:${C.mut}; font-size:8.6pt; margin-bottom:3mm }
 .facts { display:flex; gap:9mm } .facts div { font-size:8pt } .facts span { display:block; font-size:6.6pt; letter-spacing:.1em; text-transform:uppercase; color:${C.mut} }
 .cards { display:grid; grid-template-columns:repeat(var(--n,5), 1fr); gap:3.2mm; margin-bottom:4mm }
-.card { background:${C.navy}; color:#fff; border-radius:1.2mm; padding:2.6mm 3.2mm 2.6mm; position:relative; min-height:23mm }
+.card { background:#161616; color:#fff; border-radius:1.2mm; padding:2.6mm 3.2mm 2.6mm; position:relative; min-height:23mm }
 .card.off { background:#fff; color:${C.mut}; border:.7pt dashed ${C.grey} }
 .card-ic { position:absolute; right:3mm; top:2.6mm; width:8.5mm; height:8.5mm; border-radius:50%; background:rgba(255,255,255,.14); display:flex; align-items:center; justify-content:center }
 .card.off .card-ic { background:#f1f2f3 }
@@ -262,7 +262,8 @@ export function packPages(doc) {
   // At most five pages (operator, 1 Dec 2026: "the report should not be more then 5 pages"): a
   // report that runs over is laid out again from the sections as written, with less space between
   // blocks and table rows (body.tight)
-  const MAX_PAGES = 5;
+  // Six where machinery is reported apart (Mufindi, 1 Dec 2026: machinery and the other units side by side on Fuel and Fleet utilization, and the work plan page)
+  const MAX_PAGES = Number(doc.body.getAttribute('data-max-pages')) || 5;
   const done = () => {
     const written = [...doc.querySelectorAll('.page[data-pack]')].map((pg) => pg.cloneNode(true));
     try {
@@ -421,11 +422,11 @@ function trendBlock(rep, ctx) {
 function p1(rep, ctx) {
   const u = rep.use; const s = rep.safety; const f = rep.fuel; const m = rep.monitoring; const col = ctx.colours;
   const days = Math.round((rep.period.to - rep.period.from) / 86_400_000);
-  // A chart of one bar repeats the card above it: by group only when there are groups to compare,
-  // and the week-by-week charts take the right column when neither is drawn
+  // Overspeeds by group takes the place of the month in brief, which only repeated the cards
+  // (operator, 1 Dec 2026); distance by group only when there are groups to compare
   const kmGroups = u.byGroup.filter((g) => g.km > 0).sort((a, b) => b.km - a.km);
   const speedGroups = s.byGroup.filter((g) => g.events > 0).sort((a, b) => b.events - a.events);
-  const groupCharts = kmGroups.length > 1 || speedGroups.length > 1;
+  const groupCharts = kmGroups.length > 1;
   return `
 <div class="top"><div><div class="kick">Monthly fleet report</div><h1>${esc(rep.period.label)}</h1></div>
 <div class="facts"><div><span>Organisation</span>${esc(ctx.companyName)}</div><div><span>Period</span>1 – ${days} ${esc(rep.period.label)}${rep.period.complete ? '' : ' (to date)'}</div><div><span>Reference</span>${esc(ctx.reportNo)}</div></div></div>
@@ -435,7 +436,7 @@ ${card('Distance', `${F('use.km', n0(u.km))} km`, u.kmPerWorkingDay != null ? `$
 ${card('Overspeeds', F('safety.events', n0(s.events)), `on ${F('safety.units', n0(s.units))} unit${s.units === 1 ? '' : 's'} · ${F('safety.hours', timeWords(s.hours))} over the limit`, 'gauge')}
 ${card('Confirmed theft', `${F('fuel.theftL', n0(f.theftL))} L`, `${n0(f.cases.length)} case${f.cases.length === 1 ? '' : 's'} on ${F('fuel.theftUnits', n0(f.theftUnits))} unit${f.theftUnits === 1 ? '' : 's'}`, 'warning')}
 ${rep.ops ? card('Tanker trips', F('ops.trips', n0(rep.ops.trips)), rep.ops.avgHours != null ? `${F('ops.avgHours', n1(rep.ops.avgHours))} h average, depot to MORL` : 'Depot to MORL', 'drop') : ''}
-${rep.machinery ? card('Planned hours run', F('mach.runShare', pct(rep.machinery.runShare)), `${F('mach.hoursRun', n0(rep.machinery.hoursRun))} of ${F('mach.hoursPlanned', n0(rep.machinery.hoursPlanned))} h on the work plans`, 'clock') : ''}
+${rep.machinery ? card('Planned hours run', F('mach.runShare', pct(rep.machinery.runShare)), `${F('mach.hoursRun', n0(rep.machinery.hoursRun))} h run · ${F('mach.hoursPlanned', n0(rep.machinery.hoursPlanned))} h planned`, 'clock') : ''}
 </div>
 <div class="cols w">
   <div>
@@ -445,12 +446,11 @@ ${rep.machinery ? card('Planned hours run', F('mach.runShare', pct(rep.machinery
       { label: 'Did not work, tracker silent', value: u.glance.idleSilent, colour: STATUS.critical, key: 'use.glance.idleSilent' },
     ], { width: 560 })}</div>
     <div class="blk">${head('For your attention', '', 'warning')}${rep.attention.length ? `<ol class="pts">${rep.attention.map((x, i) => T(`att.${i}`, x)).join('')}</ol>` : '<p class="none">Nothing stands out this month.</p>'}</div>
-    <div class="blk">${head('The month in brief')}<ol class="pts">${rep.brief.map((x, i) => T(`brief.${i}`, x)).join('')}</ol></div>
+    <div class="blk">${head('Overspeeds by group', '', 'gauge')}${speedGroups.length ? bars(speedGroups.map((g) => ({ label: g.label, value: g.events, colour: col.get(g.kind), key: `safety.g.${g.kind}.events` })), { width: 560, row: 15, labelW: 116, emph: speedGroups.length > 1 }) : '<p class="none">No overspeeding was recorded this month.</p>'}</div>
     ${groupCharts ? trendBlock(rep, ctx) : ''}
   </div>
   <div>
-    ${kmGroups.length > 1 ? `<div class="blk">${head('Distance by group, km', '', 'road')}${bars(kmGroups.map((g) => ({ label: g.label, value: g.km, colour: col.get(g.kind), key: `use.g.${g.kind}.km` })), { width: 400, row: 16 })}</div>` : ''}
-    ${speedGroups.length > 1 ? `<div class="blk">${head('Overspeeds by group', '', 'gauge')}${bars(speedGroups.map((g) => ({ label: g.label, value: g.events, colour: col.get(g.kind), key: `safety.g.${g.kind}.events` })), { width: 400, row: 16, emph: true })}</div>` : ''}
+    ${groupCharts ? `<div class="blk">${head('Distance by group, km', '', 'road')}${bars(kmGroups.map((g) => ({ label: g.label, value: g.km, colour: col.get(g.kind), key: `use.g.${g.kind}.km` })), { width: 400, row: 16 })}</div>` : ''}
     ${groupCharts ? '' : trendBlock(rep, ctx)}
     <div class="trust"><span><b>${F('mon.reportingAll', pct(m.reportingAll))}</b>of trackers reported every week</span><span><b>${F('fuel.p.workingShare', pct(f.probes.workingShare))}</b>of fuel probes working</span></div>
   </div>
@@ -459,7 +459,34 @@ ${rep.machinery ? card('Planned hours run', F('mach.runShare', pct(rep.machinery
 
 // ── Page 4: Fleet utilization ───────────────────────────────────────────────────────
 
+/** Fleet utilization where the organisation keeps machinery on FactorySuite: machinery in hours, the rest in km. */
+function p2Split(rep) {
+  const { machinery: m, others: o } = rep.use.split;
+  const idleRows = (list) => list.slice(0, 6).map((x) => [esc(x.plate), esc(x.group), dayWords(x.lastMoved), x.silent ? 'Silent' : 'Reporting']);
+  const idleHead = (list, what) => head(what, list.length > 6 ? `6 of ${n0(list.length)}, longest idle first` : 'longest idle first', 'nosignal');
+  const mAll = ['All machinery', n0(m.units), n0(m.worked), pct(m.share), n0(m.plannedH), n0(m.engineH), m.perDay != null ? n1(m.perDay) : '–', n0(m.idle)];
+  const oAll = ['All other units', n0(o.units), n0(o.worked), pct(o.share), n0(o.km), o.perDay != null ? n0(o.perDay) : '–', n0(o.idle)];
+  return `
+<div class="ph">Fleet utilization</div>
+${strip([[n0(rep.use.units), 'units monitored'], [`${n0(m.worked)} <small>of ${n0(m.units)}</small>`, 'machines ran (engine 15 min a day or more)'], [`${n0(m.engineH)} h`, `engine hours, of ${n0(m.plannedH)} h planned`], [`${n0(o.worked)} <small>of ${n0(o.units)}</small>`, 'other units worked (moved 1 km or more)'], [`${n0(o.km)} km`, 'other units’ distance'], [F('use.silent', n0(rep.use.silent)), 'trackers silent at month end']])}
+<div class="cols">
+  <div>
+    <div class="blk">${head('Machinery, engine hours', 'on FactorySuite’s machine register; planned hours from its work plans', 'clock')}${table([['Group'], ['Machines', 1], ['Ran', 1], ['% ran', 1], ['Hours planned', 1], ['Engine hours', 1], ['h per working day', 1], ['Did not run', 1]],
+      m.byGroup.map((g) => [esc(g.label), n0(g.units), n0(g.worked), pct(g.share), n0(g.plannedH), n0(g.engineH), g.perDay != null ? n1(g.perDay) : '–', n0(g.idle)]), mAll)}</div>
+    <div class="blk">${head('Machinery engine hours by week', `last week ${rep.weeks[3].days} days`)}${stackCols(m.weeks.map((w) => ({ label: w.label, parts: { v: w.engineH } })), [{ key: 'v', label: 'Engine hours', colour: ONE }], { width: 400, height: 82 })}</div>
+    <div class="blk">${idleHead(m.idle, 'Machinery that did not run')}${table([['Unit'], ['Group'], ['Last moved'], ['Tracker']], idleRows(m.idle))}</div>
+  </div>
+  <div>
+    <div class="blk">${head('Other units, distance', 'not on the machine register', 'road')}${table([['Group'], ['Units', 1], ['Worked', 1], ['% worked', 1], ['Distance, km', 1], ['km per working day', 1], ['Did not work', 1]],
+      o.byGroup.map((g) => [esc(g.label), n0(g.units), n0(g.worked), pct(g.share), n0(g.km), g.perDay != null ? n0(g.perDay) : '–', n0(g.idle)]), oAll)}</div>
+    <div class="blk">${head('Other units’ distance by week, km', `last week ${rep.weeks[3].days} days`)}${stackCols(o.weeks.map((w) => ({ label: w.label, parts: { v: w.km } })), [{ key: 'v', label: 'Distance', colour: ONE }], { width: 400, height: 82 })}</div>
+    <div class="blk">${idleHead(o.idle, 'Did not work all month')}${table([['Unit'], ['Group'], ['Last moved'], ['Tracker']], idleRows(o.idle))}</div>
+  </div>
+</div>`;
+}
+
 function p2(rep, ctx) {
+  if (rep.use.split) return p2Split(rep);
   const u = rep.use; const col = ctx.colours;
   const all = ['All groups', F('use.units', n0(u.units)), F('use.worked', n0(u.worked)), pct(u.workedShare), F('use.km', n0(u.km)), u.kmPerWorkingDay != null ? F('use.kmPerWorkingDay', n0(u.kmPerWorkingDay)) : '–', n0(u.units - u.worked)];
   return `
@@ -558,7 +585,47 @@ ${strip([[F('safety.events', n0(s.events)), 'overspeeds over 5 seconds'], [F('sa
 
 // ── Page 4: Fuel ────────────────────────────────────────────────────────────
 
+/**
+ * Fuel where machinery is fuelled through FactorySuite (operator, 1 Dec 2026): two columns, machinery
+ * from FactorySuite's pump issues and the other units from their probes; confirmed theft under both.
+ */
+function p4Split(rep, ctx) {
+  const f = rep.fuel; const col = ctx.colours;
+  const { machinery: m, others: o } = f.split;
+  const p = o.probes;
+  const theft = f.theftL > 0 || f.cases.length
+    ? `<div class="cols">
+  <div>
+    <div class="blk">${head('Confirmed theft by group, L', 'probes, all units', 'warning')}${f.theftL > 0 ? bars(f.theftByGroup.filter((g) => g.value > 0).sort((a, b) => b.value - a.value).map((g) => ({ label: g.label, value: g.value, colour: col.get(g.kind), key: `fuel.g.${g.kind}.theft` })), { width: 400, row: 16, emph: true }) : '<p class="none">No theft was confirmed this month.</p>'}</div>
+  </div>
+  <div><div class="blk">${head('Confirmed theft, each case', 'with the feedback given')}${casesTable(f, rep, col)}</div></div>
+</div>`
+    : `<div class="blk">${head('Confirmed theft', '', 'warning')}<p class="none">No theft was confirmed this month.</p></div>`;
+  return `
+<div class="ph">Fuel</div>
+${strip([[`${n1(m.litres)} L`, `machinery, issued at the pump (FactorySuite)`], [n0(m.fuellings), `fuellings, ${n0(m.flagged)} flagged`], [o.filled != null ? `${n0(o.filled)} L` : '–', `other units, filled (probes)`], [`${F('fuel.theftL', n0(f.theftL))} L`, `confirmed theft, ${n0(f.cases.length)} case${f.cases.length === 1 ? '' : 's'}`], [pct(p.workingShare), 'of other units’ probes working']])}
+<div class="cols">
+  <div>
+    <div class="blk">${head('Machinery: litres issued by department', `FactorySuite, ${n0(m.machines)} machines`, 'pump')}${bars(m.byDept.map((d) => ({ label: d.label, value: d.value, text: `${n0(d.value)}${d.flagged ? ` · ${n0(d.flagged)} flagged` : ''}` })), { width: 400, row: 15, labelW: 96, size: 8.5 })}</div>
+    <div class="blk">${head('Machinery: litres issued by week', `last week ${rep.weeks[3].days} days`)}${stackCols(m.weeks.map((w) => ({ label: w.label, parts: { v: w.litres } })), [{ key: 'v', label: 'Issued', colour: ONE }], { width: 400, height: 80 })}</div>
+  </div>
+  <div>
+    <div class="blk">${head('Other units: fuel measurement', `${n0(o.units)} units, probes as they stand now`, 'drop')}${split([
+      { label: 'Working', value: p.working, colour: STATUS.good },
+      { label: 'Not reporting', value: p.notReporting, colour: STATUS.serious },
+      { label: 'Uncalibrated', value: p.uncalibrated, colour: STATUS.warning },
+      { label: 'None fitted', value: p.none, colour: STATUS.none },
+    ], { width: 560 })}</div>
+    ${o.filled == null ? hold('Other units: fuel filled', 'Not read: your account cannot see the fuelling records.', 'pump')
+      : `<div class="blk">${head('Other units: fuel filled by group, L', 'probes', 'pump')}${bars(o.byGroup.map((g) => ({ label: g.label, value: g.value, colour: col.get(g.kind) })), { width: 400, row: 15, size: 8.5 })}</div>
+    <div class="blk">${head('Other units: fuel filled by week, L', `last week ${rep.weeks[3].days} days`)}${stackCols(o.weeks.map((v, i) => ({ label: rep.weeks[i].label, parts: { v } })), [{ key: 'v', label: 'Filled', colour: ONE }], { width: 400, height: 80 })}</div>`}
+  </div>
+</div>
+${theft}`;
+}
+
 function p4(rep, ctx) {
+  if (rep.fuel.split) return p4Split(rep, ctx);
   const f = rep.fuel; const col = ctx.colours;
   const p = f.probes;
   const measurement = `<div class="blk">${head('Fuel measurement', 'probes as they stand at the time of the report', 'drop')}${split([
@@ -657,23 +724,24 @@ function pM(rep) {
   const cols = [['Department'], ['Machines', 1], ['Shifts', 1], ['Not run', 1], ['Hours planned', 1], ['Hours run', 1], ['Run', 1], ['Fuel planned, L', 1], ['Fuel issued, L', 1]];
   const rows = m.byDept.map((d, i) => {
     const k = `mach.d.${i}`;
+    if (d.noPlan) return [`${esc(d.label)} <i style="color:${C.mut}">no plan</i>`, '–', '–', '–', '–', '–', '–', '–', F(`${k}.fuelIssuedL`, n0(d.fuelIssuedL))];
     return [esc(d.label), n0(d.machines), F(`${k}.shifts`, n0(d.shifts)), F(`${k}.notRun`, n0(d.notRun)), F(`${k}.hoursPlanned`, n0(d.hoursPlanned)), F(`${k}.hoursRun`, n0(d.hoursRun)), pct(d.runShare), F(`${k}.fuelPlannedL`, n0(d.fuelPlannedL)), F(`${k}.fuelIssuedL`, n0(d.fuelIssuedL))];
   });
-  const all = ['All departments', n0(m.machines), F('mach.shifts', n0(m.shifts)), F('mach.notRun', n0(m.notRun)), F('mach.hoursPlanned', n0(m.hoursPlanned)), F('mach.hoursRun', n0(m.hoursRun)), F('mach.runShare', pct(m.runShare)), F('mach.fuelPlannedL', n0(m.fuelPlannedL)), F('mach.fuelIssuedL', n0(m.fuelIssuedL))];
-  const unjudged = m.shifts - m.judged;
+  const all = ['All departments', n0(m.machines), F('mach.shifts', n0(m.shifts)), F('mach.notRun', n0(m.notRun)), F('mach.hoursPlanned', n0(m.hoursPlanned)), F('mach.hoursRun', n0(m.hoursRun)), F('mach.runShare', pct(m.runShare)), F('mach.fuelPlannedL', n0(m.fuelPlannedL)), F('mach.fuelIssuedL', n1(m.fuelIssuedL))];
+  // The weeks: FactorySuite's planned hours on top, the part the trackers measured as run in navy
   const weeks = stackCols(m.weeks.map((w, i) => ({ label: w.label, parts: { run: w.hoursRun, short: Math.max(0, w.hoursPlanned - w.hoursRun) }, key: `mach.w.${i}.hoursPlanned`, text: n0(w.hoursPlanned) })),
-    [{ key: 'run', label: 'Run', colour: NAVY }, { key: 'short', label: 'Planned, not run', colour: LIGHT }], { width: 240, height: 105 });
+    [{ key: 'run', label: 'Run (tracker)', colour: NAVY }, { key: 'short', label: 'Planned, not run or not tracked', colour: LIGHT }], { width: 240, height: 105 });
   return `
 <div class="ph">Machinery against the work plan</div>
-${strip([[F('mach.shifts', n0(m.shifts)), `machine-shifts planned${from}`], [F('mach.runShare', pct(m.runShare)), 'of planned hours run'], [F('mach.notRun', n0(m.notRun)), 'shifts not run, tracker reporting'], [`${F('mach.fuelIssuedL', n0(m.fuelIssuedL))} L`, `issued, of ${n0(m.fuelPlannedL)} L planned`], [F('mach.noPlanCount', n0(m.noPlanCount)), 'machines worked with no plan']])}
-<div class="blk">${head('By department', 'approved and submitted work plans', 'clock')}${table(cols, rows, all)}
-  ${unjudged > 0 ? `<p class="note">Hours are judged on ${n0(m.judged)} of ${n0(m.shifts)} shifts: the rest were on machines with no tracker or a silent one, planned no hours, or are not kept yet.</p>` : ''}</div>
+${strip([[F('mach.shifts', n0(m.shifts)), `machine-shifts planned${from}`], [`${F('mach.hoursPlanned', n0(m.hoursPlanned))} h`, 'hours planned (FactorySuite)'], [F('mach.runShare', pct(m.runShare)), 'of tracked planned hours run'], [F('mach.notRun', n0(m.notRun)), 'shifts not run, tracker reporting'], [`${F('mach.fuelIssuedL', n1(m.fuelIssuedL))} L`, `issued at the pump, ${n0(m.fuellings ?? 0)} fuellings`], [F('mach.noPlanCount', n0(m.noPlanCount)), 'machines ran with no plan']])}
+<div class="blk">${head('By department', 'approved work plans; fuel issued is every fuelling at the pump', 'clock')}${table(cols, rows, all)}
+  <p class="note">Hours planned and fuel are FactorySuite’s own figures. Hours run are measured by the trackers on ${n0(m.judged)} of ${n0(m.shifts)} shifts (${n0(m.hoursTracked)} h planned on them), and Run is the share of those hours: the other shifts were on machines with no tracker or a silent one, or planned no hours.</p></div>
 <div class="cols three">
-  <div class="blk">${head('Planned hours, by week', 'run of planned')}${weeks}</div>
-  <div class="blk">${head('Planned, never ran', m.neverRanCount > 8 ? `8 of ${n0(m.neverRanCount)}` : '', 'nosignal')}${table([['Machine'], ['Department'], ['Shifts', 1]],
-    m.neverRan.map((x) => [esc(x.machine), esc(x.department), n0(x.judged)]))}</div>
-  <div class="blk">${head('Worked with no plan', m.noPlanCount > 8 ? `8 of ${n0(m.noPlanCount)}, days worked` : 'days worked', 'truck')}${table([['Machine'], ['Group'], ['Days', 1]],
-    m.noPlan.map((x) => [esc(x.machine), esc(x.group), n0(x.days)]))}</div>
+  <div><div class="blk">${head('Planned hours, by week', 'run of planned')}${weeks}</div></div>
+  <div><div class="blk">${head('Planned, never ran', m.neverRanCount > 8 ? `8 of ${n0(m.neverRanCount)}` : '', 'nosignal')}${table([['Machine'], ['Department'], ['Shifts', 1]],
+    m.neverRan.map((x) => [esc(x.machine), esc(x.department), n0(x.judged)]))}</div></div>
+  <div><div class="blk">${head('Ran with no plan', m.noPlanCount > 8 ? `8 of ${n0(m.noPlanCount)}, engine hours` : 'engine hours', 'truck')}${table([['Machine'], ['Group'], ['Days', 1], ['Engine h', 1]],
+    m.noPlan.map((x) => [esc(x.machine), esc(x.group), n0(x.days), n1(x.hours)]))}</div></div>
 </div>`;
 }
 
@@ -696,6 +764,29 @@ function keyNotes(notes) {
 /** A week's share of trackers reporting: under 95% picked out in gold. */
 const reportingState = (x) => (x == null ? STATUS.none : x >= 0.95 ? NAVY : GOLD);
 
+/**
+ * Repairs this month. Where FactorySuite keeps the workshop (Mufindi), from its job cards (operator,
+ * 1 Dec 2026: "repair this month should reflect what is from factory suite"): cards opened and
+ * released, what was still in at the month's end, by category and by who raised them, the median time
+ * in the workshop and the machines in most. Elsewhere, our own repair jobs, raised against closed.
+ */
+function repairsBlock(r) {
+  if (r.source !== 'factorysuite') {
+    return `<div class="blk">${head('Repairs this month')}${split([{ label: 'Closed', value: r.closed, colour: STATUS.good, key: 'mon.repairs.closed' }, { label: 'Still open', value: Math.max(0, r.raised - r.closed), colour: GOLD }], { width: 300 })}</div>`;
+  }
+  const words = (list) => list.map((x) => `${esc(x.label)} ${n0(x.value)}`).join(' · ');
+  return `<div class="blk">${head('Repairs this month', 'FactorySuite job cards', 'box')}
+    ${table([['Job cards'], ['Count', 1]], [
+      ['Opened (checked in)', F('mon.repairs.raised', n0(r.raised))],
+      ['Released', F('mon.repairs.closed', n0(r.closed))],
+      ['Work done, not yet released at month end', n0(r.doneWaiting)],
+      ['Still being worked on at month end', n0(r.stillIn)],
+      ['Median time in the workshop', r.medianHours != null ? timeWords(r.medianHours) : '–'],
+    ])}
+    <p class="note">By category: ${words(r.byCategory)}. Raised by: ${words(r.bySource)}.</p></div>
+  <div class="blk">${head('In the workshop most', 'job cards opened')}${table([['Machine'], ['Cards', 1], ['Major', 1]], r.top.slice(0, 5).map((x) => [esc(x.machine), n0(x.cards), n0(x.major)]))}</div>`;
+}
+
 function p5(rep, ctx) {
   const m = rep.monitoring; const col = ctx.colours;
   const weeks = m.reportingWeeks.map((w, i) => ({ label: w.label, value: (w.share ?? 0) * 100, text: pct(w.share), colour: reportingState(w.share), key: `mon.w.${i}.share` }));
@@ -715,7 +806,7 @@ ${strip([...(rep.ops ? [[F('ops.trips', n0(rep.ops.trips)), 'tanker trips, depot
 <div class="cols${rep.ops ? ' three' : ''}">
   ${rep.ops ? `<div>${tankersBlock(rep.ops)}</div>` : ''}
   <div><div class="blk">${head('Trackers reporting, by week', '', 'bars')}${reporting}</div>
-    ${m.repairs ? `<div class="blk">${head('Repairs this month')}${split([{ label: 'Closed', value: m.repairs.closed, colour: STATUS.good, key: 'mon.repairs.closed' }, { label: 'Still open', value: Math.max(0, m.repairs.raised - m.repairs.closed), colour: GOLD }], { width: 300 })}</div>` : ''}</div>
+    ${m.repairs ? repairsBlock(m.repairs) : ''}</div>
   <div><div class="blk">${head('Silent trackers at month end', m.silent.length > 8 ? `8 of ${n0(m.silent.length)}, longest silent first` : '', 'nosignal')}${table([['Unit'], ['Group'], ['Last heard']],
     m.silent.slice(0, 8).map((x) => [`${chip(STATUS.critical)}${esc(x.plate)}`, named(x.group, colourOfLabel(rep, col, x.group)), x.since ? dmy(x.since) : 'Before the month']))}</div></div>
 </div>
@@ -767,6 +858,6 @@ export function execReportHtml(rep, { companyName, orgCode, logos, now = Date.no
   return {
     reportNo: ctx.reportNo,
     filename: `Monthly-Report-${String(orgCode ?? 'fleet').toUpperCase()}-${rep.period.key}.pdf`,
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Monthly Fleet Report ${esc(companyName)} ${esc(rep.period.label)}</title><style>${CSS}${marks ? MARK_CSS : ''}</style></head><body><div id="flow">${pages.join('\n')}</div><script>(${packPages.toString()})(document);</script></body></html>`,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Monthly Fleet Report ${esc(companyName)} ${esc(rep.period.label)}</title><style>${CSS}${marks ? MARK_CSS : ''}</style></head><body data-max-pages="${rep.machinery ? 6 : 5}"><div id="flow">${pages.join('\n')}</div><script>(${packPages.toString()})(document);</script></body></html>`,
   };
 }

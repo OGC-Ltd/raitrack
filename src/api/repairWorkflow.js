@@ -226,6 +226,11 @@ export const fetchStoresParts    = (orgId, { q = "", low = false, limit = 50 } =
   if (low) qs.set("low", "1");
   return get(`${base(orgId)}/factorysuite/parts?${qs}`).then((d) => d ?? []);
 };
+/**
+ * The job cards in the workshop at any time over `from`..`to` (fleet days, inclusive): the monthly
+ * report's Repairs block. `{ from, to, cards }`.
+ */
+export const fetchJobCardsBetween = (orgId, from, to) => get(`${base(orgId)}/factorysuite/job-cards?${new URLSearchParams({ from, to })}`);
 export const fetchVehicleJobCards = (orgId, vehicleId) => get(`${base(orgId)}/factorysuite/vehicles/${vehicleId}/job-cards`).then((d) => d ?? []);
 
 export const CARD_STATUS = {

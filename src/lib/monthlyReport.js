@@ -227,6 +227,8 @@ export function unitFigures(period, units, input) {
       unit: u, kind: u.kind,
       readings: sum(days, ([, d]) => d.readings),
       km, kmWeek: wk((d) => d.km), kmDays: Object.fromEntries(days.map(([d, x]) => [d, x.km || 0])),
+      // Engine-on minutes a day: machinery is judged on hours, not distance
+      engineDays: Object.fromEntries(days.map(([d, x]) => [d, x.engineOnMin || 0])),
       movedDays: days.filter(([, d]) => d.km >= MOVED_KM).length,
       moved: km >= MOVED_KM,
       movingMin: sum(days, ([, d]) => d.movingMin), idleMin: sum(days, ([, d]) => d.idleMin), engineOnMin: sum(days, ([, d]) => d.engineOnMin),
