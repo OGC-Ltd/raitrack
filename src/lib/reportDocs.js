@@ -784,6 +784,22 @@ export function flowDoc({ parts, landscape, filename }, parse = browserParse) {
  * Fuel reconciliation (Fuel Filled › Reconcile a sheet): the sheet's rows with
  * the probe's litres beside the records' and the variance (lib/probeRecon).
  */
+/**
+ * The rows as sections: one per sheet when several were reconciled, in the order they
+ * were read, else the whole lot under "Each row".
+ */
+function reconSections(rows) {
+  const names = [...new Set(rows.map((r) => r.sheet).filter(Boolean))];
+  if (names.length < 2) return [{ title: 'Each row', rows }];
+  return names.map((name) => ({ title: name, rows: rows.filter((r) => r.sheet === name) }));
+}
+
+/** A sheet's own figures under its table, so a total is never read across sheets by mistake. */
+function sectionTotal(title, part) {
+  const d = reconSummary(part);
+  return { kind: 'note', text: `${title}: ${fmt(d.filled)} of ${fmt(d.rows)} rows checked, records ${fmtFixed(d.recordsL, 2)} L, probes ${fmtFixed(d.probeL, 2)} L, variance ${fmtFixed(d.varianceL, 2)} L.` };
+}
+
 export function probeReconDoc(rows, { fleet, unit = '', orgCode, sheet = '', landscape = false, markOther = true, now = Date.now() }) {
   const s = reconSummary(rows);
   const words = s.from ? (s.from === s.to ? dmyOf(s.from) : `${dmyOf(s.from)} to ${dmyOf(s.to)}`) : '';
@@ -798,7 +814,9 @@ export function probeReconDoc(rows, { fleet, unit = '', orgCode, sheet = '', lan
   // than a second line.
   const cols = columns([17, 17, 30, 36, 16, 34, 34], landscape ? LANDSCAPE_MM : PORTRAIT_MM,
                        { figures: RECON_FIGURES, wrap: new Set([5, 6]) });
+  const sections = reconSections(rows);
   const notes = [
+    sections.length > 1 && `${plural(sections.length, 'sheet')} of the workbook were reconciled, one after another; the figures above are over all of them.`,
     s.noFill > 0 && `${plural(s.noFill, 'row')} had no probe refuel for that unit on that day: left blank.`,
     s.before > 0 && `${plural(s.before, 'row')} are dated before the fuel records begin and were not checked; their probe and variance are left blank.`,
     s.notOnPlatform > 0 && `${plural(s.notOnPlatform, 'row')} are on units not on the platform; their probe and variance are left blank.`,
@@ -818,12 +836,17 @@ export function probeReconDoc(rows, { fleet, unit = '', orgCode, sheet = '', lan
         { label: 'Probes, L', value: fmtFixed(s.probeL, 2) },
         { label: 'Variance, L', value: fmtFixed(s.varianceL, 2) },
       ] },
-      { kind: 'h2', title: '2. Each row', aside: plural(s.rows, 'row') },
-      { kind: 'table', cols, head: RECON_HEADS, size: 7.4, rows: rows.map((r) => {
-        // A tint behind every cell of the row, which is how the drawer shades a whole one
-        const fill = markOther && r.fleet ? { fill: OTHER_FLEET_TINT } : null;
-        return reconCells(r).map((t, k) => ({ ...textCell(t, k === 1), ...fill }));
-      }) },
+      // Several sheets run on one after another, each with its own figures under it, so a
+      // total is never read across sheets by mistake. A tint behind every cell of a row is
+      // how the drawer shades a whole one.
+      ...sections.flatMap(({ title, rows: part }, i) => [
+        { kind: 'h2', title: `${i + 2}. ${title}`, aside: plural(part.length, 'row') },
+        { kind: 'table', cols, head: RECON_HEADS, size: 7.4, rows: part.map((r) => {
+          const fill = markOther && r.fleet ? { fill: OTHER_FLEET_TINT } : null;
+          return reconCells(r).map((t, k) => ({ ...textCell(t, k === 1), ...fill }));
+        }) },
+        ...(sections.length > 1 ? [sectionTotal(title, part)] : []),
+      ]),
       ...notes.map((text) => ({ kind: 'note', text })),
     ],
     footer: `${fleet} · Fuel Reconciliation Report · ${words}`,

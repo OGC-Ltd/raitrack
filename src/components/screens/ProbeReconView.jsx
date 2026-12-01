@@ -53,7 +53,13 @@ export default function ProbeReconView({ recon, orgId, orgCode, fleet, onClose, 
   const all = recon.rows;
   const checked = useMemo(() => (check ? all.filter((r) => r.check === check) : all), [all, check]);
   const rows = useMemo(() => (find.trim() ? checked.filter((r) => plateHas(r.plate, find)) : checked), [checked, find]);
-  const byDay = useMemo(() => groupsOf(rows, (r) => r.day ?? ''), [rows]);
+  // Several sheets run on one after another, each day under its own sheet
+  const sheetNames = useMemo(() => [...new Set(all.map((r) => r.sheet).filter(Boolean))], [all]);
+  const manySheets = sheetNames.length > 1;
+  const byDay = useMemo(
+    () => groupsOf(rows, (r) => (manySheets ? `${r.sheet}\u0000${r.day ?? ''}` : r.day ?? '')),
+    [rows, manySheets],
+  );
   const s = useMemo(() => reconSummary(rows), [rows]);
   // One unit left by the search names the report; several keep the fleet's name
   const shownUnits = useMemo(() => [...new Set(rows.map((r) => r.plate))], [rows]);
@@ -142,7 +148,9 @@ export default function ProbeReconView({ recon, orgId, orgCode, fleet, onClose, 
                       <Fragment key={g.key}>
                         <tr className="rpt-group">
                           <th colSpan={TABLE_COLS.length} scope="rowgroup">
-                            <span className="rpt-group__name">{dayWords(g.key)}</span>
+                            <span className="rpt-group__name">
+                              {manySheets ? `${g.key.split('\u0000')[0]} · ${dayWords(g.key.split('\u0000')[1])}` : dayWords(g.key)}
+                            </span>
                             <span className="rpt-group__meta">
                               {d.filled
                                 ? `${plural(d.rows, 'row')}, ${fmt(d.filled)} checked, records ${fmtL(d.recordsL)} L, probes ${fmtL(d.probeL)} L, variance ${fmtL(d.varianceL)} L`
@@ -153,7 +161,7 @@ export default function ProbeReconView({ recon, orgId, orgCode, fleet, onClose, 
                         {g.rows.map((r) => {
                           const cells = reconCells(r);
                           return (
-                            <tr key={r.row} className={`sp4-tr${r.check === CHECK.FILLED || r.check === CHECK.NO_FILL ? '' : ' rpt-sub'}`}
+                            <tr key={`${r.sheet ?? ''}-${r.row}`} className={`sp4-tr${r.check === CHECK.FILLED || r.check === CHECK.NO_FILL ? '' : ' rpt-sub'}`}
                                 style={r.check === CHECK.NO_FILL ? { background: NO_FILL_TINT }
                                   : markOther && r.fleet ? { background: OTHER_FLEET_TINT } : undefined}>
                               {TABLE_COLS.map((i) => {

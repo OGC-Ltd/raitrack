@@ -265,6 +265,22 @@ describe('the reconciliation report', () => {
     expect(widths(false)[3]).toBeGreaterThanOrEqual(36);
   });
 
+  it('runs several sheets on, each with its own figures under it', () => {
+    const two = [...report.map((r) => ({ ...r, sheet: 'Sigona' })), ...report.slice(0, 2).map((r) => ({ ...r, sheet: 'Msa' }))];
+    const doc = probeReconDoc(two, { fleet: 'Aquamist Ltd', orgCode: 'AQUAMIST' });
+    const heads = doc.blocks.filter((b) => b.kind === 'h2').map((b) => b.title);
+    expect(heads).toEqual(['1. Overview', '2. Sigona', '3. Msa']);
+    expect(doc.blocks.filter((b) => b.kind === 'table')).toHaveLength(2);
+    // A total per sheet, so the figures are never read across sheets by mistake
+    const notes = doc.blocks.filter((b) => b.kind === 'note').map((b) => b.text);
+    expect(notes.some((t) => t.startsWith('Sigona: 3 of 7 rows checked'))).toBe(true);
+    expect(notes.some((t) => t.startsWith('Msa: '))).toBe(true);
+    expect(notes.some((t) => t.includes('2 sheets of the workbook were reconciled'))).toBe(true);
+    // One sheet keeps the plain single section and no per-sheet note
+    const one = probeReconDoc(report, { fleet: 'Aquamist Ltd', orgCode: 'AQUAMIST' });
+    expect(one.blocks.filter((b) => b.kind === 'h2').map((b) => b.title)).toEqual(['1. Overview', '2. Each row']);
+  });
+
   it('wraps Check, so another fleet\'s name is never cut short', () => {
     const cols = probeReconDoc(report, { fleet: 'Aquamist Ltd', orgCode: 'AQUAMIST' })
       .blocks.find((b) => b.kind === 'table').cols;
