@@ -104,10 +104,18 @@ export function buildExecReport(o) {
   const filled = o.fills ? filledByUnit(o.fills, find, period) : null;
   const total = (f) => sum(rows, f);
   const inGroup = (kind) => rows.filter((r) => r.kind === kind);
+  // Machines work standing still (operator, 1 Dec 2026: "the machinery is all about hours not distance",
+  // "how can generators do distance"): where machinery is kept on FactorySuite, a machine on its register,
+  // and any tractor, excavator, loader, dozer, backhoe, roller or generator, worked when its engine ran;
+  // every other unit when it moved. Elsewhere every unit worked when it moved, as before.
+  const register = o.plans?.fuel?.factory ? new Set((o.plans.fuel.machines ?? []).filter((m) => m.vehicleId).map((m) => m.vehicleId)) : null;
+  const byHours = (r) => register != null && (HOUR_KINDS.has(r.kind) || r.unit.vehicles.some((v) => register.has(v.vehicleId)));
+  const didWork = (r) => (byHours(r) ? engineRan(r) : r.moved);
 
   // ── Fleet use ────────────────────────────────────────────────────────────
   const km = total((r) => r.km);
-  const worked = rows.filter((r) => r.moved);
+  const worked = rows.filter(didWork);
+  const moved = rows.filter((r) => r.moved);
   const unitDays = total((r) => r.movedDays);
   const asAt = period.to - 1;
   const silentRows = rows.filter((r) => r.lastAt == null || sectionOf(r.lastAt, asAt));
@@ -118,18 +126,18 @@ export function buildExecReport(o) {
     byGroup: groups.map((g) => {
       const mine = inGroup(g.kind);
       const k = sum(mine, (r) => r.km);
-      const w = mine.filter((r) => r.moved);
+      const w = mine.filter(didWork);
       const ud = sum(mine, (r) => r.movedDays);
       return { kind: g.kind, label: g.label, units: mine.length, worked: w.length, share: mine.length ? w.length / mine.length : 0, km: k, kmPerWorkingDay: ud ? k / ud : null, workDays: ud, idle: mine.length - w.length };
     }),
     weeks: weeks.map((w, i) => ({ label: w.label, km: total((r) => r.kmWeek[i]), byGroup: Object.fromEntries(groups.map((g) => [g.kind, sum(inGroup(g.kind), (r) => r.kmWeek[i])])) })),
     // The fleet in three: worked, did not work with its tracker reporting, did not work with it silent
-    glance: { worked: worked.length, idleReporting: rows.filter((r) => !r.moved && !silentKeys.has(r.unit.key)).length, idleSilent: rows.filter((r) => !r.moved && silentKeys.has(r.unit.key)).length },
-    idle: rows.filter((r) => !r.moved)
+    glance: { worked: worked.length, idleReporting: rows.filter((r) => !didWork(r) && !silentKeys.has(r.unit.key)).length, idleSilent: rows.filter((r) => !didWork(r) && silentKeys.has(r.unit.key)).length },
+    idle: rows.filter((r) => !didWork(r))
       .map((r) => ({ plate: r.unit.plate, group: fleetTypeLabel(r.kind), lastMoved: lastMovedDay(r), silent: silentKeys.has(r.unit.key) }))
       .sort((a, b) => (a.lastMoved ?? '').localeCompare(b.lastMoved ?? '') || a.plate.localeCompare(b.plate, 'en', { numeric: true })),
-    most: [...worked].sort((a, b) => b.km - a.km).slice(0, 5).map((r) => ({ plate: r.unit.plate, group: fleetTypeLabel(r.kind), km: r.km })),
-    least: [...worked].sort((a, b) => a.km - b.km).slice(0, 5).map((r) => ({ plate: r.unit.plate, group: fleetTypeLabel(r.kind), km: r.km })),
+    most: [...moved].sort((a, b) => b.km - a.km).slice(0, 5).map((r) => ({ plate: r.unit.plate, group: fleetTypeLabel(r.kind), km: r.km })),
+    least: [...moved].sort((a, b) => a.km - b.km).slice(0, 5).map((r) => ({ plate: r.unit.plate, group: fleetTypeLabel(r.kind), km: r.km })),
   };
 
   // ── Safety ───────────────────────────────────────────────────────────────
@@ -479,9 +487,22 @@ export function fuelSplit(fuel, rows, fills, period, weeks, groups) {
 // from factorysuite but also ... the rest of the units"; "the machinery is all about hours not distance")
 
 /**
- * Machinery (units on FactorySuite's machine register) by engine hours against FactorySuite's planned
- * hours; the other units by distance, as the page always counted them. A machine worked when its
- * engine ran NOT_RUN_HOURS or more on a day. Pure.
+ * The groups judged on engine hours wherever they are, on FactorySuite's register or not: they work
+ * standing still, so the distance their trackers add up is drift and the odd move between sites
+ * (operator, 1 Dec 2026: "how can generators do distance", of the excavators, dozers and compactors
+ * that were counted by distance). Tractor, excavator, wheel loader, dozer, backhoe, compactor, generator.
+ */
+export const HOUR_KINDS = new Set(['mtr', 'ex', 'wl', 'dz', 'bh', 'comp', 'gen']);
+/** The engine ran NOT_RUN_HOURS or more on at least one day of the month. */
+const engineRan = (r) => Object.values(r.engineDays ?? {}).some((min) => min >= NOT_RUN_HOURS * 60);
+/** The last day of the month the engine was on at all, or null. */
+const lastEngineDay = (r) => Object.entries(r.engineDays ?? {}).filter(([, min]) => min > 0).map(([d]) => d).sort().pop() ?? null;
+
+/**
+ * Three parts. Machinery (units on FactorySuite's machine register) by engine hours against
+ * FactorySuite's planned hours; the machines not on the register (HOUR_KINDS) by engine hours, with
+ * no plan to hold them to; every other unit by distance, as the page always counted them. A machine
+ * worked when its engine ran NOT_RUN_HOURS or more on a day. Pure.
  */
 export function utilizationSplit(fuel, rows, period, weeks, groups, silentKeys = new Set()) {
   const first = fleetDay(period.from);
@@ -496,12 +517,14 @@ export function utilizationSplit(fuel, rows, period, weeks, groups, silentKeys =
   }
   const refs = (r) => r.unit.vehicles.flatMap((v) => refsOf.get(v.vehicleId) ?? []);
   const machines = rows.filter((r) => refs(r).length);
-  const others = rows.filter((r) => !refs(r).length);
+  const rest = rows.filter((r) => !refs(r).length);
+  const offRegister = rest.filter((r) => HOUR_KINDS.has(r.kind));
+  const others = rest.filter((r) => !HOUR_KINDS.has(r.kind));
   const ranDays = (r) => Object.entries(r.engineDays ?? {}).filter(([, min]) => min >= NOT_RUN_HOURS * 60);
   const engineH = (r) => (r.engineOnMin || 0) / 60;
   const plannedH = (r) => sum(refs(r), (k) => plannedOf.get(k));
   const mach = (list) => {
-    const worked = list.filter((r) => ranDays(r).length);
+    const worked = list.filter(engineRan);
     const days = sum(list, (r) => ranDays(r).length);
     const h = sum(list, engineH);
     return { units: list.length, worked: worked.length, share: list.length ? worked.length / list.length : null, engineH: h, plannedH: sum(list, plannedH), perDay: days ? h / days : null, idle: list.length - worked.length };
@@ -513,21 +536,23 @@ export function utilizationSplit(fuel, rows, period, weeks, groups, silentKeys =
     return { units: list.length, worked: worked.length, share: list.length ? worked.length / list.length : null, km, perDay: days ? km / days : null, idle: list.length - worked.length };
   };
   const byGroup = (list, f) => groups.map((g) => ({ kind: g.kind, label: g.label, ...f(list.filter((r) => r.kind === g.kind)) })).filter((g) => g.units > 0);
-  const idleOf = (list, worked) => list.filter((r) => !worked(r))
-    .map((r) => ({ plate: r.unit.plate, group: fleetTypeLabel(r.kind), lastMoved: lastMovedDay(r), silent: silentKeys.has(r.unit.key) }))
-    .sort((a, b) => (a.lastMoved ?? '').localeCompare(b.lastMoved ?? '') || a.plate.localeCompare(b.plate, 'en', { numeric: true }));
+  // `last`: a machine's last day with its engine on, a vehicle's last day it moved
+  const idleOf = (list, worked, lastDay) => list.filter((r) => !worked(r))
+    .map((r) => ({ plate: r.unit.plate, group: fleetTypeLabel(r.kind), last: lastDay(r), silent: silentKeys.has(r.unit.key) }))
+    .sort((a, b) => (a.last ?? '').localeCompare(b.last ?? '') || a.plate.localeCompare(b.plate, 'en', { numeric: true }));
   const movedOthers = others.filter((r) => r.moved);
   return {
     machinery: {
       ...mach(machines), byGroup: byGroup(machines, mach),
       weeks: weeks.map((w) => ({ label: w.label, engineH: sum(machines, (r) => sum(Object.entries(r.engineDays ?? {}).filter(([d]) => weekOf(d) === w.index), ([, min]) => min)) / 60 })),
-      idle: idleOf(machines, (r) => ranDays(r).length > 0),
+      idle: idleOf(machines, engineRan, lastEngineDay),
       most: [...machines].sort((a, b) => engineH(b) - engineH(a)).slice(0, 5).map((r) => ({ plate: r.unit.plate, hours: engineH(r) })),
     },
+    offRegister: { ...mach(offRegister), byGroup: byGroup(offRegister, mach), idle: idleOf(offRegister, engineRan, lastEngineDay) },
     others: {
       ...dist(others), byGroup: byGroup(others, dist),
       weeks: weeks.map((w, i) => ({ label: w.label, km: sum(others, (r) => r.kmWeek[i]) })),
-      idle: idleOf(others, (r) => r.moved),
+      idle: idleOf(others, (r) => r.moved, lastMovedDay),
       most: [...movedOthers].sort((a, b) => b.km - a.km).slice(0, 5).map((r) => ({ plate: r.unit.plate, km: r.km })),
     },
   };

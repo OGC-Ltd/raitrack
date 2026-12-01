@@ -40,7 +40,7 @@ h1 { font-family:Lora, Georgia, serif; font-weight:400; font-size:23pt; line-hei
 .q { color:${C.mut}; font-size:8.6pt; margin-bottom:3mm }
 .facts { display:flex; gap:9mm } .facts div { font-size:8pt } .facts span { display:block; font-size:6.6pt; letter-spacing:.1em; text-transform:uppercase; color:${C.mut} }
 .cards { display:grid; grid-template-columns:repeat(var(--n,5), 1fr); gap:3.2mm; margin-bottom:4mm }
-.card { background:#161616; color:#fff; border-radius:1.2mm; padding:2.6mm 3.2mm 2.6mm; position:relative; min-height:23mm }
+.card { background:${C.navy}; color:#fff; border-radius:1.2mm; padding:2.6mm 3.2mm 2.6mm; position:relative; min-height:23mm }
 .card.off { background:#fff; color:${C.mut}; border:.7pt dashed ${C.grey} }
 .card-ic { position:absolute; right:3mm; top:2.6mm; width:8.5mm; height:8.5mm; border-radius:50%; background:rgba(255,255,255,.14); display:flex; align-items:center; justify-content:center }
 .card.off .card-ic { background:#f1f2f3 }
@@ -210,7 +210,9 @@ export function packPages(doc) {
           return cs;
         };
         let cols = shell();
-        queues.forEach((q, k) => { while (q.length && place(cols[k], q[0], false)) q.shift(); });
+        const blocks = queues.reduce((s, q) => s + q.length, 0);
+        const inOrder = () => queues.forEach((q, k) => { while (q.length && place(cols[k], q[0], false)) q.shift(); });
+        inOrder();
         const rest = queues.flat();
         const empty = () => cols.every((c) => !c.children.length);
         // Each block left over goes into the shorter column: first into the room still free on
@@ -227,8 +229,13 @@ export function packPages(doc) {
         let carried = false;
         while (rest.length) {
           if (empty()) cols[0].parentNode.remove();
+          // Nothing of the grid found room on the last page: it starts here as written, each column
+          // in its own order, rather than block by block into whichever column is shorter (which put
+          // the other units' table under machinery's, 1 Dec 2026)
+          const whole = rest.length === blocks;
           turn();
           cols = shell();
+          if (whole) { inOrder(); rest.splice(0, rest.length, ...queues.flat()); }
           fill(true);
           carried = true;
         }
@@ -462,25 +469,36 @@ ${rep.machinery ? card('Planned hours run', F('mach.runShare', pct(rep.machinery
 /** Fleet utilization where the organisation keeps machinery on FactorySuite: machinery in hours, the rest in km. */
 function p2Split(rep) {
   const { machinery: m, others: o } = rep.use.split;
-  const idleRows = (list) => list.slice(0, 6).map((x) => [esc(x.plate), esc(x.group), dayWords(x.lastMoved), x.silent ? 'Silent' : 'Reporting']);
+  // A report kept from before 1 Dec 2026 has no machines apart from the register's
+  const x = rep.use.split.offRegister ?? { units: 0, worked: 0, byGroup: [], idle: [] };
+  const lastDay = (r) => r.last ?? r.lastMoved ?? null;
+  const idleRows = (list) => list.slice(0, 6).map((r) => [esc(r.plate), esc(r.group), dayWords(lastDay(r)), r.silent ? 'Silent' : 'Reporting']);
   const idleHead = (list, what) => head(what, list.length > 6 ? `6 of ${n0(list.length)}, longest idle first` : 'longest idle first', 'nosignal');
+  const hoursRow = (label, g) => [label, n0(g.units), n0(g.worked), pct(g.share), n0(g.engineH), g.perDay != null ? n1(g.perDay) : '–', n0(g.idle)];
   const mAll = ['All machinery', n0(m.units), n0(m.worked), pct(m.share), n0(m.plannedH), n0(m.engineH), m.perDay != null ? n1(m.perDay) : '–', n0(m.idle)];
-  const oAll = ['All other units', n0(o.units), n0(o.worked), pct(o.share), n0(o.km), o.perDay != null ? n0(o.perDay) : '–', n0(o.idle)];
+  const oAll = [x.units ? 'All other vehicles' : 'All other units', n0(o.units), n0(o.worked), pct(o.share), n0(o.km), o.perDay != null ? n0(o.perDay) : '–', n0(o.idle)];
+  // Machines not on the register are judged on their engines too, never on distance (operator, 1 Dec 2026: "how can generators do distance")
+  const offBlock = x.units ? `<div class="blk">${head('Other machines, engine hours', 'not on the machine register, so no planned hours', 'clock')}${table([['Group'], ['Machines', 1], ['Ran', 1], ['% ran', 1], ['Engine hours', 1], ['h per working day', 1], ['Did not run', 1]],
+      x.byGroup.map((g) => hoursRow(esc(g.label), g)), hoursRow('All other machines', x))}</div>` : '';
+  // The machines' own table takes room: the weekly charts give a little back, so the page keeps its last list
+  const weekH = x.units ? 62 : 82;
+  const idleRest = [...x.idle, ...o.idle].sort((a, b) => (lastDay(a) ?? '').localeCompare(lastDay(b) ?? '') || a.plate.localeCompare(b.plate, 'en', { numeric: true }));
   return `
 <div class="ph">Fleet utilization</div>
-${strip([[n0(rep.use.units), 'units monitored'], [`${n0(m.worked)} <small>of ${n0(m.units)}</small>`, 'machines ran (engine 15 min a day or more)'], [`${n0(m.engineH)} h`, `engine hours, of ${n0(m.plannedH)} h planned`], [`${n0(o.worked)} <small>of ${n0(o.units)}</small>`, 'other units worked (moved 1 km or more)'], [`${n0(o.km)} km`, 'other units’ distance'], [F('use.silent', n0(rep.use.silent)), 'trackers silent at month end']])}
+${strip([[n0(rep.use.units), 'units monitored'], [`${n0(m.worked)} <small>of ${n0(m.units)}</small>`, 'machines on the register ran (engine 15 min a day or more)'], [`${n0(m.engineH)} h`, `their engine hours, of ${n0(m.plannedH)} h planned`], [`${n0(x.worked + o.worked)} <small>of ${n0(x.units + o.units)}</small>`, x.units ? 'other units worked (a machine’s engine ran, a vehicle moved 1 km)' : 'other units worked (moved 1 km or more)'], [`${n0(o.km)} km`, x.units ? 'other vehicles’ distance' : 'other units’ distance'], [F('use.silent', n0(rep.use.silent)), 'trackers silent at month end']])}
 <div class="cols">
   <div>
     <div class="blk">${head('Machinery, engine hours', 'on FactorySuite’s machine register; planned hours from its work plans', 'clock')}${table([['Group'], ['Machines', 1], ['Ran', 1], ['% ran', 1], ['Hours planned', 1], ['Engine hours', 1], ['h per working day', 1], ['Did not run', 1]],
       m.byGroup.map((g) => [esc(g.label), n0(g.units), n0(g.worked), pct(g.share), n0(g.plannedH), n0(g.engineH), g.perDay != null ? n1(g.perDay) : '–', n0(g.idle)]), mAll)}</div>
-    <div class="blk">${head('Machinery engine hours by week', `last week ${rep.weeks[3].days} days`)}${stackCols(m.weeks.map((w) => ({ label: w.label, parts: { v: w.engineH } })), [{ key: 'v', label: 'Engine hours', colour: ONE }], { width: 400, height: 82 })}</div>
-    <div class="blk">${idleHead(m.idle, 'Machinery that did not run')}${table([['Unit'], ['Group'], ['Last moved'], ['Tracker']], idleRows(m.idle))}</div>
+    <div class="blk">${head('Machinery engine hours by week', `last week ${rep.weeks[3].days} days`)}${stackCols(m.weeks.map((w) => ({ label: w.label, parts: { v: w.engineH } })), [{ key: 'v', label: 'Engine hours', colour: ONE }], { width: 400, height: weekH })}</div>
+    <div class="blk">${idleHead(m.idle, 'Machinery that did not run')}${table([['Unit'], ['Group'], ['Engine last on'], ['Tracker']], idleRows(m.idle))}</div>
   </div>
   <div>
-    <div class="blk">${head('Other units, distance', 'not on the machine register', 'road')}${table([['Group'], ['Units', 1], ['Worked', 1], ['% worked', 1], ['Distance, km', 1], ['km per working day', 1], ['Did not work', 1]],
+    ${offBlock}
+    <div class="blk">${head(x.units ? 'Other vehicles, distance' : 'Other units, distance', 'not on the machine register; from their GPS trackers', 'road')}${table([['Group'], ['Units', 1], ['Worked', 1], ['% worked', 1], ['Distance, km', 1], ['km per working day', 1], ['Did not work', 1]],
       o.byGroup.map((g) => [esc(g.label), n0(g.units), n0(g.worked), pct(g.share), n0(g.km), g.perDay != null ? n0(g.perDay) : '–', n0(g.idle)]), oAll)}</div>
-    <div class="blk">${head('Other units’ distance by week, km', `last week ${rep.weeks[3].days} days`)}${stackCols(o.weeks.map((w) => ({ label: w.label, parts: { v: w.km } })), [{ key: 'v', label: 'Distance', colour: ONE }], { width: 400, height: 82 })}</div>
-    <div class="blk">${idleHead(o.idle, 'Did not work all month')}${table([['Unit'], ['Group'], ['Last moved'], ['Tracker']], idleRows(o.idle))}</div>
+    <div class="blk">${head(x.units ? 'Other vehicles’ distance by week, km' : 'Other units’ distance by week, km', `last week ${rep.weeks[3].days} days`)}${stackCols(o.weeks.map((w) => ({ label: w.label, parts: { v: w.km } })), [{ key: 'v', label: 'Distance', colour: ONE }], { width: 400, height: weekH })}</div>
+    <div class="blk">${idleHead(idleRest, 'Other units that did not work')}${table([['Unit'], ['Group'], [x.units ? 'Last active' : 'Last moved'], ['Tracker']], idleRows(idleRest))}</div>
   </div>
 </div>`;
 }
@@ -593,13 +611,14 @@ function p4Split(rep, ctx) {
   const f = rep.fuel; const col = ctx.colours;
   const { machinery: m, others: o } = f.split;
   const p = o.probes;
-  const theft = f.theftL > 0 || f.cases.length
-    ? `<div class="cols">
-  <div>
-    <div class="blk">${head('Confirmed theft by group, L', 'probes, all units', 'warning')}${f.theftL > 0 ? bars(f.theftByGroup.filter((g) => g.value > 0).sort((a, b) => b.value - a.value).map((g) => ({ label: g.label, value: g.value, colour: col.get(g.kind), key: `fuel.g.${g.kind}.theft` })), { width: 400, row: 16, emph: true }) : '<p class="none">No theft was confirmed this month.</p>'}</div>
-  </div>
-  <div><div class="blk">${head('Confirmed theft, each case', 'with the feedback given')}${casesTable(f, rep, col)}</div></div>
-</div>`
+  // Theft goes in at the foot of the two columns, where they end unevenly, rather than in a row of its
+  // own below them that the page has no room left for (operator, 1 Dec 2026: "move this section up to
+  // cover the white space"): the groups under machinery's shorter list, each case under the other units
+  const theftGroups = f.theftL > 0
+    ? `<div class="blk">${head('Confirmed theft by group, L', 'probes, all units', 'warning')}${bars(f.theftByGroup.filter((g) => g.value > 0).sort((a, b) => b.value - a.value).map((g) => ({ label: g.label, value: g.value, colour: col.get(g.kind), key: `fuel.g.${g.kind}.theft` })), { width: 400, row: 16, emph: true })}</div>`
+    : '';
+  const theftCases = f.theftL > 0 || f.cases.length
+    ? `<div class="blk">${head('Confirmed theft, each case', 'with the feedback given', f.theftL > 0 ? '' : 'warning')}${casesTable(f, rep, col)}</div>`
     : `<div class="blk">${head('Confirmed theft', '', 'warning')}<p class="none">No theft was confirmed this month.</p></div>`;
   return `
 <div class="ph">Fuel</div>
@@ -608,6 +627,7 @@ ${strip([[`${n1(m.litres)} L`, `machinery, issued at the pump (FactorySuite)`], 
   <div>
     <div class="blk">${head('Machinery: litres issued by department', `FactorySuite, ${n0(m.machines)} machines`, 'pump')}${bars(m.byDept.map((d) => ({ label: d.label, value: d.value, text: `${n0(d.value)}${d.flagged ? ` · ${n0(d.flagged)} flagged` : ''}` })), { width: 400, row: 15, labelW: 96, size: 8.5 })}</div>
     <div class="blk">${head('Machinery: litres issued by week', `last week ${rep.weeks[3].days} days`)}${stackCols(m.weeks.map((w) => ({ label: w.label, parts: { v: w.litres } })), [{ key: 'v', label: 'Issued', colour: ONE }], { width: 400, height: 80 })}</div>
+    ${theftGroups}
   </div>
   <div>
     <div class="blk">${head('Other units: fuel measurement', `${n0(o.units)} units, probes as they stand now`, 'drop')}${split([
@@ -619,9 +639,9 @@ ${strip([[`${n1(m.litres)} L`, `machinery, issued at the pump (FactorySuite)`], 
     ${o.filled == null ? hold('Other units: fuel filled', 'Not read: your account cannot see the fuelling records.', 'pump')
       : `<div class="blk">${head('Other units: fuel filled by group, L', 'probes', 'pump')}${bars(o.byGroup.map((g) => ({ label: g.label, value: g.value, colour: col.get(g.kind) })), { width: 400, row: 15, size: 8.5 })}</div>
     <div class="blk">${head('Other units: fuel filled by week, L', `last week ${rep.weeks[3].days} days`)}${stackCols(o.weeks.map((v, i) => ({ label: rep.weeks[i].label, parts: { v } })), [{ key: 'v', label: 'Filled', colour: ONE }], { width: 400, height: 80 })}</div>`}
+    ${theftCases}
   </div>
-</div>
-${theft}`;
+</div>`;
 }
 
 function p4(rep, ctx) {
@@ -783,8 +803,12 @@ function repairsBlock(r) {
       ['Still being worked on at month end', n0(r.stillIn)],
       ['Median time in the workshop', r.medianHours != null ? timeWords(r.medianHours) : '–'],
     ])}
-    <p class="note">By category: ${words(r.byCategory)}. Raised by: ${words(r.bySource)}.</p></div>
-  <div class="blk">${head('In the workshop most', 'job cards opened')}${table([['Machine'], ['Cards', 1], ['Major', 1]], r.top.slice(0, 5).map((x) => [esc(x.machine), n0(x.cards), n0(x.major)]))}</div>`;
+    <p class="note">By category: ${words(r.byCategory)}. Raised by: ${words(r.bySource)}.</p></div>`;
+}
+/** FactorySuite's machines in the workshop most often; nothing for our own repair jobs. */
+function workshopTopBlock(r) {
+  if (r?.source !== 'factorysuite') return '';
+  return `<div class="blk">${head('In the workshop most', 'job cards opened')}${table([['Machine'], ['Cards', 1], ['Major', 1]], r.top.slice(0, 5).map((x) => [esc(x.machine), n0(x.cards), n0(x.major)]))}</div>`;
 }
 
 function p5(rep, ctx) {
@@ -808,9 +832,10 @@ ${strip([...(rep.ops ? [[F('ops.trips', n0(rep.ops.trips)), 'tanker trips, depot
   <div><div class="blk">${head('Trackers reporting, by week', '', 'bars')}${reporting}</div>
     ${m.repairs ? repairsBlock(m.repairs) : ''}</div>
   <div><div class="blk">${head('Silent trackers at month end', m.silent.length > 8 ? `8 of ${n0(m.silent.length)}, longest silent first` : '', 'nosignal')}${table([['Unit'], ['Group'], ['Last heard']],
-    m.silent.slice(0, 8).map((x) => [`${chip(STATUS.critical)}${esc(x.plate)}`, named(x.group, colourOfLabel(rep, col, x.group)), x.since ? dmy(x.since) : 'Before the month']))}</div></div>
+    m.silent.slice(0, 8).map((x) => [`${chip(STATUS.critical)}${esc(x.plate)}`, named(x.group, colourOfLabel(rep, col, x.group)), x.since ? dmy(x.since) : 'Before the month']))}</div>
+    ${workshopTopBlock(m.repairs)}
+    ${keyNotes(ctx.notes)}</div>
 </div>
-${keyNotes(ctx.notes)}
 <div class="sign" style="margin-top:6mm"><div>Prepared by</div><div>Reviewed by</div><div>Approved by</div></div>`;
 }
 
