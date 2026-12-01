@@ -301,6 +301,17 @@ export function matchRows(items, fillsByKey, coveredFrom = null) {
     const fits = (it, day) => fills.some((f) => f.day === day && Math.abs(f.litres - it.qty) <= Math.max(DATE_FIT_L, it.qty * DATE_FIT_SHARE));
     rows = rows.map((it) => (it.alt && !fits(it, it.day) && fits(it, it.alt) ? { ...it, day: it.alt, alt: it.day, flipped: true } : it));
     for (const it of rows) if (!coveredFrom || it.day < coveredFrom) out.set(it.row, { note: NOT_CHECKED });
+    /* What the probes saw that day, whoever ends up with it. A unit the sheet
+     * records twice on one day (KAT 486Q, 2026-03-04 and 2026-03-10) has one
+     * refuel to give out: the nearer row takes it and the other used to come
+     * back "No fill that day", which reads as the probes having seen nothing.
+     * They saw something — it was already spoken for, and that is a different
+     * answer. */
+    const dayFills = new Map();
+    for (const f of fills) {
+      const d = dayFills.get(f.day) ?? { fills: 0, litres: 0 };
+      dayFills.set(f.day, { fills: d.fills + 1, litres: d.litres + f.litres });
+    }
     // Pairs of a row and a refuel on its day, nearest in litres first
     const pairs = rows.flatMap((it) => fills.filter((f) => f.day === it.day).map((f) => ({ it, f, gap: Math.abs(f.litres - it.qty) })));
     pairs.sort((a, b) => a.gap - b.gap || a.f.at - b.f.at);
@@ -311,13 +322,27 @@ export function matchRows(items, fillsByKey, coveredFrom = null) {
       // there when this one does not hold the plate), so the row can say whose it is
       out.set(it.row, { litres: f.litres, at: f.at, ...(got.fleet ? { fleet: got.fleet } : {}), ...(it.flipped ? { day: it.day } : {}) });
     }
-    for (const it of rows) if (!out.has(it.row)) out.set(it.row, { note: NO_FILL });
+    for (const it of rows) {
+      if (out.has(it.row)) continue;
+      const d = dayFills.get(it.day);
+      out.set(it.row, d
+        ? { note: TAKEN, dayFills: d.fills, dayLitres: r2(d.litres) }
+        : { note: NO_FILL });
+    }
   }
   return out;
 }
 
 /** The note of a row whose unit had no refuel on its day: written blank. */
 export const NO_FILL = 'No probe fill';
+/**
+ * The note of a row whose unit DID refuel that day, but every one of that day's
+ * refuels is already against another row of the sheet. Written blank too — a
+ * refuel belongs to one record, and splitting it across two would be a figure
+ * we made up — but it is not the same finding as no refuel at all, and the
+ * report says so.
+ */
+export const TAKEN = 'Fills already matched';
 /** The note of a row before the records begin: no probe record, so left blank. */
 export const NOT_CHECKED = 'Before the records';
 
@@ -331,9 +356,15 @@ export const varianceOf = (qty, probe) => r2(qty - probe);
  */
 export function fillPlan(items, matches) {
   const writes = [];
-  const tally = { rows: items.length, matched: 0, changed: 0, noFill: 0, blanked: 0, notOnPlatform: 0, notChecked: 0, notRead: 0, dateFlipped: 0 };
+  const tally = { rows: items.length, matched: 0, changed: 0, noFill: 0, blanked: 0, notOnPlatform: 0, notChecked: 0, notRead: 0, taken: 0, dateFlipped: 0 };
   for (const it of items) {
     const m = matches.get(it.row);
+    if (m?.note === TAKEN) {
+      tally.taken += 1;
+      if (String(it.was ?? '').trim()) tally.blanked += 1;
+      writes.push({ row: it.row, probe: '', variance: '' });
+      continue;
+    }
     if (m?.note === NO_FILL) {
       tally.noFill += 1;
       if (String(it.was).trim()) tally.blanked += 1;
@@ -362,7 +393,7 @@ export function fillPlan(items, matches) {
 // ── The reconciliation as a report (Fuel Filled tab, PDF) ────────────────────
 
 /** What the check found for a row. */
-export const CHECK = { FILLED: 'Probe fill', NO_FILL: 'No fill that day', BEFORE: 'Before the records', NOT_ON_PLATFORM: 'Not on the platform' };
+export const CHECK = { FILLED: 'Probe fill', NO_FILL: 'No fill that day', TAKEN: 'More records than fills', BEFORE: 'Before the records', NOT_ON_PLATFORM: 'Not on the platform' };
 
 /**
  * The sheet's rows as the report shows them, in date then unit order:
@@ -381,6 +412,10 @@ export function reconRows(items, matches, rows, cols) {
       return { ...base, probe, variance: varianceOf(it.qty, probe), check: CHECK.FILLED, kept: false, ...(m.fleet ? { fleet: m.fleet } : {}) };
     }
     if (m?.note === NO_FILL) return { ...base, probe: null, variance: null, check: CHECK.NO_FILL, kept: false };
+    // The day's refuels, so the row can say what was seen even though none of it is its own
+    if (m?.note === TAKEN) {
+      return { ...base, probe: null, variance: null, check: CHECK.TAKEN, kept: false, dayFills: m.dayFills, dayLitres: m.dayLitres };
+    }
     // No probe record: blank (operator, 2026-11-27), never the sheet's old figure
     return {
       ...base, probe: null, variance: null, kept: true,
@@ -399,6 +434,7 @@ export function reconSummary(rs) {
     units: new Set(rs.map((r) => r.key)).size,
     filled: filled.length,
     noFill: rs.filter((r) => r.check === CHECK.NO_FILL).length,
+    taken: rs.filter((r) => r.check === CHECK.TAKEN).length,
     before: rs.filter((r) => r.check === CHECK.BEFORE).length,
     notOnPlatform: rs.filter((r) => r.check === CHECK.NOT_ON_PLATFORM).length,
     recordsL: sum(filled.map((r) => r.qty)),

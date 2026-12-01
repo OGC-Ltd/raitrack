@@ -818,6 +818,7 @@ export function probeReconDoc(rows, { fleet, unit = '', orgCode, sheet = '', lan
   const notes = [
     sections.length > 1 && `${plural(sections.length, 'sheet')} of the workbook were reconciled, one after another; the figures above are over all of them.`,
     s.noFill > 0 && `${plural(s.noFill, 'row')} had no probe refuel for that unit on that day: left blank.`,
+    s.taken > 0 && `${plural(s.taken, 'row')} share a unit and a day with another record, and that day's refuels are already against those: left blank, because a refuel belongs to one record.`,
     s.before > 0 && `${plural(s.before, 'row')} are dated before the fuel records begin and were not checked; their probe and variance are left blank.`,
     s.notOnPlatform > 0 && `${plural(s.notOnPlatform, 'row')} are on units not on the platform; their probe and variance are left blank.`,
     'Variance is the records less the probe. Totals are over the rows a probe refuel was found for.',
