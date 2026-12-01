@@ -194,6 +194,21 @@ export function sheetItems(rows, cols) {
   return items;
 }
 
+/** The first and last day of a sheet's rows, for the days a reconcile is asked to cover. */
+export function daySpan(items) {
+  if (!items.length) return { from: null, to: null };
+  const days = items.map((it) => it.day).sort();
+  return { from: days[0], to: days.at(-1) };
+}
+
+/**
+ * The rows dated `from` to `to`, both days included; a null bound does not
+ * limit that end. Rows left out are not reconciled and keep whatever the sheet
+ * had, so narrowing the days never blanks a cell. Judged on the row's own day,
+ * not the other reading of a two-way date (resolveDayChoices).
+ */
+export const inDays = (items, from, to) => items.filter((it) => (!from || it.day >= from) && (!to || it.day <= to));
+
 /** A refuel this near the quantity (litres, or share of it) settles a two-way date. */
 export const DATE_FIT_L = 5;
 export const DATE_FIT_SHARE = 0.15;
@@ -258,7 +273,9 @@ export function matchRows(items, fillsByKey, coveredFrom = null) {
     for (const { it, f } of pairs) {
       if (f.used || out.has(it.row)) continue;
       f.used = true;
-      out.set(it.row, { litres: f.litres, at: f.at, ...(it.flipped ? { day: it.day } : {}) });
+      // `fleet` where the unit belongs to another organisation (ProbeReconUpload looks
+      // there when this one does not hold the plate), so the row can say whose it is
+      out.set(it.row, { litres: f.litres, at: f.at, ...(got.fleet ? { fleet: got.fleet } : {}), ...(it.flipped ? { day: it.day } : {}) });
     }
     for (const it of rows) if (!out.has(it.row)) out.set(it.row, { note: NO_FILL });
   }
@@ -325,7 +342,10 @@ export function reconRows(items, matches, rows, cols) {
     const r = rows[it.row] ?? [];
     const comment = cols.comment >= 0 ? String(r[cols.comment] ?? '').trim() : '';
     const base = { row: it.row, day: m?.day ?? it.day, plate: it.plate, key: it.key, qty: it.qty, comment };
-    if (m && !m.note) { const probe = r2(m.litres); return { ...base, probe, variance: varianceOf(it.qty, probe), check: CHECK.FILLED, kept: false }; }
+    if (m && !m.note) {
+      const probe = r2(m.litres);
+      return { ...base, probe, variance: varianceOf(it.qty, probe), check: CHECK.FILLED, kept: false, ...(m.fleet ? { fleet: m.fleet } : {}) };
+    }
     if (m?.note === NO_FILL) return { ...base, probe: null, variance: null, check: CHECK.NO_FILL, kept: false };
     // No probe record: blank (operator, 2026-11-27), never the sheet's old figure
     return {
@@ -363,7 +383,15 @@ export const RECON_HEADS = ['Date', 'Reg No', 'Qty per Aqmst Records', 'Filling 
 export const RECON_FIGURES = new Set([2, 3, 4]);
 
 const two = (v) => (typeof v === 'number' ? v.toFixed(2) : v ?? '');
-export const reconCells = (r) => [dmyOf(r.day), r.plate, two(r.qty), two(r.probe), two(r.variance), r.check, r.comment];
+/** The Check column names the fleet when the unit is another one's, so the figure is not taken for this fleet's. */
+export const checkWords = (r) => (r.fleet ? `${r.check} · ${r.fleet}` : r.check);
+/**
+ * Behind a row whose unit belongs to another fleet, when the reader asked for them
+ * to stand out. Blue, not the amber a no-fill row gets: another fleet's unit is
+ * something to notice, not something wrong.
+ */
+export const OTHER_FLEET_TINT = '#e6eef8';
+export const reconCells = (r) => [dmyOf(r.day), r.plate, two(r.qty), two(r.probe), two(r.variance), checkWords(r), r.comment];
 
 // ── CSV ─────────────────────────────────────────────────────────────────────
 

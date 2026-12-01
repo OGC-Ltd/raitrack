@@ -10,7 +10,7 @@ import { Fragment, useMemo, useState } from 'react';
 import { makeReportDoc } from '../../api/reports';
 import { saveFile } from '../../api/tripReport';
 import { savePdfAsJpeg } from '../../api/pdfJpeg';
-import { CHECK, RECON_FIGURES, RECON_HEADS, reconCells, reconSummary, dmyOf } from '../../lib/probeRecon';
+import { CHECK, OTHER_FLEET_TINT, RECON_FIGURES, RECON_HEADS, reconCells, reconSummary, dmyOf } from '../../lib/probeRecon';
 import { probeReconDoc } from '../../lib/reportDocs';
 import { dayWords, groupsOf, plateHas } from '../../lib/fuelFilledReport';
 import { TINT } from '../../lib/movementReport';
@@ -60,8 +60,9 @@ export default function ProbeReconView({ recon, orgId, orgCode, fleet, onClose, 
   const unitWords = find.trim() && shownUnits.length === 1 ? shownUnits[0] : '';
   const words = s.from ? (s.from === s.to ? dmyOf(s.from) : `${dmyOf(s.from)} to ${dmyOf(s.to)}`) : '';
 
-  const doc = () => probeReconDoc(rows, { fleet, unit: unitWords, orgCode, sheet: recon.name });
-  const makePdf = (landscape) => makeReportDoc({ orgId, landscape, doc: doc() });
+  const markOther = recon.markOther !== false;
+  const doc = (landscape = false) => probeReconDoc(rows, { fleet, unit: unitWords, orgCode, sheet: recon.name, landscape, markOther });
+  const makePdf = (landscape) => makeReportDoc({ orgId, landscape, doc: doc(landscape) });
   const preview = usePdfPreview(makePdf);
   const save = async (as, landscape = false) => {
     if (file.busy) return;
@@ -153,11 +154,12 @@ export default function ProbeReconView({ recon, orgId, orgCode, fleet, onClose, 
                           const cells = reconCells(r);
                           return (
                             <tr key={r.row} className={`sp4-tr${r.check === CHECK.FILLED || r.check === CHECK.NO_FILL ? '' : ' rpt-sub'}`}
-                                style={r.check === CHECK.NO_FILL ? { background: NO_FILL_TINT } : undefined}>
+                                style={r.check === CHECK.NO_FILL ? { background: NO_FILL_TINT }
+                                  : markOther && r.fleet ? { background: OTHER_FLEET_TINT } : undefined}>
                               {TABLE_COLS.map((i) => {
                                 const v = cells[i];
                                 return (
-                                  <td key={RECON_HEADS[i]} className={i === 1 ? 'rpt-unit' : RECON_FIGURES.has(i) ? 'rpt-num' : i === CHECK_COL ? 'rpt-nowrap' : undefined}
+                                  <td key={RECON_HEADS[i]} className={i === 1 ? 'rpt-unit' : RECON_FIGURES.has(i) ? 'rpt-num' : i === CHECK_COL && !r.fleet ? 'rpt-nowrap' : undefined}
                                       title={i === CHECK_COL && r.kept ? 'Not checked: no probe record, so left blank' : undefined}>
                                     {v === '' || v == null ? '-' : v}
                                   </td>

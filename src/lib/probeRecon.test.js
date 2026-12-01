@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  applyToRows, dayCandidates, findColumns, resolveDayChoices, resolveDays, fillPlan, matchRows, numberOf, outName, parseCsv, parseDay, requestsFor, sheetItems, toCsv, unitsByKey, varianceOf, CHECK, RECON_HEADS, reconCells, reconRows, reconSummary,
+  applyToRows, dayCandidates, daySpan, findColumns, resolveDayChoices, resolveDays, fillPlan, inDays, matchRows, numberOf, outName, parseCsv, parseDay, requestsFor, sheetItems, toCsv, unitsByKey, varianceOf, CHECK, OTHER_FLEET_TINT, RECON_HEADS, reconCells, reconRows, reconSummary,
 } from './probeRecon';
 import { probeReconDoc } from './reportDocs';
 
@@ -109,6 +109,20 @@ describe('a sheet', () => {
     expect(all.flatMap((r) => r.plates).filter((p, i, a) => a.indexOf(p) === i)).toEqual(['KCJ 100X', 'KBP 167E', 'KBY 767G', 'KDM 148L']);
   });
 
+  it('gives the days its rows cover, for the day picker', () => {
+    expect(daySpan(sheetItems(rows, cols))).toEqual({ from: '2025-11-03', to: '2026-01-22' });
+    expect(daySpan([])).toEqual({ from: null, to: null });
+  });
+
+  it('keeps only the rows of the days picked, both ends included', () => {
+    const items = sheetItems(rows, cols);
+    expect(inDays(items, '2026-01-09', '2026-01-22').map((it) => it.day).sort())
+      .toEqual(['2026-01-09', '2026-01-10', '2026-01-13', '2026-01-22']);
+    expect(inDays(items, null, '2025-11-03').every((it) => it.day === '2025-11-03')).toBe(true);
+    expect(inDays(items, null, null)).toHaveLength(items.length);
+    expect(inDays(items, '2027-01-01', null)).toEqual([]);
+  });
+
   it('splits days past the server\'s 400', () => {
     const items = [{ row: 1, day: '2025-01-01', plate: 'A 1', key: 'A1', qty: 1 }, { row: 2, day: '2026-06-01', plate: 'B 2', key: 'B2', qty: 1 }];
     expect(requestsFor(items)).toEqual([
@@ -211,5 +225,50 @@ describe('the reconciliation report', () => {
     expect(table.head).toEqual(RECON_HEADS);
     expect(table.rows[6].map((c) => c.text)).toEqual(['22/01/2026', 'KBY 767G', '236.86', '253.72', '-16.86', CHECK.FILLED, '']);
     expect(reconCells(report[5])).toEqual(['13/01/2026', 'KBY 767G', '20.00', '', '', CHECK.NO_FILL, '']);
+  });
+
+  it('names the fleet when the unit belongs to another one', () => {
+    // KDM 128L is Menengai's, fuelled at Aquamist's Sigona station (operator, 2026-12-01)
+    const items = [{ row: 1, day: '2026-10-27', plate: 'KDM 128L', key: 'KDM128L', qty: 123.55, was: '' }];
+    const byKey = new Map([['KDM128L', { fills: [{ at: at('2026-10-27', '09:10:00'), litres: 120 }], note: null, fleet: 'Menengai Oil Refineries Ltd' }]]);
+    const matches = matchRows(items, byKey, '2025-11-03');
+    expect(matches.get(1)).toMatchObject({ litres: 120, fleet: 'Menengai Oil Refineries Ltd' });
+    const [row] = reconRows(items, matches, [[], []], { head: 0, date: 0, reg: 1, qty: 2, probe: 3, variance: 4, comment: -1 });
+    expect(row).toMatchObject({ probe: 120, variance: 3.55, check: CHECK.FILLED, fleet: 'Menengai Oil Refineries Ltd' });
+    // The row still filters as a probe fill, and says whose unit it is
+    expect(reconCells(row)[5]).toBe('Probe fill · Menengai Oil Refineries Ltd');
+    expect(reconCells({ ...row, fleet: undefined })[5]).toBe('Probe fill');
+  });
+
+  it('tints another fleet\'s rows in the PDF only when asked', () => {
+    const marked = [{ ...report[6], fleet: 'Menengai Oil Refineries Ltd' }];
+    const table = (markOther) => probeReconDoc(marked, { fleet: 'Aquamist Ltd', orgCode: 'AQUAMIST', markOther })
+      .blocks.find((b) => b.kind === 'table');
+    // Every cell of the row carries the tint, which is how the drawer shades a whole row
+    expect(table(true).rows[0].every((c) => c.fill === OTHER_FLEET_TINT)).toBe(true);
+    expect(table(false).rows[0].some((c) => c.fill)).toBe(false);
+    // This fleet's own rows are never tinted
+    expect(probeReconDoc(report, { fleet: 'Aquamist Ltd', orgCode: 'AQUAMIST' })
+      .blocks.find((b) => b.kind === 'table').rows.flat().some((c) => c.fill)).toBe(false);
+  });
+
+  it('fills the page either way up, so no column is left squeezed', () => {
+    const widths = (landscape) => probeReconDoc(report, { fleet: 'Aquamist Ltd', orgCode: 'AQUAMIST', landscape })
+      .blocks.find((b) => b.kind === 'table').cols.map((c) => c.w);
+    const round = (ws) => Math.round(ws.reduce((a, x) => a + x, 0));
+    // The whole body width is used, upright (184 mm) and turned (271 mm): no wide empty margin
+    expect(round(widths(false))).toBe(184);
+    expect(round(widths(true))).toBe(271);
+    // Turned, every column is wider than upright — the room goes to all of them, not just Comment
+    widths(true).forEach((w, i) => expect(w).toBeGreaterThan(widths(false)[i]));
+    // The longest heading, "Filling as per Fuel Probes", gets the widest column of the figures
+    expect(widths(false)[3]).toBeGreaterThanOrEqual(36);
+  });
+
+  it('wraps Check, so another fleet\'s name is never cut short', () => {
+    const cols = probeReconDoc(report, { fleet: 'Aquamist Ltd', orgCode: 'AQUAMIST' })
+      .blocks.find((b) => b.kind === 'table').cols;
+    expect(cols[5]).toMatchObject({ wrap: true });
+    expect(cols[6]).toMatchObject({ wrap: true });
   });
 });

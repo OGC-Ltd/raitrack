@@ -22,7 +22,7 @@ import { RUN_FIGURES, RUN_HEADS, PLACE_COLUMN, UNIT_FIGURES, UNIT_HEADS, byUnit,
 import { KEY as HEALTH_KEY, NOT_WORKING, WORKING, partStates, byGroup as healthByGroup, cellsFor as healthCells, headsFor as healthHeads, hasFleetList, summary as healthSummary } from './probeHealthReport';
 import { reportGroupsFor } from './fleetGroups';
 import { FIGURES as FUEL_FILLED_FIGURES, HEADS as FUEL_FILLED_HEADS, rowCells as fuelFilledCells, summary as fuelFilledSummary } from './fuelFilledReport';
-import { RECON_FIGURES, RECON_HEADS, dmyOf, reconCells, reconSummary } from './probeRecon';
+import { OTHER_FLEET_TINT, RECON_FIGURES, RECON_HEADS, dmyOf, reconCells, reconSummary } from './probeRecon';
 import { COLUMNS as DELIVERY_HEADS, rowCells as deliveryCells, runWords, sheetSub, spansDays, stopWords, SHEET_STOP_HEADS, sheetStopCells } from './deliveriesReport';
 
 const OFFSET = 3 * 3600_000;
@@ -784,11 +784,20 @@ export function flowDoc({ parts, landscape, filename }, parse = browserParse) {
  * Fuel reconciliation (Fuel Filled › Reconcile a sheet): the sheet's rows with
  * the probe's litres beside the records' and the variance (lib/probeRecon).
  */
-export function probeReconDoc(rows, { fleet, unit = '', orgCode, sheet = '', now = Date.now() }) {
+export function probeReconDoc(rows, { fleet, unit = '', orgCode, sheet = '', landscape = false, markOther = true, now = Date.now() }) {
   const s = reconSummary(rows);
   const words = s.from ? (s.from === s.to ? dmyOf(s.from) : `${dmyOf(s.from)} to ${dmyOf(s.to)}`) : '';
-  const cols = [{ w: 18 }, { w: 20 }, { w: 22 }, { w: 24 }, { w: 18 }, { w: 30 }, { w: 0, wrap: true }]
-    .map((c, i) => (RECON_FIGURES.has(i) ? { ...c, align: 'right' } : c));
+  // Across the whole page, upright or turned (operator, 2026-12-01: the headings were cut short
+  // and the turned page left a wide empty margin). Comment was the only column free to grow, so
+  // it took every spare millimetre while the rest stayed squeezed; these shares spread it instead,
+  // the long headings ("Filling as per Fuel Probes") getting the room they need to read in full.
+  // The shares are each heading's own width upright, at the 7.2pt the heads are set in, so even
+  // the narrowest page spells them out. Check and Comment wrap and share what is left: Check
+  // carries the fleet's whole name on another fleet's row ("Probe fill · Menengai Oil Refineries
+  // Ltd"), which no sensible column width fits on one line, and a cut-off fleet name is worse
+  // than a second line.
+  const cols = columns([17, 17, 30, 36, 16, 34, 34], landscape ? LANDSCAPE_MM : PORTRAIT_MM,
+                       { figures: RECON_FIGURES, wrap: new Set([5, 6]) });
   const notes = [
     s.noFill > 0 && `${plural(s.noFill, 'row')} had no probe refuel for that unit on that day: left blank.`,
     s.before > 0 && `${plural(s.before, 'row')} are dated before the fuel records begin and were not checked; their probe and variance are left blank.`,
@@ -810,7 +819,11 @@ export function probeReconDoc(rows, { fleet, unit = '', orgCode, sheet = '', now
         { label: 'Variance, L', value: fmtFixed(s.varianceL, 2) },
       ] },
       { kind: 'h2', title: '2. Each row', aside: plural(s.rows, 'row') },
-      { kind: 'table', cols, head: RECON_HEADS, size: 7.4, rows: rows.map((r) => reconCells(r).map((t, k) => textCell(t, k === 1))) },
+      { kind: 'table', cols, head: RECON_HEADS, size: 7.4, rows: rows.map((r) => {
+        // A tint behind every cell of the row, which is how the drawer shades a whole one
+        const fill = markOther && r.fleet ? { fill: OTHER_FLEET_TINT } : null;
+        return reconCells(r).map((t, k) => ({ ...textCell(t, k === 1), ...fill }));
+      }) },
       ...notes.map((text) => ({ kind: 'note', text })),
     ],
     footer: `${fleet} · Fuel Reconciliation Report · ${words}`,

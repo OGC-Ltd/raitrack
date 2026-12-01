@@ -1,0 +1,55 @@
+/* The sheet-and-days panel of Reconcile a sheet. Same calm inline panel as the
+   Save to reports confirm (.stc): the page's surface, a hairline edge, no amber. */
+.prp {
+  width: min(100% - 32px, 40rem);
+  margin: 8px 16px 4px auto;
+  padding: 16px 16px 12px;
+  border: 1px solid var(--sp4-line-hi);
+  border-radius: 8px;
+  background: var(--sp4-surface);
+  box-shadow: 0 8px 24px -12px color-mix(in srgb, var(--sp4-text-1) 28%, transparent);
+  color: var(--sp4-text-2);
+  font-size: 13px;
+  line-height: 1.45;
+  animation: prp-in 140ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes prp-in { from { opacity: 0; transform: translateY(-4px); } }
+
+.prp__body { min-width: 0; }
+.prp__title { margin: 0 0 8px; font-size: 14px; font-weight: 600; color: var(--sp4-text-1); }
+
+.prp__sheets { width: 100%; border-collapse: collapse; margin-bottom: 10px; }
+.prp__sheets th {
+  padding: 4px 8px; text-align: left; font-size: 12px; font-weight: 600;
+  color: var(--sp4-text-3); border-bottom: 1px solid var(--sp4-line);
+}
+.prp__sheets td { padding: 5px 8px; border-bottom: 1px solid var(--sp4-line); }
+.prp__num { text-align: right; font-variant-numeric: tabular-nums; }
+.prp__row { cursor: pointer; }
+.prp__row--on { background: color-mix(in srgb, var(--sp4-accent) 8%, transparent); }
+.prp__row--on td { color: var(--sp4-text-1); font-weight: 500; }
+@media (hover: hover) { .prp__row:hover { background: color-mix(in srgb, var(--sp4-text-1) 4%, transparent); } }
+
+.prp__days { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.prp__days label { display: inline-flex; align-items: center; gap: 6px; color: var(--sp4-text-2); }
+.prp__days input {
+  min-height: 30px; padding: 0 8px; font: inherit; color: var(--sp4-text-1);
+  background: var(--sp4-surface); border: 1px solid var(--sp4-line-hi); border-radius: 6px;
+}
+.prp__days input:focus-visible { outline: 2px solid var(--sp4-accent); outline-offset: 1px; }
+.prp__all {
+  min-height: 30px; padding: 0 10px; font: inherit; color: var(--sp4-text-2); cursor: pointer;
+  background: none; border: 1px solid var(--sp4-line-hi); border-radius: 6px;
+}
+.prp__note { margin: 6px 0 0; color: var(--sp4-text-3); }
+.prp__mark { display: inline-flex; align-items: center; gap: 7px; margin-top: 10px; color: var(--sp4-text-1); cursor: pointer; }
+.prp__mark input { width: 14px; height: 14px; accent-color: var(--sp4-accent); cursor: pointer; }
+
+.prp__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.prp__actions button { min-height: 32px; padding: 0 16px; font-size: 13px; white-space: nowrap; }
+
+@media (max-width: 480px) {
+  .prp { width: auto; margin: 8px 12px 4px; }
+  .prp__actions button { flex: 1 1 0; min-height: 40px; }
+}
+@media (prefers-reduced-motion: reduce) { .prp { animation: none; } }
