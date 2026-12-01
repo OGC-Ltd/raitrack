@@ -296,3 +296,133 @@ function DayLoads({ loads }) {
     </ul>
   );
 }
+
+/* ── Two series, one chart ───────────────────────────────────────────────────
+ *
+ * Fuel requested and fuel issued used to be two cells side by side: a bar
+ * chart and a line chart, each on its own scale, so the eye could not put the
+ * two days against each other (operator, 2026-12-01: "i wnat them to be one
+ * chart, bar of fuel needed and next to it is a bar of fuel issued").
+ *
+ * Paired bars on ONE axis — both series are litres, and the gap between them
+ * is the whole point; two scales would have drawn a lie. The legend carries
+ * each series' name, total and trend pill, so identity is never colour alone,
+ * and pointing at a day rewrites both totals in place, as TrendStat does.
+ *
+ * `parts` is [{ key, label, value, upIsBad? }, ...] — two of them, drawn in
+ * that order in the series colours the cell's tone pair sets.
+ */
+export function TrendDuo({ title, series, parts, unit, sub, loading, pointWords, what = "fuel", point = DAY_STEP, gap = null }) {
+  const [cursor, setCursor] = useState(null);
+  const at = cursor != null && series[cursor] ? series[cursor] : null;
+  const decimals = unit === "t" ? 1 : 0;
+  // The difference the two bars draw, written out: the window's while nothing is
+  // pointed at, that day's while one is (operator, 2026-12-01: "if i start
+  // hovering, is it possible i get the discrepancies shown here").
+  const diffOf = (rows) => rows.reduce((n, r) => n + (r[parts[0].key] ?? 0) - (r[parts[1].key] ?? 0), 0);
+  const sumOf = (rows, k) => rows.reduce((n, r) => n + (r[k] ?? 0), 0);
+  const rowsNow = at ? [at] : series;
+  const diff = gap ? diffOf(rowsNow) : 0;
+  const askedNow = gap ? sumOf(rowsNow, parts[0].key) : 0;
+  const sharePct = askedNow > 0 ? Math.round((sumOf(rowsNow, parts[1].key) / askedNow) * 100) : null;
+
+  return (
+    <div className="dr-cell dr-statchart dr-duo">
+      <div className="dr-statchart__head">
+        <span className="dr-statchart__label">{title}</span>
+      </div>
+      <div className="dr-duo__legend">
+        {parts.map((p, i) => {
+          const deltaPct = periodDelta(series.map((s) => s[p.key]));
+          const up = (deltaPct ?? 0) >= 0;
+          return (
+            <div className={`dr-duo__part dr-duo__part--${i === 0 ? "a" : "b"}`} key={p.key}>
+              <span className="dr-duo__name">
+                <i className="dr-duo__swatch" aria-hidden="true" />{p.label}
+                {deltaPct != null && (
+                  <span className={`dr-statchart__delta ${up !== Boolean(p.upIsBad) ? "up" : "down"}`}>
+                    {up ? "▲" : "▼"} {Math.abs(deltaPct)}%
+                  </span>
+                )}
+              </span>
+              <span className={"dr-statchart__value" + (at ? " dr-statchart__value--reading" : "")}>
+                {at ? fmt(at[p.key], decimals) : p.value}
+                {unit && <span className="dr-statchart__unit"> {unit}</span>}
+              </span>
+            </div>
+          );
+        })}
+        {gap && (
+          <div className="dr-duo__part dr-duo__part--gap">
+            <span className="dr-duo__name">{diff < 0 ? gap.overLabel ?? gap.label : gap.label}</span>
+            {/* Signed, not an absolute with a second label: a minus is how more
+                issued than asked for shows, in the sense Fuel's own tables use. */}
+            <span className={"dr-statchart__value" + (at ? " dr-statchart__value--reading" : "")}>
+              {diff < 0 ? `−${fmt(Math.abs(diff), decimals)}` : fmt(diff, decimals)}
+              {unit && <span className="dr-statchart__unit"> {unit}</span>}
+              {sharePct != null && <span className="dr-duo__share">{sharePct}% issued</span>}
+            </span>
+          </div>
+        )}
+      </div>
+      <div className="dr-statchart__sub">{at && pointWords ? pointWords(at) : at ? point.text(at) : sub}</div>
+      <DuoBars
+        series={series} parts={parts} unit={unit} what={what} point={point}
+        decimals={decimals} loading={loading} cursor={cursor} onCursor={setCursor}
+      />
+    </div>
+  );
+}
+
+/* Twice the width of a single-series spark in the same height, because the cell
+ * is twice as wide: the SVG scales uniformly, so a 264-unit box would have made
+ * this card half as tall again as the two beside it. */
+const DUO_CHART = { ...CHART, W: 528, PAD_X: 14 };
+
+/* Two bars per day, shoulder to shoulder, with a surface-wide gap between the
+ * pair and the next day's so the pairing reads before the colours do. */
+function DuoBars({ series, parts, unit, what, decimals, loading, cursor, onCursor, point = DAY_STEP }) {
+  if (loading) return <div className="dr-chart__empty" aria-busy="true">Loading…</div>;
+  if (!series || series.length === 0) return <div className="dr-chart__empty">No activity in window</div>;
+  if (series.every((s) => parts.every((p) => !s[p.key]))) return <div className="dr-chart__empty">Nothing recorded in this window</div>;
+
+  const { W, H, PAD_X, PAD_T, PAD_B } = DUO_CHART;
+  const n = series.length;
+  const stepX = (W - PAD_X * 2) / n;
+  const base = H - PAD_B;
+  const max = Math.max(1, ...series.flatMap((s) => parts.map((p) => s[p.key] ?? 0)));
+  // The day's slot, less the gap to the next day, split between the pair. The
+  // pair takes ~80% of its day: any less and a month of bars reads as hairlines.
+  const slot = Math.max(1, stepX - Math.min(3.4, stepX * 0.2));
+  const bw = Math.max(0.7, (slot - 1) / 2);
+  const words = (s) => `${point.text(s)}: ${parts.map((p) => `${p.label.toLowerCase()} ${fmt(s[p.key], decimals)} ${unit}`).join(", ")}`;
+
+  return (
+    <svg className={`dr-spark dr-duo__chart${cursor != null ? " dr-spark--reading" : ""}`} viewBox={`0 0 ${W} ${H}`} role="img"
+         aria-label={`${parts.map((p) => p.label).join(" and ")} ${what} by ${point.word}, ${point.text(series[0])} to ${point.text(series.at(-1))}. ${fmt(n)} ${point.word}${n === 1 ? "" : "s"}, highest ${fmt(max, decimals)} ${unit}. Point at a ${point.word} for both figures.`}
+         onMouseLeave={() => onCursor?.(null)}>
+      <line className="dr-spark__base" x1={PAD_X} y1={base} x2={W - PAD_X} y2={base} />
+      {series.map((s, i) => {
+        const x = PAD_X + i * stepX;
+        return (
+          <g key={i}>
+            {parts.map((p, j) => {
+              const bh = ((s[p.key] ?? 0) / max) * (base - PAD_T);
+              return (
+                <rect key={p.key}
+                      className={`dr-spark__bar dr-duo__bar dr-duo__bar--${j === 0 ? "a" : "b"}${cursor === i ? " dr-spark__bar--on" : ""}`}
+                      x={x + 0.5 + j * (bw + 1)} y={base - bh} width={bw} height={bh} rx="1.2" />
+              );
+            })}
+            {/* The whole column answers, so a short bar is as easy to point at as a tall one. */}
+            <rect className="dr-spark__hit" x={x} y={0} width={stepX} height={H}
+                  onMouseEnter={() => onCursor?.(i)} onFocus={() => onCursor?.(i)} onBlur={() => onCursor?.(null)}
+                  tabIndex={onCursor ? 0 : undefined}>
+              <title>{words(s)}</title>
+            </rect>
+          </g>
+        );
+      })}
+    </svg>
+  );
+}

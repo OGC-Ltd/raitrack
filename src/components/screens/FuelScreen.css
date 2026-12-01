@@ -173,3 +173,11 @@
 .fuel-refill tbody th { font-weight: 500; color: var(--dg-label); }
 .fuel-refill td { white-space: normal; }
 .fuel-refill__note { font-weight: 500; color: var(--text-2); }
+
+/* Fuel requested and issued share one cell, so it takes the width the two of
+   them had (operator, 2026-12-01). On the narrow strip it goes full width:
+   two bars a day need the room more than the pump cell does. */
+.fuel-page .dr-duo { grid-column: span 2; }
+@container drstrip (max-width: 1149px) {
+  .fuel-page .dr-duo { grid-column: 1 / -1; }
+}

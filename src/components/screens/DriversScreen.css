@@ -2031,3 +2031,33 @@
 .dr-comp__tile--bad .dr-comp__n { color: var(--tone-down, #c42b2b); }
 .dr-comp__tile--na .dr-comp__n { color: var(--text-2); }
 .dr-comp__note { margin: 6px 0 0; font-size: 10.5px; color: var(--text-2); }
+
+/* ── Two series in one cell (TrendDuo) ──────────────────────────────────────
+ * Hallmark · component: paired-bar stat cell · genre: modern-minimal · theme: the Drivers page tokens · states: 8 · contrast: pass
+ * The legend is the readout: a swatch and name on one line, the total under
+ * it, two of them side by side. Series A takes the cell's --tone, series B the
+ * --tone-b the cell is given — never a colour per rank, always per series. */
+.dr-duo { --tone-a: var(--tone-tonnes); --tone-b: var(--tone-mileage); }
+.dr-duo__legend { display: flex; flex-wrap: wrap; gap: 4px 22px; }
+.dr-duo__part { min-width: 0; }
+.dr-duo__name { display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 600; color: var(--text-2); }
+.dr-duo__swatch {
+  width: 9px; height: 9px; border-radius: 2px; flex: 0 0 auto;
+  background: var(--tone-a);
+}
+.dr-duo__part--b .dr-duo__swatch { background: var(--tone-b); }
+.dr-duo__part .dr-statchart__value { font-size: 19px; }
+.dr-duo__part--a .dr-statchart__value--reading { color: var(--tone-a); }
+.dr-duo__part--b .dr-statchart__value--reading { color: var(--tone-b); }
+.dr-duo__chart { color: var(--tone-a); }
+.dr-duo__bar--a { fill: var(--tone-a); }
+.dr-duo__bar--b { fill: var(--tone-b); }
+/* A hairline of the card's own surface between the pair, so the two bars read
+   as two and not as one stacked column. */
+.dr-duo__bar { stroke: var(--card); stroke-width: 0.4; }
+/* The third reading: the difference the two bars draw. No swatch — it is not a
+   series on the chart — and it keeps the ink colour while a day is pointed at,
+   so the two series' colours stay the only colour-carried identity. */
+.dr-duo__part--gap { padding-left: 22px; border-left: 1px solid var(--border); }
+.dr-duo__part--gap .dr-statchart__value--reading { color: var(--ink); }
+.dr-duo__share { margin-left: 8px; font-size: 11px; font-weight: 600; color: var(--text-2); }

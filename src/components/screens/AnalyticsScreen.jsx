@@ -55,6 +55,8 @@ import { niceScale } from "../../lib/niceScale";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { joinUnitFuelDays } from "../../lib/unitFuelSeries";
 import { SHOW_FUEL_DRAINED, SHOW_SUSPECTED_THEFT, splitDrained } from "../../lib/fuelTheftSplit";
+import { fuelWindow, issuedFuel } from "../../lib/issuedFuel";
+import { getFactoryFuel } from "../../api/factoryFuel";
 import "./AnalyticsScreen.css";
 
 import {
@@ -84,6 +86,9 @@ import { summariseToday, hoursRunBands } from "../../lib/todayOps";
 import HoursRunRadar from "../body/HoursRunRadar";
 import {
   windowFor,
+  // The page already keeps a `todayKey` of its own further down; this is the
+  // same day, under a name that does not shadow it.
+  todayKey as todayIn,
   categoriesParam,
   vehiclesParam,
   selectionKey,
@@ -400,6 +405,27 @@ export default function AnalyticsScreen() {
     [activeCompanyId, days, to, catParam, vehParam],
     {
       cacheKey: `ft-fuel-cost:${activeCompanyId}:${days}:${windowKey}`,
+      keepPreviousData: true,
+    },
+  );
+
+  /* KASULU reads its fuel off the pump, not off the probes (lib/issuedFuel).
+   * The same call, window and cache key the Fuel page makes, so the two pages
+   * share one warm entry rather than asking FactorySuite twice. */
+  const issuedWindow = useMemo(
+    () => (isPlantFleet ? fuelWindow({ days, to }, todayIn(FLEET_TZ)) : null),
+    [isPlantFleet, days, to],
+  );
+  const { data: factoryFuel, loading: factoryFuelLoading } = useApiData(
+    () =>
+      issuedWindow
+        ? getFactoryFuel({ companyId: activeCompanyId, from: issuedWindow.from, to: issuedWindow.to })
+        : Promise.resolve(null),
+    [activeCompanyId, issuedWindow?.from, issuedWindow?.to],
+    {
+      cacheKey: issuedWindow
+        ? `ft-factory-fuel:${activeCompanyId}:${issuedWindow.from}:${issuedWindow.to}`
+        : null,
       keepPreviousData: true,
     },
   );
@@ -900,8 +926,32 @@ export default function AnalyticsScreen() {
         ? `last ${halfDays}d vs previous ${halfDays}d`
         : "single day";
 
+  /* The litres this card draws. KASULU's come off the pump (lib/issuedFuel):
+   * its probes read slosh as a filling, so the probe ledger overstates what
+   * went in. Everywhere else the probe ledger IS the record and nothing here
+   * changes. Priced at the rate the probe feed returns either way — see the
+   * lib. A unit filter is honoured through the fleet-state feed the rest of
+   * the page narrows itself with; a single plate still draws its own rate
+   * chart, off the probes, because a rate needs a denominator the pump has
+   * no part in. */
+  const allowedUnits = useMemo(
+    () => (filtered ? new Set((fleetState?.units ?? []).map((u) => u.vehicleId)) : null),
+    [filtered, fleetState],
+  );
+  const issued = useMemo(
+    () =>
+      isPlantFleet
+        ? issuedFuel(factoryFuel, {
+          allow: allowedUnits,
+          pricePerLitre: fuel?.price?.pricePerLitre ?? 0,
+        })
+        : null,
+    [isPlantFleet, factoryFuel, allowedUnits, fuel],
+  );
+  const fromThePump = Boolean(issued);
+
   const fuelTotals =
-    fuel?.totals ?? {
+    issued?.totals ?? fuel?.totals ?? {
       litresFilled: 0,
       litresLost: 0,
       cost: 0,
@@ -910,8 +960,19 @@ export default function AnalyticsScreen() {
       thefts: 0,
     };
 
+  /* Over the days that had any, as the server computes it for the probe feed:
+     an average over a month of which eight days were worked is an average of
+     those eight. */
+  const issuedAverages = () => {
+    const active = issued.byDay.filter((d) => d.litres > 0);
+    if (!active.length) return { perDayLitres: 0, perDayCost: 0 };
+    return {
+      perDayLitres: issued.totals.litresFilled / active.length,
+      perDayCost: issued.totals.cost / active.length,
+    };
+  };
   const fuelAverages =
-    fuel?.averages ?? {
+    (fromThePump ? issuedAverages() : fuel?.averages) ?? {
       perDayLitres: 0,
       perDayCost: 0,
     };
@@ -922,7 +983,7 @@ export default function AnalyticsScreen() {
   // `lost` is what drained OTHER than suspected theft, and `theft` the
   // suspected theft — apart, so a litre is in one bar or the other, never
   // both (lib/fuelTheftSplit).
-  const fuelByDay = (
+  const fuelByDay = fromThePump ? issued.byDay : (
     fuel?.byDay ?? []
   ).map((d) => {
     const { lost, lossCost, theft, theftCost } = splitDrained(d);
@@ -985,6 +1046,7 @@ export default function AnalyticsScreen() {
 
   const hasFuel =
     fuelLoading ||
+    factoryFuelLoading ||
     fuelTotals.fillings > 0 ||
     fuelTotals.thefts > 0;
 
@@ -1005,6 +1067,7 @@ export default function AnalyticsScreen() {
   const hasData =
     !loading &&
     !fuelLoading &&
+    !factoryFuelLoading &&
     (totals.trips > 0 || hasFuel);
 
   const hasDeliveries =
@@ -1086,7 +1149,7 @@ export default function AnalyticsScreen() {
     fuelCost: {
       label: "Fuel Consumption & Cost",
       state: sectionState({
-        loading: fuelLoading, error: null, hasRows: hasFuel && !fuelLoading,
+        loading: fuelLoading || factoryFuelLoading, error: null, hasRows: hasFuel && !fuelLoading && !factoryFuelLoading,
       }),
     },
   }), [
@@ -1095,7 +1158,7 @@ export default function AnalyticsScreen() {
     haulsLoading, haulsError, sugarHauls,
     weighs, wbLoading, wbAnalytics,
     areaLoading, areaError, areaDays,
-    isPlantFleet, loading, error, anyActiveDay, fuelLoading, hasFuel,
+    isPlantFleet, loading, error, anyActiveDay, fuelLoading, factoryFuelLoading, hasFuel,
   ]);
 
   const show = useCallback((key) => showSection(sections[key]?.state), [sections]);
@@ -2328,7 +2391,7 @@ export default function AnalyticsScreen() {
                       fuelTotals.litresFilled,
                     )} L · ${fmt(
                       fuelTotals.fillings,
-                    )} fillings`}
+                    )} ${fromThePump ? "issues at the pump" : "fillings"}`}
                   >
                     <div
                       ref={
@@ -2355,6 +2418,7 @@ export default function AnalyticsScreen() {
                             fuelPrice?.currency ??
                             "KES"
                           }
+                          inLabel={fromThePump ? "Fuel issued" : "Fuel in"}
                         />
                       )}
                     </div>
@@ -2362,7 +2426,7 @@ export default function AnalyticsScreen() {
                     <div className="an-calc">
                       <div className="an-calc__row">
                         <span className="an-calc__k">
-                          Fuel put in
+                          {fromThePump ? "Fuel issued" : "Fuel put in"}
                         </span>
 
                         <span className="an-calc__v">
@@ -3652,6 +3716,9 @@ function movingAverage(
 function FuelChart({
   series,
   currency = "KES",
+  // What the bars are: the probe ledger's fillings everywhere, the pump's
+  // issues on a fleet whose figures come off the pump (lib/issuedFuel).
+  inLabel = "Fuel in",
 }) {
   // Before the early return: a hook that only runs on a populated chart is a
   // hook that changes count when the fleet goes quiet.
@@ -3681,7 +3748,7 @@ function FuelChart({
   const config = {
     litres: {
       mark: "bar",
-      label: "Fuel in",
+      label: inLabel,
       color:
         "var(--chart-1)",
     },
