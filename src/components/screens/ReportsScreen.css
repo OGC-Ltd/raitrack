@@ -152,6 +152,10 @@
 /* ── table ── */
 .rpt-sub { color: var(--sp4-text-3); }
 .rpt-warn { color: var(--sp4-warn); }
+.rpt-note { color: #1e6b3a; font-size: 12px; }
+/* Reports kept while another shows (KeptReports): the wrapper takes no room of its own */
+.rpt-kept { display: contents; }
+.rpt-kept[hidden] { display: none; }
 .rpt-table th.rpt-num,
 .rpt-table td.rpt-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .rpt-unit { font-weight: 700; color: var(--sp4-text-1); white-space: nowrap; }

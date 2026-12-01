@@ -45,6 +45,8 @@ import { ActionDialog, FollowUpPanel } from './FollowUp';
 import { casesFromRun, periodCases, ACTIONS as FOLLOW_UP_ACTIONS, SERVER_CASES_MAX } from '../../lib/followUp';
 import { useAuth } from '../../context/AuthContext';
 import { usePermissions } from '../../hooks/usePermissions';
+import Freeze from '../../lib/Freeze';
+import { isBusy, taskClear, taskEnd, taskUpdate } from '../../lib/backgroundTasks';
 import { loadEndOfShiftDoc, downloadEditedEndOfShift, makeEditedEndOfShift } from '../../api/endOfShiftReport';
 import { savePdfAsJpeg } from '../../api/pdfJpeg';
 import { saveFile } from '../../api/tripReport';
@@ -84,7 +86,7 @@ import JpegButton, { PreviewButton } from '../shared/JpegButton';
 import { usePdfPreview } from '../../hooks/usePdfPreview';
 import CheckPicker from './CheckPicker';
 import DateRangePicker, { pickedText } from '../layout/DateRangePicker';
-import { REPORT_NODES, chooseReport, reportKeysFor, useCurrentReport, firstReport, hasDeliveriesTab, hasTankersTab, hasDormantTab, hasGeofencesTab, hasTatFuelTab, hasRecoveryTab, hasSpeedTab, hasProbeTab, hasAlarmDistTab, hasUnauthorizedPassengersTab, hasFuelConsumptionTab, hasFuelFilledTab, hasFuellingPlanTab, hasMachineryTab, hasShiftHoursTab, groupMovementsTabs, groupOfTab, isSoloGroup } from '../../lib/reportNav';
+import { REPORT_NODES, chooseReport, currentReport, reportKeysFor, useCurrentReport, firstReport, hasDeliveriesTab, hasTankersTab, hasDormantTab, hasGeofencesTab, hasTatFuelTab, hasRecoveryTab, hasSpeedTab, hasProbeTab, hasAlarmDistTab, hasUnauthorizedPassengersTab, hasFuelConsumptionTab, hasFuelFilledTab, hasFuellingPlanTab, hasMachineryTab, hasShiftHoursTab, groupMovementsTabs, groupOfTab, isSoloGroup } from '../../lib/reportNav';
 // Shift hours: the day's approved shifts (FactorySuite) against the engine hours run in them
 import { dayShifts, shiftHoursRows } from '../../lib/shiftHours';
 import { getFactoryFuel } from '../../api/factoryFuel';
@@ -1541,7 +1543,56 @@ const ReportRows = memo(function ReportRows({ secs, def, ctx, columns, shown, re
   );
 });
 
-export default function ReportsScreen({ only = null, active = true } = {}) {
+/** Reports kept at once on the Reports tab: the rest go, oldest first, unless still running. */
+const KEPT_REPORTS = 6;
+
+/**
+ * The Reports tab. Each report opened stays (operator, 1 Dec 2026: "I am generating a report and
+ * switch tab ... the task [should] continue running and my data or progress not lost"): picking
+ * another freezes it (lib/Freeze) rather than starting it over, so a run goes on and a report made
+ * or corrected is there on return. A report given by name (`only`) is that report alone.
+ */
+export default function ReportsScreen(props = {}) {
+  if (props.only) return <ReportPage {...props} />;
+  return <KeptReports />;
+}
+
+function KeptReports() {
+  const { orgId } = useFleetLiveShared();
+  const { activeCompany } = useCompanies();
+  const orgCode = activeCompany?.code ?? ORG_CODE_BY_COMPANY[activeCompany?.id] ?? null;
+  const { can } = usePermissions();
+  const tabs = reportKeysFor(can, orgCode);
+  const chosen = useCurrentReport() ?? firstReport(tabs);
+  const key = tabs.includes(chosen) ? chosen : firstReport(tabs);
+  const [kept, setKept] = useState([]);
+  const allowed = tabs.join('|');
+  useEffect(() => {
+    setKept((had) => {
+      const list = [...had.filter((k) => k !== key && tabs.includes(k)), key];
+      // Over the limit: the oldest that is not running goes
+      while (list.length > KEPT_REPORTS) {
+        const i = list.findIndex((k) => k !== key && !isBusy(`report:${orgId}:${k}`));
+        if (i < 0) break;
+        list.splice(i, 1);
+      }
+      return list;
+    });
+  }, [key, allowed]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The report showing is the one picked, even before any was (the header's note of a report
+  // running elsewhere tells them apart by it)
+  useEffect(() => { if (key && currentReport() == null) chooseReport(key); }, [key]);
+  const shown = kept.includes(key) ? kept : [...kept, key];
+  return shown.map((k) => (
+    <div key={k} className="rpt-kept" hidden={k !== key}>
+      <Freeze frozen={k !== key}>
+        <ReportPage only={k} active={k === key} picker />
+      </Freeze>
+    </div>
+  ));
+}
+
+function ReportPage({ only = null, active = true, picker = false } = {}) {
   const { vehicles = [], orgId } = useFleetLiveShared();
   const { activeCompany } = useCompanies();
   const orgCode = activeCompany?.code ?? ORG_CODE_BY_COMPANY[activeCompany?.id] ?? null;
@@ -1572,7 +1623,27 @@ export default function ReportsScreen({ only = null, active = true } = {}) {
   const [rate, setRate] = useState(DEFAULT_RATE);
   // Machinery: a row per hour (the default: operator, 16 Nov 2026, "an hourly report") or per day
   const [per, setPer] = useState('hour');
-  const [run, setRun] = useState({ status: 'idle' });
+  const [run, setRunState] = useState({ status: 'idle' });
+  // The run told to the header as it changes (lib/backgroundTasks): from here, not from an effect,
+  // since a report kept out of sight (KeptReports, App keptPanel) is frozen and commits nothing.
+  // Only the Reports tab's own reports (`picker`), not one shown inside another page.
+  const taskId = `report:${orgId}:${key}`;
+  const tellRef = useRef(null);
+  tellRef.current = (r) => {
+    if (!picker || key === MONTHLY) return;
+    if (r.status === 'loading') {
+      const parts = r.lines ? Object.values(r.lines) : [r];
+      taskUpdate(taskId, { label: (SERVER_TABS[key] ?? REPORTS[key])?.label ?? 'Report', tab: 'reports', report: key,
+        done: parts.reduce((t, x) => t + (x?.done || 0), 0), total: parts.reduce((t, x) => t + (x?.total || 0), 0) });
+    } else if (r.status === 'done') taskEnd(taskId, 'ready');
+    else if (r.status === 'error') taskEnd(taskId, 'failed');
+    else taskClear(taskId);
+  };
+  /** The run's state, told to the header too (a value, never an updater: those wait for a render). */
+  const setRun = (next) => {
+    setRunState(next);
+    if (typeof next !== 'function') tellRef.current(next);
+  };
   const runId = useRef(0);
   // The run's requests: a new run, a cancel, another report or organisation, or
   // leaving the page stops them, so a month's dashcam days do not keep going
@@ -1598,6 +1669,8 @@ export default function ReportsScreen({ only = null, active = true } = {}) {
   const [dialog, setDialog] = useState(null);   // null | { entry? }
   const [acting, setActing] = useState(null);   // the case id in the action form
   const [now, setNow] = useState(() => Date.now());
+  const activeRef = useRef(active);
+  activeRef.current = active;
   const failed = (what) => (err) => setStoreError(`${what}: ${err?.message ?? err}`);
   useEffect(() => {
     setCasesRead(false);
@@ -1608,8 +1681,9 @@ export default function ReportsScreen({ only = null, active = true } = {}) {
       .catch((err) => { if (live) failed('The follow-up could not be read')(err); });
     moveBrowserFollowUp(orgId).catch((err) => { if (live) failed('What this browser kept could not be moved to the server; it is kept here and tried again next time')(err); })
       .finally(read);
-    const onShow = () => { if (document.visibilityState === 'visible') read(); };
-    const tick = setInterval(() => { setNow(Date.now()); read(); }, 60_000);
+    // A report kept out of sight (KeptReports) does not keep asking
+    const onShow = () => { if (document.visibilityState === 'visible' && activeRef.current) read(); };
+    const tick = setInterval(() => { if (!activeRef.current) return; setNow(Date.now()); read(); }, 60_000);
     document.addEventListener('visibilitychange', onShow);
     return () => { live = false; clearInterval(tick); document.removeEventListener('visibilitychange', onShow); };
   }, [orgId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1646,6 +1720,7 @@ export default function ReportsScreen({ only = null, active = true } = {}) {
   }, [orgId]);
 
   const reset = () => { runId.current += 1; stopRun(); setRun({ status: 'idle' }); };
+  useEffect(() => () => taskClear(taskId), [taskId]);
   // Stopped by hand: not idle, which would make the report's default period again
   const cancel = () => { runId.current += 1; stopRun(); setRun({ status: 'cancelled' }); };
   // Picked in the sidebar's Reports tree: the new report starts on its own period.
@@ -1719,8 +1794,11 @@ export default function ReportsScreen({ only = null, active = true } = {}) {
     }
     const step = (words) => ({ done, total }) => { if (live()) setRun({ status: 'loading', words, done, total }); };
     // Driver conduct reads two things a day at a time: a line each, so neither count jumps back
+    let lines = {};
     const line = (name, words) => ({ done, total, note }) => {
-      if (live()) setRun((r) => ({ status: 'loading', lines: { ...(r.status === 'loading' ? r.lines : null), [name]: { words, done, total, note } } }));
+      if (!live()) return;
+      lines = { ...lines, [name]: { words, done, total, note } };
+      setRun({ status: 'loading', lines });
     };
     setRun({ status: 'loading', words: 'Starting', done: 0, total: 0 });
     try {
@@ -2007,7 +2085,7 @@ export default function ReportsScreen({ only = null, active = true } = {}) {
       {/* Phones have no sidebar, so the tree was out of reach and the page was
           stuck on its first report: there the report is picked here, from the
           same list (the phone's own picker). Hidden from 768px. */}
-      {!only && tabs.length > 1 && (
+      {(picker || !only) && tabs.length > 1 && (
         <label className="rpt-switch">
           <span className="rpt-switch__l">Report</span>
           <select className="rpt-switch__s" value={key} onChange={(e) => chooseReport(e.target.value)}>

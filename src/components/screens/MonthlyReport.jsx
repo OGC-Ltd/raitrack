@@ -61,6 +61,8 @@ import { applyEdits, parseTyped } from '../../lib/execEdits';
 import { listDrafts, openDraft, saveDraft, deleteDraft } from '../../api/reportDrafts';
 import { listReportFiles, fileReport, reportFileLink } from '../../api/reportFiles';
 import SaveToReportsConfirm from './SaveToReportsConfirm';
+import { dropWork, readWork, saveWork } from '../../api/workState';
+import { taskClear, taskEnd, taskUpdate } from '../../lib/backgroundTasks';
 import './MonthlyReport.css';
 
 /** The months offered: this one (to date) and the eleven before it. */
@@ -112,7 +114,26 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
   const [now] = useState(() => Date.now());
   const options = useMemo(() => monthOptions(now), [now]);
   const [month, setMonth] = useState(() => lastCompleteMonth(now));
-  const [run, setRun] = useState({ status: 'idle' });
+  const [run, setRunState] = useState({ status: 'idle' });
+  // The run told to the header as it changes (lib/backgroundTasks), from here rather than from an
+  // effect: while another tab shows, this page is frozen (lib/Freeze) and commits nothing, so an
+  // effect would not hear of it until the user came back
+  const taskId = `report:${orgId}:monthly`;
+  const tellRef = useRef(null);
+  tellRef.current = (r) => {
+    if (r.status === 'loading') {
+      const parts = Object.values(r.prog ?? {});
+      const share = parts.length ? parts.reduce((t, x) => t + (x.state === 'read' ? 1 : x.total > 0 ? Math.min(1, x.done / x.total) : 0), 0) / parts.length : 0;
+      taskUpdate(taskId, { label: `Monthly report, ${monthPeriod(month, now).label}`, tab: 'reports', report: 'monthly', done: Math.round(share * 100), total: 100 });
+    } else if (r.status === 'done') taskEnd(taskId, 'ready');
+    else if (r.status === 'error') taskEnd(taskId, 'failed');
+    else taskClear(taskId);
+  };
+  /** The run's state, told to the header too (a value, never an updater: those wait for a render). */
+  const setRun = (next) => {
+    setRunState(next);
+    if (typeof next !== 'function') tellRef.current(next);
+  };
   const ctl = useRef(null);
   const stop = () => { ctl.current?.abort(); ctl.current = null; };
   useEffect(() => stop, []);
@@ -234,6 +255,7 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
     stop();
     setDraftId(null);
     setDraftMsg(null);
+    setRestored(null);
     setDelStep(0);
     const ac = new AbortController();
     ctl.current = ac;
@@ -250,9 +272,14 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
     // The steps, each with its own state: each unit's days are read alongside the rest, which
     // follow one another (1 Dec 2026: the rest took 18 s after a 3 min 50 s first step)
     const steps = stepsFor(blocks);
-    setRun({ status: 'loading', prog: Object.fromEntries(steps.map((st) => [st.key, { state: 'waiting', done: 0, total: 0 }])) });
+    let prog = Object.fromEntries(steps.map((st) => [st.key, { state: 'waiting', done: 0, total: 0 }]));
+    setRun({ status: 'loading', prog });
+    // Over once the report is made or has failed: a late tick must not put the steps back
+    let over = false;
     const mark = (key, patch) => {
-      if (live()) setRun((r) => (r.status === 'loading' ? { ...r, prog: { ...r.prog, [key]: { ...r.prog[key], ...patch } } } : r));
+      if (!live() || over) return;
+      prog = { ...prog, [key]: { ...prog[key], ...patch } };
+      setRun({ status: 'loading', prog });
     };
     const at = (key) => steps.findIndex((s) => s.key === key);
     const progress = (key) => ({ done, total }) => mark(key, { state: 'reading', done, total });
@@ -330,8 +357,10 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
       if (!live()) return;
 
       const report = buildExecReport({ month, now: Date.now(), vehicles, usage, overspeeds, conduct, dashcam, thefts, fills, probes, repairs, jobCards, plans, tankerGroup: watch?.group ?? null });
+      over = true;
       setRun({ status: 'done', report, missed, made: Date.now() });
     } catch (err) {
+      over = true;
       if (live()) setRun({ status: 'error', message: err?.message ?? String(err) });
     } finally {
       if (ctl.current === ac) ctl.current = null;
@@ -428,6 +457,61 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
   const busy = run.status === 'loading';
   const done = run.status === 'done';
   const progOf = (key) => (busy ? run.prog?.[key] ?? null : null);
+
+  // ── Out of sight, and kept (operator, 1 Dec 2026: "I am generating a report and switch tab ...
+  // the task [should] continue running and my data or progress not lost") ────────────────────────
+  // The Reports tab keeps this page while another shows (ReportsScreen KeptReports, App keptPanel),
+  // so a run goes on. The header says how far it has got meanwhile (setRun, lib/backgroundTasks).
+  useEffect(() => () => taskClear(taskId), [taskId]);
+
+  // The report as made, its corrections and key notes are kept for this user as they change
+  // (api/workState, in Redis), so a reload, a browser tab put to sleep or another machine picks up
+  // where they were. The report once a run (or a draft) gives it; the corrections a second after
+  // the last one. Each month on its own.
+  const [restored, setRestored] = useState(null);   // { savedAt } once picked up again
+  useEffect(() => {
+    if (run.status !== 'done' || run.restored || !orgId) return;
+    saveWork(orgId, `monthly2:${run.report.period.key}:report`, { v: 1, report: run.report, missed: run.missed, leftOut: run.leftOut ?? null, made: run.made, draft: run.draft ?? null });
+  }, [run, orgId]);
+  useEffect(() => {
+    if (run.status !== 'done' || !orgId) return undefined;
+    const key = `monthly2:${run.report.period.key}:edits`;
+    const t = setTimeout(() => saveWork(orgId, key, { made: run.made, edits, notes, draftId }), 1000);
+    return () => clearTimeout(t);
+  }, [edits, notes, draftId, run, orgId]);
+  // Nothing on the page for the month: what was kept comes back, with its corrections and notes
+  useEffect(() => {
+    if (!orgId || run.status !== 'idle') return undefined;
+    let live = true;
+    (async () => {
+      const kept = await readWork(orgId, `monthly2:${month}:report`);
+      const d = kept.data;
+      if (!live || !d?.report || ctl.current) return;
+      const ed = (await readWork(orgId, `monthly2:${month}:edits`)).data;
+      if (!live || ctl.current) return;
+      const mine = ed && ed.made === d.made ? ed : null;
+      let picked = false;
+      setRun((r) => {
+        if (r.status !== 'idle') return r;
+        picked = true;
+        return { status: 'done', report: d.report, missed: d.missed ?? [], leftOut: d.leftOut ?? undefined, made: d.made, draft: d.draft ?? undefined, restored: true };
+      });
+      if (!picked) return;
+      opening.current = { edits: mine?.edits, notes: mine?.notes ?? '' };
+      setDraftId(mine?.draftId ?? d.draft ?? null);
+      setRestored({ savedAt: (mine && ed.savedAt) || kept.savedAt || null });
+    })().catch(() => {});
+    return () => { live = false; };
+  }, [orgId, month]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** Let go of what was kept for the month, and of the report on the page. */
+  const clearKept = () => guard('Clear this report', () => {
+    const m = run.status === 'done' ? run.report.period.key : month;
+    dropWork(orgId, `monthly2:${m}:report`);
+    dropWork(orgId, `monthly2:${m}:edits`);
+    setRestored(null);
+    setDraftId(null);
+    setRun({ status: 'idle', cleared: Date.now() });
+  });
 
   // What the month will read, before, during and after a run
   const steps = useMemo(() => stepsFor(blocks), [blocks]);
@@ -643,6 +727,13 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
             )}
             <div className="mr-scroll">
               {draftMsg && <p className="rpt-sub mr2-draftmsg" role="status">{draftMsg}</p>}
+              {restored && done && (
+                <p className="rpt-sub mr2-draftmsg mr2-restored" role="status">
+                  Picked up where you left off: the {run.report.period.label} report made {new Date(run.made).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}, with your corrections and notes
+                  {restored.savedAt ? ` as at ${new Date(restored.savedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}` : ''}.
+                  {' '}<button type="button" className="sp4-ghost-btn mr2-restored__clear" onClick={clearKept}>Clear it</button>
+                </p>
+              )}
               {done && run.missed.length > 0 && (
                 <div className="mr-missed" role="status">
                   <p className="mr-missed__title">Not all of the month could be read</p>

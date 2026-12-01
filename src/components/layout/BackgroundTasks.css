@@ -1,0 +1,19 @@
+/* The header's running-work chips (BackgroundTasks.jsx). */
+.bgt { display: flex; gap: 6px; align-items: center; margin-right: 8px; min-width: 0; }
+.bgt__chip {
+  position: relative; display: inline-flex; align-items: center; gap: 6px; max-width: 240px;
+  height: 30px; padding: 0 10px; border-radius: 15px; overflow: hidden;
+  border: 1px solid #d0d7de; background: #fff; color: #1f2937; font: 500 12px/1 inherit; cursor: pointer;
+}
+.bgt__chip:hover { border-color: #94a3b8; background: #f8fafc; }
+.bgt__chip:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+.bgt__chip--ready { border-color: #86c39a; background: #effaf2; color: #14532d; }
+.bgt__chip--failed { border-color: #f0b4b4; background: #fff5f5; color: #8b1d1d; }
+.bgt__label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bgt__state { font-variant-numeric: tabular-nums; color: #475569; white-space: nowrap; }
+.bgt__chip--ready .bgt__state, .bgt__chip--failed .bgt__state { color: inherit; font-weight: 600; }
+.bgt__bar { position: absolute; left: 0; bottom: 0; height: 2px; width: var(--bgt-pct); background: #2563eb; transition: width .4s ease; }
+.bgt__spin { animation: bgt-spin 1s linear infinite; }
+@keyframes bgt-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .bgt__spin { animation: none; } .bgt__bar { transition: none; } }
+@media (max-width: 767px) { .bgt__label { display: none; } .bgt__chip { padding: 0 8px; } }
