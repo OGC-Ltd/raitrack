@@ -153,9 +153,10 @@ describe('Monthly report 2', () => {
     const r = buildExecReport(base({ usage: new Map([['v1', usageOf({ 1: 500, 9: 500 })], ['v2', usageOf({ 2: 250 })]]) }));
     expect(r.use.byGroup.filter((g) => g.km > 0).length).toBe(1);
     const { html } = execReportHtml(r, { companyName: 'Test', orgCode: 'MENENGAI', logos: { rai: '', ogc: '' }, now: NOW });
-    // One group drove: no one-bar distance or overspeed chart by group
+    // One group drove: no one-bar distance chart; overspeeds by group stands in for the month in brief
     expect(html).not.toContain('Distance by group, km');
-    expect(html).not.toContain('Overspeeds by group');
+    expect(html).toContain('Overspeeds by group');
+    expect(html).not.toContain('The month in brief');
     // No theft: one line, not two empty blocks and an empty case table
     expect(html).toContain('No theft was confirmed this month.');
     expect(html).not.toContain('Confirmed theft, each case');
@@ -191,11 +192,15 @@ describe('Monthly report 2', () => {
         // Same machine, same shift on a second plan: one window, its hours counted once
         line('b2', '2026-10-06', 'Agriculture', 'EX-01', 10, {}),
         line('x', '2026-10-06', 'Factory', 'DZ-02', 8, { requestLitres: 999 }, { planStatus: 'DRAFT' }),
-        line('c', '2026-10-06', 'Factory', 'DZ-02', 8, { needLitres: 50, issuedLitres: 40 }, { planStatus: 'SUBMITTED' }),
+        line('c', '2026-10-06', 'Factory', 'DZ-02', 8, { needLitres: 50, issuedLitres: 40 }),
+        // Submitted, or missed (its day passed undecided): not counted, as FactorySuite does not
+        line('s', '2026-10-07', 'Factory', 'DZ-02', 8, { requestLitres: 70 }, { planStatus: 'SUBMITTED' }),
+        line('y', '2026-10-08', 'Factory', 'DZ-02', 8, { requestLitres: 70 }, { planStatus: 'MISSED' }),
         line('d', '2026-10-20', 'Factory', 'TR-03', 8, {}),
         line('e', '2026-09-30', 'Factory', 'DZ-02', 8, {}),
       ],
-      issues: [{ day: '2026-10-05', litres: 180 }, { day: '2026-10-06', litres: 60 }],
+      // Every fuelling at the pump, plan or none (Transport's bus fuels on a vehicle request)
+      issues: [{ day: '2026-10-05', litres: 180, department: 'Agriculture' }, { day: '2026-10-06', litres: 60, department: 'FACTORY' }, { day: '2026-10-07', litres: 25.5, department: 'Transport', machine: 'BUS-1', flags: ['Operator mismatch'] }, { day: '2026-11-01', litres: 99, department: 'Transport' }],
       machines: [{ reference: 'EX-01', vehicleId: 'v9' }, { reference: 'DZ-02', vehicleId: 'v8' }, { reference: 'TR-03', vehicleId: null }, { reference: 'BUS-1', vehicleId: 'v2' }, { reference: 'WL-07', vehicleId: 'v1' }],
       vehicleRequests: [{ machine: 'BUS-1' }],
     };
@@ -209,15 +214,24 @@ describe('Monthly report 2', () => {
     expect(buildExecReport(base()).machinery).toBeNull();
     const r = buildExecReport(base({ plans: { fuel, kept } }));
     const m = r.machinery;
-    expect(m).toMatchObject({ planFrom: '2026-10-05', whole: false, shifts: 5, machines: 3, judged: 4, ran: 1, notRun: 3, hoursPlanned: 28, fuelPlannedL: 350, fuelIssuedL: 220, pumpL: 240 });
+    // Hours planned are FactorySuite's (every approved line); run is judged on the tracked windows (28 h)
+    expect(m).toMatchObject({ planFrom: '2026-10-05', whole: false, shifts: 5, machines: 3, judged: 4, ran: 1, notRun: 3, hoursPlanned: 46, hoursTracked: 28, fuelPlannedL: 350, fuelIssuedL: 265.5, fuellings: 3 });
     expect(m.hoursRun).toBeCloseTo(8.1);
-    expect(m.byDept.map((d) => [d.label, d.shifts, d.hoursPlanned, d.fuelPlannedL, d.fuelIssuedL])).toEqual([['Agriculture', 3, 20, 300, 180], ['Factory', 2, 8, 50, 40]]);
+    expect(m.runShare).toBeCloseTo(8.1 / 28);
+    expect(m.byDept.map((d) => [d.label, d.shifts, d.hoursPlanned, d.fuelPlannedL, d.fuelIssuedL])).toEqual([['Agriculture', 3, 30, 300, 180], ['Factory', 2, 16, 50, 60], ['Transport', 0, 0, 0, 25.5]]);
     expect(m.byDept[0].runShare).toBeCloseTo(0.4);
+    expect(m.byDept[2].noPlan).toBe(true);
     // DZ-02 never ran a judged shift; TR-03 is not one of our units, so it is not judged
     expect(m.neverRan.map((x) => x.machine)).toEqual(['DZ-02']);
-    // WL-07 (KCH 012A) moved on 9, 16 and 31 October with no plan; BUS-1 runs on vehicle requests
-    expect(m.noPlan).toEqual([{ machine: 'WL-07', plate: 'KCH 012A', group: 'Tankers', days: 3 }]);
-    expect(m.weeks[0]).toMatchObject({ hoursPlanned: 28 });
+    // WL-07 (KCH 012A) ran its engine on 9, 16 and 31 October with no plan (an hour each); BUS-1 runs on vehicle requests
+    expect(m.noPlan).toEqual([{ machine: 'WL-07', plate: 'KCH 012A', group: 'Tankers', days: 3, hours: 3 }]);
+    expect(m.weeks[0]).toMatchObject({ hoursPlanned: 38, hoursTracked: 28 });
+    // Fuel apart: machinery from the pump, the other units from their probes
+    expect(r.fuel.split.machinery).toMatchObject({ litres: 265.5, fuellings: 3, flagged: 1 });
+    expect(r.fuel.split.machinery.byDept.map((d) => d.label)).toEqual(['Agriculture', 'FACTORY', 'Transport']);
+    // Utilization apart: v9/v8 are not our units here, so the machinery is WL-07 (v1) and BUS-1 (v2)
+    expect(r.use.split.machinery).toMatchObject({ units: 2, worked: 2, engineH: 6 });
+    expect(r.use.split.others).toMatchObject({ units: 2, worked: 1, km: 1000 });
     // The reads are not changed
     expect(fuel.lines[0]).not.toHaveProperty('state');
 
@@ -226,6 +240,12 @@ describe('Monthly report 2', () => {
     expect(html).toContain('machine-shifts planned from 5 October');
     expect(html).toContain('Planned hours run');
     expect(html).toContain('class="cards" style="--n:5"');
+    expect(html).toContain('data-max-pages="6"');
+    expect(html).toContain('Machinery: litres issued by department');
+    expect(html).toContain('Other units: fuel measurement');
+    expect(html).toContain('Machinery, engine hours');
+    expect(html).toContain('Other units, distance');
+    expect(html).toContain('Ran with no plan');
 
     // A department's hours corrected: the totals and the share follow
     const e = applyEdits(r, { figures: { 'mach.d.0.hoursRun': 10 } });
@@ -233,11 +253,30 @@ describe('Monthly report 2', () => {
     expect(e.machinery.hoursRun).toBeCloseTo(10.1);
   });
 
+  it('repairs from FactorySuite job cards: opened, released, in at month end; cancelled left out', () => {
+    const card = (n, checkedInAt, o = {}) => ({ cardNumber: `JC-${n}`, machine: o.machine ?? 'EX-01', status: o.status ?? 'RELEASED', category: o.category ?? 'MINOR', source: 'WORKSHOP_RAISED', checkedInAt, releasedAt: o.releasedAt ?? null, workCompletedAt: o.workCompletedAt ?? null });
+    const cards = [
+      card(1, '2026-10-02T06:00:00Z', { releasedAt: '2026-10-02T10:00:00Z' }),
+      card(2, '2026-10-03T06:00:00Z', { releasedAt: '2026-10-04T06:00:00Z', category: 'MAJOR' }),
+      card(3, '2026-10-30T06:00:00Z', { status: 'COMPLETED', workCompletedAt: '2026-10-30T09:00:00Z', machine: 'DZ-02' }),
+      card(4, '2026-10-31T06:00:00Z', { status: 'IN_PROGRESS', machine: 'DZ-02' }),
+      card(5, '2026-10-10T06:00:00Z', { status: 'CANCELLED' }),
+      // In from September, released in October: released this month, not opened
+      card(6, '2026-09-29T06:00:00Z', { releasedAt: '2026-10-01T06:00:00Z' }),
+    ];
+    const r = buildExecReport(base({ repairs: [], jobCards: { cards } }));
+    expect(r.monitoring.repairs).toMatchObject({ source: 'factorysuite', raised: 4, closed: 3, inAtEnd: 2, doneWaiting: 1, stillIn: 1, major: 1 });
+    expect(r.monitoring.repairs.medianHours).toBeCloseTo(24);
+    expect(r.monitoring.repairs.top[0]).toMatchObject({ machine: 'DZ-02', cards: 2 });
+    const { html } = execReportHtml(r, { companyName: 'Test', orgCode: 'KASULU', logos: { rai: '', ogc: '' }, now: NOW });
+    expect(html).toContain('FactorySuite job cards');
+  });
+
   it('a figure shown in a table is not drawn again as a chart beside it', () => {
     const r = buildExecReport(base({ usage: new Map([['v1', usageOf({ 1: 500 })], ['v3', usageOf({ 3: 1000 })], ['v4', usageOf({ 4: 200 })]]) }));
     const { html } = execReportHtml(r, { companyName: 'Test', orgCode: 'MENENGAI', logos: { rai: '', ogc: '' }, now: NOW });
     expect(html).toContain('The three breaches by group');
     expect(html).not.toContain('Share of each group that worked');
-    expect(html).toContain('MAX_PAGES = 5');
+    expect(html).toContain('data-max-pages="5"');
   });
 });

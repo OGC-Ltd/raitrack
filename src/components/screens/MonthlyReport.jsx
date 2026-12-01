@@ -24,6 +24,7 @@ import { loadUsage, loadActiveTrackers, loadOverspeeds, loadConductPeriod, loadF
 import { loadFuelFillings } from '../../api/reports';
 import { getProbeHealth } from '../../api/probeHealth';
 import { listAllRepairItems } from '../../api/repairs';
+import { fetchJobCardsBetween } from '../../api/repairWorkflow';
 import * as conductApi from '../../api/driverConduct';
 import { letterheadLogos, saveLetterheadPdf } from '../../api/letterheadPdf';
 import { behaviourRows, fleetDay, daysCovering } from '../../lib/fleetReports';
@@ -319,11 +320,16 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
       }, null);
       const probes = await attempt('probes', async () => (await getProbeHealth({ orgId }))?.rows ?? [], []);
       const repairs = await attempt('repairs', () => listAllRepairItems({ orgId, signal }), null);
+      // Where FactorySuite keeps the workshop (Mufindi), repairs are its job cards; our own jobs
+      // stand in while the server has no range read of them
+      const jobCards = blocks.plans && blocks.repairs
+        ? await attempt('repairs', () => fetchJobCardsBetween(orgId, firstDay, lastDay).catch(() => null), null)
+        : null;
       const usage = await usageRead;
       const plans = await plansRead;
       if (!live()) return;
 
-      const report = buildExecReport({ month, now: Date.now(), vehicles, usage, overspeeds, conduct, dashcam, thefts, fills, probes, repairs, plans, tankerGroup: watch?.group ?? null });
+      const report = buildExecReport({ month, now: Date.now(), vehicles, usage, overspeeds, conduct, dashcam, thefts, fills, probes, repairs, jobCards, plans, tankerGroup: watch?.group ?? null });
       setRun({ status: 'done', report, missed, made: Date.now() });
     } catch (err) {
       if (live()) setRun({ status: 'error', message: err?.message ?? String(err) });
