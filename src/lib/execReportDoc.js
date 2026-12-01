@@ -208,17 +208,43 @@ export function packPages(doc) {
         };
         let cols = shell();
         queues.forEach((q, k) => { while (q.length && place(cols[k], q[0], false)) q.shift(); });
-        // What is left shares the columns on the next page, each block into the shorter one, so a
-        // column that ended on this page does not leave half of the next one empty
         const rest = queues.flat();
-        while (rest.length) {
-          if (cols.every((c) => !c.children.length)) cols[0].parentNode.remove();
-          turn();
-          cols = shell();
+        const empty = () => cols.every((c) => !c.children.length);
+        // Each block left over goes into the shorter column: first into the room still free on
+        // this page (a long left column must not push its last chart onto a page of its own while
+        // the right column has space), then on the next page
+        const fill = (onNewPage) => {
           while (rest.length) {
             const k = cols.reduce((best, c, i) => (used(c) < used(cols[best]) ? i : best), 0);
-            if (!place(cols[k], rest[0], cols.every((c) => !c.children.length))) break;
+            if (!place(cols[k], rest[0], onNewPage && empty())) break;
             rest.shift();
+          }
+        };
+        fill(false);
+        let carried = false;
+        while (rest.length) {
+          if (empty()) cols[0].parentNode.remove();
+          turn();
+          cols = shell();
+          fill(true);
+          carried = true;
+        }
+        // A carried column alone on its page takes the full width rather than leave the rest of
+        // the row empty beside it (a table, a list). It stays in its column when, wider, it would
+        // grow taller (charts scale with their width) or no longer fit
+        const alone = cols.filter((c) => c.children.length);
+        if (carried && cols.length > 1 && alone.length === 1) {
+          const grid = alone[0].parentNode;
+          const was = used(alone[0]);
+          // Charts keep the size they were drawn at: the row spreads out, it does not grow
+          const charts = [...alone[0].querySelectorAll('svg:not(.ic)')].map((s) => [s, s.getBoundingClientRect().width]);
+          cols.forEach((c) => { if (c !== alone[0]) c.style.display = 'none'; });
+          grid.style.gridTemplateColumns = 'minmax(0, 1fr)';
+          charts.forEach(([s, w]) => { s.style.maxWidth = `${w}px`; });
+          if (used(alone[0]) > was + 1 || !fits(page)) {
+            cols.forEach((c) => { c.style.display = ''; });
+            grid.style.gridTemplateColumns = '';
+            charts.forEach(([s]) => { s.style.maxWidth = ''; });
           }
         }
       }
