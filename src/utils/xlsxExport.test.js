@@ -135,6 +135,24 @@ describe('the Excel export (operator, 11 Nov 2026)', () => {
     const buf = await wb.xlsx.writeBuffer();
     expect(buf.byteLength).toBeGreaterThan(3000);
   });
+
+  it('gives each sheet its own tab when it carries its own document', async () => {
+    const { workbookRows } = await import('./xlsxExport');
+    const docOf = (title, plate) => ({ title, meta: [{ label: 'Sheet', value: title }], blocks: [
+      { kind: 'table', head: ['Reg No', 'Variance'], rows: [[{ text: plate }, { text: '1.44' }]] },
+    ] });
+    const o = { doc: docOf('Sigona', 'KAT 486Q'), sheetName: 'Sigona', fleet: 'Aquamist Ltd',
+                sheets: [{ name: 'Msa', doc: docOf('Msa', 'KBN 043A') }] };
+    const wb = buildWorkbook(ExcelJS, o);
+    expect(wb.worksheets.map((w) => w.name)).toEqual(['Sigona', 'Msa']);
+    // Each tab holds its own sheet's rows, not the other's
+    const text = (ws) => ws.getSheetValues().flat().map((v) => cellValue(v)).join(' ');
+    expect(text(wb.worksheets[0])).toContain('KAT 486Q');
+    expect(text(wb.worksheets[0])).not.toContain('KBN 043A');
+    expect(text(wb.worksheets[1])).toContain('KBN 043A');
+    // The work counted covers every tab, so the progress bar does not stop short
+    expect(workbookRows(o)).toBe(workbookRows({ doc: o.doc }) + workbookRows({ doc: o.sheets[0].doc }));
+  });
 });
 
 describe('a column the reader fills in (Driver conduct, operator 24 Nov 2026)', () => {

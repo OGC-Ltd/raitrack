@@ -108,9 +108,12 @@ const docCols = (doc) => docLines(doc).reduce((m, r) => Math.max(m, r.length), 1
  * @param {object} o  { head, body, doc, title, fleet, meta: [label, value][], fills: (hex|null)[], headFills: (hex|null)[], now,
  *   sheetName, sheets: { name, title?, body, meta?, fills? }[] }
  *
- * `sheets` (a plain table only): more sheets after the first, each on the same
- * letterhead with the same columns (operator, 17 Nov 2026: all weighbridges in
- * one file, sheet 1 with all of them and a sheet for each weighbridge).
+ * `sheets`: more sheets after the first, each on the same letterhead (operator,
+ * 17 Nov 2026: all weighbridges in one file, sheet 1 with all of them and a sheet
+ * for each weighbridge). An entry gives either a plain `body` with the same
+ * columns, or its own `doc`, laid out as the PDF has it — which is how a
+ * reconciliation of several sheets puts each on its own tab (operator,
+ * 2026-12-01: "i wanted msa to be on its own tab").
  * `sheetName` names the first sheet's tab; it is the title otherwise.
  */
 export function buildWorkbook(ExcelJS, o, logos = {}, onProgress = null) {
@@ -119,13 +122,14 @@ export function buildWorkbook(ExcelJS, o, logos = {}, onProgress = null) {
   wb.created = new Date(o.now ?? Date.now());
   const tab = tabNamer();
   // `onProgress({ done, total })` in rows, over every sheet: the worker's bar (workers/xlsx.worker)
-  const extra = o.doc ? [] : (o.sheets ?? []);
+  const extra = o.sheets ?? [];
   const total = workbookRows(o);
   let base = 0;
   const step = onProgress ? (n) => onProgress({ done: base + n, total }) : null;
   base += addSheet(wb, o, logos, tab(o.sheetName ?? titleCase(String(o.doc?.title ?? o.title ?? 'Report'))), step);
   for (const s of extra) {
-    base += addSheet(wb, { ...o, title: s.title ?? o.title, body: s.body ?? [], meta: s.meta ?? o.meta ?? [], fills: s.fills ?? null }, logos, tab(s.name), step);
+    // A sheet carrying its own `doc` is laid out as the PDF has it, the first sheet's way
+    base += addSheet(wb, { ...o, doc: s.doc ?? null, title: s.title ?? o.title, body: s.body ?? [], meta: s.meta ?? o.meta ?? [], fills: s.fills ?? null }, logos, tab(s.name), step);
   }
   onProgress?.({ done: total, total });
   return wb;
@@ -133,8 +137,8 @@ export function buildWorkbook(ExcelJS, o, logos = {}, onProgress = null) {
 
 /** How many table rows the workbook will hold, over all its sheets: the measure of its work. */
 export function workbookRows(o) {
-  if (o.doc) return docLines(o.doc).length;
-  return (o.body?.length ?? 0) + (o.sheets ?? []).reduce((n, s) => n + (s.body?.length ?? 0), 0);
+  const rows = (s) => (s.doc ? docLines(s.doc).length : (s.body?.length ?? 0));
+  return rows(o) + (o.sheets ?? []).reduce((n, s) => n + rows(s), 0);
 }
 
 /** Tab names Excel accepts: 31 characters at most, none of \ / ? * [ ] :, and no two alike (Excel ignores case). */
