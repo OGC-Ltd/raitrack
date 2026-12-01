@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  applyToRows, dayCandidates, findColumns, resolveDayChoices, resolveDays, fillPlan, matchRows, numberOf, outName, parseCsv, parseDay, requestsFor, sheetItems, toCsv, unitsByKey, varianceOf, CHECK, RECON_HEADS, reconCells, reconRows, reconSummary,
+  applyToRows, dayCandidates, daySpan, findColumns, resolveDayChoices, resolveDays, fillPlan, inDays, matchRows, numberOf, outName, parseCsv, parseDay, requestsFor, sheetItems, toCsv, unitsByKey, varianceOf, CHECK, RECON_HEADS, reconCells, reconRows, reconSummary,
 } from './probeRecon';
 import { probeReconDoc } from './reportDocs';
 
@@ -107,6 +107,20 @@ describe('a sheet', () => {
     ]);
     const all = requestsFor(sheetItems(rows, cols));
     expect(all.flatMap((r) => r.plates).filter((p, i, a) => a.indexOf(p) === i)).toEqual(['KCJ 100X', 'KBP 167E', 'KBY 767G', 'KDM 148L']);
+  });
+
+  it('gives the days its rows cover, for the day picker', () => {
+    expect(daySpan(sheetItems(rows, cols))).toEqual({ from: '2025-11-03', to: '2026-01-22' });
+    expect(daySpan([])).toEqual({ from: null, to: null });
+  });
+
+  it('keeps only the rows of the days picked, both ends included', () => {
+    const items = sheetItems(rows, cols);
+    expect(inDays(items, '2026-01-09', '2026-01-22').map((it) => it.day).sort())
+      .toEqual(['2026-01-09', '2026-01-10', '2026-01-13', '2026-01-22']);
+    expect(inDays(items, null, '2025-11-03').every((it) => it.day === '2025-11-03')).toBe(true);
+    expect(inDays(items, null, null)).toHaveLength(items.length);
+    expect(inDays(items, '2027-01-01', null)).toEqual([]);
   });
 
   it('splits days past the server\'s 400', () => {

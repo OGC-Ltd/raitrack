@@ -194,6 +194,21 @@ export function sheetItems(rows, cols) {
   return items;
 }
 
+/** The first and last day of a sheet's rows, for the days a reconcile is asked to cover. */
+export function daySpan(items) {
+  if (!items.length) return { from: null, to: null };
+  const days = items.map((it) => it.day).sort();
+  return { from: days[0], to: days.at(-1) };
+}
+
+/**
+ * The rows dated `from` to `to`, both days included; a null bound does not
+ * limit that end. Rows left out are not reconciled and keep whatever the sheet
+ * had, so narrowing the days never blanks a cell. Judged on the row's own day,
+ * not the other reading of a two-way date (resolveDayChoices).
+ */
+export const inDays = (items, from, to) => items.filter((it) => (!from || it.day >= from) && (!to || it.day <= to));
+
 /** A refuel this near the quantity (litres, or share of it) settles a two-way date. */
 export const DATE_FIT_L = 5;
 export const DATE_FIT_SHARE = 0.15;

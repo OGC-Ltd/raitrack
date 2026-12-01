@@ -8,6 +8,10 @@
  * its date is left blank in both columns. lib/probeRecon does the reading,
  * matching and writing; this is the button.
  *
+ * Picking the file opens ProbeReconPick: which sheet of the workbook, and which
+ * days of it. Both are asked because a workbook commonly repeats the columns on
+ * several sheets, and reading only the first silently reconciled the wrong one.
+ *
  * An .xlsx is filled in place, so its other sheets, formatting and formulas
  * stay (a Variance written as a formula is left to recalculate on opening).
  */
@@ -16,8 +20,9 @@ import { useRef, useState } from 'react';
 import { loadProbeFills } from '../../api/reports';
 import { saveFile } from '../../api/tripReport';
 import {
-  HEAD_PROBE, HEAD_VARIANCE, applyToRows, findColumns, fillPlan, matchRows, outName, parseCsv, reconRows, requestsFor, sheetItems, toCsv, unitsByKey,
+  HEAD_PROBE, HEAD_VARIANCE, applyToRows, daySpan, findColumns, fillPlan, inDays, matchRows, outName, parseCsv, reconRows, requestsFor, sheetItems, toCsv, unitsByKey,
 } from '../../lib/probeRecon';
+import ProbeReconPick from './ProbeReconPick';
 
 const fmt = (n) => n.toLocaleString('en-GB');
 
@@ -31,15 +36,21 @@ function cellValue(v) {
   return '';
 }
 
-async function readSheet(file) {
+/**
+ * Every sheet of the workbook that has the columns, not just the first: a
+ * workbook often holds the same headings several times (2026-12-01, Aquamist's
+ * had four) and taking the first silently reconciled the wrong one.
+ */
+async function readSheets(file) {
   if (/\.csv$/i.test(file.name)) {
     const rows = parseCsv(await file.text());
     const cols = findColumns(rows);
-    return cols ? { kind: 'csv', rows, cols } : null;
+    return cols ? [{ kind: 'csv', name: file.name, rows, cols }] : [];
   }
   const { default: ExcelJS } = await import('exceljs');
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(await file.arrayBuffer());
+  const out = [];
   for (const ws of wb.worksheets) {
     const rows = [];
     ws.eachRow({ includeEmpty: true }, (row, n) => {
@@ -49,9 +60,9 @@ async function readSheet(file) {
     });
     const all = Array.from(rows, (r) => r ?? []);
     const cols = findColumns(all);
-    if (cols) return { kind: 'xlsx', wb, ws, rows: all, cols };
+    if (cols) out.push({ kind: 'xlsx', name: ws.name, wb, ws, rows: all, cols });
   }
-  return null;
+  return out;
 }
 
 async function writeSheet(sheet, writes) {
@@ -76,14 +87,27 @@ export default function ProbeReconUpload({ orgId, onDone, primary = false, label
   const input = useRef(null);
   const [state, setState] = useState({ status: 'idle' });
 
-  const run = async (file) => {
+  /** The workbook's reconcilable sheets, each with its rows and the days they cover. */
+  const open = async (file) => {
     if (!file || !orgId) return;
     setState({ status: 'reading', text: `Reading ${file.name}…` });
     try {
-      const sheet = await readSheet(file);
-      if (!sheet) throw new Error('No sheet has the columns Date, Reg No and Qty per Aqmst Records');
-      const items = sheetItems(sheet.rows, sheet.cols);
-      if (!items.length) throw new Error('No rows with a date, a unit and a quantity');
+      const found = await readSheets(file);
+      const sheets = found
+        .map((s) => { const items = sheetItems(s.rows, s.cols); return { ...s, items, span: daySpan(items) }; })
+        .filter((s) => s.items.length);
+      if (!found.length) throw new Error('No sheet has the columns Date, Reg No and Qty per Aqmst Records');
+      if (!sheets.length) throw new Error('No rows with a date, a unit and a quantity');
+      setState({ status: 'picking', file, sheets });
+    } catch (err) {
+      setState({ status: 'error', text: err?.message ?? String(err) });
+    }
+  };
+
+  const run = async (file, sheets, sheet, days) => {
+    try {
+      const items = inDays(sheet.items, days.from, days.to);
+      if (!items.length) throw new Error('No rows on those days');
       const requests = requestsFor(items);
       const units = new Set(items.map((it) => it.key)).size;
       setState({ status: 'reading', text: `Reading the probe fills for ${fmt(units)} units…` });
@@ -94,8 +118,10 @@ export default function ProbeReconUpload({ orgId, onDone, primary = false, label
       const { writes, tally } = fillPlan(items, matches);
       const ext = sheet.kind === 'csv' ? 'csv' : 'xlsx';
       const saveSheet = async () => saveFile(await writeSheet(sheet, writes), outName(file.name, ext));
+      // Name the sheet too where the workbook offered a choice, so the report says which was read
+      const name = sheets.length > 1 ? `${file.name} · ${sheet.name}` : file.name;
       setState({ status: 'idle' });
-      onDone?.({ name: file.name, ext, rows: reconRows(items, matches, sheet.rows, sheet.cols), tally, coveredFrom, saveSheet });
+      onDone?.({ name, ext, rows: reconRows(items, matches, sheet.rows, sheet.cols), tally, coveredFrom, saveSheet });
     } catch (err) {
       setState({ status: 'error', text: err?.message ?? String(err) });
     }
@@ -109,9 +135,13 @@ export default function ProbeReconUpload({ orgId, onDone, primary = false, label
         <i className="ti ti-file-upload" aria-hidden="true" /> {label}
       </button>
       <input ref={input} type="file" accept=".xlsx,.csv" hidden tabIndex={-1}
-             onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; run(f); }} />
+             onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; open(f); }} />
       {busy && <span className="rpt-sub" role="status">{state.text}</span>}
       {state.status === 'error' && <span className="rpt-warn" role="alert">The sheet could not be reconciled: {state.text}</span>}
+      {state.status === 'picking' && (
+        <ProbeReconPick sheets={state.sheets} onCancel={() => setState({ status: 'idle' })}
+                        onRun={(sheet, days) => run(state.file, state.sheets, sheet, days)} />
+      )}
     </>
   );
 }
