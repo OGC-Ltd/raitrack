@@ -86,7 +86,25 @@ export default function ProbeReconView({ recon, orgId, orgCode, fleet, onClose, 
       setFile({ busy: false, error: `The ${what} could not be made: ${err?.message ?? err}` });
     }
   };
-  const saveCsv = () => { const d = doc(); downloadTableCsv({ ...docCsv(d), filenameSlug: docSlug(d) }); };
+  /**
+   * The CSV stays one flat document, sheets and all — a CSV has no tabs. The Excel file
+   * gives each reconciled sheet its own tab (operator, 2026-12-01: "i wanted msa to be on
+   * its own tab"), each laid out as its own report.
+   */
+  const saveCsv = () => {
+    const d = doc();
+    const parts = manySheets
+      ? sheetNames.map((name) => ({
+          name,
+          doc: probeReconDoc(rows.filter((r) => r.sheet === name), { fleet, unit: unitWords, orgCode, sheet: name, markOther }),
+        }))
+      : [];
+    downloadTableCsv({
+      ...docCsv(d),
+      ...(parts.length ? { doc: parts[0].doc, sheetName: parts[0].name, sheets: parts.slice(1) } : {}),
+      filenameSlug: docSlug(d),
+    });
+  };
 
   const values = [`${fmt(s.filled)} / ${fmt(s.rows)}`, fmtL(s.recordsL), fmtL(s.probeL), fmtL(s.varianceL)];
   const sheetWord = recon.ext === 'csv' ? 'CSV' : 'Excel';
