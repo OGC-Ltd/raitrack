@@ -39,7 +39,7 @@ h1 { font-family:Lora, Georgia, serif; font-weight:400; font-size:23pt; line-hei
 .ph { font-family:Lora, Georgia, serif; font-weight:400; font-size:15pt; margin-bottom:.6mm }
 .q { color:${C.mut}; font-size:8.6pt; margin-bottom:3mm }
 .facts { display:flex; gap:9mm } .facts div { font-size:8pt } .facts span { display:block; font-size:6.6pt; letter-spacing:.1em; text-transform:uppercase; color:${C.mut} }
-.cards { display:grid; grid-template-columns:repeat(5, 1fr); gap:3.2mm; margin-bottom:4mm }
+.cards { display:grid; grid-template-columns:repeat(var(--n,5), 1fr); gap:3.2mm; margin-bottom:4mm }
 .card { background:${C.navy}; color:#fff; border-radius:1.2mm; padding:2.6mm 3.2mm 2.6mm; position:relative; min-height:23mm }
 .card.off { background:#fff; color:${C.mut}; border:.7pt dashed ${C.grey} }
 .card-ic { position:absolute; right:3mm; top:2.6mm; width:8.5mm; height:8.5mm; border-radius:50%; background:rgba(255,255,255,.14); display:flex; align-items:center; justify-content:center }
@@ -71,6 +71,7 @@ ol.pts { padding-left:4.2mm } ol.pts li { margin-bottom:1.5mm; font-size:8.4pt }
 .sign { display:grid; grid-template-columns:repeat(3,1fr); gap:8mm; margin-top:4mm } .sign div { border-top:.6pt solid ${C.ink}; padding-top:1mm; font-size:7.4pt; color:${C.mut} }
 .foot { display:flex; justify-content:space-between; gap:6mm; color:${C.mut}; font-size:6.8pt; padding:2mm 13mm 3.5mm; border-top:.6pt solid ${C.rule}; flex:none }
 .ic { flex:none }
+.part + .part { margin-top:5mm }
 table.t tr.case td { border-bottom:0; padding-bottom:.2mm }
 table.t tr.fb td { padding-top:0; color:${C.mut}; font-size:7.2pt; font-style:italic; white-space:normal }
 table.t tr.case-hidden td { color:${C.mut}; font-style:italic; border-bottom:0 }
@@ -111,7 +112,6 @@ const T = (key, text) => `<li data-txt="${esc(key)}"${isEd(key) ? ' class="ed"' 
 
 
 const card = (label, value, sub, ic) => `<div class="card"><div class="card-ic">${icon(ic, 17, '#fff')}</div><div class="card-l">${esc(label)}</div><div class="card-v">${value}</div><div class="card-s">${sub}</div></div>`;
-const cardOff = (label, why, ic) => `<div class="card off"><div class="card-ic">${icon(ic, 17, C.grey)}</div><div class="card-l">${esc(label)}</div><div class="card-v">–</div><div class="card-s">${esc(why)}</div></div>`;
 const head = (title, note = '', ic = null) => `<div class="bh"><h2>${ic ? icon(ic, 15, C.navy) : ''}${esc(title)}</h2>${note ? `<span>${esc(note)}</span>` : ''}</div>`;
 const strip = (items) => `<div class="strip" style="--n:${items.length}">${items.map(([v, l]) => `<div><b>${v}</b><span>${esc(l)}</span></div>`).join('')}</div>`;
 const hold = (title, why, ic = 'clock') => `<div class="hold"><b>${icon(ic, 13, C.grey)}${esc(title)}</b>${esc(why)}</div>`;
@@ -121,19 +121,125 @@ function table(cols, rows, all = null) {
   return `<table class="t"><thead><tr>${cols.map(([h, r]) => `<th${r ? ' class="r"' : ''}>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.map((row) => `<tr>${row.map(cell).join('')}</tr>`).join('')}${all ? `<tr class="all">${all.map(cell).join('')}</tr>` : ''}</tbody></table>`;
 }
 
-function page({ n, total, section, body, ctx }) {
-  return `<div class="page">
+function page({ n, total, section, body, ctx, pack = false }) {
+  return `<div class="page"${pack ? ` data-pack data-section="${esc(section)}"` : ''}>
 <div class="lh"><img class="rai" src="${ctx.logos.rai}" alt="RAI Group"><span class="sec">${esc(section)}</span><img class="ogc" src="${ctx.logos.ogc}" alt="OGC Monitoring"></div>
-<div class="body">${body}</div>
-<div class="foot"><span>${esc(ctx.companyName)} · ${esc(ctx.reportNo)}</span><span>Page ${n} of ${total}</span></div>
+<div class="body"><div class="part"${pack ? ` data-section="${esc(section)}"` : ''}>${body}</div></div>
+<div class="foot"><span>${esc(ctx.companyName)} · ${esc(ctx.reportNo)}</span><span class="pn">Page ${n} of ${total}</span></div>
 </div>`;
 }
 
-const LATER = {
-  lastMonth: 'Comes with the server step that keeps each month’s figures.',
-  fuelRate: 'Left out for now: the server cannot yet read a whole month of it in time.',
-  ops: 'Comes with its server step.',
-};
+/**
+ * Pages without the empty half (operator, 1 Dec 2026: "all the whitespace is not needed"): a
+ * section whose data is thin (one group, no theft) used to leave half its page blank. Once the
+ * fonts and pictures are in, the sections after the summary are laid onto pages again, block by
+ * block: each page takes the next blocks while they fit, a two-column grid carries on at the top
+ * of the next page (its remaining blocks into whichever column is shorter), a section heading never
+ * sits alone at the foot of a page, and the pages are numbered again. A page that was too full
+ * (Menengai's Fuel page, cut off at the foot until now) moves its last blocks on rather than
+ * hiding them. Nzoia, November 2026: five pages became four, every page but the last full. It runs in the document itself, so the screen and the PDF
+ * (api/letterheadPdf waits for body[data-pages]) get the same pages. The summary and the appendix
+ * keep their own pages. Self-contained: it is written into the page as source.
+ */
+export function packPages(doc) {
+  const win = doc.defaultView;
+  const bodyOf = (pg) => pg.querySelector('.body');
+  const fits = (pg) => {
+    const body = bodyOf(pg);
+    const last = body.lastElementChild;
+    if (!last) return true;
+    const pad = parseFloat(win.getComputedStyle(body).paddingBottom) || 0;
+    return last.getBoundingClientRect().bottom <= body.getBoundingClientRect().bottom - pad + 0.5;
+  };
+  // "Fuel and safety", "Fuel, safety and fleet utilization"
+  const words = (names) => {
+    const [first, ...rest] = names;
+    const low = rest.map((x) => x.toLowerCase());
+    return low.length ? `${[first, ...low.slice(0, -1)].join(', ')} and ${low[low.length - 1]}` : first;
+  };
+  const isHead = (el) => el.matches('.ph, .strip');
+  // How far a grid column's own blocks reach (the column itself stretches to its row)
+  const used = (c) => (c.lastElementChild ? c.lastElementChild.getBoundingClientRect().bottom - c.getBoundingClientRect().top : 0);
+  const lay = () => {
+    const old = [...doc.querySelectorAll('.page[data-pack]')];
+    if (!old.length) return;
+    const tpl = old[0].cloneNode(true);
+    bodyOf(tpl).replaceChildren();
+    const parts = old.flatMap((pg) => [...bodyOf(pg).children]);
+    const anchor = old[0];
+    let page = null;
+    let target = null;
+    const fresh = () => { page = tpl.cloneNode(true); anchor.parentNode.insertBefore(page, anchor); };
+    // An element is placed when it fits, or when the page is new and nothing else is on it (too tall
+    // for any page: it goes in as before, rather than nowhere)
+    const place = (shell, el, force) => {
+      shell.appendChild(el);
+      if (force || fits(page)) return true;
+      el.remove();
+      return false;
+    };
+    fresh();
+    for (const part of parts) {
+      const open = () => { target = part.cloneNode(false); bodyOf(page).appendChild(target); };
+      // A new page; a section heading left alone at the foot of the last one goes with it
+      const turn = () => {
+        const kids = [...target.children];
+        const orphans = kids.length && kids.every(isHead) ? kids : [];
+        if (!kids.length || orphans.length) target.remove();
+        fresh();
+        open();
+        orphans.forEach((h) => target.appendChild(h));
+      };
+      open();
+      for (const child of [...part.children]) {
+        if (!child.matches('.cols')) {
+          if (!place(target, child, false)) { turn(); place(target, child, true); }
+          continue;
+        }
+        // Two or three columns: each column's blocks go on in order, and the rest of the grid
+        // carries on at the top of the next page
+        const queues = [...child.children].map((c) => [...c.children]);
+        const shell = () => {
+          const g = child.cloneNode(false);
+          const cs = [...child.children].map((c) => c.cloneNode(false));
+          cs.forEach((c) => g.appendChild(c));
+          target.appendChild(g);
+          return cs;
+        };
+        let cols = shell();
+        queues.forEach((q, k) => { while (q.length && place(cols[k], q[0], false)) q.shift(); });
+        // What is left shares the columns on the next page, each block into the shorter one, so a
+        // column that ended on this page does not leave half of the next one empty
+        const rest = queues.flat();
+        while (rest.length) {
+          if (cols.every((c) => !c.children.length)) cols[0].parentNode.remove();
+          turn();
+          cols = shell();
+          while (rest.length) {
+            const k = cols.reduce((best, c, i) => (used(c) < used(cols[best]) ? i : best), 0);
+            if (!place(cols[k], rest[0], cols.every((c) => !c.children.length))) break;
+            rest.shift();
+          }
+        }
+      }
+      if (!target.children.length) target.remove();
+    }
+    old.forEach((pg) => pg.remove());
+    for (const pg of doc.querySelectorAll('.page[data-pack]')) {
+      const names = [...new Set([...bodyOf(pg).children].map((x) => x.getAttribute('data-section')).filter(Boolean))];
+      if (names.length) pg.querySelector('.lh .sec').textContent = words(names);
+    }
+  };
+  const done = () => {
+    try { lay(); } finally {
+      const all = [...doc.querySelectorAll('.page')];
+      all.forEach((pg, i) => { const pn = pg.querySelector('.foot .pn'); if (pn) pn.textContent = `Page ${i + 1} of ${all.length}`; });
+      doc.body.setAttribute('data-pages', String(all.length));
+    }
+  };
+  const images = [...doc.images].map((img) => (img.complete ? null : new Promise((r) => { img.onload = r; img.onerror = r; })));
+  Promise.all([doc.fonts ? doc.fonts.ready : null, ...images]).then(() => win.setTimeout(done, 0), () => win.setTimeout(done, 0));
+}
 
 // ── Colour (operator, 30 Nov 2026: "more visuals but corporate") ─────────────────────────────
 //
@@ -290,15 +396,20 @@ function trendBlock(rep, ctx) {
 function p1(rep, ctx) {
   const u = rep.use; const s = rep.safety; const f = rep.fuel; const m = rep.monitoring; const col = ctx.colours;
   const days = Math.round((rep.period.to - rep.period.from) / 86_400_000);
+  // A chart of one bar repeats the card above it: by group only when there are groups to compare,
+  // and the week-by-week charts take the right column when neither is drawn
+  const kmGroups = u.byGroup.filter((g) => g.km > 0).sort((a, b) => b.km - a.km);
+  const speedGroups = s.byGroup.filter((g) => g.events > 0).sort((a, b) => b.events - a.events);
+  const groupCharts = kmGroups.length > 1 || speedGroups.length > 1;
   return `
 <div class="top"><div><div class="kick">Monthly fleet report</div><h1>${esc(rep.period.label)}</h1></div>
 <div class="facts"><div><span>Organisation</span>${esc(ctx.companyName)}</div><div><span>Period</span>1 – ${days} ${esc(rep.period.label)}${rep.period.complete ? '' : ' (to date)'}</div><div><span>Reference</span>${esc(ctx.reportNo)}</div></div></div>
-<div class="cards">
+<div class="cards" style="--n:${rep.ops ? 5 : 4}">
 ${card('Units that worked', `${F('use.worked', n0(u.worked))} <small>of ${F('use.units', n0(u.units))}</small>`, `${pct(u.workedShare)} of the fleet`, 'truck')}
 ${card('Distance', `${F('use.km', n0(u.km))} km`, u.kmPerWorkingDay != null ? `${F('use.kmPerWorkingDay', n0(u.kmPerWorkingDay))} km per working unit a day` : 'No unit moved', 'road')}
 ${card('Overspeeds', F('safety.events', n0(s.events)), `on ${F('safety.units', n0(s.units))} unit${s.units === 1 ? '' : 's'} · ${F('safety.hours', timeWords(s.hours))} over the limit`, 'gauge')}
 ${card('Confirmed theft', `${F('fuel.theftL', n0(f.theftL))} L`, `${n0(f.cases.length)} case${f.cases.length === 1 ? '' : 's'} on ${F('fuel.theftUnits', n0(f.theftUnits))} unit${f.theftUnits === 1 ? '' : 's'}`, 'warning')}
-${rep.ops ? card('Tanker trips', F('ops.trips', n0(rep.ops.trips)), rep.ops.avgHours != null ? `${F('ops.avgHours', n1(rep.ops.avgHours))} h average, depot to MORL` : 'Depot to MORL', 'drop') : cardOff(ctx.opsLabel, LATER.ops, ctx.opsIcon)}
+${rep.ops ? card('Tanker trips', F('ops.trips', n0(rep.ops.trips)), rep.ops.avgHours != null ? `${F('ops.avgHours', n1(rep.ops.avgHours))} h average, depot to MORL` : 'Depot to MORL', 'drop') : ''}
 </div>
 <div class="cols w">
   <div>
@@ -309,11 +420,12 @@ ${rep.ops ? card('Tanker trips', F('ops.trips', n0(rep.ops.trips)), rep.ops.avgH
     ], { width: 560 })}</div>
     <div class="blk">${head('For your attention', '', 'warning')}${rep.attention.length ? `<ol class="pts">${rep.attention.map((x, i) => T(`att.${i}`, x)).join('')}</ol>` : '<p class="none">Nothing stands out this month.</p>'}</div>
     <div class="blk">${head('The month in brief')}<ol class="pts">${rep.brief.map((x, i) => T(`brief.${i}`, x)).join('')}</ol></div>
-    ${trendBlock(rep, ctx)}
+    ${groupCharts ? trendBlock(rep, ctx) : ''}
   </div>
   <div>
-    <div class="blk">${head('Distance by group, km', '', 'road')}${bars(u.byGroup.filter((g) => g.km > 0).sort((a, b) => b.km - a.km).map((g) => ({ label: g.label, value: g.km, colour: col.get(g.kind), key: `use.g.${g.kind}.km` })), { width: 400, row: 16 })}</div>
-    <div class="blk">${head('Overspeeds by group', '', 'gauge')}${bars(s.byGroup.filter((g) => g.events > 0).sort((a, b) => b.events - a.events).map((g) => ({ label: g.label, value: g.events, colour: col.get(g.kind), key: `safety.g.${g.kind}.events` })), { width: 400, row: 16, emph: true })}</div>
+    ${kmGroups.length > 1 ? `<div class="blk">${head('Distance by group, km', '', 'road')}${bars(kmGroups.map((g) => ({ label: g.label, value: g.km, colour: col.get(g.kind), key: `use.g.${g.kind}.km` })), { width: 400, row: 16 })}</div>` : ''}
+    ${speedGroups.length > 1 ? `<div class="blk">${head('Overspeeds by group', '', 'gauge')}${bars(speedGroups.map((g) => ({ label: g.label, value: g.events, colour: col.get(g.kind), key: `safety.g.${g.kind}.events` })), { width: 400, row: 16, emph: true })}</div>` : ''}
+    ${groupCharts ? '' : trendBlock(rep, ctx)}
     <div class="trust"><span><b>${F('mon.reportingAll', pct(m.reportingAll))}</b>of trackers reported every week</span><span><b>${F('fuel.p.workingShare', pct(f.probes.workingShare))}</b>of fuel probes working</span></div>
   </div>
 </div>`;
@@ -331,11 +443,11 @@ ${strip([[F('use.units', n0(u.units)), 'units monitored'], [F('use.worked', n0(u
   <div>
     <div class="blk">${head('By fleet group', '', 'clock')}${table([['Group'], ['Units', 1], ['Worked', 1], ['% worked', 1], ['Distance, km', 1], ['km per working unit a day', 1], ['Did not work', 1]],
       u.byGroup.map((g) => { const k = `use.g.${g.kind}`; return [named(g.label, col.get(g.kind)), F(`${k}.units`, n0(g.units)), F(`${k}.worked`, n0(g.worked)), pct(g.share), F(`${k}.km`, n0(g.km)), g.kmPerWorkingDay != null ? F(`${k}.kmPerWorkingDay`, n0(g.kmPerWorkingDay)) : '–', n0(g.idle)]; }), all)}</div>
-    <div class="cols">
+    ${u.byGroup.length > 1 ? `<div class="cols">
       <div class="blk">${head('Distance by week, km', `last week ${rep.weeks[3].days} days`)}${stackCols(u.weeks.map((w, i) => ({ label: w.label, parts: { v: w.km }, key: `use.w.${i}.km` })), [{ key: 'v', label: 'Distance', colour: ONE }], { width: 260, height: 130 })}</div>
       <div class="blk">${head('Share of each group that worked')}${splitRows(u.byGroup.map((g) => ({ label: g.label, worked: g.worked, idle: g.idle })),
         [{ key: 'worked', label: 'Worked', colour: STATUS.good }, { key: 'idle', label: 'Did not work', colour: STATUS.warning }], { width: 280, row: 16, labelW: 100 })}</div>
-    </div>
+    </div>` : `<div class="blk">${head('Distance by week, km', `last week ${rep.weeks[3].days} days`)}${stackCols(u.weeks.map((w, i) => ({ label: w.label, parts: { v: w.km }, key: `use.w.${i}.km` })), [{ key: 'v', label: 'Distance', colour: ONE }], { width: 560, height: 120 })}</div>`}
   </div>
   <div>
     <div class="blk">${head('Did not work all month', u.idle.length > 10 ? `10 of ${n0(u.idle.length)}, longest idle first` : 'longest idle first', 'nosignal')}${table([['Unit'], ['Group'], ['Last moved'], ['Tracker']],
@@ -410,11 +522,11 @@ ${strip([[F('safety.events', n0(s.events)), 'overspeeds over 5 seconds'], [F('sa
   <div>
     <div class="blk">${head('The three breaches by group', '', 'gauge')}${table(cols, rows, all)}</div>
     ${breachMix(s, since)}
-    <div class="cols three">
+    ${s.byGroup.filter((g) => g.events || g.night || g.seatbelt).length > 1 ? `<div class="cols three">
       <div class="mini"><h3>${icon('gauge', 12, C.navy)}Overspeeds</h3>${byGroup((g) => g.events, 'events')}</div>
       <div class="mini"><h3>${icon('moon', 12, C.navy)}Night trips</h3>${byGroup((g) => g.night, 'night')}</div>
       <div class="mini"><h3>${icon('bell', 12, C.navy)}No seatbelt${esc(since)}</h3>${b ? byGroup((g) => g.seatbelt, 'seatbelt') : '<p class="none">Not read.</p>'}</div>
-    </div>
+    </div>` : ''}
   </div>
   <div>
     <div class="blk">${head('Top 8 overspeeding units')}${table([['Unit'], ['Group'], ['Driver'], ['Events', 1], ['Time over', 1], ['Top speed', 1]],
@@ -433,21 +545,41 @@ ${strip([[F('safety.events', n0(s.events)), 'overspeeds over 5 seconds'], [F('sa
 function p4(rep, ctx) {
   const f = rep.fuel; const col = ctx.colours;
   const p = f.probes;
-  return `
-<div class="ph">Fuel</div>
-${strip([[`${F('fuel.theftL', n0(f.theftL))} L`, 'confirmed theft'], [n0(f.cases.length), 'cases, confirmed by the control room'], [F('fuel.theftUnits', n0(f.theftUnits)), 'units'], [f.filled ? `${F('fuel.filled', n0(f.filled.total))} L` : '–', 'fuel filled'], [F('fuel.p.workingShare', pct(p.workingShare)), 'of fuel probes working']])}
-<div class="cols">
-  <div>
-    <div class="blk">${head('Fuel measurement', 'probes as they stand at the time of the report', 'drop')}${split([
+  const measurement = `<div class="blk">${head('Fuel measurement', 'probes as they stand at the time of the report', 'drop')}${split([
       { label: 'Working', value: p.working, colour: STATUS.good, key: 'fuel.p.working' },
       { label: 'Not reporting', value: p.notReporting, colour: STATUS.serious, key: 'fuel.p.notReporting' },
       { label: 'Uncalibrated', value: p.uncalibrated, colour: STATUS.warning, key: 'fuel.p.uncalibrated' },
       { label: 'None fitted', value: p.none, colour: STATUS.none, key: 'fuel.p.none' },
-    ], { width: 560 })}</div>
-    ${f.filled
-      ? `<div class="blk">${head('Fuel filled by group, L', '', 'pump')}${bars(f.filled.byGroup.filter((g) => g.value > 0).sort((a, b) => b.value - a.value).map((g) => ({ label: g.label, value: g.value, colour: col.get(g.kind), key: `fuel.fill.${g.kind}` })), { width: 400, row: 16 })}</div>`
-      : hold('Fuel filled by group', 'Not read: your account cannot see the fuelling records.', 'pump')}
-    ${f.filled ? `<div class="blk">${head('Fuel filled by week, L', `last week ${rep.weeks[3].days} days`)}${stackCols(f.weeks.map((w, i) => ({ label: w.label, parts: { v: w.filledL ?? 0 }, key: `fuel.w.${i}.filledL` })), [{ key: 'v', label: 'Filled', colour: ONE }], { width: 400, height: 100 })}</div>` : ''}
+    ], { width: 560 })}</div>`;
+  // A chart of one bar repeats the strip's total: by group only when there are groups to compare
+  const fillGroups = f.filled ? f.filled.byGroup.filter((g) => g.value > 0).sort((a, b) => b.value - a.value) : [];
+  const filledByGroup = !f.filled
+    ? hold('Fuel filled by group', 'Not read: your account cannot see the fuelling records.', 'pump')
+    : fillGroups.length > 1 ? `<div class="blk">${head('Fuel filled by group, L', '', 'pump')}${bars(fillGroups.map((g) => ({ label: g.label, value: g.value, colour: col.get(g.kind), key: `fuel.fill.${g.kind}` })), { width: 400, row: 16 })}</div>` : '';
+  const filledByWeek = f.filled ? `<div class="blk">${head('Fuel filled by week, L', `last week ${rep.weeks[3].days} days`)}${stackCols(f.weeks.map((w, i) => ({ label: w.label, parts: { v: w.filledL ?? 0 }, key: `fuel.w.${i}.filledL` })), [{ key: 'v', label: 'Filled', colour: ONE }], { width: 400, height: 100 })}</div>` : '';
+  const strip_ = strip([[`${F('fuel.theftL', n0(f.theftL))} L`, 'confirmed theft'], [n0(f.cases.length), 'cases, confirmed by the control room'], [F('fuel.theftUnits', n0(f.theftUnits)), 'units'], [f.filled ? `${F('fuel.filled', n0(f.filled.total))} L` : '–', 'fuel filled'], [F('fuel.p.workingShare', pct(p.workingShare)), 'of fuel probes working']]);
+  // No theft and no case to restore: one line, not two empty blocks and an empty table
+  if (!(f.theftL > 0) && !f.cases.length) {
+    return `
+<div class="ph">Fuel</div>
+${strip_}
+<div class="cols">
+  <div>
+    ${measurement}
+    ${filledByGroup}
+    <div class="blk">${head('Confirmed theft', '', 'warning')}<p class="none">No theft was confirmed this month.</p></div>
+  </div>
+  <div>${filledByWeek}</div>
+</div>`;
+  }
+  return `
+<div class="ph">Fuel</div>
+${strip_}
+<div class="cols">
+  <div>
+    ${measurement}
+    ${filledByGroup}
+    ${filledByWeek}
     ${f.theftL > 0 ? `<div class="blk">${head('Confirmed theft by week, L')}${stackCols(f.weeks.map((w, i) => ({ label: w.label, parts: { v: w.theftL }, key: `fuel.w.${i}.theftL` })), [{ key: 'v', label: 'Theft', colour: GOLD }], { width: 400, height: 100 })}</div>` : ''}
   </div>
   <div>
@@ -528,8 +660,8 @@ function p5(rep, ctx) {
   return `
 <div class="ph">Operations and monitoring health</div>
 ${strip([...(rep.ops ? [[F('ops.trips', n0(rep.ops.trips)), 'tanker trips, depot to MORL']] : []), [F('mon.reportingAll', pct(m.reportingAll)), 'trackers reporting every week'], [F('mon.silentCount', n0(m.silentCount ?? m.silent.length)), 'trackers silent at month end'], [F('mon.probeFaults', n0(m.probeFaults)), 'fuel probes dead or silent'], [m.repairs ? `${F('mon.repairs.raised', n0(m.repairs.raised))} / ${F('mon.repairs.closed', n0(m.repairs.closed))}` : '–', 'repairs raised / closed']])}
-<div class="cols three">
-  <div>${rep.ops ? tankersBlock(rep.ops) : hold(ctx.opsLabel, `${ctx.opsWords} ${LATER.ops}`, ctx.opsIcon)}</div>
+<div class="cols${rep.ops ? ' three' : ''}">
+  ${rep.ops ? `<div>${tankersBlock(rep.ops)}</div>` : ''}
   <div><div class="blk">${head('Trackers reporting, by week', '', 'bars')}${reporting}</div>
     ${m.repairs ? `<div class="blk">${head('Repairs this month')}${split([{ label: 'Closed', value: m.repairs.closed, colour: STATUS.good, key: 'mon.repairs.closed' }, { label: 'Still open', value: Math.max(0, m.repairs.raised - m.repairs.closed), colour: GOLD }], { width: 300 })}</div>` : ''}</div>
   <div><div class="blk">${head('Silent trackers at month end', m.silent.length > 8 ? `8 of ${n0(m.silent.length)}, longest silent first` : '', 'nosignal')}${table([['Unit'], ['Group'], ['Last heard']],
@@ -578,11 +710,11 @@ export function execReportHtml(rep, { companyName, orgCode, logos, now = Date.no
   const main = [['Executive summary', p1], ['Fuel', p4], ['Safety', p3], ['Fleet utilization', p2], ['Operations', p5]];
   const appendixCount = appendix ? Math.max(1, Math.ceil(rep.units.length / 68)) : 0;
   const total = main.length + appendixCount;
-  const pages = main.map(([section, build], i) => page({ n: i + 1, total, section, body: build(rep, ctx), ctx }));
+  const pages = main.map(([section, build], i) => page({ n: i + 1, total, section, body: build(rep, ctx), ctx, pack: i > 0 }));
   if (appendix) pages.push(...appendixPages(rep, ctx, main.length + 1, total));
   return {
     reportNo: ctx.reportNo,
     filename: `Monthly-Report-${String(orgCode ?? 'fleet').toUpperCase()}-${rep.period.key}.pdf`,
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Monthly Fleet Report ${esc(companyName)} ${esc(rep.period.label)}</title><style>${CSS}${marks ? MARK_CSS : ''}</style></head><body>${pages.join('\n')}</body></html>`,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Monthly Fleet Report ${esc(companyName)} ${esc(rep.period.label)}</title><style>${CSS}${marks ? MARK_CSS : ''}</style></head><body><div id="flow">${pages.join('\n')}</div><script>(${packPages.toString()})(document);</script></body></html>`,
   };
 }
