@@ -181,6 +181,44 @@ describe('a sheet', () => {
     expect(m.get(2)).toEqual({ note: 'No probe fill' });
   });
 
+  /* Two records of one unit on one day (KAT 486Q, 2026-03-04 and 2026-03-10 on
+     Aquamist's sheet). The day's refuels can only answer for so many rows. */
+  it("says the day's fills are already matched, rather than no fill, for a second record", () => {
+    const items = [{ row: 1, day: '2025-12-20', plate: 'KBY 767G', key: 'KBY767G', qty: 190, was: '' },
+      { row: 2, day: '2025-12-20', plate: 'KBY 767G', key: 'KBY767G', qty: 12, was: '' },
+      { row: 3, day: '2025-12-20', plate: 'KBY 767G', key: 'KBY767G', qty: 50, was: '' }];
+    const m = matchRows(items, new Map([['KBY767G', { fills: KBY767G }]]), '2025-11-27');
+    // two refuels that day, 190.19 and 11.58: the two nearest rows take them
+    expect(m.get(1)).toMatchObject({ litres: 190.19 });
+    expect(m.get(2)).toMatchObject({ litres: 11.58 });
+    // the third says what the probes DID see, and that it is already spoken for
+    expect(m.get(3)).toEqual({ note: 'Fills already matched', dayFills: 2, dayLitres: 201.77 });
+
+    const rs = reconRows(items, m, [[], [], [], []], { comment: -1 });
+    const third = rs.find((r) => r.row === 3);
+    expect(third.check).toBe(CHECK.TAKEN);
+    expect(third.probe).toBeNull();   // a refuel belongs to one record; nothing is split
+    expect(third.dayLitres).toBe(201.77);
+    expect(reconSummary(rs)).toMatchObject({ filled: 2, taken: 1, noFill: 0 });
+  });
+
+  it('still says "no fill" when the probes really saw nothing that day', () => {
+    const items = [{ row: 1, day: '2026-01-08', plate: 'KBY 767G', key: 'KBY767G', qty: 200, was: '' },
+      { row: 2, day: '2026-01-08', plate: 'KBY 767G', key: 'KBY767G', qty: 50, was: '' }];
+    const m = matchRows(items, new Map([['KBY767G', { fills: KBY767G }]]), '2025-11-27');
+    expect(m.get(1)).toEqual({ note: 'No probe fill' });
+    expect(m.get(2)).toEqual({ note: 'No probe fill' });
+  });
+
+  it('counts such a row apart in the tally, and writes it blank like the rest', () => {
+    const items = [{ row: 1, day: '2025-12-20', plate: 'KBY 767G', key: 'KBY767G', qty: 190, was: '' },
+      { row: 2, day: '2025-12-20', plate: 'KBY 767G', key: 'KBY767G', qty: 12, was: '' },
+      { row: 3, day: '2025-12-20', plate: 'KBY 767G', key: 'KBY767G', qty: 50, was: '70' }];
+    const { writes, tally } = fillPlan(items, matchRows(items, new Map([['KBY767G', { fills: KBY767G }]]), '2025-11-27'));
+    expect(writes.find((w) => w.row === 3)).toEqual({ row: 3, probe: '', variance: '' });
+    expect(tally).toMatchObject({ matched: 2, taken: 1, noFill: 0, notRead: 0, blanked: 1 });
+  });
+
   it('leaves rows before the records unchecked, and blank: no probe record', () => {
     const items = sheetItems(rows, cols);
     const fills = new Map([['KCJ100X', { fills: [] }], ['KBY767G', { fills: KBY767G }]]);

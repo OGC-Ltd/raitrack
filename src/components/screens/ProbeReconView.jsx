@@ -29,7 +29,7 @@ const fmt = (n) => n.toLocaleString('en-GB');
 const fmtL = (n) => n.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const plural = (n, one) => `${fmt(n)} ${one}${n === 1 ? '' : 's'}`;
 const KPI_LABELS = ['Rows checked', 'Records, L', 'Probes, L', 'Variance, L'];
-const CHECKS = [null, CHECK.FILLED, CHECK.NO_FILL, CHECK.BEFORE, CHECK.NOT_ON_PLATFORM];
+const CHECKS = [null, CHECK.FILLED, CHECK.NO_FILL, CHECK.TAKEN, CHECK.BEFORE, CHECK.NOT_ON_PLATFORM];
 // The table drops the Date column: the rows sit under their day's heading, as Trips groups its units
 const TABLE_COLS = RECON_HEADS.map((h, i) => i).filter((i) => i !== 0);
 const CHECK_COL = RECON_HEADS.indexOf('Check');
@@ -137,6 +137,7 @@ export default function ProbeReconView({ recon, orgId, orgCode, fleet, onClose, 
                 Fuel Reconciliation · <strong>{plural(s.filled, 'row')} checked</strong> of {fmt(s.rows)}, variance {fmtL(s.varianceL)} L
                 <span className="rpt-sub"> · {unitWords || fleet} · {words} · {recon.name}</span>
                 {s.noFill > 0 && <span className="rpt-sub" title="That unit had no probe refuel on that day: left blank"> · {fmt(s.noFill)} no fill that day</span>}
+                {s.taken > 0 && <span className="rpt-sub" title="Another record has the same unit and day, and that day's refuels are already against those rows: left blank"> · {fmt(s.taken)} with that day&apos;s fills already matched</span>}
                 {s.before > 0 && <span className="rpt-sub" title={`Dated before the fuel records begin (${dmyOf(recon.coveredFrom)}); left blank`}> · {fmt(s.before)} before the records</span>}
                 {s.notOnPlatform > 0 && <span className="rpt-sub" title="The Reg No is not a unit on the platform; left blank"> · {fmt(s.notOnPlatform)} not on the platform</span>}
               </>}
@@ -180,13 +181,15 @@ export default function ProbeReconView({ recon, orgId, orgCode, fleet, onClose, 
                           const cells = reconCells(r);
                           return (
                             <tr key={`${r.sheet ?? ''}-${r.row}`} className={`sp4-tr${r.check === CHECK.FILLED || r.check === CHECK.NO_FILL ? '' : ' rpt-sub'}`}
-                                style={r.check === CHECK.NO_FILL ? { background: NO_FILL_TINT }
+                                style={r.check === CHECK.NO_FILL || r.check === CHECK.TAKEN ? { background: NO_FILL_TINT }
                                   : markOther && r.fleet ? { background: OTHER_FLEET_TINT } : undefined}>
                               {TABLE_COLS.map((i) => {
                                 const v = cells[i];
                                 return (
                                   <td key={RECON_HEADS[i]} className={i === 1 ? 'rpt-unit' : RECON_FIGURES.has(i) ? 'rpt-num' : i === CHECK_COL && !r.fleet ? 'rpt-nowrap' : undefined}
-                                      title={i === CHECK_COL && r.kept ? 'Not checked: no probe record, so left blank' : undefined}>
+                                      title={i === CHECK_COL && r.check === CHECK.TAKEN
+                                        ? `The probes saw ${r.dayFills} refuel${r.dayFills === 1 ? '' : 's'} that day, ${fmtL(r.dayLitres)} L in all, and another record of this unit on this day already has ${r.dayFills === 1 ? 'it' : 'them'}`
+                                        : i === CHECK_COL && r.kept ? 'Not checked: no probe record, so left blank' : undefined}>
                                     {v === '' || v == null ? '-' : v}
                                   </td>
                                 );
