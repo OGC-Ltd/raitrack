@@ -22,7 +22,7 @@ import { nameCase } from "../../lib/factorySupervisors";
 import { useAppSelector, useCompanies } from "../../context/AppContext";
 import { useApiData } from "../../hooks/useApiData";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
-import TrendStat from "./TrendStat";
+import TrendStat, { TrendDuo } from "./TrendStat";
 import FuelPeriodPicker from "./FuelPeriodPicker";
 import ErrorBoundary from "../shared/ErrorBoundary";
 import LoadError from "../shared/LoadError";
@@ -201,13 +201,15 @@ export default function FuelScreen() {
             <div className="dr-layout">
               <section className="dr-strip" aria-label="All machines">
                 <MachinesCard totals={totals} loading={loading && !data} />
-                <TrendStat title="Fuel needed" series={byDay} valueKey="need" unit="L" tone="tonnes" type="bar"
-                  value={loading && !data ? "-" : fmt(totals.need)} sub={sub} loading={loading && !data}
-                  pointWords={(d) => `${fmtDay(d.day)} · ${fmt(d.shifts)} shift${d.shifts === 1 ? "" : "s"} planned`} />
-                <TrendStat title="Fuel issued" series={byDay} valueKey="issued" unit="L" tone="mileage" type="line"
-                  value={loading && !data ? "-" : fmt(totals.issued)} sub={totals.issues ? sub : "nothing issued at the pump yet"}
+                <TrendDuo
+                  title="Fuel requested vs issued" series={byDay} unit="L" what="fuel"
+                  parts={[
+                    { key: "need", label: "Requested", value: loading && !data ? "-" : fmt(totals.need) },
+                    { key: "issued", label: "Issued", value: loading && !data ? "-" : fmt(totals.issued) },
+                  ]}
+                  sub={totals.issues ? sub : "nothing issued at the pump yet"}
                   loading={loading && !data}
-                  pointWords={(d) => `${fmtDay(d.day)} · ${fmt(d.issued)} L issued`} />
+                  pointWords={(d) => `${fmtDay(d.day)} · ${fmt(d.shifts)} shift${d.shifts === 1 ? "" : "s"} planned · ${fmt(d.issued)} L issued`} />
                 <PumpSummary totals={totals} loading={loading && !data} />
               </section>
             </div>
