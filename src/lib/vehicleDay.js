@@ -168,11 +168,35 @@ export function readDayOnce(orgId, vehicleId, dayKey, signal) {
   return read(orgId, vehicleId, dayKey, null, signal);
 }
 
+let runRoute = null;          // null = not tried, true / false once known
+
+/**
+ * A run of a unit's fleet days in one request (GET …/telemetry/days, at most 31 days), for a
+ * report over many unit-days: Map(day → that day's columns as the day route sends them),
+ * left undecoded so a caller decodes one day at a time (decodeColumns). A day that has not
+ * started is absent. null where the server has no such route yet (404 before it ever
+ * answered), and the caller reads day by day. Not kept in the session cache.
+ */
+export async function readDayRun(orgId, vehicleId, fromDay, toDay, signal) {
+  if (runRoute === false) return null;
+  try {
+    const res = await apiFetch(`/api/v1/organisations/${orgId}/vehicles/${vehicleId}/telemetry/days?from=${fromDay}&to=${toDay}`, { signal });
+    runRoute = true;
+    const out = new Map();
+    for (const d of res?.data?.days ?? []) if (d?.day) out.set(d.day, d);
+    return out;
+  } catch (err) {
+    if (err?.status === 404 && runRoute !== true) { runRoute = false; return null; }
+    throw err;
+  }
+}
+
 /** Tests only. */
 export function _resetVehicleDay() {
   cache.clear();
   inflight.clear();
   dayRoute = null;
+  runRoute = null;
 }
 
 // ── What a day of pings says ────────────────────────────────────────────────

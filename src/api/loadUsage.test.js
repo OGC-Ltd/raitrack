@@ -13,6 +13,8 @@ const refuse = new Map();
 
 vi.mock('../lib/vehicleDay', async (orig) => ({
   ...(await orig()),
+  // A server without the run-of-days route: every day is read on its own (loadUsageRuns.test.js reads runs)
+  readDayRun: vi.fn(async () => null),
   readDayOnce: vi.fn(async (orgId, vehicleId, day) => {
     // `refuse`: answers left for a unit-day before it is read (a status each, as apiFetch throws them)
     const left = refuse.get(`${vehicleId}|${day}`);
