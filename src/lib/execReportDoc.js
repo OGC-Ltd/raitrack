@@ -72,6 +72,9 @@ ol.pts { padding-left:4.2mm } ol.pts li { margin-bottom:1.5mm; font-size:8.4pt }
 .foot { display:flex; justify-content:space-between; gap:6mm; color:${C.mut}; font-size:6.8pt; padding:2mm 13mm 3.5mm; border-top:.6pt solid ${C.rule}; flex:none }
 .ic { flex:none }
 .part + .part { margin-top:5mm }
+.tight .blk { margin-bottom:2.4mm } .tight .strip { margin-bottom:2.6mm } .tight .strip div { padding:1.2mm 2mm 1.2mm 0 }
+.tight table.t td { padding:.42mm 1.2mm .42mm 0 } .tight table.t th { padding:.42mm 1.2mm .42mm 0 }
+.tight .part + .part { margin-top:3mm } .tight .cols { gap:6mm } .tight .bh { margin-bottom:1.4mm }
 table.t tr.case td { border-bottom:0; padding-bottom:.2mm }
 table.t tr.fb td { padding-top:0; color:${C.mut}; font-size:7.2pt; font-style:italic; white-space:normal }
 table.t tr.case-hidden td { color:${C.mut}; font-style:italic; border-bottom:0 }
@@ -256,8 +259,22 @@ export function packPages(doc) {
       if (names.length) pg.querySelector('.lh .sec').textContent = words(names);
     }
   };
+  // At most five pages (operator, 1 Dec 2026: "the report should not be more then 5 pages"): a
+  // report that runs over is laid out again from the sections as written, with less space between
+  // blocks and table rows (body.tight)
+  const MAX_PAGES = 5;
   const done = () => {
-    try { lay(); } finally {
+    const written = [...doc.querySelectorAll('.page[data-pack]')].map((pg) => pg.cloneNode(true));
+    try {
+      lay();
+      if (doc.querySelectorAll('.page').length > MAX_PAGES && written.length) {
+        const laid = [...doc.querySelectorAll('.page[data-pack]')];
+        written.forEach((pg) => laid[0].parentNode.insertBefore(pg, laid[0]));
+        laid.forEach((pg) => pg.remove());
+        doc.body.classList.add('tight');
+        lay();
+      }
+    } finally {
       const all = [...doc.querySelectorAll('.page')];
       all.forEach((pg, i) => { const pn = pg.querySelector('.foot .pn'); if (pn) pn.textContent = `Page ${i + 1} of ${all.length}`; });
       doc.body.setAttribute('data-pages', String(all.length));
@@ -357,24 +374,6 @@ function split(parts, { width = 400, height = 16 } = {}) {
   return `<svg viewBox="0 0 ${width} ${height}" width="100%" preserveAspectRatio="none" style="height:${height * 0.27}mm">${rects}</svg>${legend(parts.map((x) => [x.label, x.colour, x.key, x.value]))}`;
 }
 
-/** Per group, one bar split in two states (e.g. worked / did not work), the share written on it. */
-function splitRows(rows, keys, { width = 400, row = 17, labelW = 116 } = {}) {
-  const barW = width - labelW - 40;
-  const out = rows.map((r, i) => {
-    const y = i * row;
-    const total = keys.reduce((t, k) => t + (r[k.key] || 0), 0) || 1;
-    let at = labelW;
-    let svg = `<text x="${labelW - 6}" y="${y + row / 2 + 3}" text-anchor="end" font-size="9" fill="${C.ink}">${esc(r.label)}</text>`;
-    for (const k of keys) {
-      const w = ((r[k.key] || 0) / total) * barW;
-      if (w > 0) svg += `<rect x="${(at + 0.5).toFixed(1)}" y="${y + 3}" width="${Math.max(0.8, w - 1).toFixed(1)}" height="${row - 6}" rx="1.5" fill="${k.colour}"/>`;
-      at += w;
-    }
-    return `${svg}<text x="${labelW + barW + 5}" y="${y + row / 2 + 3}" font-size="8.5" font-weight="700" fill="${C.ink}">${pct((r[keys[0].key] || 0) / total)}</text>`;
-  }).join('');
-  return `<svg viewBox="0 0 ${width} ${rows.length * row}" width="100%" preserveAspectRatio="xMinYMin meet">${out}</svg>${legend(keys.map((k) => [k.label, k.colour]))}`;
-}
-
 /**
  * One figure as a line over a few points (months or weeks): navy line and markers, each point's
  * value written above it, the scale from zero. The last point is picked out in gold. Pure.
@@ -430,12 +429,13 @@ function p1(rep, ctx) {
   return `
 <div class="top"><div><div class="kick">Monthly fleet report</div><h1>${esc(rep.period.label)}</h1></div>
 <div class="facts"><div><span>Organisation</span>${esc(ctx.companyName)}</div><div><span>Period</span>1 – ${days} ${esc(rep.period.label)}${rep.period.complete ? '' : ' (to date)'}</div><div><span>Reference</span>${esc(ctx.reportNo)}</div></div></div>
-<div class="cards" style="--n:${rep.ops ? 5 : 4}">
+<div class="cards" style="--n:${rep.ops || rep.machinery ? 5 : 4}">
 ${card('Units that worked', `${F('use.worked', n0(u.worked))} <small>of ${F('use.units', n0(u.units))}</small>`, `${pct(u.workedShare)} of the fleet`, 'truck')}
 ${card('Distance', `${F('use.km', n0(u.km))} km`, u.kmPerWorkingDay != null ? `${F('use.kmPerWorkingDay', n0(u.kmPerWorkingDay))} km per working unit a day` : 'No unit moved', 'road')}
 ${card('Overspeeds', F('safety.events', n0(s.events)), `on ${F('safety.units', n0(s.units))} unit${s.units === 1 ? '' : 's'} · ${F('safety.hours', timeWords(s.hours))} over the limit`, 'gauge')}
 ${card('Confirmed theft', `${F('fuel.theftL', n0(f.theftL))} L`, `${n0(f.cases.length)} case${f.cases.length === 1 ? '' : 's'} on ${F('fuel.theftUnits', n0(f.theftUnits))} unit${f.theftUnits === 1 ? '' : 's'}`, 'warning')}
 ${rep.ops ? card('Tanker trips', F('ops.trips', n0(rep.ops.trips)), rep.ops.avgHours != null ? `${F('ops.avgHours', n1(rep.ops.avgHours))} h average, depot to MORL` : 'Depot to MORL', 'drop') : ''}
+${rep.machinery ? card('Planned hours run', F('mach.runShare', pct(rep.machinery.runShare)), `${F('mach.hoursRun', n0(rep.machinery.hoursRun))} of ${F('mach.hoursPlanned', n0(rep.machinery.hoursPlanned))} h on the work plans`, 'clock') : ''}
 </div>
 <div class="cols w">
   <div>
@@ -469,11 +469,7 @@ ${strip([[F('use.units', n0(u.units)), 'units monitored'], [F('use.worked', n0(u
   <div>
     <div class="blk">${head('By fleet group', '', 'clock')}${table([['Group'], ['Units', 1], ['Worked', 1], ['% worked', 1], ['Distance, km', 1], ['km per working unit a day', 1], ['Did not work', 1]],
       u.byGroup.map((g) => { const k = `use.g.${g.kind}`; return [named(g.label, col.get(g.kind)), F(`${k}.units`, n0(g.units)), F(`${k}.worked`, n0(g.worked)), pct(g.share), F(`${k}.km`, n0(g.km)), g.kmPerWorkingDay != null ? F(`${k}.kmPerWorkingDay`, n0(g.kmPerWorkingDay)) : '–', n0(g.idle)]; }), all)}</div>
-    ${u.byGroup.length > 1 ? `<div class="cols">
-      <div class="blk">${head('Distance by week, km', `last week ${rep.weeks[3].days} days`)}${stackCols(u.weeks.map((w, i) => ({ label: w.label, parts: { v: w.km }, key: `use.w.${i}.km` })), [{ key: 'v', label: 'Distance', colour: ONE }], { width: 260, height: 130 })}</div>
-      <div class="blk">${head('Share of each group that worked')}${splitRows(u.byGroup.map((g) => ({ label: g.label, worked: g.worked, idle: g.idle })),
-        [{ key: 'worked', label: 'Worked', colour: STATUS.good }, { key: 'idle', label: 'Did not work', colour: STATUS.warning }], { width: 280, row: 16, labelW: 100 })}</div>
-    </div>` : `<div class="blk">${head('Distance by week, km', `last week ${rep.weeks[3].days} days`)}${stackCols(u.weeks.map((w, i) => ({ label: w.label, parts: { v: w.km }, key: `use.w.${i}.km` })), [{ key: 'v', label: 'Distance', colour: ONE }], { width: 560, height: 120 })}</div>`}
+    <div class="blk">${head('Distance by week, km', `last week ${rep.weeks[3].days} days`)}${stackCols(u.weeks.map((w, i) => ({ label: w.label, parts: { v: w.km }, key: `use.w.${i}.km` })), [{ key: 'v', label: 'Distance', colour: ONE }], { width: 560, height: 110 })}</div>
   </div>
   <div>
     <div class="blk">${head('Did not work all month', u.idle.length > 10 ? `10 of ${n0(u.idle.length)}, longest idle first` : 'longest idle first', 'nosignal')}${table([['Unit'], ['Group'], ['Last moved'], ['Tracker']],
@@ -537,7 +533,6 @@ function p3(rep, ctx) {
   const beltCell = (key, x) => (b ? F(key, n0(x)) : '–');
   const rows = s.byGroup.map((g) => { const k = `safety.g.${g.kind}`; return [named(g.label, col.get(g.kind)), F(`use.g.${g.kind}.km`, n0(g.km)), F(`${k}.events`, n0(g.events)), F(`${k}.units`, n0(g.units)), F(`${k}.hours`, timeWords(g.hours)), F(`${k}.night`, n0(g.night)), beltCell(`${k}.seatbelt`, g.seatbelt)]; });
   const all = ['All groups', F('use.km', n0(rep.use.km)), F('safety.events', n0(s.events)), F('safety.units', n0(s.units)), F('safety.hours', timeWords(s.hours)), F('safety.night', n0(s.night)), beltCell('safety.seatbelt', b?.total)];
-  const byGroup = (pick, field) => bars(s.byGroup.map((g) => ({ label: g.label, value: pick(g), colour: col.get(g.kind), key: `safety.g.${g.kind}.${field}` })).filter((x) => x.value != null).sort((a, c) => c.value - a.value), { width: 170, row: 15, labelW: 82, size: 8.5, emph: true });
   const belt = b
     ? `<div class="blk">${head('No seatbelt, top units', since ? `dashcam alarms${since}` : 'dashcam alarms', 'bell')}${b.top.length ? bars(b.top.map((x, i) => ({ label: x.plate, value: x.alerts, colour: colourOfLabel(rep, col, x.group), key: `safety.belt.${i}.alerts` })), { width: 400, row: 15, labelW: 80, emph: true }) : '<p class="none">None this month.</p>'}</div>`
     : hold('No seatbelt', 'No dashcam alarms could be read for this month.', 'bell');
@@ -548,11 +543,6 @@ ${strip([[F('safety.events', n0(s.events)), 'overspeeds over 5 seconds'], [F('sa
   <div>
     <div class="blk">${head('The three breaches by group', '', 'gauge')}${table(cols, rows, all)}</div>
     ${breachMix(s, since)}
-    ${s.byGroup.filter((g) => g.events || g.night || g.seatbelt).length > 1 ? `<div class="cols three">
-      <div class="mini"><h3>${icon('gauge', 12, C.navy)}Overspeeds</h3>${byGroup((g) => g.events, 'events')}</div>
-      <div class="mini"><h3>${icon('moon', 12, C.navy)}Night trips</h3>${byGroup((g) => g.night, 'night')}</div>
-      <div class="mini"><h3>${icon('bell', 12, C.navy)}No seatbelt${esc(since)}</h3>${b ? byGroup((g) => g.seatbelt, 'seatbelt') : '<p class="none">Not read.</p>'}</div>
-    </div>` : ''}
   </div>
   <div>
     <div class="blk">${head('Top 8 overspeeding units')}${table([['Unit'], ['Group'], ['Driver'], ['Events', 1], ['Time over', 1], ['Top speed', 1]],
@@ -651,6 +641,42 @@ function tankersBlock(o) {
     <p class="note">${F('ops.tankersWithTrip', n0(o.tankersWithTrip))} of ${n0(o.tankers)} tankers made a trip.</p></div>`;
 }
 
+// ── Machinery against the work plan ─────────────────────────────────────────
+
+/** "11 November": a plan day in words. */
+const dayMonthOf = (key) => new Date(`${key}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' });
+
+/**
+ * FactorySuite's work plans against what the machines did (operator, 1 Dec 2026: "on mufindi, we
+ * have the job plan, and fuel plan that we can use for machinery"): one table by department, the
+ * hours by week, and the two lists to act on. Only where the organisation keeps work plans.
+ */
+function pM(rep) {
+  const m = rep.machinery;
+  const from = m.whole ? '' : ` from ${dayMonthOf(m.planFrom)}`;
+  const cols = [['Department'], ['Machines', 1], ['Shifts', 1], ['Not run', 1], ['Hours planned', 1], ['Hours run', 1], ['Run', 1], ['Fuel planned, L', 1], ['Fuel issued, L', 1]];
+  const rows = m.byDept.map((d, i) => {
+    const k = `mach.d.${i}`;
+    return [esc(d.label), n0(d.machines), F(`${k}.shifts`, n0(d.shifts)), F(`${k}.notRun`, n0(d.notRun)), F(`${k}.hoursPlanned`, n0(d.hoursPlanned)), F(`${k}.hoursRun`, n0(d.hoursRun)), pct(d.runShare), F(`${k}.fuelPlannedL`, n0(d.fuelPlannedL)), F(`${k}.fuelIssuedL`, n0(d.fuelIssuedL))];
+  });
+  const all = ['All departments', n0(m.machines), F('mach.shifts', n0(m.shifts)), F('mach.notRun', n0(m.notRun)), F('mach.hoursPlanned', n0(m.hoursPlanned)), F('mach.hoursRun', n0(m.hoursRun)), F('mach.runShare', pct(m.runShare)), F('mach.fuelPlannedL', n0(m.fuelPlannedL)), F('mach.fuelIssuedL', n0(m.fuelIssuedL))];
+  const unjudged = m.shifts - m.judged;
+  const weeks = stackCols(m.weeks.map((w, i) => ({ label: w.label, parts: { run: w.hoursRun, short: Math.max(0, w.hoursPlanned - w.hoursRun) }, key: `mach.w.${i}.hoursPlanned`, text: n0(w.hoursPlanned) })),
+    [{ key: 'run', label: 'Run', colour: NAVY }, { key: 'short', label: 'Planned, not run', colour: LIGHT }], { width: 240, height: 105 });
+  return `
+<div class="ph">Machinery against the work plan</div>
+${strip([[F('mach.shifts', n0(m.shifts)), `machine-shifts planned${from}`], [F('mach.runShare', pct(m.runShare)), 'of planned hours run'], [F('mach.notRun', n0(m.notRun)), 'shifts not run, tracker reporting'], [`${F('mach.fuelIssuedL', n0(m.fuelIssuedL))} L`, `issued, of ${n0(m.fuelPlannedL)} L planned`], [F('mach.noPlanCount', n0(m.noPlanCount)), 'machines worked with no plan']])}
+<div class="blk">${head('By department', 'approved and submitted work plans', 'clock')}${table(cols, rows, all)}
+  ${unjudged > 0 ? `<p class="note">Hours are judged on ${n0(m.judged)} of ${n0(m.shifts)} shifts: the rest were on machines with no tracker or a silent one, planned no hours, or are not kept yet.</p>` : ''}</div>
+<div class="cols three">
+  <div class="blk">${head('Planned hours, by week', 'run of planned')}${weeks}</div>
+  <div class="blk">${head('Planned, never ran', m.neverRanCount > 8 ? `8 of ${n0(m.neverRanCount)}` : '', 'nosignal')}${table([['Machine'], ['Department'], ['Shifts', 1]],
+    m.neverRan.map((x) => [esc(x.machine), esc(x.department), n0(x.judged)]))}</div>
+  <div class="blk">${head('Worked with no plan', m.noPlanCount > 8 ? `8 of ${n0(m.noPlanCount)}, days worked` : 'days worked', 'truck')}${table([['Machine'], ['Group'], ['Days', 1]],
+    m.noPlan.map((x) => [esc(x.machine), esc(x.group), n0(x.days)]))}</div>
+</div>`;
+}
+
 /**
  * Key notes (operator, 30 Nov 2026: "a section Key notes, where one can put them in a number list
  * before printing the PDF"): the notes typed on the screen, numbered; none, and three numbered
@@ -733,7 +759,7 @@ export function execReportHtml(rep, { companyName, orgCode, logos, now = Date.no
   const ops = opsFor(orgCode);
   const ctx = { companyName, logos, reportNo: reportNumber('MR', orgCode, now), opsLabel: ops.label, opsIcon: ops.icon, opsWords: ops.words, colours: groupColours(rep.groups), notes, history };
   // Fuel up front, after the summary (operator, 30 Nov 2026: "important information like fuel should go up")
-  const main = [['Executive summary', p1], ['Fuel', p4], ['Safety', p3], ['Fleet utilization', p2], ['Operations', p5]];
+  const main = [['Executive summary', p1], ['Fuel', p4], ['Safety', p3], ['Fleet utilization', p2], rep.machinery && ['Machinery', pM], ['Operations', p5]].filter(Boolean);
   const appendixCount = appendix ? Math.max(1, Math.ceil(rep.units.length / 68)) : 0;
   const total = main.length + appendixCount;
   const pages = main.map(([section, build], i) => page({ n: i + 1, total, section, body: build(rep, ctx), ctx, pack: i > 0 }));

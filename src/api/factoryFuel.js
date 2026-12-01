@@ -92,3 +92,19 @@ export async function getProbeFillings({ companyId, from, to }) {
   }
   return out
 }
+
+/**
+ * The kept shift figures of `from`..`to` (fleet-server planner
+ * factory-fuel/kept): for each past plan line, its shift window and what the
+ * tracker gave over it (hours, km, fuel issued and used), stored once each
+ * day settles. One quick read for a month (the Monthly report's machinery),
+ * where measuring a month again from the telemetry ran past a minute.
+ * `{ shifts: [{ lineId, day, machine, vehicleId, windowStart, windowEnd, hours, km, issuedL, consumedL, probeUsedL }] }`.
+ */
+export async function getKeptShifts({ companyId, from, to }) {
+  const orgId = await resolveOrgId(companyId)
+  if (!orgId) return { shifts: [] }
+  const q = new URLSearchParams({ from, to })
+  const res = await apiFetch(`/api/v1/organisations/${orgId}/planner/factory-fuel/kept?${q}`)
+  return res.data ?? { shifts: [] }
+}
