@@ -100,7 +100,22 @@ export default function FuelScreen() {
   // A department the new range does not have falls back to all of them.
   const dept = deptPick === ALL || deptOptions.some((o) => o.key === deptPick) ? deptPick : ALL;
   const rows = useMemo(() => (dept === ALL ? roster : roster.filter((r) => (r.department ?? "") === dept)), [roster, dept]);
-  const byDay = useMemo(() => fuelByDay(data, dept === ALL ? null : rows), [data, rows, dept]);
+  const allDays = useMemo(() => fuelByDay(data, dept === ALL ? null : rows), [data, rows, dept]);
+  /* The chart drops the empty days at each end of the window (operator,
+   * 2026-12-01: "if there were no shift no need to have the blanck space") —
+   * a month picked on the first of it is half future, and those blank days
+   * were squeezing a month of bars into two thirds of the plot. Only the ends:
+   * a quiet day BETWEEN two working ones is a reading, and closing it up would
+   * put two unrelated days shoulder to shoulder. Nothing is lost from the
+   * totals — every day removed is a zero in both series. */
+  const byDay = useMemo(() => {
+    const worked = (d) => (d.need ?? 0) > 0 || (d.issued ?? 0) > 0;
+    const first = allDays.findIndex(worked);
+    if (first < 0) return allDays;
+    let last = allDays.length - 1;
+    while (last > first && !worked(allDays[last])) last -= 1;
+    return allDays.slice(first, last + 1);
+  }, [allDays]);
   const totals = useMemo(() => fuelTotals(rows), [rows]);
   // The tank right now, as Maintenance's "Fuel now" (lib/factoryFuel withFuelNow).
   const { vehicles } = useFleetLiveShared();
@@ -207,6 +222,7 @@ export default function FuelScreen() {
                     { key: "need", label: "Requested", value: loading && !data ? "-" : fmt(totals.need) },
                     { key: "issued", label: "Issued", value: loading && !data ? "-" : fmt(totals.issued) },
                   ]}
+                  gap={{ label: "Variance" }}
                   sub={totals.issues ? sub : "nothing issued at the pump yet"}
                   loading={loading && !data}
                   pointWords={(d) => `${fmtDay(d.day)} · ${fmt(d.shifts)} shift${d.shifts === 1 ? "" : "s"} planned · ${fmt(d.issued)} L issued`} />

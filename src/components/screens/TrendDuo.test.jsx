@@ -42,8 +42,42 @@ describe('the paired-bar stat cell', () => {
     expect(out).toContain('Dec 1: requested 9,000 L, issued 8,800 L');
   });
 
+  it('writes the difference between the two, and the share issued', () => {
+    const out = html({ gap: { label: 'Variance' } });
+    expect(out).toContain('Variance');
+    // 21,000 L asked, 12,200 L issued over the window
+    expect(out).toContain('8,800');
+    expect(out).toContain('58% issued');
+  });
+
+  it('writes the difference as a minus when more was issued than asked for', () => {
+    const out = html({
+      gap: { label: 'Variance' },
+      series: [{ day: '2026-12-01', need: 1000, issued: 1750 }],
+    });
+    expect(out).toContain('Variance');
+    // more issued than asked for reads as a minus, not as a second label
+    expect(out).toContain('−750');
+    expect(out).toContain('175% issued');
+  });
+
   it('says so rather than drawing an empty box when nothing was recorded', () => {
     const out = html({ series: [{ day: '2026-12-01', need: 0, issued: 0 }] });
     expect(out).toContain('Nothing recorded in this window');
+  });
+});
+
+describe('the bars themselves', () => {
+  const month = Array.from({ length: 31 }, (_, i) => ({
+    day: `2026-12-${String(i + 1).padStart(2, '0')}`, need: i < 10 ? 0 : 1000, issued: i < 10 ? 0 : 600,
+  }));
+
+  it('gives the pair about four fifths of its day, whole months included', () => {
+    const out = renderToStaticMarkup(h(TrendDuo, { title: 'x', series: month.slice(10), parts: PARTS, unit: 'L' }));
+    const widths = [...out.matchAll(/dr-duo__bar--[ab][^>]*width="([\d.]+)"/g)].map((m) => Number(m[1]));
+    const step = (528 - 28) / 21;
+    expect(widths.every((w) => w === widths[0])).toBe(true);
+    expect(widths[0] * 2 + 1).toBeGreaterThan(step * 0.75);
+    expect(widths[0] * 2 + 1).toBeLessThan(step);
   });
 });

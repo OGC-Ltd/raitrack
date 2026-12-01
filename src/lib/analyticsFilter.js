@@ -40,6 +40,9 @@ export { UNPREFIXED_CODE };
 const ymd = (tz, now = new Date()) =>
   new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(now);
 
+/** The same day, for a caller that only wants today in the fleet's zone. */
+export const todayKey = ymd;
+
 export const monthKeyOf = (iso) => iso.slice(0, 7);
 
 /** Calendar length of "YYYY-MM". Day 0 of the next month is the last of this. */

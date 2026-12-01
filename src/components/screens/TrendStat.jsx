@@ -312,10 +312,19 @@ function DayLoads({ loads }) {
  * `parts` is [{ key, label, value, upIsBad? }, ...] — two of them, drawn in
  * that order in the series colours the cell's tone pair sets.
  */
-export function TrendDuo({ title, series, parts, unit, sub, loading, pointWords, what = "fuel", point = DAY_STEP }) {
+export function TrendDuo({ title, series, parts, unit, sub, loading, pointWords, what = "fuel", point = DAY_STEP, gap = null }) {
   const [cursor, setCursor] = useState(null);
   const at = cursor != null && series[cursor] ? series[cursor] : null;
   const decimals = unit === "t" ? 1 : 0;
+  // The difference the two bars draw, written out: the window's while nothing is
+  // pointed at, that day's while one is (operator, 2026-12-01: "if i start
+  // hovering, is it possible i get the discrepancies shown here").
+  const diffOf = (rows) => rows.reduce((n, r) => n + (r[parts[0].key] ?? 0) - (r[parts[1].key] ?? 0), 0);
+  const sumOf = (rows, k) => rows.reduce((n, r) => n + (r[k] ?? 0), 0);
+  const rowsNow = at ? [at] : series;
+  const diff = gap ? diffOf(rowsNow) : 0;
+  const askedNow = gap ? sumOf(rowsNow, parts[0].key) : 0;
+  const sharePct = askedNow > 0 ? Math.round((sumOf(rowsNow, parts[1].key) / askedNow) * 100) : null;
 
   return (
     <div className="dr-cell dr-statchart dr-duo">
@@ -343,6 +352,18 @@ export function TrendDuo({ title, series, parts, unit, sub, loading, pointWords,
             </div>
           );
         })}
+        {gap && (
+          <div className="dr-duo__part dr-duo__part--gap">
+            <span className="dr-duo__name">{diff < 0 ? gap.overLabel ?? gap.label : gap.label}</span>
+            {/* Signed, not an absolute with a second label: a minus is how more
+                issued than asked for shows, in the sense Fuel's own tables use. */}
+            <span className={"dr-statchart__value" + (at ? " dr-statchart__value--reading" : "")}>
+              {diff < 0 ? `−${fmt(Math.abs(diff), decimals)}` : fmt(diff, decimals)}
+              {unit && <span className="dr-statchart__unit"> {unit}</span>}
+              {sharePct != null && <span className="dr-duo__share">{sharePct}% issued</span>}
+            </span>
+          </div>
+        )}
       </div>
       <div className="dr-statchart__sub">{at && pointWords ? pointWords(at) : at ? point.text(at) : sub}</div>
       <DuoBars
@@ -353,6 +374,11 @@ export function TrendDuo({ title, series, parts, unit, sub, loading, pointWords,
   );
 }
 
+/* Twice the width of a single-series spark in the same height, because the cell
+ * is twice as wide: the SVG scales uniformly, so a 264-unit box would have made
+ * this card half as tall again as the two beside it. */
+const DUO_CHART = { ...CHART, W: 528, PAD_X: 14 };
+
 /* Two bars per day, shoulder to shoulder, with a surface-wide gap between the
  * pair and the next day's so the pairing reads before the colours do. */
 function DuoBars({ series, parts, unit, what, decimals, loading, cursor, onCursor, point = DAY_STEP }) {
@@ -360,14 +386,15 @@ function DuoBars({ series, parts, unit, what, decimals, loading, cursor, onCurso
   if (!series || series.length === 0) return <div className="dr-chart__empty">No activity in window</div>;
   if (series.every((s) => parts.every((p) => !s[p.key]))) return <div className="dr-chart__empty">Nothing recorded in this window</div>;
 
-  const { W, H, PAD_X, PAD_T, PAD_B } = CHART;
+  const { W, H, PAD_X, PAD_T, PAD_B } = DUO_CHART;
   const n = series.length;
   const stepX = (W - PAD_X * 2) / n;
   const base = H - PAD_B;
   const max = Math.max(1, ...series.flatMap((s) => parts.map((p) => s[p.key] ?? 0)));
-  // The day's slot, less the gap to the next day, split between the pair.
-  const slot = Math.max(1, stepX - Math.min(2.2, stepX * 0.3));
-  const bw = Math.max(0.7, (slot - 0.6) / 2);
+  // The day's slot, less the gap to the next day, split between the pair. The
+  // pair takes ~80% of its day: any less and a month of bars reads as hairlines.
+  const slot = Math.max(1, stepX - Math.min(3.4, stepX * 0.2));
+  const bw = Math.max(0.7, (slot - 1) / 2);
   const words = (s) => `${point.text(s)}: ${parts.map((p) => `${p.label.toLowerCase()} ${fmt(s[p.key], decimals)} ${unit}`).join(", ")}`;
 
   return (
@@ -384,7 +411,7 @@ function DuoBars({ series, parts, unit, what, decimals, loading, cursor, onCurso
               return (
                 <rect key={p.key}
                       className={`dr-spark__bar dr-duo__bar dr-duo__bar--${j === 0 ? "a" : "b"}${cursor === i ? " dr-spark__bar--on" : ""}`}
-                      x={x + 0.3 + j * (bw + 0.6)} y={base - bh} width={bw} height={bh} rx="1.2" />
+                      x={x + 0.5 + j * (bw + 1)} y={base - bh} width={bw} height={bh} rx="1.2" />
               );
             })}
             {/* The whole column answers, so a short bar is as easy to point at as a tall one. */}
