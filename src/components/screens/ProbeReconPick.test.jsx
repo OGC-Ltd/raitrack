@@ -17,7 +17,7 @@ const SIGONA = sheet('Sigona', ['2025-11-03', '2026-10-27', '2026-12-10']);
 describe('the sheet and days panel', () => {
   it('lists every sheet that matched, with its rows and days', () => {
     const out = html([SIGONA2, SIGONA]);
-    expect(out).toContain('Which sheet, and which days?');
+    expect(out).toContain('Which sheets, and which days?');
     expect(out).toContain('Sigona (2)');
     expect(out).toContain('03/11/2025 – 19/01/2026');
     expect(out).toContain('03/11/2025 – 10/12/2026');
@@ -40,6 +40,13 @@ describe('the sheet and days panel', () => {
 
   it('counts one row in the singular', () => {
     expect(html([sheet('One', ['2026-10-27'])])).toContain('Reconcile 1 row');
+  });
+
+  it('ticks sheets rather than choosing one, so several can go together', () => {
+    const out = html([SIGONA2, SIGONA]);
+    expect(out).toContain('type="checkbox" aria-label="Sigona (2)"');
+    expect(out).toContain('type="checkbox" aria-label="Sigona" checked=""');
+    expect(out).not.toContain('type="radio"');
   });
 
   it('offers to mark other fleets\' units, on by default', () => {

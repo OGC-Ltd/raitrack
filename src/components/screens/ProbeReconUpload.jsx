@@ -21,7 +21,7 @@ import { loadProbeFills } from '../../api/reports';
 import { loadBootstrap } from '../../api/org';
 import { saveFile } from '../../api/tripReport';
 import {
-  HEAD_PROBE, HEAD_VARIANCE, applyToRows, daySpan, findColumns, fillPlan, inDays, matchRows, outName, parseCsv, reconRows, requestsFor, sheetItems, toCsv, unitsByKey,
+  HEAD_PROBE, HEAD_VARIANCE, applyToRows, daySpan, findColumns, fillPlan, inDays, matchRows, outName, parseCsv, reconRows, requestsFor, sheetItems, sheetProblem, toCsv, unitsByKey,
 } from '../../lib/probeRecon';
 import ProbeReconPick from './ProbeReconPick';
 
@@ -46,7 +46,7 @@ async function readSheets(file) {
   if (/\.csv$/i.test(file.name)) {
     const rows = parseCsv(await file.text());
     const cols = findColumns(rows);
-    return cols ? [{ kind: 'csv', name: file.name, rows, cols }] : [];
+    return cols ? [{ kind: 'csv', name: file.name, rows, cols }] : [{ name: file.name, why: sheetProblem(rows) }];
   }
   const { default: ExcelJS } = await import('exceljs');
   const wb = new ExcelJS.Workbook();
@@ -61,24 +61,36 @@ async function readSheets(file) {
     });
     const all = Array.from(rows, (r) => r ?? []);
     const cols = findColumns(all);
-    if (cols) out.push({ kind: 'xlsx', name: ws.name, wb, ws, rows: all, cols });
+    // A sheet that cannot be read is carried too, with the reason, so it is never dropped in silence
+    out.push(cols ? { kind: 'xlsx', name: ws.name, wb, ws, rows: all, cols } : { name: ws.name, why: sheetProblem(all) });
   }
   return out;
 }
 
-async function writeSheet(sheet, writes) {
-  if (sheet.kind === 'csv') return new Blob([toCsv(applyToRows(sheet.rows, sheet.cols, writes))], { type: 'text/csv;charset=utf-8' });
-  const { ws, wb, cols } = sheet;
-  const head = ws.getRow(cols.head + 1);
-  if (cols.added.includes(HEAD_PROBE)) head.getCell(cols.probe + 1).value = HEAD_PROBE;
-  if (cols.added.includes(HEAD_VARIANCE)) head.getCell(cols.variance + 1).value = HEAD_VARIANCE;
-  for (const w of writes) {
-    const row = ws.getRow(w.row + 1);
-    row.getCell(cols.probe + 1).value = w.probe === '' ? null : w.probe;
-    const v = row.getCell(cols.variance + 1);
-    // A Variance formula stays to recalculate, unless the row has no fill: then blank
-    if (w.probe === '' || !(v.value && typeof v.value === 'object' && 'formula' in v.value)) v.value = w.variance === '' ? null : w.variance;
+/**
+ * The reconciled sheets written back, as one file. Every chosen sheet of a workbook
+ * is filled in its own tab and the book saved once, so the other tabs come back
+ * untouched; a CSV has only ever one.
+ */
+async function writeSheets(done) {
+  if (done[0].sheet.kind === 'csv') {
+    const { sheet, writes } = done[0];
+    return new Blob([toCsv(applyToRows(sheet.rows, sheet.cols, writes))], { type: 'text/csv;charset=utf-8' });
   }
+  for (const { sheet, writes } of done) {
+    const { ws, cols } = sheet;
+    const head = ws.getRow(cols.head + 1);
+    if (cols.added.includes(HEAD_PROBE)) head.getCell(cols.probe + 1).value = HEAD_PROBE;
+    if (cols.added.includes(HEAD_VARIANCE)) head.getCell(cols.variance + 1).value = HEAD_VARIANCE;
+    for (const w of writes) {
+      const row = ws.getRow(w.row + 1);
+      row.getCell(cols.probe + 1).value = w.probe === '' ? null : w.probe;
+      const v = row.getCell(cols.variance + 1);
+      // A Variance formula stays to recalculate, unless the row has no fill: then blank
+      if (w.probe === '' || !(v.value && typeof v.value === 'object' && 'formula' in v.value)) v.value = w.variance === '' ? null : w.variance;
+    }
+  }
+  const { wb } = done[0].sheet;
   wb.calcProperties = { ...(wb.calcProperties ?? {}), fullCalcOnLoad: true };
   return new Blob([await wb.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
 }
@@ -128,37 +140,62 @@ export default function ProbeReconUpload({ orgId, onDone, primary = false, label
     setState({ status: 'reading', text: `Reading ${file.name}…` });
     try {
       const found = await readSheets(file);
-      const sheets = found
-        .map((s) => { const items = sheetItems(s.rows, s.cols); return { ...s, items, span: daySpan(items) }; })
-        .filter((s) => s.items.length);
-      if (!found.length) throw new Error('No sheet has the columns Date, Reg No and Qty per Aqmst Records');
-      if (!sheets.length) throw new Error('No rows with a date, a unit and a quantity');
-      setState({ status: 'picking', file, sheets });
+      const read = found.filter((s) => s.cols)
+        .map((s) => { const items = sheetItems(s.rows, s.cols); return { ...s, items, span: daySpan(items) }; });
+      const sheets = read.filter((s) => s.items.length);
+      const skipped = [
+        ...found.filter((s) => !s.cols).map((s) => ({ name: s.name, why: s.why })),
+        ...read.filter((s) => !s.items.length).map((s) => ({ name: s.name, why: 'no rows with a date, a unit and a quantity' })),
+      ];
+      if (!sheets.length) {
+        throw new Error(skipped.length
+          ? `no sheet could be read.\n${skipped.map((s) => `• ${s.name}: ${s.why}`).join('\n')}`
+          : 'the file has no sheets');
+      }
+      setState({ status: 'picking', file, sheets, skipped });
     } catch (err) {
       setState({ status: 'error', text: err?.message ?? String(err) });
     }
   };
 
-  const run = async (file, sheets, sheet, days, { markOther = true } = {}) => {
+  /**
+   * `picked` are the sheets to reconcile, in the workbook's order. The probe fills are
+   * read ONCE for all of them (requestsFor folds their units and days together), then
+   * each sheet is matched on its own: a fill is offered to every sheet, because two
+   * sheets are two stations' records and the same refuel may answer a row on each.
+   * An .xlsx keeps its tabs, so writing each sheet and saving the workbook once gives
+   * the file back with every reconciled tab filled and the rest untouched.
+   */
+  const run = async (file, sheets, picked, days, { markOther = true } = {}) => {
     try {
-      const items = inDays(sheet.items, days.from, days.to);
-      if (!items.length) throw new Error('No rows on those days');
-      const requests = requestsFor(items);
-      const units = new Set(items.map((it) => it.key)).size;
+      const perSheet = picked
+        .map((sheet) => ({ sheet, items: inDays(sheet.items, days.from, days.to) }))
+        .filter((s) => s.items.length);
+      if (!perSheet.length) throw new Error('No rows on those days');
+      const all = perSheet.flatMap((s) => s.items);
+      const requests = requestsFor(all);
+      const units = new Set(all.map((it) => it.key)).size;
       setState({ status: 'reading', text: `Reading the probe fills for ${fmt(units)} units…` });
       const answers = [];
       for (const r of requests) answers.push(await loadProbeFills({ orgId, ...r }));
       const coveredFrom = answers.map((x) => x?.coveredFrom).filter(Boolean).sort()[0] ?? null;
       const byKey = unitsByKey(answers);
-      await addOtherFleets(byKey, { orgId, items, requests, say: (text) => setState({ status: 'reading', text }) });
-      const matches = matchRows(items, byKey, coveredFrom);
-      const { writes, tally } = fillPlan(items, matches);
-      const ext = sheet.kind === 'csv' ? 'csv' : 'xlsx';
-      const saveSheet = async () => saveFile(await writeSheet(sheet, writes), outName(file.name, ext));
-      // Name the sheet too where the workbook offered a choice, so the report says which was read
-      const name = sheets.length > 1 ? `${file.name} · ${sheet.name}` : file.name;
+      await addOtherFleets(byKey, { orgId, items: all, requests, say: (text) => setState({ status: 'reading', text }) });
+
+      const done = perSheet.map(({ sheet, items }) => {
+        const matches = matchRows(items, byKey, coveredFrom);
+        return { sheet, ...fillPlan(items, matches), rows: reconRows(items, matches, sheet.rows, sheet.cols).map((r) => ({ ...r, sheet: sheet.name })) };
+      });
+      const ext = done[0].sheet.kind === 'csv' ? 'csv' : 'xlsx';
+      const saveSheet = async () => saveFile(await writeSheets(done.map((d) => ({ sheet: d.sheet, writes: d.writes }))), outName(file.name, ext));
+      // Name the sheets read, where the workbook offered a choice
+      const name = sheets.length > 1 ? `${file.name} · ${done.map((d) => d.sheet.name).join(', ')}` : file.name;
       setState({ status: 'idle' });
-      onDone?.({ name, ext, rows: reconRows(items, matches, sheet.rows, sheet.cols), tally, coveredFrom, markOther, saveSheet });
+      onDone?.({
+        name, ext, coveredFrom, markOther, saveSheet,
+        rows: done.flatMap((d) => d.rows),
+        tally: done.reduce((a, d) => Object.fromEntries(Object.keys(d.tally).map((k) => [k, (a[k] ?? 0) + d.tally[k]])), {}),
+      });
     } catch (err) {
       setState({ status: 'error', text: err?.message ?? String(err) });
     }
@@ -174,10 +211,12 @@ export default function ProbeReconUpload({ orgId, onDone, primary = false, label
       <input ref={input} type="file" accept=".xlsx,.csv" hidden tabIndex={-1}
              onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; open(f); }} />
       {busy && <span className="rpt-sub" role="status">{state.text}</span>}
-      {state.status === 'error' && <span className="rpt-warn" role="alert">The sheet could not be reconciled: {state.text}</span>}
+      {state.status === 'error' && (
+        <span className="rpt-warn" role="alert" style={{ whiteSpace: 'pre-line' }}>The sheet could not be reconciled: {state.text}</span>
+      )}
       {state.status === 'picking' && (
-        <ProbeReconPick sheets={state.sheets} onCancel={() => setState({ status: 'idle' })}
-                        onRun={(sheet, days, opts) => run(state.file, state.sheets, sheet, days, opts)} />
+        <ProbeReconPick sheets={state.sheets} skipped={state.skipped} onCancel={() => setState({ status: 'idle' })}
+                        onRun={(picked, days, opts) => run(state.file, state.sheets, picked, days, opts)} />
       )}
     </>
   );

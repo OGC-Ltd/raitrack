@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  applyToRows, dayCandidates, daySpan, findColumns, resolveDayChoices, resolveDays, fillPlan, inDays, matchRows, numberOf, outName, parseCsv, parseDay, requestsFor, sheetItems, toCsv, unitsByKey, varianceOf, CHECK, OTHER_FLEET_TINT, RECON_HEADS, reconCells, reconRows, reconSummary,
+  applyToRows, dayCandidates, daySpan, findColumns, sheetProblem, resolveDayChoices, resolveDays, fillPlan, inDays, matchRows, numberOf, outName, parseCsv, parseDay, requestsFor, sheetItems, toCsv, unitsByKey, varianceOf, CHECK, OTHER_FLEET_TINT, RECON_HEADS, reconCells, reconRows, reconSummary,
 } from './probeRecon';
 import { probeReconDoc } from './reportDocs';
 
@@ -107,6 +107,16 @@ describe('a sheet', () => {
     ]);
     const all = requestsFor(sheetItems(rows, cols));
     expect(all.flatMap((r) => r.plates).filter((p, i, a) => a.indexOf(p) === i)).toEqual(['KCJ 100X', 'KBP 167E', 'KBY 767G', 'KDM 148L']);
+  });
+
+  it('says why a sheet cannot be read, naming the row and what it holds', () => {
+    expect(sheetProblem(rows)).toBeNull();
+    // Aquamist's "Msa": every column, but the registration heading reads "043a"
+    const msa = [['Date', '043a', 'Qty per Aqmst Records', 'Filling as per Fuel Probes', 'Variance', 'Comment']];
+    expect(sheetProblem(msa)).toBe('row 1 has "Qty per Aqmst Records" but no Reg No heading — it reads: Date | 043a | Qty per Aqmst Records | Filling as per Fuel Probes | Variance | Comment');
+    expect(sheetProblem([['Date', 'Reg No', 'Litres']])).toBe('no "Qty per Aqmst Records" heading in the first 20 rows');
+    expect(sheetProblem([['Reg No', 'Qty per Aqmst Records']])).toContain('no Date heading');
+    expect(sheetProblem([['Qty per Aqmst Records']])).toContain('no Date or Reg No heading');
   });
 
   it('gives the days its rows cover, for the day picker', () => {
@@ -263,6 +273,22 @@ describe('the reconciliation report', () => {
     widths(true).forEach((w, i) => expect(w).toBeGreaterThan(widths(false)[i]));
     // The longest heading, "Filling as per Fuel Probes", gets the widest column of the figures
     expect(widths(false)[3]).toBeGreaterThanOrEqual(36);
+  });
+
+  it('runs several sheets on, each with its own figures under it', () => {
+    const two = [...report.map((r) => ({ ...r, sheet: 'Sigona' })), ...report.slice(0, 2).map((r) => ({ ...r, sheet: 'Msa' }))];
+    const doc = probeReconDoc(two, { fleet: 'Aquamist Ltd', orgCode: 'AQUAMIST' });
+    const heads = doc.blocks.filter((b) => b.kind === 'h2').map((b) => b.title);
+    expect(heads).toEqual(['1. Overview', '2. Sigona', '3. Msa']);
+    expect(doc.blocks.filter((b) => b.kind === 'table')).toHaveLength(2);
+    // A total per sheet, so the figures are never read across sheets by mistake
+    const notes = doc.blocks.filter((b) => b.kind === 'note').map((b) => b.text);
+    expect(notes.some((t) => t.startsWith('Sigona: 3 of 7 rows checked'))).toBe(true);
+    expect(notes.some((t) => t.startsWith('Msa: '))).toBe(true);
+    expect(notes.some((t) => t.includes('2 sheets of the workbook were reconciled'))).toBe(true);
+    // One sheet keeps the plain single section and no per-sheet note
+    const one = probeReconDoc(report, { fleet: 'Aquamist Ltd', orgCode: 'AQUAMIST' });
+    expect(one.blocks.filter((b) => b.kind === 'h2').map((b) => b.title)).toEqual(['1. Overview', '2. Each row']);
   });
 
   it('wraps Check, so another fleet\'s name is never cut short', () => {

@@ -42,6 +42,11 @@
   background: none; border: 1px solid var(--sp4-line-hi); border-radius: 6px;
 }
 .prp__note { margin: 6px 0 0; color: var(--sp4-text-3); }
+.prp__skipped { margin-top: 10px; color: var(--sp4-text-2); }
+.prp__skipped summary { cursor: pointer; color: var(--sp4-text-3); }
+.prp__skipped ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 3px; }
+.prp__skipped b { color: var(--sp4-text-1); font-weight: 600; }
+
 .prp__mark { display: inline-flex; align-items: center; gap: 7px; margin-top: 10px; color: var(--sp4-text-1); cursor: pointer; }
 .prp__mark input { width: 14px; height: 14px; accent-color: var(--sp4-accent); cursor: pointer; }
 
