@@ -230,19 +230,22 @@ describe('Monthly report 2', () => {
     expect(r.fuel.split.machinery).toMatchObject({ litres: 265.5, fuellings: 3, flagged: 1 });
     expect(r.fuel.split.machinery.byDept.map((d) => d.label)).toEqual(['Agriculture', 'FACTORY', 'Transport']);
     // Utilization apart: v9/v8 are not our units here, so the machinery is WL-07 (v1) and BUS-1 (v2)
-    expect(r.use.split.machinery).toMatchObject({ units: 2, worked: 2, engineH: 6 });
+    // Engine hours against planned hours over the plans' days (from 5 October): 4 h of the month's 6
+    expect(r.use.split.machinery).toMatchObject({ units: 2, worked: 2, engineH: 4, engineMonthH: 6, planFrom: '2026-10-05', whole: false });
+    expect(r.machinery).toMatchObject({ shifts: 5, machineShifts: 4 });
+    expect(r.coverage).toMatchObject({ plansFrom: '2026-10-05', pumpFrom: '2026-10-05', beltFrom: null });
     expect(r.use.split.others).toMatchObject({ units: 2, worked: 1, km: 1000 });
     // The reads are not changed
     expect(fuel.lines[0]).not.toHaveProperty('state');
 
     const { html } = execReportHtml(r, { companyName: 'Test', orgCode: 'KASULU', logos: { rai: '', ogc: '' }, now: NOW });
     expect(html).toContain('Machinery against the work plan');
-    expect(html).toContain('machine-shifts planned from 5 October');
+    expect(html).toContain('operations planned from 5 October, on 4 machine-shifts');
     expect(html).toContain('Planned hours run');
     expect(html).toContain('class="cards" style="--n:5"');
     expect(html).toContain('data-max-pages="6"');
     expect(html).toContain('Machinery: litres issued by department');
-    expect(html).toContain('Other units: fuel measurement');
+    expect(html).toContain('Other units: fuel probes');
     expect(html).toContain('Machinery, engine hours');
     expect(html).toContain('Other units, distance');
     expect(html).toContain('Ran with no plan');
@@ -293,6 +296,44 @@ describe('Monthly report 2', () => {
     const { html } = execReportHtml(r, { companyName: 'Test', orgCode: 'KASULU', logos: { rai: '', ogc: '' }, now: NOW });
     expect(html).toContain('Other machines, engine hours');
     expect(html).toContain('Other vehicles, distance');
+  });
+
+  it('the November review: machines carry no distance, no data is not idle, the sources say when they start, the weightiest point first', () => {
+    const MUFINDI = [
+      { id: 'MUFINDI - EX 15', name: 'MUFINDI - EX 15', vehicleId: 'w2', regPlate: 'EX 15', vehicleType: 'EXCAVATOR' },
+      { id: 'MUFINDI: DG 09', name: 'MUFINDI: DG 09', vehicleId: 'w3', regPlate: 'DG 09', vehicleType: 'UNSPECIFIED' },
+      { id: 'MUFINDI: FTT 02', name: 'MUFINDI: FTT 02', vehicleId: 'w4', regPlate: 'FTT 02', vehicleType: 'TRUCK' },
+      { id: 'MUFINDI - LMV 40', name: 'MUFINDI - LMV 40', vehicleId: 'w5', regPlate: 'LMV 40', vehicleType: 'LIGHT_VEHICLE' },
+    ];
+    const daysOf = (list) => ({ days: Object.fromEntries(list.map(([d, km, eng]) => [`2026-10-${d}`, { ...dayRec(km, d), engineOnMin: eng }])), nights: [] });
+    // LMV 40's tracker sent nothing all month
+    const usage = new Map([['w2', daysOf([['05', 18, 360]])], ['w3', daysOf([['07', 30, 600]])], ['w4', daysOf([['08', 120, 200]])]]);
+    const issue = (n, flagged) => ({ day: '2026-10-20', litres: 50, department: n % 2 ? 'Roads' : 'Factory', machine: 'EX-15', flags: flagged ? ['Operator mismatch'] : [] });
+    const fuel = {
+      factory: 'MUFINDI PAPER MILLS', machines: [], vehicleRequests: [],
+      lines: [{ lineId: 'a', day: '2026-10-14', department: 'Roads', machine: 'GR-01', plannedHours: 8, planStatus: 'APPROVED', issuedLitres: 0 }],
+      issues: Array.from({ length: 10 }, (_, n) => issue(n, n < 5)),
+    };
+    const r = buildExecReport(base({ vehicles: MUFINDI, usage, overspeeds: new Map(), plans: { fuel, kept: { shifts: [] } } }));
+    // The excavator's 18 km on a lowbed and the generator's 30 km of drift are nobody's distance
+    expect(r.use.km).toBe(120);
+    const g = Object.fromEntries(r.use.byGroup.map((x) => [x.label, x]));
+    expect(g.Excavator).toMatchObject({ km: 0, noDistance: true });
+    expect(g.Generator).toMatchObject({ km: 0, noDistance: true });
+    expect(g.Truck.noDistance).toBe(false);
+    expect(r.units.find((x) => x.plate === 'MUFINDI: DG 09')).toMatchObject({ km: null, night: null });
+    // Three worked (two engines ran, the truck moved); the light vehicle is no data, not idle
+    expect(r.use).toMatchObject({ units: 4, worked: 3, noData: 1, reporting: 3 });
+    expect(r.use.glance).toEqual({ worked: 3, idleReporting: 0, idleSilent: 1 });
+    expect(r.coverage).toMatchObject({ units: 4, reporting: 3, plansFrom: '2026-10-14', pumpFrom: '2026-10-20' });
+    // Half the pump's fuellings flagged comes before the trackers that sent nothing
+    expect(r.attention[0]).toBe('5 of 10 pump fuellings were flagged (50%), the most in Factory (3). p.2');
+    expect(r.attention[1]).toBe('1 tracker sent no data all month (25% of the fleet): those units cannot be judged. p.6');
+
+    const { html } = execReportHtml(r, { companyName: 'Test', orgCode: 'KASULU', logos: { rai: '', ogc: '' }, now: NOW });
+    expect(html).toContain('Vehicle distance');
+    expect(html).toContain('No data all month');
+    expect(html).toContain('work plans from 14 October · pump records from 20 October');
   });
 
   it('repairs from FactorySuite job cards: opened, released, in at month end; cancelled left out', () => {
