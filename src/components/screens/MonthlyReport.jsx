@@ -35,7 +35,7 @@ import { findStorages, storageAt } from '../../lib/deliveriesReport';
 import { MOMBASA_LOADING } from '../../lib/movementReport';
 import { loadZones } from '../../hooks/useEstateZones';
 import { getFactoryFuel } from '../../api/factoryFuel';
-import { getFactorySupervisors } from '../../api/factorySupervisors';
+import { getFactorySupervisorsInParts } from '../../api/factorySupervisors';
 import { MACHINERY_ORGS } from '../../lib/reportNav';
 
 /** The Mombasa loading point, as the Tankers report has it: a trip starts on leaving it. */
@@ -311,9 +311,10 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
       const repairs = await attempt('repairs', () => listAllRepairItems({ orgId, signal }), null);
       // The work plans' machine-shifts with the hours each machine ran, and their fuel against the pump
       const plans = await attempt('plans', async () => {
+        // The hours run are read a week at a time: a month in one read runs past the server's minute
         const [fuel, sup] = await Promise.all([
           getFactoryFuel({ companyId: orgCode, from: firstDay, to: lastDay }),
-          getFactorySupervisors({ companyId: orgCode, from: firstDay, to: lastDay }),
+          getFactorySupervisorsInParts({ companyId: orgCode, from: firstDay, to: lastDay, onProgress: progress('plans') }),
         ]);
         return { fuel, sup };
       }, null);
