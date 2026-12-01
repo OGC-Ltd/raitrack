@@ -115,6 +115,8 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
   const options = useMemo(() => monthOptions(now), [now]);
   const [month, setMonth] = useState(() => lastCompleteMonth(now));
   const [run, setRunState] = useState({ status: 'idle' });
+  /** The run as last set, read where a render may not have caught up (the restore below). */
+  const runNow = useRef(run);
   // The run told to the header as it changes (lib/backgroundTasks), from here rather than from an
   // effect: while another tab shows, this page is frozen (lib/Freeze) and commits nothing, so an
   // effect would not hear of it until the user came back
@@ -132,7 +134,7 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
   /** The run's state, told to the header too (a value, never an updater: those wait for a render). */
   const setRun = (next) => {
     setRunState(next);
-    if (typeof next !== 'function') tellRef.current(next);
+    if (typeof next !== 'function') { runNow.current = next; tellRef.current(next); }
   };
   const ctl = useRef(null);
   const stop = () => { ctl.current?.abort(); ctl.current = null; };
@@ -490,13 +492,10 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
       const ed = (await readWork(orgId, `monthly2:${month}:edits`)).data;
       if (!live || ctl.current) return;
       const mine = ed && ed.made === d.made ? ed : null;
-      let picked = false;
-      setRun((r) => {
-        if (r.status !== 'idle') return r;
-        picked = true;
-        return { status: 'done', report: d.report, missed: d.missed ?? [], leftOut: d.leftOut ?? undefined, made: d.made, draft: d.draft ?? undefined, restored: true };
-      });
-      if (!picked) return;
+      // Asked of the run as last set, not inside an updater: React may run that only at the next
+      // render, after the corrections and the notice below were already skipped (1 Dec 2026)
+      if (runNow.current.status !== 'idle') return;
+      setRun({ status: 'done', report: d.report, missed: d.missed ?? [], leftOut: d.leftOut ?? undefined, made: d.made, draft: d.draft ?? undefined, restored: true });
       opening.current = { edits: mine?.edits, notes: mine?.notes ?? '' };
       setDraftId(mine?.draftId ?? d.draft ?? null);
       setRestored({ savedAt: (mine && ed.savedAt) || kept.savedAt || null });

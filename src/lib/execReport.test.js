@@ -253,6 +253,48 @@ describe('Monthly report 2', () => {
     expect(e.machinery.hoursRun).toBeCloseTo(10.1);
   });
 
+  it('machines are judged on their engines, on the register or not; a generator never by distance', () => {
+    const MUFINDI = [
+      { id: 'MUFINDI - WL 07', name: 'MUFINDI - WL 07', vehicleId: 'w1', regPlate: 'WL 07', vehicleType: 'UNSPECIFIED' },
+      { id: 'MUFINDI - EX 15', name: 'MUFINDI - EX 15', vehicleId: 'w2', regPlate: 'EX 15', vehicleType: 'EXCAVATOR' },
+      { id: 'MUFINDI: DG 09', name: 'MUFINDI: DG 09', vehicleId: 'w3', regPlate: 'DG 09', vehicleType: 'UNSPECIFIED' },
+      { id: 'MUFINDI: FTT 02', name: 'MUFINDI: FTT 02', vehicleId: 'w4', regPlate: 'FTT 02', vehicleType: 'TRUCK' },
+      { id: 'MUFINDI - LMV 40', name: 'MUFINDI - LMV 40', vehicleId: 'w5', regPlate: 'LMV 40', vehicleType: 'LIGHT_VEHICLE' },
+    ];
+    // [day, km, engine minutes]
+    const daysOf = (list) => ({ days: Object.fromEntries(list.map(([d, km, eng]) => [`2026-10-${d}`, { ...dayRec(km, d), engineOnMin: eng }])), nights: [] });
+    const usage = new Map([
+      ['w1', daysOf([['05', 0, 300]])],
+      // Dug all day on two days without going anywhere
+      ['w2', daysOf([['05', 0.4, 360], ['06', 0.4, 360]])],
+      // A genset's drift: 30 km on paper
+      ['w3', daysOf([['07', 30, 600]])],
+      ['w4', daysOf([['08', 120, 200]])],
+      ['w5', daysOf([['09', 0, 0]])],
+    ]);
+    const fuel = { factory: 'MUFINDI PAPER MILLS', lines: [{ lineId: 'a', day: '2026-10-05', department: 'Roads', machine: 'WL-07', plannedHours: 8, planStatus: 'APPROVED', issuedLitres: 0 }], issues: [], machines: [{ reference: 'WL-07', vehicleId: 'w1' }], vehicleRequests: [] };
+    const r = buildExecReport(base({ vehicles: MUFINDI, usage, overspeeds: new Map(), plans: { fuel, kept: { shifts: [] } } }));
+    const s = r.use.split;
+    expect(s.machinery).toMatchObject({ units: 1, worked: 1, engineH: 5, plannedH: 8 });
+    // Not on the register: the excavator and the generator by engine hours, with no plan
+    const rows = (list) => list.map((g) => [g.label, g.units, g.worked, g.engineH ?? g.km]).sort((a, b) => a[0].localeCompare(b[0]));
+    expect(s.offRegister).toMatchObject({ units: 2, worked: 2, engineH: 22, plannedH: 0 });
+    expect(rows(s.offRegister.byGroup)).toEqual([['Excavator', 1, 1, 12], ['Generator', 1, 1, 10]]);
+    // The rest by distance: the generator's 30 km are not anyone's distance
+    expect(s.others).toMatchObject({ units: 2, worked: 1, km: 120 });
+    expect(rows(s.others.byGroup)).toEqual([['Light Vehicle', 1, 0, 0], ['Truck', 1, 1, 120]]);
+    expect(s.others.idle.map((x) => x.plate)).toEqual(['MUFINDI - LMV 40']);
+    // Page 1's "units that worked" counts by the same rule: four of five, not the two that moved
+    expect(r.use).toMatchObject({ units: 5, worked: 4 });
+    expect(applyEdits(r, {}).use.worked).toBe(4);
+    // Without FactorySuite every unit is judged on distance, as before
+    expect(buildExecReport(base({ vehicles: MUFINDI, usage, overspeeds: new Map() })).use.worked).toBe(2);
+
+    const { html } = execReportHtml(r, { companyName: 'Test', orgCode: 'KASULU', logos: { rai: '', ogc: '' }, now: NOW });
+    expect(html).toContain('Other machines, engine hours');
+    expect(html).toContain('Other vehicles, distance');
+  });
+
   it('repairs from FactorySuite job cards: opened, released, in at month end; cancelled left out', () => {
     const card = (n, checkedInAt, o = {}) => ({ cardNumber: `JC-${n}`, machine: o.machine ?? 'EX-01', status: o.status ?? 'RELEASED', category: o.category ?? 'MINOR', source: 'WORKSHOP_RAISED', checkedInAt, releasedAt: o.releasedAt ?? null, workCompletedAt: o.workCompletedAt ?? null });
     const cards = [
