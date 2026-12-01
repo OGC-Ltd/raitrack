@@ -667,7 +667,7 @@ function pM(rep) {
 <div class="ph">Machinery against the work plan</div>
 ${strip([[F('mach.shifts', n0(m.shifts)), `machine-shifts planned${from}`], [F('mach.runShare', pct(m.runShare)), 'of planned hours run'], [F('mach.notRun', n0(m.notRun)), 'shifts not run, tracker reporting'], [`${F('mach.fuelIssuedL', n0(m.fuelIssuedL))} L`, `issued, of ${n0(m.fuelPlannedL)} L planned`], [F('mach.noPlanCount', n0(m.noPlanCount)), 'machines worked with no plan']])}
 <div class="blk">${head('By department', 'approved and submitted work plans', 'clock')}${table(cols, rows, all)}
-  ${unjudged > 0 ? `<p class="note">Hours are judged on ${n0(m.judged)} of ${n0(m.shifts)} shifts: the rest were on machines with no tracker or a silent one, or planned no hours.</p>` : ''}</div>
+  ${unjudged > 0 ? `<p class="note">Hours are judged on ${n0(m.judged)} of ${n0(m.shifts)} shifts: the rest were on machines with no tracker or a silent one, planned no hours, or are not kept yet.</p>` : ''}</div>
 <div class="cols three">
   <div class="blk">${head('Planned hours, by week', 'run of planned')}${weeks}</div>
   <div class="blk">${head('Planned, never ran', m.neverRanCount > 8 ? `8 of ${n0(m.neverRanCount)}` : '', 'nosignal')}${table([['Machine'], ['Department'], ['Shifts', 1]],

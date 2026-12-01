@@ -278,46 +278,69 @@ export function tankerOps(units, usage, group, period, weeks) {
 
 /** Plans whose lines never reached the field: left out, as the Supervisors scorecard leaves them. */
 const PLAN_LEFT_OUT = new Set(['DRAFT', 'CANCELLED']);
-/** A line the tracker could judge: its window ended with the tracker reporting (factory-supervisors). */
-const judgedLine = (l) => l.state === 'ran' || l.state === 'not-run';
+/** Run hours below this mean the machine did not work its shift (factory-supervisors NOT_RUN_HOURS). */
+export const NOT_RUN_HOURS = 0.25;
 const deptOf = (l) => String(l.department ?? '').trim() || 'No department';
 /** The litres a line planned: its fuel request (a full tank's included), else what it asked, else its need. */
 const plannedLitres = (l) => Number(l.requestLitres ?? l.litresRequested ?? l.needLitres) || 0;
 
 /**
  * The month's machinery against FactorySuite's work plans: each machine-shift a plan put a machine
- * on, the hours its tracker says it ran in that window (planner/factory-supervisors), and the fuel
- * the plan asked for against what the pump issued (planner/factory-fuel). By department and by
- * week, the machines planned that never ran, and the machines that worked on days with no plan
- * for them at all. Null when the month has no plan line. Pure.
+ * on (planner/factory-fuel), the hours its tracker ran in that shift as the server kept them once
+ * the day settled (planner/factory-fuel/kept), and the fuel each plan asked for against what the
+ * pump issued. By department and by week, the machines planned that never ran, and the machines
+ * that worked with no plan all month. Null when the month has no plan line. Pure.
  *
- * @param {{ fuel: object, sup: object }} plans  the two reads, for the month's days
+ * A shift is judged when its machine is one of our units and its day was kept: it ran when the
+ * tracker gave NOT_RUN_HOURS or more. Lines that overlap on one machine share one kept window,
+ * so its hours are counted once, against the window's length.
+ *
+ * @param {{ fuel: object, kept: { shifts: object[] } }} plans  the two reads, for the month's days
  * @param {object[]} rows  the report's unit rows (unitFigures), for the days each unit worked
  */
 export function machineryPlan(plans, rows, period, weeks) {
-  const { fuel, sup } = plans ?? {};
-  if (!fuel?.factory || !sup?.factory) return null;
+  const { fuel, kept } = plans ?? {};
+  if (!fuel?.factory) return null;
   const first = fleetDay(period.from);
   const last = fleetDay(period.to - 1);
   const inMonth = (d) => d >= first && d <= last;
-  const lines = (sup.supervisors ?? []).flatMap((s) => s.history ?? []).filter((l) => inMonth(l.day));
+  const lines = (fuel.lines ?? []).filter((l) => inMonth(l.day) && !PLAN_LEFT_OUT.has(String(l.planStatus ?? '').toUpperCase()));
   if (!lines.length) return null;
-  const fuelLines = (fuel.lines ?? []).filter((l) => inMonth(l.day) && !PLAN_LEFT_OUT.has(String(l.planStatus ?? '').toUpperCase()));
-  const judged = lines.filter(judgedLine);
-  const ran = (list) => list.filter((l) => l.state === 'ran').length;
-  const machinesOf = (list) => new Set(list.map((l) => String(l.machine).toUpperCase())).size;
+  const tracked = new Set((fuel.machines ?? []).filter((m) => m.vehicleId).map((m) => String(m.reference).toUpperCase()));
+  const keptOf = new Map((kept?.shifts ?? []).map((k) => [k.lineId, k]));
 
-  const names = [...new Set([...lines, ...fuelLines].map(deptOf))];
+  // Each line's state, and each kept window once with the line that stands for it
+  const stateOf = new Map();
+  const st = (l) => stateOf.get(l);
+  const windows = new Map();
+  const judged = [];
+  for (const l of lines) {
+    const k = keptOf.get(l.lineId);
+    const mk = String(l.machine).toUpperCase();
+    stateOf.set(l, !(l.plannedHours > 0) ? 'no-hours' : !tracked.has(mk) ? 'untracked' : !k?.windowStart ? 'open' : k.hours == null ? 'silent' : k.hours >= NOT_RUN_HOURS ? 'ran' : 'not-run');
+    if (st(l) !== 'ran' && st(l) !== 'not-run') continue;
+    judged.push(l);
+    const wk = `${mk}|${k.windowStart}|${k.windowEnd}`;
+    if (!windows.has(wk)) {
+      const length = (Date.parse(k.windowEnd) - Date.parse(k.windowStart)) / 3_600_000;
+      windows.set(wk, { line: l, planned: length, run: Math.min(Math.max(k.hours, 0), length) });
+    }
+  }
+  const ranOf = (list) => list.filter((l) => st(l) === 'ran').length;
+  const hoursOf = (pick) => {
+    const ws = [...windows.values()].filter((w) => pick(w.line));
+    return { hoursPlanned: sum(ws, (w) => w.planned), hoursRun: sum(ws, (w) => w.run) };
+  };
+
+  const names = [...new Set(lines.map(deptOf))];
   const byDept = names.map((label) => {
     const mine = lines.filter((l) => deptOf(l) === label);
-    const j = mine.filter(judgedLine);
-    const fl = fuelLines.filter((l) => deptOf(l) === label);
-    const hoursPlanned = sum(j, (l) => l.plannedHours);
-    const hoursRun = sum(j, (l) => l.runHours);
+    const j = mine.filter((l) => st(l) === 'ran' || st(l) === 'not-run');
+    const { hoursPlanned, hoursRun } = hoursOf((l) => deptOf(l) === label);
     return {
-      label, machines: machinesOf(mine), shifts: mine.length, judged: j.length, ran: ran(j), notRun: j.length - ran(j),
+      label, machines: new Set(mine.map((l) => String(l.machine).toUpperCase())).size, shifts: mine.length, judged: j.length, ran: ranOf(j), notRun: j.length - ranOf(j),
       hoursPlanned, hoursRun, runShare: hoursPlanned ? hoursRun / hoursPlanned : null,
-      fuelPlannedL: sum(fl, plannedLitres), fuelIssuedL: sum(fl, (l) => l.issuedLitres),
+      fuelPlannedL: sum(mine, plannedLitres), fuelIssuedL: sum(mine, (l) => l.issuedLitres),
     };
   }).sort((a, b) => b.shifts - a.shifts || a.label.localeCompare(b.label));
 
@@ -325,10 +348,9 @@ export function machineryPlan(plans, rows, period, weeks) {
   const byMachine = new Map();
   for (const l of lines) {
     const k = String(l.machine).toUpperCase();
-    const m = byMachine.get(k) ?? { machine: l.machine, name: l.machineName ?? null, plate: l.plate ?? null, department: deptOf(l), judged: 0, ran: 0, silent: 0 };
-    if (judgedLine(l)) m.judged += 1;
-    if (l.state === 'ran') m.ran += 1;
-    if (l.state === 'silent') m.silent += 1;
+    const m = byMachine.get(k) ?? { machine: l.machine, department: deptOf(l), judged: 0, ran: 0 };
+    if (st(l) === 'ran' || st(l) === 'not-run') m.judged += 1;
+    if (st(l) === 'ran') m.ran += 1;
     byMachine.set(k, m);
   }
   const neverRan = [...byMachine.values()].filter((m) => m.judged > 0 && m.ran === 0)
@@ -350,18 +372,17 @@ export function machineryPlan(plans, rows, period, weeks) {
   }
   noPlan.sort((a, b) => b.days - a.days || a.machine.localeCompare(b.machine, 'en', { numeric: true }));
 
-  const hoursPlanned = sum(byDept, (d) => d.hoursPlanned);
-  const hoursRun = sum(byDept, (d) => d.hoursRun);
+  const { hoursPlanned, hoursRun } = hoursOf(() => true);
   return {
     planFrom, whole: planFrom <= first,
-    shifts: lines.length, machines: byMachine.size, judged: judged.length, ran: ran(judged), notRun: judged.length - ran(judged),
+    shifts: lines.length, machines: byMachine.size, judged: judged.length, ran: ranOf(judged), notRun: judged.length - ranOf(judged),
     hoursPlanned, hoursRun, runShare: hoursPlanned ? hoursRun / hoursPlanned : null,
     fuelPlannedL: sum(byDept, (d) => d.fuelPlannedL), fuelIssuedL: sum(byDept, (d) => d.fuelIssuedL),
     pumpL: sum((fuel.issues ?? []).filter((x) => inMonth(x.day)), (x) => x.litres),
     byDept,
     weeks: weeks.map((w) => {
-      const mine = judged.filter((l) => weekOf(l.day) === w.index);
-      return { label: w.label, hoursPlanned: sum(mine, (l) => l.plannedHours), hoursRun: sum(mine, (l) => l.runHours) };
+      const { hoursPlanned: p, hoursRun: r } = hoursOf((l) => weekOf(l.day) === w.index);
+      return { label: w.label, hoursPlanned: p, hoursRun: r };
     }),
     neverRan: neverRan.slice(0, 8), neverRanCount: neverRan.length,
     noPlan: noPlan.slice(0, 8), noPlanCount: noPlan.length,

@@ -34,8 +34,7 @@ import { fleetTypeLabel } from '../../lib/vehicleMap';
 import { findStorages, storageAt } from '../../lib/deliveriesReport';
 import { MOMBASA_LOADING } from '../../lib/movementReport';
 import { loadZones } from '../../hooks/useEstateZones';
-import { getFactoryFuel } from '../../api/factoryFuel';
-import { getFactorySupervisorsInParts } from '../../api/factorySupervisors';
+import { getFactoryFuel, getKeptShifts } from '../../api/factoryFuel';
 import { MACHINERY_ORGS } from '../../lib/reportNav';
 
 /** The Mombasa loading point, as the Tankers report has it: a trip starts on leaving it. */
@@ -71,7 +70,7 @@ function blocksFor(can, orgCode) {
   return {
     thefts: can('fuel_theft:read'), fills: can('fuel_filling:read'), probes: can('sensor:read'), repairs: can('repair:read'),
     // Machinery against the work plan: FactorySuite's plans and fuel, where the organisation keeps them (Mufindi)
-    plans: MACHINERY_ORGS.has(String(orgCode ?? '').toUpperCase()) && can('fuel_filling:read') && can('driver:read'),
+    plans: MACHINERY_ORGS.has(String(orgCode ?? '').toUpperCase()) && can('fuel_filling:read'),
   };
 }
 
@@ -285,6 +284,17 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
       }, new Map());
       // A failure there must not leave the rest unread before it is seen
       usageRead.catch(() => {});
+      // The work plans' machine-shifts with their fuel against the pump, and the hours each machine ran
+      // in its shift as the server kept them once each day settled (measuring a month again from the
+      // telemetry ran past the server's minute, 1 Dec 2026). Read alongside the rest.
+      const plansRead = attempt('plans', async () => {
+        const [fuel, kept] = await Promise.all([
+          getFactoryFuel({ companyId: orgCode, from: firstDay, to: lastDay }),
+          getKeptShifts({ companyId: orgCode, from: firstDay, to: lastDay }),
+        ]);
+        return { fuel, kept };
+      }, null);
+      plansRead.catch(() => {});
       const overspeeds = await attempt('overspeed', async () => {
         const r = await loadOverspeeds({ orgId, from, to, vehicleIds: trackers.map((v) => v.vehicleId), onProgress: progress('overspeed') });
         if (r.failed) missed.push(`${r.failed} unit${r.failed === 1 ? '' : 's'}’ overspeeds could not be read`);
@@ -309,16 +319,8 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
       }, null);
       const probes = await attempt('probes', async () => (await getProbeHealth({ orgId }))?.rows ?? [], []);
       const repairs = await attempt('repairs', () => listAllRepairItems({ orgId, signal }), null);
-      // The work plans' machine-shifts with the hours each machine ran, and their fuel against the pump
-      const plans = await attempt('plans', async () => {
-        // The hours run are read a week at a time: a month in one read runs past the server's minute
-        const [fuel, sup] = await Promise.all([
-          getFactoryFuel({ companyId: orgCode, from: firstDay, to: lastDay }),
-          getFactorySupervisorsInParts({ companyId: orgCode, from: firstDay, to: lastDay, onProgress: progress('plans') }),
-        ]);
-        return { fuel, sup };
-      }, null);
       const usage = await usageRead;
+      const plans = await plansRead;
       if (!live()) return;
 
       const report = buildExecReport({ month, now: Date.now(), vehicles, usage, overspeeds, conduct, dashcam, thefts, fills, probes, repairs, plans, tankerGroup: watch?.group ?? null });

@@ -182,38 +182,44 @@ describe('Monthly report 2', () => {
   });
 
   it('machinery against the work plan: hours run and fuel by department, never ran, worked with no plan', () => {
-    const line = (lineId, day, department, machine, plannedHours, runHours, state) => ({ lineId, day, department, machine, plannedHours, runHours, state });
-    const sup = { factory: 'KASULU', supervisors: [{ history: [
-      line('a', '2026-10-05', 'Agriculture', 'EX-01', 10, 8, 'ran'),
-      line('b', '2026-10-06', 'Agriculture', 'EX-01', 10, 0, 'not-run'),
-      line('c', '2026-10-06', 'Factory', 'DZ-02', 8, 0.1, 'not-run'),
-      line('d', '2026-10-20', 'Factory', 'TR-03', 8, null, 'untracked'),
-      line('e', '2026-09-30', 'Factory', 'DZ-02', 8, 8, 'ran'),
-    ] }] };
+    const line = (lineId, day, department, machine, plannedHours, fuelL, o = {}) => ({ lineId, day, department, machine, plannedHours, planStatus: 'APPROVED', issuedLitres: 0, ...fuelL, ...o });
     const fuel = {
-      factory: 'KASULU',
+      factory: 'MUFINDI PAPER MILLS',
       lines: [
-        { lineId: 'a', day: '2026-10-05', department: 'Agriculture', planStatus: 'APPROVED', requestLitres: 200, issuedLitres: 180 },
-        { lineId: 'b', day: '2026-10-06', department: 'Agriculture', planStatus: 'APPROVED', litresRequested: 100, issuedLitres: 0 },
-        { lineId: 'x', day: '2026-10-06', department: 'Factory', planStatus: 'DRAFT', requestLitres: 999, issuedLitres: 0 },
-        { lineId: 'c', day: '2026-10-06', department: 'Factory', planStatus: 'SUBMITTED', needLitres: 50, issuedLitres: 40 },
+        line('a', '2026-10-05', 'Agriculture', 'EX-01', 10, { requestLitres: 200, issuedLitres: 180 }),
+        line('b', '2026-10-06', 'Agriculture', 'EX-01', 10, { litresRequested: 100 }),
+        // Same machine, same shift on a second plan: one window, its hours counted once
+        line('b2', '2026-10-06', 'Agriculture', 'EX-01', 10, {}),
+        line('x', '2026-10-06', 'Factory', 'DZ-02', 8, { requestLitres: 999 }, { planStatus: 'DRAFT' }),
+        line('c', '2026-10-06', 'Factory', 'DZ-02', 8, { needLitres: 50, issuedLitres: 40 }, { planStatus: 'SUBMITTED' }),
+        line('d', '2026-10-20', 'Factory', 'TR-03', 8, {}),
+        line('e', '2026-09-30', 'Factory', 'DZ-02', 8, {}),
       ],
       issues: [{ day: '2026-10-05', litres: 180 }, { day: '2026-10-06', litres: 60 }],
-      machines: [{ reference: 'EX-01', vehicleId: 'v9' }, { reference: 'BUS-1', vehicleId: 'v2' }, { reference: 'WL-07', vehicleId: 'v1' }],
+      machines: [{ reference: 'EX-01', vehicleId: 'v9' }, { reference: 'DZ-02', vehicleId: 'v8' }, { reference: 'TR-03', vehicleId: null }, { reference: 'BUS-1', vehicleId: 'v2' }, { reference: 'WL-07', vehicleId: 'v1' }],
       vehicleRequests: [{ machine: 'BUS-1' }],
     };
+    const win = (lineId, machine, day, start, hours, run) => ({ lineId, machine, day, windowStart: `${day}T${start}:00.000Z`, windowEnd: new Date(Date.parse(`${day}T${start}:00Z`) + hours * 3_600_000).toISOString(), hours: run });
+    const kept = { shifts: [
+      win('a', 'EX-01', '2026-10-05', '03:00', 10, 8),
+      win('b', 'EX-01', '2026-10-06', '03:00', 10, 0),
+      win('b2', 'EX-01', '2026-10-06', '03:00', 10, 0),
+      win('c', 'DZ-02', '2026-10-06', '05:00', 8, 0.1),
+    ] };
     expect(buildExecReport(base()).machinery).toBeNull();
-    const r = buildExecReport(base({ plans: { fuel, sup } }));
+    const r = buildExecReport(base({ plans: { fuel, kept } }));
     const m = r.machinery;
-    expect(m).toMatchObject({ planFrom: '2026-10-05', whole: false, shifts: 4, machines: 3, judged: 3, ran: 1, notRun: 2, hoursPlanned: 28, fuelPlannedL: 350, fuelIssuedL: 220, pumpL: 240 });
+    expect(m).toMatchObject({ planFrom: '2026-10-05', whole: false, shifts: 5, machines: 3, judged: 4, ran: 1, notRun: 3, hoursPlanned: 28, fuelPlannedL: 350, fuelIssuedL: 220, pumpL: 240 });
     expect(m.hoursRun).toBeCloseTo(8.1);
-    expect(m.byDept.map((d) => [d.label, d.shifts, d.hoursPlanned, d.fuelPlannedL, d.fuelIssuedL])).toEqual([['Agriculture', 2, 20, 300, 180], ['Factory', 2, 8, 50, 40]]);
+    expect(m.byDept.map((d) => [d.label, d.shifts, d.hoursPlanned, d.fuelPlannedL, d.fuelIssuedL])).toEqual([['Agriculture', 3, 20, 300, 180], ['Factory', 2, 8, 50, 40]]);
     expect(m.byDept[0].runShare).toBeCloseTo(0.4);
-    // DZ-02 never ran a judged shift; TR-03 has no tracker, so it is not judged
+    // DZ-02 never ran a judged shift; TR-03 is not one of our units, so it is not judged
     expect(m.neverRan.map((x) => x.machine)).toEqual(['DZ-02']);
     // WL-07 (KCH 012A) moved on 9, 16 and 31 October with no plan; BUS-1 runs on vehicle requests
     expect(m.noPlan).toEqual([{ machine: 'WL-07', plate: 'KCH 012A', group: 'Tankers', days: 3 }]);
     expect(m.weeks[0]).toMatchObject({ hoursPlanned: 28 });
+    // The reads are not changed
+    expect(fuel.lines[0]).not.toHaveProperty('state');
 
     const { html } = execReportHtml(r, { companyName: 'Test', orgCode: 'KASULU', logos: { rai: '', ogc: '' }, now: NOW });
     expect(html).toContain('Machinery against the work plan');
