@@ -145,6 +145,18 @@ export function applyEdits(base, edits = {}) {
     o.avgHours = v('ops.avgHours', o.avgHours);
     o.tankersWithTrip = v('ops.tankersWithTrip', o.tankersWithTrip);
   }
+  // Machinery against the work plan: each department's figures, then the totals and the share run
+  if (rep.machinery) {
+    const mc = rep.machinery;
+    const FIELDS = ['shifts', 'notRun', 'hoursPlanned', 'hoursRun', 'fuelPlannedL', 'fuelIssuedL'];
+    mc.byDept.forEach((d, i) => {
+      for (const k of FIELDS) d[k] = v(`mach.d.${i}.${k}`, d[k]);
+      d.runShare = d.hoursPlanned ? d.hoursRun / d.hoursPlanned : null;
+    });
+    for (const k of FIELDS) mc[k] = v(`mach.${k}`, sum(mc.byDept, (d) => d[k]));
+    mc.runShare = v('mach.runShare', mc.hoursPlanned ? mc.hoursRun / mc.hoursPlanned : null);
+    mc.noPlanCount = v('mach.noPlanCount', mc.noPlanCount);
+  }
 
   // ── Words, written again from the corrected figures ──────────────────────
   rep.attention = attentionPoints(rep).map((x, i) => t[`att.${i}`] ?? x);

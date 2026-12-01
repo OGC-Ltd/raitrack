@@ -34,6 +34,9 @@ import { fleetTypeLabel } from '../../lib/vehicleMap';
 import { findStorages, storageAt } from '../../lib/deliveriesReport';
 import { MOMBASA_LOADING } from '../../lib/movementReport';
 import { loadZones } from '../../hooks/useEstateZones';
+import { getFactoryFuel } from '../../api/factoryFuel';
+import { getFactorySupervisors } from '../../api/factorySupervisors';
+import { MACHINERY_ORGS } from '../../lib/reportNav';
 
 /** The Mombasa loading point, as the Tankers report has it: a trip starts on leaving it. */
 const DEPOT = { key: 'depot', label: 'Mombasa depot', marginM: 0,
@@ -64,8 +67,12 @@ import './MonthlyReport.css';
 const MONTHS_BACK = 12;
 
 /** What the viewer may read, for the steps. */
-function blocksFor(can) {
-  return { thefts: can('fuel_theft:read'), fills: can('fuel_filling:read'), probes: can('sensor:read'), repairs: can('repair:read') };
+function blocksFor(can, orgCode) {
+  return {
+    thefts: can('fuel_theft:read'), fills: can('fuel_filling:read'), probes: can('sensor:read'), repairs: can('repair:read'),
+    // Machinery against the work plan: FactorySuite's plans and fuel, where the organisation keeps them (Mufindi)
+    plans: MACHINERY_ORGS.has(String(orgCode ?? '').toUpperCase()) && can('fuel_filling:read') && can('driver:read'),
+  };
 }
 
 /** The run's steps for this organisation, in order; each says what it reads. */
@@ -78,6 +85,7 @@ function stepsFor(blocks) {
     blocks.fills && { key: 'fills', words: 'Reading fuel filled' },
     blocks.probes && { key: 'probes', words: 'Reading fuel probes' },
     blocks.repairs && { key: 'repairs', words: 'Reading repairs' },
+    blocks.plans && { key: 'plans', words: 'Reading work plans and fuel plans' },
   ].filter(Boolean);
 }
 
@@ -219,7 +227,7 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
   }, [edited]);
   const guard = (words, go) => (edited ? setConfirm({ words, go }) : go());
 
-  const blocks = useMemo(() => blocksFor(can), [can]);
+  const blocks = useMemo(() => blocksFor(can, orgCode), [can, orgCode]);
 
   const execute = async () => {
     if (!orgId || !vehicles.length) return;
@@ -301,10 +309,18 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
       }, null);
       const probes = await attempt('probes', async () => (await getProbeHealth({ orgId }))?.rows ?? [], []);
       const repairs = await attempt('repairs', () => listAllRepairItems({ orgId, signal }), null);
+      // The work plans' machine-shifts with the hours each machine ran, and their fuel against the pump
+      const plans = await attempt('plans', async () => {
+        const [fuel, sup] = await Promise.all([
+          getFactoryFuel({ companyId: orgCode, from: firstDay, to: lastDay }),
+          getFactorySupervisors({ companyId: orgCode, from: firstDay, to: lastDay }),
+        ]);
+        return { fuel, sup };
+      }, null);
       const usage = await usageRead;
       if (!live()) return;
 
-      const report = buildExecReport({ month, now: Date.now(), vehicles, usage, overspeeds, conduct, dashcam, thefts, fills, probes, repairs, tankerGroup: watch?.group ?? null });
+      const report = buildExecReport({ month, now: Date.now(), vehicles, usage, overspeeds, conduct, dashcam, thefts, fills, probes, repairs, plans, tankerGroup: watch?.group ?? null });
       setRun({ status: 'done', report, missed, made: Date.now() });
     } catch (err) {
       if (live()) setRun({ status: 'error', message: err?.message ?? String(err) });
