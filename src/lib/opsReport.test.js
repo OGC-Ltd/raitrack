@@ -274,10 +274,28 @@ describe('Section 1’s department chart', () => {
     expect(rep.fuel.expected).toEqual({ litres: 275.5, lines: 3, noRate: 1, from: '2026-11-15' });
     const html = printed(opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html);
     expect(html).toContain('Fuel by department: expected, requested and issued');
-    for (const t of ['Expected burn', 'Requested', 'Issued']) expect(html).toMatch(new RegExp(`>${t}</`));
+    for (const t of ['Expected burn', 'Requested', 'Issued against litres requested']) expect(html).toMatch(new RegExp(`>${t}</`));
     expect(html).not.toMatch(/Issued, all fills|Issued against those requests|litres on the request\)/);
     // the note in plain words (user, 3 Dec 2026: the first one was "very confusing")
-    expect(html).toContain('<div class="sub">Expected burn: what the approved plans should have used at the machines’ rated consumption (1 planned shift on machines with no rating is left out). Requested: what departments asked for. Issued: what the pumps gave out. The % above each department compares issued with requested.</div>');
+    expect(html).toContain('<div class="sub">Expected burn: what the approved plans should have used at the machines’ rated consumption (1 planned shift on machines with no rating is left out). Requested: the litres departments named on their requests; a full tank names none. Issued: what the pumps gave out, by the kind of request. The % above each department compares issued with requested on the same fills.</div>');
+  });
+
+  it('stacks what went out on full tanks on what went out against litres requested, and compares like with like', () => {
+    const fills = [
+      fill({ id: 'a', department: 'IRRIGATION', litres: 1000, request: { litres: 1200, fullTank: false } }),
+      fill({ id: 'b', department: 'IRRIGATION', litres: 1500, request: { litres: 2000, fullTank: true } }),
+      fill({ id: 'c', machine: 'DB 02', department: 'ROADS', litres: 1200, request: { litres: null, fullTank: true } }),
+    ];
+    const rep = report({ ops: { ...OPS, fills } });
+    const html = printed(opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html);
+    for (const t of ['Issued against litres requested', 'Issued on full tanks']) expect(html).toMatch(new RegExp(`>${t}</`));
+    expect(html).not.toMatch(/>Issued with no request</);
+    expect(html).toContain('fill="#56789a"');
+    // the % over Irrigation sets its 1,000 L against the 1,200 L it named; Roads named none, so has none
+    expect(html).toMatch(/>−17%</);
+    const row = (name) => new RegExp(`<b>${name}</b></td>((?:<td[^>]*>[^<]*</td>){6})`).exec(html)?.[1].replace(/<[^>]+>/g, '|').split('|').filter(Boolean);
+    expect(row('Irrigation')).toEqual(['1', '2', '2,500', '1,200', '1,000', '−17%']);
+    expect(row('Roads')).toEqual(['1', '1', '1,200', '–', '–', '–']);
   });
 });
 
@@ -292,13 +310,18 @@ describe('Section 1’s opening', () => {
     const rep = report({ ops: { ...OPS, fills } });
     const html = printed(opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html);
     const intro = /The pumps issued [^<]*/.exec(html)?.[0];
-    expect(intro).toBe('The pumps issued 652 L on 4 fills from 15 Nov, the first day of pump records in the month.'
-      + ' Of that, 301 L went on 2 fills whose request named its litres and 351 L on 2 that named none (1 full-tank request on a machine with no known tank size and 1 with no request).'
-      + ' Departments asked for more than they drew: those 2 fills drew 301 L of the 400 L requested (75%).');
+    // the full tanks take up the rounding (300.4 L printed 301), so the three parts add up to 652
+    expect(intro).toBe('The pumps issued 652 L on 4 fills from 15 Nov, the first day of pump records in the month:'
+      + ' 301 L on 2 fills whose request named its litres, 301 L on 1 full-tank request and 50 L on 1 fill with no request.'
+      + ' Where departments named the litres, they drew 301 L of the 400 L asked (75%).'
+      + ' The full tank was on a machine with no known tank size.');
+    // and the table's total row prints the full tanks as the sentence does
+    const total = /<tr class="all">(.*?)<\/tr>/.exec(html.slice(html.indexOf('Full tanks (L)')))?.[1].replace(/<[^>]+>/g, '|').split('|').filter(Boolean);
+    expect(total.slice(0, 8)).toEqual(['Total', '1', '4', '652', '400', '301', '−25%', '301']);
   });
 });
 
-describe('full-tank requests at the tank’s size (user, 3 Dec 2026: "we can pick the tank capacity from wialon")', () => {
+describe('full-tank requests at the tank’s size (user, 3 Dec 2026: "we can pick the tank capacity from wialon", then "fix requested")', () => {
   const fills = [
     fill({ id: 'a', litres: 200, request: { litres: 250, fullTank: false } }),
     // the register's tank first
@@ -311,17 +334,31 @@ describe('full-tank requests at the tank’s size (user, 3 Dec 2026: "we can pic
   const vehicles = [{ ...VEHICLES[0], tankCapacityL: 999 }, { ...VEHICLES[1], tankCapacityL: 500 }];
   const rep = report({ vehicles, ops: { ...OPS, fills }, fuel: { ...FUEL, machines: [{ reference: 'EX-18', vehicleId: 'v1', tankLitres: 450 }] } });
 
-  it('counts a full tank as the tank’s size: the register’s, else Wialon’s', () => {
-    expect(rep.fuel.requested).toMatchObject({ reqL: 1200, reqIssuedL: 850, reqFills: 3, tankL: 950, tankFills: 2, fullTankL: 400, fullTankFills: 1 });
+  it('keeps full tanks out of requested, setting them against the tank’s size: the register’s, else Wialon’s', () => {
+    expect(rep.fuel.requested).toMatchObject({
+      reqL: 250, reqIssuedL: 200, reqFills: 1, fullL: 1050, fullFills: 3,
+      tankL: 950, tankIssuedL: 650, tankFills: 2, fullTankL: 400, fullTankFills: 1, noReqL: 0, noReqFills: 0,
+    });
   });
 
-  it('says which requests were taken at the tank’s size, and which had none', () => {
+  it('says what the named litres drew, and what the full tanks drew of their tanks’ size', () => {
     const html = printed(opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html);
-    expect(/The pumps issued [^<]*/.exec(html)?.[0]).toBe('The pumps issued 1,250 L on 4 fills from 15 Nov, the first day of pump records in the month.'
-      + ' Of that, 850 L went on 3 fills whose request named its litres (2 of them full-tank requests, taken at the tank’s size)'
-      + ' and 400 L on 1 that named none (1 full-tank request on a machine with no known tank size).'
-      + ' Departments asked for more than they drew: those 3 fills drew 850 L of the 1,200 L requested (71%).');
-    expect(html).toContain('Full tank, no size (L)');
+    expect(/The pumps issued [^<]*/.exec(html)?.[0]).toBe('The pumps issued 1,250 L on 4 fills from 15 Nov, the first day of pump records in the month:'
+      + ' 200 L on 1 fill whose request named its litres and 1,050 L on 3 full-tank requests.'
+      + ' Where departments named the litres, they drew 200 L of the 250 L asked (80%).'
+      + ' The 2 full tanks on machines with a known tank size drew 650 L, 68% of the tanks’ combined 950 L; the other was on a machine with no known size.');
+    expect(html).toContain('Full tanks (L)');
+    expect(html).not.toMatch(/Departments asked for more than they drew|taken at the tank’s size|Full tank, no size/);
+    expect(html).toContain('The litres a department named on the fuel request each fill answered. A full-tank request names none');
+  });
+
+  it('reads the tank’s size off a full-tank request that carries it, as FactorySuite writes them, not as litres named', () => {
+    const own = [fill({ id: 'e', machine: 'WL-04', department: 'FACTORY', litres: 60, request: { litres: 320, fullTank: true } })];
+    const r2 = report({ ops: { ...OPS, fills: own } });
+    expect(r2.fuel.requested).toMatchObject({ reqL: 0, reqFills: 0, fullL: 60, fullFills: 1, tankL: 320, tankIssuedL: 60, tankFills: 1, fullTankFills: 0 });
+    const html = printed(opsReportHtml(r2, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html);
+    expect(/The pumps issued [^<]*/.exec(html)?.[0]).toBe('The pumps issued 60 L on 1 fill from 15 Nov, the first day of pump records in the month.'
+      + ' The full tank on a machine with a known tank size drew 60 L, 19% of the tank’s 320 L.');
   });
 });
 
