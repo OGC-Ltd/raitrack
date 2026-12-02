@@ -19,7 +19,7 @@
 
 import { reportNumber } from './reportLetterhead';
 import { isTestAccount, unitRef } from './opsReport';
-import { workPlanMap } from './opsReportMap';
+import { workPlanMap, FUEL } from './opsReportMap';
 import {
   CSS, esc, n0, n1, pct, kL, dm, drange, andList, proper, card, table, fitWidths, legend, toFixedEven,
   groupedBars, hbars, dumbbell, linesChart, runPct, runBand, runKey,
@@ -366,8 +366,9 @@ export function opsReportHtml(rep, { companyName, orgCode, logos, now = Date.now
   const by14 = dm(addDays(nextFirst, 14));
   const byEnd = dm(nextLast);
 
-  // ── Cover: the scope as cards, the map of where the plans sent the machines, the scope in a line ──
-  const map = workPlanMap(work.byLocation, { places: rep.places, roads: rep.roads, drawing });
+  // ── Cover: the scope as cards, the map of the fuel consumed by work location, the scope in a line ──
+  // (user, 2 Dec 2026: "we need the map now to show the fuel consumption per zone")
+  const map = workPlanMap(work.byLocation, { places: rep.places, roads: rep.roads, drawing, measure: FUEL });
   const nDepts = Object.keys(deptWork).length;
   // The units list is the fleet monitored now: say how many planned machines are in it and how many not (user, 2 Dec 2026)
   const coverCards = [
@@ -397,7 +398,7 @@ export function opsReportHtml(rep, { companyName, orgCode, logos, now = Date.now
 <div class="cover-rule"></div>
 <div class="cover-body">
 <div class="cards">${coverCards}</div>
-<div class="cover-map"><div class="cm-h"><b>Where the approved work plans sent the machines</b><span>Planned hours by work location, ${drange(work.from, work.to)}</span></div>
+<div class="cover-map"><div class="cm-h"><b>Fuel consumed by work location</b><span>Litres on approved planned shifts, ${drange(work.from, work.to)}</span></div>
 ${map.svg ?? '<p class="cm-empty">No approved work-plan location could be placed on the map this month.</p>'}
 <p class="cm-scope">Scope: ${esc(scope)}</p></div>
 </div>

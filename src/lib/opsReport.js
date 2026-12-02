@@ -379,7 +379,40 @@ function workFigures(lines, tracked, kept, ops) {
   out.byDept = Object.fromEntries(entries(block((l) => dkey(l.department))).map(([k, v]) => [deptName(k), v]));
   out.bySupervisor = block((l) => String(l.supervisor ?? '').trim());
   // where the plans sent the machines: the line's work location, as the sheet names it (the cover map)
-  out.byLocation = block((l) => String(l.workLocation ?? '').trim() || '(none)');
+  const placeOf = (l) => String(l.workLocation ?? '').trim() || '(none)';
+  out.byLocation = block(placeOf);
+  // Fuel consumed by work location (user, 2 Dec 2026: "we need the map now to show the fuel
+  // consumption per zone"): each kept shift's Consumed, the Fuel page's figure (tank at the start less
+  // the tank at the end, plus what the pump issued in it), goes to its plan lines' location, as the
+  // Live Map's Work plans layer does (lib/workPlanFuel zoneFuel). A window shared by two lines counts
+  // once; one whose lines name two locations is not split between them but counted apart (`across`).
+  const fuelWin = new Map();
+  for (const l of lines) {
+    const k = keptBy.get(l.lineId);
+    if (k?.consumedL == null || !k.windowStart) continue;
+    const wk = `${normRef(l.machine)}|${k.windowStart}|${k.windowEnd}`;
+    let w = fuelWin.get(wk);
+    if (!w) fuelWin.set(wk, w = { litres: k.consumedL, places: new Set() });
+    w.places.add(placeOf(l));
+  }
+  const across = { litres: 0, shifts: 0 };
+  const fuelAt = new Map();
+  for (const w of fuelWin.values()) {
+    if (w.places.size > 1) { across.litres += w.litres; across.shifts += 1; continue; }
+    const p = [...w.places][0];
+    const x = fuelAt.get(p) ?? { litres: 0, shifts: 0 };
+    x.litres += w.litres; x.shifts += 1;
+    fuelAt.set(p, x);
+  }
+  for (const [p, x] of Object.entries(out.byLocation)) {
+    const f = fuelAt.get(p);
+    x.fuelL = f ? r1(f.litres) : 0;
+    x.fuelShifts = f?.shifts ?? 0;
+  }
+  out.fuelByLocation = {
+    litres: r1(sum([...fuelWin.values()], (w) => w.litres)), shifts: fuelWin.size,
+    across: { litres: r1(across.litres), shifts: across.shifts },
+  };
   const supDept = new Map();
   for (const l of lines) counterOf(supDept, String(l.supervisor ?? '').trim()).add(deptName(dkey(l.department)));
   out.supervisorDept = Object.fromEntries([...supDept].map(([k, c]) => [k, c.top()]));
