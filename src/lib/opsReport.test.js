@@ -276,7 +276,8 @@ describe('Section 1’s department chart', () => {
     expect(html).toContain('Fuel by department: expected, requested and issued');
     for (const t of ['Expected burn', 'Requested', 'Issued']) expect(html).toMatch(new RegExp(`>${t}</`));
     expect(html).not.toMatch(/Issued, all fills|Issued against those requests|litres on the request\)/);
-    expect(html).toContain('1 line whose machine has no rate adds nothing');
+    // the note in plain words (user, 3 Dec 2026: the first one was "very confusing")
+    expect(html).toContain('<div class="sub">Expected burn: what the approved plans should have used at the machines’ rated consumption (1 planned shift on machines with no rating is left out). Requested: what departments asked for. Issued: what the pumps gave out. The % above each department compares issued with requested.</div>');
   });
 });
 

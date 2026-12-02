@@ -510,7 +510,7 @@ ${map.svg ?? '<p class="cm-empty">No approved work-plan location could be placed
     + (reqRatio != null ? ` ${splitWords}`
       + ` ${reqRatio < 1 ? 'Departments asked for more than they drew' : 'Departments drew more than they asked for'}: those ${n0(req.reqFills)} fill${s_(req.reqFills)} drew ${n0(req.reqIssuedL)} L of the ${n0(req.reqL)} L requested (${pct(reqRatio)}).` : ''), true);
   tblk('s1', 'Fuel by department', `<h2>Fuel by department: expected, requested and issued</h2>
-<div class="sub">Expected burn: approved plan lines from ${dm(fuel.from)} at the register rate (planned hours × L/h, or planned km ÷ km/L)${exp.noRate ? `; ${n0(exp.noRate)} line${s_(exp.noRate)} whose machine has no rate add${exp.noRate === 1 ? 's' : ''} nothing` : ''}. Requested: the litres on the requests (a full-tank request carries none). Issued: every fill, by the department recorded on it. Labels: issued against requested on the same fills.</div>
+<div class="sub">Expected burn: what the approved plans should have used at the machines’ rated consumption${exp.noRate ? ` (${n0(exp.noRate)} planned shift${s_(exp.noRate)} on machines with no rating ${exp.noRate === 1 ? 'is' : 'are'} left out)` : ''}. Requested: what departments asked for. Issued: what the pumps gave out. The % above each department compares issued with requested.</div>
 ${legend([['Expected burn', TINT], ['Requested', STEEL], ['Issued', NAVY]])}
 ${chart1}<div style="height:3mm"></div>`,
   ['Department', 'Machines', 'Fills', 'Issued (L)', 'Requested (L)', 'Issued on them (L)', 'Issued vs req.', 'Full-tank fills (L)', 'Judged (L)', 'Above std (L)'], rows1,
