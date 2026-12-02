@@ -535,7 +535,8 @@ ${map.svg ?? '<p class="cm-empty">No approved work-plan location could be placed
 ${legend([['Expected burn', TINT], ['Requested', STEEL], ['Issued', NAVY]])}
 ${chart1}<div style="height:3mm"></div>`,
   ['Department', 'Machines', 'Fills', 'Issued (L)', 'Requested (L)', 'Issued on them (L)', 'Issued vs req.', 'Full tank, no size (L)', 'Judged (L)', 'Above std (L)'], rows1,
-  { total: tot1, post: `<div class="note">${small.length ? `Others: ${small.map((d) => esc(d.label)).join(', ')}. ` : ''}Judged and above standard: the platform’s Fuel › Performance review (${dm(fuel.from)}–${dm(fuel.to)}), each machine under the department that drew most of its fuel.</div>` });
+  // no note under it (user, 3 Dec 2026: remove the Others list and the judged source)
+  { total: tot1 });
   if ((std.shifts?.judged ?? 0) > 0 && std.shiftDays.length > 1) {
     const lc = linesChart(std.shiftDays.map((d) => dm(d.day)), [
       { name: 'Standard', values: cumS, dash: '7 4', width: 2.2, stroke: GOLD },
