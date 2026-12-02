@@ -144,6 +144,12 @@ describe('the document', () => {
     expect(scope(doc.html)).toBe('Scope: 1 department · 1 asset (heavy machinery) · 2 fuel points · 2 fuel transactions · 1 operator or driver');
     expect(doc.html).not.toContain('<p class="cm-empty">');
     expect(printed(doc.html)).not.toMatch(/undefined|NaN|Infinity/);
+    // the summary cards: one short line under each figure
+    const lines = [...doc.html.matchAll(/<div class="card-s">([^<]*)<\/div>/g)].map((m) => m[1]).slice(4);
+    expect(lines).toEqual([
+      '2 fills from 15 Nov', 'no fuel could be judged', 'of tracked planned hours', 'of 1 tracked shift',
+      'of planned hours: no tracker', 'by 16:00 the day before', 'of 2 fills · 1&nbsp;over&nbsp;tank&nbsp;room', '0 high-severity · 0 units',
+    ]);
     // the report names no outside system, and its appendix is the definitions alone
     expect(printed(doc.html)).not.toMatch(/FactorySuite/i);
     expect(doc.html).not.toContain('Not measurable yet');
