@@ -146,6 +146,20 @@ describe('the report’s figures', () => {
 /** The document's text and drawings, without the page packer's own script. */
 const printed = (html) => html.split('<script>')[0];
 
+describe('fuel consumed by work location', () => {
+  const line = (id, machine, place) => ({ ...FUEL.lines[0], lineId: id, machine, workLocation: place });
+  const shift = (id, machine, at, consumedL) => ({ lineId: id, machine, day: '2026-11-15', windowStart: `2026-11-15T0${at}:00:00Z`, windowEnd: `2026-11-15T1${at}:00:00Z`, hours: 6, consumedL });
+  it('counts a shared shift once, keeps a two-location shift apart, and leaves unmeasured places at nought', () => {
+    const rep = report({
+      fuel: { ...FUEL, lines: [line('a', 'EX-18', 'Zone 4'), line('b', 'EX-18', 'Zone 4'), line('c', 'EX-20', 'Nursery A'), line('d', 'EX-20', 'Reservoir'), line('e', 'EX-18', 'Reservoir'), line('f', 'EX-18', 'Camp')] },
+      kept: { shifts: [shift('a', 'EX-18', 5, 100), shift('b', 'EX-18', 5, 100), shift('c', 'EX-20', 5, 40), shift('d', 'EX-20', 5, 40), shift('e', 'EX-18', 6, 25.5), shift('f', 'EX-18', 7, null)] },
+    });
+    const at = (p) => [rep.work.byLocation[p].fuelL, rep.work.byLocation[p].fuelShifts];
+    expect([at('Zone 4'), at('Reservoir'), at('Nursery A'), at('Camp')]).toEqual([[100, 1], [25.5, 1], [0, 0], [0, 0]]);
+    expect(rep.work.fuelByLocation).toEqual({ litres: 165.5, shifts: 3, across: { litres: 40, shifts: 1 } });
+  });
+});
+
 describe('the document', () => {
   it('lays out a sparse month without failing: cover, pages to pack, the PDF’s name', () => {
     const doc = opsReportHtml(report(), { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW });
@@ -159,7 +173,12 @@ describe('the document', () => {
     const rep = report();
     const { svg, facts } = workPlanMap(rep.work.byLocation, { places: rep.places, roads: rep.roads, drawing: null });
     expect(svg).toContain('<svg');
-    expect([facts.placedH, facts.totalH]).toEqual([8, 8]);
+    expect([facts.placed, facts.total]).toEqual([8, 8]);
+    // the cover's map is the fuel consumed there: the kept shift's 110 L, in its own key
+    expect(doc.html).toContain('Fuel consumed by work location');
+    expect(doc.html).toContain('>110 L</text>');
+    expect(doc.html).toContain('>Fuel consumed</text>');
+    expect(doc.html).not.toContain('>Planned hours</text>');
     // under the map, the scope in a line: the cards' counts, the machines' kinds as the template names them
     const scope = (html) => /<p class="cm-scope">([^<]*)<\/p>/.exec(html)?.[1];
     expect(scope(doc.html)).toBe('Scope: 1 department · 1 asset (heavy machinery) · 2 fuel points · 2 fuel transactions · 1 operator or driver');
