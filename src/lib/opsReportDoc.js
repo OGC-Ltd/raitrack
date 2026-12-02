@@ -63,16 +63,18 @@ function lossWords(x) {
   if (Math.abs(x - 0.5) <= 0.05) return 'half';
   return pct(x);
 }
-/** 'Irrigation room 2B-2', 'Irrigation room 2B-1', 'Camp' → 'Irrigation rooms 2B-2 and 2B-1 and Camp' */
-function nameList(names) {
-  const groups = new Map();
-  for (const n of names) {
-    const m = /^(.*\S)\s+(\S+)$/.exec(n);
-    const head = m ? m[1] : n;
-    if (!groups.has(head)) groups.set(head, []);
-    groups.get(head).push(m ? m[2] : null);
-  }
-  return andList([...groups].map(([head, tails]) => (tails.length > 1 ? `${head}s ${andList(tails)}` : tails[0] ? `${head} ${tails[0]}` : head)));
+/** The kinds of machine on the plans, as the template's scope line names them: heavy machinery, trucks & plant, light vehicles. */
+const HEAVY = new Set(['CASE tractors', 'Challenger tractors', 'Other tractors', 'Excavators', 'Bulldozers', 'Wheel loaders', 'Graders']);
+function assetKinds(groups) {
+  const on = new Set(groups.filter((g) => g.machinesPlanned > 0).map((g) => g.group));
+  const trucks = on.has('Trucks');
+  const plant = on.has('Diesel generators');
+  return [
+    [...on].some((g) => HEAVY.has(g)) ? 'heavy machinery' : null,
+    trucks && plant ? 'trucks & plant' : trucks ? 'trucks' : plant ? 'plant' : null,
+    on.has('Light vehicles') ? 'light vehicles' : null,
+    on.has('Other equipment') ? 'other equipment' : null,
+  ].filter(Boolean);
 }
 /** A test or development account named in a table. */
 const accountTag = (name) => (isTestAccount(name) ? ` <span class="tag">${/^dev/i.test(String(name).trim()) ? 'DEV' : 'TEST'} ACCOUNT</span>` : '');
@@ -362,23 +364,25 @@ export function opsReportHtml(rep, { companyName, orgCode, logos, now = Date.now
   const by14 = dm(addDays(nextFirst, 14));
   const byEnd = dm(nextLast);
 
-  // ── Cover: the scope as cards, and the map of where the plans sent the machines ──────
+  // ── Cover: the scope as cards, the map of where the plans sent the machines, the scope in a line ──
   const map = workPlanMap(work.byLocation, { places: rep.places, roads: rep.roads, drawing });
-  const F = map.facts;
+  const nDepts = Object.keys(deptWork).length;
   const coverCards = [
-    card('Planning departments', n0(Object.keys(deptWork).length), `with approved work plans, ${drange(work.from, work.to)}`, 'sitemap'),
+    card('Planning departments', n0(nDepts), `with approved work plans, ${drange(work.from, work.to)}`, 'sitemap'),
     card('Machines on approved plans', n0(work.machines), `${n0(work.machinesTracked)} with a tracker · ${n0(fleet.units)} tracked units in all`, 'tractor'),
     card('Pump fills', n0(fuel.fills), `at ${pts.rows.length} fuel points, ${drange(fuel.from, fuel.to)}`, 'pump'),
     card('Operators on the plans', n0(work.operators), `and ${n0(work.supervisors)} supervisors`, 'users'),
   ].join('');
-  const zones = F.unnamed.filter(([n]) => n.startsWith('Zone ('));
-  const others = F.unnamed.filter(([n]) => !n.startsWith('Zone (')).map(([n]) => n);
-  const unnamedParts = [zones.length ? `${zones.length} zone${s_(zones.length)} the plans name by size` : null, others.length ? andList(others) : null].filter(Boolean);
-  const mapNote = map.svg == null ? 'No approved work-plan location could be placed on the map this month.'
-    : `Bubble area is planned hours${unnamedParts.length ? `; the unnamed bubbles are ${unnamedParts.join(' and ')}, ${n0(F.unnamed.reduce((s, [, h]) => s + h, 0))} h in all` : ''}. `
-      + `Places follow the platform’s Work plans map${F.byHow.label.length ? `, with ${nameList([...F.byHow.label].sort())} at the estate drawing’s labels` : ''}`
-      + `: ${pct(F.totalH ? F.placedH / F.totalH : null)} of the ${n0(F.totalH)} planned hours are on the map.`
-      + (F.unplaced.length ? ` Not on it, having no geofence or drawn area: ${nameList(F.unplaced.map(([n]) => n))} (${n0(F.unplaced.reduce((s, [, h]) => s + h, 0))} h).` : '');
+  // Under the map, the template's "Scope:" line with this month's figures, the cards' own counts (user,
+  // 2 Dec 2026). It replaced the note on how the map places the locations.
+  const kinds = assetKinds(groups);
+  const scope = [
+    `${n0(nDepts)} department${s_(nDepts)}`,
+    `${n0(work.machines)} asset${s_(work.machines)}${kinds.length ? ` (${kinds.join(', ')})` : ''}`,
+    `${n0(pts.rows.length)} fuel point${s_(pts.rows.length)}`,
+    `${n0(fuel.fills)} fuel transaction${s_(fuel.fills)}`,
+    `${n0(work.operators)} ${work.operators === 1 ? 'operator or driver' : 'operators and drivers'}`,
+  ].join(' · ');
   const generated = new Date(now + 3 * 3_600_000).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
   const cover = `<section class="page cover">
 <div class="cover-top"><img class="rai" src="${logos.rai}" alt="Rai Group">
@@ -391,8 +395,8 @@ export function opsReportHtml(rep, { companyName, orgCode, logos, now = Date.now
 <div class="cover-body">
 <div class="cards">${coverCards}</div>
 <div class="cover-map"><div class="cm-h"><b>Where the approved work plans sent the machines</b><span>Planned hours by work location, ${drange(work.from, work.to)}</span></div>
-${map.svg ?? ''}
-<p class="cm-note">${esc(mapNote)}</p></div>
+${map.svg ?? '<p class="cm-empty">No approved work-plan location could be placed on the map this month.</p>'}
+<p class="cm-scope">Scope: ${esc(scope)}</p></div>
 </div>
 <div class="foot" style="margin-top:auto"><span>${esc(FOOT)}</span><span class="pn">Page 1</span></div>
 </section>`;
