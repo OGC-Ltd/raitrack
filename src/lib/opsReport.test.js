@@ -293,8 +293,35 @@ describe('Section 1’s opening', () => {
     const html = printed(opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html);
     const intro = /The pumps issued [^<]*/.exec(html)?.[0];
     expect(intro).toBe('The pumps issued 652 L on 4 fills from 15 Nov, the first day of pump records in the month.'
-      + ' Of that, 301 L went on 2 fills whose request named its litres and 351 L on 2 that named none (1 full-tank request and 1 with no request).'
+      + ' Of that, 301 L went on 2 fills whose request named its litres and 351 L on 2 that named none (1 full-tank request on a machine with no known tank size and 1 with no request).'
       + ' Departments asked for more than they drew: those 2 fills drew 301 L of the 400 L requested (75%).');
+  });
+});
+
+describe('full-tank requests at the tank’s size (user, 3 Dec 2026: "we can pick the tank capacity from wialon")', () => {
+  const fills = [
+    fill({ id: 'a', litres: 200, request: { litres: 250, fullTank: false } }),
+    // the register's tank first
+    fill({ id: 'b', litres: 300, request: { litres: null, fullTank: true } }),
+    // no register size: the Wialon unit's, by the unit's name
+    fill({ id: 'c', machine: 'DB-02', department: 'LOGISTICS', litres: 350, request: { litres: null, fullTank: true } }),
+    // neither known: carries none
+    fill({ id: 'd', machine: 'FES 731', department: 'FES', litres: 400, request: { litres: null, fullTank: true } }),
+  ];
+  const vehicles = [{ ...VEHICLES[0], tankCapacityL: 999 }, { ...VEHICLES[1], tankCapacityL: 500 }];
+  const rep = report({ vehicles, ops: { ...OPS, fills }, fuel: { ...FUEL, machines: [{ reference: 'EX-18', vehicleId: 'v1', tankLitres: 450 }] } });
+
+  it('counts a full tank as the tank’s size: the register’s, else Wialon’s', () => {
+    expect(rep.fuel.requested).toMatchObject({ reqL: 1200, reqIssuedL: 850, reqFills: 3, tankL: 950, tankFills: 2, fullTankL: 400, fullTankFills: 1 });
+  });
+
+  it('says which requests were taken at the tank’s size, and which had none', () => {
+    const html = printed(opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html);
+    expect(/The pumps issued [^<]*/.exec(html)?.[0]).toBe('The pumps issued 1,250 L on 4 fills from 15 Nov, the first day of pump records in the month.'
+      + ' Of that, 850 L went on 3 fills whose request named its litres (2 of them full-tank requests, taken at the tank’s size)'
+      + ' and 400 L on 1 that named none (1 full-tank request on a machine with no known tank size).'
+      + ' Departments asked for more than they drew: those 3 fills drew 850 L of the 1,200 L requested (71%).');
+    expect(html).toContain('Full tank, no size (L)');
   });
 });
 
