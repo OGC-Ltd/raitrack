@@ -412,15 +412,16 @@ ${map.svg ?? '<p class="cm-empty">No approved work-plan location could be placed
       + (loose ? `: the standards are too loose to show losses, yet ${n0(excessL)} L still ran above them.` : `, ${n0(excessL)} L of it above standard.`) : null,
     work.plannedH ? `The trackers could check ${n0(work.trackedH)} of the ${n0(work.plannedH)} planned machine hours${runShare != null ? `; ${pct(runShare)} of those were run` : ''}.` : null,
   ].filter(Boolean).join(' ');
+  // One short line under each figure, as the template's cards put it (user, 2 Dec 2026); the sections give the detail
   const cards8 = [
-    card('Fuel issued', kL(issued), `${n0(fuel.fills)} fills, ${dm(fuel.from)}–${dm(fuel.to)}${reqRatio != null ? ` · ${pct(reqRatio)} of the litres requested on them` : ''}`, 'pump'),
-    card('Fuel above standard', kL(excessL), `${pct(std.excessShare, { dp: 1 })} of ${kL(judgedL)} judged · ${n0(std.assessedUnits)} machines judged`, 'drop'),
-    card('Planned hours run', pct(runShare), `${n0(work.runH)} of ${n0(work.trackedH)} tracked h · ${n0(work.plannedH)} h planned`, 'gauge'),
-    card('Shifts not started', n0(st['not-run']), `of ${n0(judgedShifts)} tracked machine-shifts (${pct(judgedShifts ? st['not-run'] / judgedShifts : null)})`, 'warning'),
-    card('Planned hours unverifiable', pct(untrackedShare), `${n0(work.untrackedH)} of ${n0(work.plannedH)} planned h on machines with no tracker`, 'nosignal'),
-    card('Plans sent on time', pct(ontime), `${plans.onTimeTotal} of ${plans.cells} department-days by 16:00 the day before, ${dm(plans.from)}–${dm(plans.to)}`, 'clock'),
-    card('Fuel exceptions', n0(qty), `fills with a quantity flag (${pct(fuel.fills ? qty / fuel.fills : null)}) · ${pts.overRoom.fills} larger than the room in the tank`, 'bell'),
-    card('Policy breaches', n0(br.total), `${n0(high)} high-severity (seatbelt, phone, eyes closing) · ${br.units} units`, 'shield'),
+    card('Fuel issued', kL(issued), `${n0(fuel.fills)} fill${s_(fuel.fills)}${fuel.from ? ` from ${dm(fuel.from)}` : ''}`, 'pump'),
+    card('Fuel above standard', kL(excessL), judgedL > 0 ? `${pct(std.excessShare, { dp: 1 })} of the ${kL(judgedL)} judged` : 'no fuel could be judged', 'drop'),
+    card('Planned hours run', pct(runShare), 'of tracked planned hours', 'gauge'),
+    card('Shifts not started', n0(st['not-run']), `of ${n0(judgedShifts)} tracked shift${s_(judgedShifts)}`, 'warning'),
+    card('Planned hours unverifiable', pct(untrackedShare), 'of planned hours: no tracker', 'nosignal'),
+    card('Plans sent on time', pct(ontime), 'by 16:00 the day before', 'clock'),
+    card('Fuel exceptions', n0(qty), `of ${n0(fuel.fills)} fill${s_(fuel.fills)} · ${pts.overRoom.fills}&nbsp;over&nbsp;tank&nbsp;room`, 'bell'),
+    card('Policy breaches', n0(br.total), `${n0(high)} high-severity · ${br.units} unit${s_(br.units)}`, 'shield'),
   ].join('');
   const says = [];
   if (notJudgedShare != null && notJudgedShare >= 0.2) {
