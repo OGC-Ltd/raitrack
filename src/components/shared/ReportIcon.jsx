@@ -167,6 +167,16 @@ const MARKS = {
       <path d="M7.5 17.5V16M10.5 17.5v-4M13.5 17.5V15M16.5 17.5v-5" />
     </>
   ),
+  // Operations performance: two planned shifts, each run part way, and a fuel drop.
+  opsperf: (
+    <>
+      <rect x="3" y="5" width="11.5" height="4" rx="1.2" />
+      <path d="M4.8 7h6" />
+      <rect x="3" y="13" width="11.5" height="4" rx="1.2" />
+      <path d="M4.8 15h2.6" />
+      <path d="M18.5 10.5s-2.9 3.2-2.9 5.3a2.9 2.9 0 0 0 5.8 0c0-2.1-2.9-5.3-2.9-5.3z" />
+    </>
+  ),
   // Machinery: an excavator, boom and bucket over its tracks.
   machinery: (
     <>

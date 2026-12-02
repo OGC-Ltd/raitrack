@@ -1,0 +1,10 @@
+/*
+ * Operations performance (OpsPerformanceReport): the Monthly report's screen (MonthlyReport.css),
+ * with A4 portrait pages in the frame. A page is 210 mm (794 px) wide with the document's own grey
+ * round it; narrower than that, the frame scrolls sideways inside its wrap, never the screen. Tall
+ * enough to read most of a page at once.
+ */
+.mr-frame.opr-frame {
+  min-width: 840px;
+  height: max(640px, calc(100vh - 250px));
+}

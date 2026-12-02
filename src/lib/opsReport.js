@@ -1,0 +1,672 @@
+/**
+ * The Operations performance report's figures (Reports › Operations performance, Mufindi,
+ * operator 2 Dec 2026: "we can proceed to build"). The report was built outside the app first,
+ * from the November 2026 pull and its data map, and approved; this is that build's rules, read
+ * from the app's own loaders and fleet-server planner/factory-ops.
+ *
+ * Every figure has a source and a rule:
+ *  - Fuel: every pump fill's voucher in the month (factory-ops `fills`), by the department on the
+ *    fill; requested = the litres on the request each fill answered (a full-tank request has none).
+ *  - Against standard: Fuel › Performance review over the month's pump days (`review`).
+ *  - Fuel points: the voucher's dispenser, guard, round confirmer and flags.
+ *  - Plans: approved plan lines (`fuel.lines`) against the hours the tracker logged in each
+ *    planned window (`kept` shifts); plans sent by 16:00 the day before (factory-ops `onTime`).
+ *  - Breaches: overspeeds, harsh driving, the dashcams' alarms and the control room's own entries.
+ *  - Operators: an event inside a machine's planned window belongs to that line's operator.
+ *
+ * Pure: loaders' answers in, figures out. Maps or plain objects are both taken where a loader
+ * may give either.
+ */
+
+import { monthPeriod } from './monthlyReport';
+import { fleetDay } from './fleetReports';
+
+// ── Small helpers ────────────────────────────────────────────────────────────
+
+const entries = (x) => (x instanceof Map ? [...x.entries()] : Object.entries(x ?? {}));
+const getOf = (x, k) => (x instanceof Map ? x.get(k) : x?.[k]);
+const sum = (list, f) => list.reduce((s, x) => s + (Number(f(x)) || 0), 0);
+/**
+ * Rounded on the value as stored, an exact tie to the even digit, as the approved November build
+ * was (47,817.85 is stored just under, so 47,817.8; 0.25 is a tie, so 0.2).
+ */
+function roundEven(x, dp) {
+  const v = Number(x);
+  const exact = Math.abs(v).toFixed(dp + 25);
+  const dot = exact.indexOf('.');
+  if (!/^50*$/.test(exact.slice(dot + 1 + dp))) return Number(v.toFixed(dp));
+  const kept = Number(exact.slice(0, dot + 1 + dp).replace(/\.$/, ''));
+  const last = Math.round(kept * 10 ** dp) % 2;
+  return (v < 0 ? -1 : 1) * (last === 0 ? kept : Number((kept + 10 ** -dp).toFixed(dp)));
+}
+const r1 = (x) => roundEven(x, 1);
+const r2 = (x) => roundEven(x, 2);
+/** Insertion-ordered counts; the first counted wins a tie, as Python's Counter. */
+class Counter extends Map {
+  add(k, n = 1) { this.set(k, (this.get(k) ?? 0) + n); return this; }
+  /** [key, count] pairs, most first; ties keep their first-counted order. */
+  common() { return [...this.entries()].sort((a, b) => b[1] - a[1]); }
+  top() { return this.common()[0]?.[0]; }
+  total() { let t = 0; for (const v of this.values()) t += v; return t; }
+}
+const counter = () => new Counter();
+const counterOf = (map, k) => { let c = map.get(k); if (!c) { c = counter(); map.set(k, c); } return c; };
+/** Stable sort by a key, smallest first. */
+const sortBy = (list, key) => list.map((x, i) => [x, i]).sort((a, b) => {
+  const ka = key(a[0]); const kb = key(b[0]);
+  for (let i = 0; i < ka.length; i++) if (ka[i] !== kb[i]) return ka[i] < kb[i] ? -1 : 1;
+  return a[1] - b[1];
+}).map(([x]) => x);
+
+/** A machine reference compared: no spaces, dashes or underscores, upper case ("EX 18" = "EX-18"). */
+export const normRef = (s) => String(s ?? '').replace(/[\s\-_]+/g, '').toUpperCase();
+/** The same for a unit's name, colons dropped too ("MUFINDI: DB 02"). */
+const normUnit = (s) => String(s ?? '').replace(/[\s\-_:]+/g, '').toUpperCase();
+const dkey = (s) => String(s ?? '').trim().toUpperCase();
+/** FactorySuite's department as the report names it: "LAND DEV" → "Land Dev", "FES" stays. */
+const DEPT_NAME = { 'LAND DEV': 'Land Dev', FES: 'FES', 'CONTROL ROOM': 'Control Room', 'DATA CENTRE': 'Data Centre', 'ADMIN/FINANCE': 'Admin/Finance' };
+const title = (s) => s.toLowerCase().replace(/(^|[^a-z'])([a-z])/g, (m, a, b) => a + b.toUpperCase());
+export const deptName = (k) => (k ? DEPT_NAME[k] ?? title(k) : 'No department');
+const addDays = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+const daysFrom = (a, b) => { const out = []; for (let d = a; d <= b; d = addDays(d, 1)) out.push(d); return out; };
+const isoMs = (s) => Date.parse(String(s).endsWith('Z') || /[+-]\d\d:\d\d$/.test(String(s)) ? s : `${s}Z`);
+
+/** The last part of a unit's name: "MUFINDI: DB 02" → "DB 02", "MUFINDI - BH 01" → "BH 01". */
+export function unitRef(name) {
+  const parts = String(name ?? '').split(/\s*:\s*|\s+[-–]\s*|\s*[-–]\s+/).map((p) => p.trim()).filter(Boolean);
+  return parts.length ? parts[parts.length - 1] : String(name ?? '').trim();
+}
+
+/** The report's machine types, from the register's category, else the unit's reference. */
+export function equipmentGroup(category, name) {
+  const c = String(category ?? '').toLowerCase();
+  const ref = unitRef(name).toUpperCase();
+  if (/excavat/.test(c) || /^EX\b/.test(ref)) return 'Excavators';
+  if (/dozer/.test(c) || /^DZ\b/.test(ref)) return 'Bulldozers';
+  if (/generator/.test(c) || /^DG\b/.test(ref)) return 'Diesel generators';
+  if (/^case\b/.test(c)) return 'CASE tractors';
+  if (/challenger/.test(c) || /^FES\s*\d/.test(ref)) return 'Challenger tractors';
+  if (/tractor/.test(c) || /^CTR\b/.test(ref)) return 'Other tractors';
+  if (/truck/.test(c) || /^(FTT?|DB|HFT|HPT|HST)\b/.test(ref)) return 'Trucks';
+  if (/loader/.test(c) || /^WL\b/.test(ref)) return 'Wheel loaders';
+  if (/grader/.test(c) || /^GR\b/.test(ref)) return 'Graders';
+  if (/lmv/.test(c) || /^LMV\b/.test(ref)) return 'Light vehicles';
+  return 'Other equipment';
+}
+
+/** A fuel point as the report names it: FactorySuite spells the pumps "Logisitics", and some bowsers without the dash ("DB04"). */
+export function fuelPoint(name) {
+  const s = String(name ?? '').trim();
+  if (!s) return '?';
+  const code = /^([A-Za-z]{2,3})-?(\d+)$/.exec(s);
+  if (code) return `${code[1].toUpperCase()}-${code[2]}`;
+  return s.replace(/logisitics/gi, (m) => (m[0] === 'L' ? 'Logistics' : 'logistics'));
+}
+
+/** Planned output units as entered, read alike: "Mtrs" = "m", "HA" = "ha", "Cubic Metres" = "m³". */
+const UNIT = [
+  [/^(mtrs?|m|meters?|metres?)$/, 'm'], [/^(ha|hectares?)$/, 'ha'], [/^(cubic ?met(er|re)s?|cubic m|m.?3|m.)$/, 'm³'], [/^trips?$/, 'trips'],
+  [/^loads?$/, 'loads'], [/^(tons?|tonnes?)$/, 't'], [/^kwh$/, 'kWh'], [/^(l|lit(er|re)s?)$/, 'L'], [/^km$/, 'km'], [/^hours?$/, 'h'], [/^(pcs|no\.?)$/, 'pcs'],
+  [/^square met(er|re)s?$/, 'm²'],
+];
+export function outputUnit(s) {
+  const t = String(s ?? '').trim().toLowerCase();
+  for (const [re, u] of UNIT) if (re.test(t)) return u;
+  return t || null;
+}
+
+// ── Rules ───────────────────────────────────────────────────────────────────
+
+/** A shift ran when the tracker logged this long inside its window (h): 15 minutes. */
+export const RAN_HOURS = 0.25;
+/** The voucher flags that question the litres. */
+export const QTY_FLAGS = ['Sensor mismatch', 'Bowser meter gap', 'Bowser meter went back', 'Bowser meters disagree', 'Over planned litres'];
+const METER_FLAGS = ['Bowser meter gap', 'Bowser meter went back', 'Bowser meters disagree'];
+/** A fill larger than the room the probe showed: more than 5% + 5 L over it. */
+export const overRoom = (f) => f.sensorRoomL != null && f.litres > f.sensorRoomL * 1.05 + 5;
+/** Fuelling began 18:00–06:00 (FactorySuite's local wall clock). */
+const night = (f) => { const h = /T(\d\d):/.exec(f.startedAt ?? ''); return h ? Number(h[1]) >= 18 || Number(h[1]) < 6 : false; };
+/** High severity: no seatbelt, phone use, eyes closing. */
+export const HIGH = new Set(['No seat belt', 'Phone use', 'Fatigue (eyes closing)']);
+/** The dashcam alarms counted, by code; every other alarm is an ADAS warning and is not. */
+const CAM_TYPE = { 125: 'No seat belt', 51: 'No seat belt', 116: 'Phone use', 264: 'Phone use', 121: 'Fatigue (eyes closing)', 117: 'Smoking', 123: 'Camera covered', 3: 'Camera covered' };
+const HARSH_TYPE = { HARSH_ACCELERATION: 'Harsh acceleration', HARSH_BRAKING: 'Harsh braking', HARSH_CORNERING: 'Harsh cornering' };
+const MANUAL_TYPE = { seatbelt: 'No seat belt', phone: 'Phone use', covered: 'Camera covered' };
+/** A test or development account on a live record ("Dev Admin", "Test Guard"). */
+export const isTestAccount = (name) => /^(dev|test)\b/i.test(String(name ?? '').trim());
+
+// ── Fuel (the pump's vouchers) ─────────────────────────────────────────────────
+
+function fuelFigures(fills, lastDay) {
+  const out = {
+    litres: r1(sum(fills, (f) => f.litres)), fills: fills.length, machines: new Set(fills.map((f) => normRef(f.machine))).size,
+    from: fills.length ? fills.reduce((a, f) => (f.day < a ? f.day : a), fills[0].day) : null,
+    to: fills.length ? fills.reduce((a, f) => (f.day > a ? f.day : a), fills[0].day) : null,
+  };
+  const dep = new Map();
+  for (const f of fills) {
+    const k = dkey(f.department);
+    let x = dep.get(k);
+    if (!x) dep.set(k, x = { fills: 0, litres: 0, machines: new Set(), reqL: 0, reqIssuedL: 0, reqFills: 0, fullTankL: 0, fullTankFills: 0, noReqL: 0 });
+    x.fills += 1;
+    x.litres += f.litres;
+    x.machines.add(normRef(f.machine));
+    if (f.request && f.request.litres != null) { x.reqL += f.request.litres; x.reqIssuedL += f.litres; x.reqFills += 1; }
+    else if (f.request) { x.fullTankL += f.litres; x.fullTankFills += 1; }
+    else x.noReqL += f.litres;
+  }
+  out.byDept = sortBy([...dep].map(([k, x]) => ({
+    key: k, label: deptName(k), fills: x.fills, litres: r1(x.litres), machines: x.machines.size,
+    reqL: r1(x.reqL), reqIssuedL: r1(x.reqIssuedL), reqFills: x.reqFills, fullTankL: r1(x.fullTankL), fullTankFills: x.fullTankFills, noReqL: r1(x.noReqL),
+  })), (r) => [-r.litres]);
+  const tot = (k) => r1(sum(out.byDept, (r) => r[k]));
+  out.requested = { reqL: tot('reqL'), reqIssuedL: tot('reqIssuedL'), reqFills: sum(out.byDept, (r) => r.reqFills), fullTankL: tot('fullTankL'), fullTankFills: sum(out.byDept, (r) => r.fullTankFills), noReqL: tot('noReqL') };
+  out.days = out.from ? daysFrom(out.from, lastDay) : [];
+  out.byDay = out.days.map((d) => { const mine = fills.filter((f) => f.day === d); return { day: d, litres: r1(sum(mine, (f) => f.litres)), fills: mine.length }; });
+  return out;
+}
+
+// ── Against standard (Fuel › Performance review) ────────────────────────────────
+
+function standardFigures(review, fills, kept, days, trackedRefs) {
+  const U = review?.units ?? [];
+  const t = review?.totals ?? {};
+  const pick = ['litres', 'judgedL', 'excessL', 'excessShare', 'consumedL', 'shiftStandardL', 'units', 'unitsWithStandard', 'assessedUnits'];
+  const out = Object.fromEntries(pick.map((k) => [k, t[k] ?? null]));
+  out.shifts = t.shifts ?? { judged: 0 };
+  out.groups = review?.groups ?? [];
+  const judgedUnitsL = sum(U.filter((u) => u.judgedOn), (u) => u.litres);
+  out.notJudgedL = r1((t.litres ?? 0) - judgedUnitsL);
+  out.judgedUnitsL = r1(judgedUnitsL);
+  // each machine's department: where most of its pump litres went
+  const litBy = new Map();
+  for (const f of fills) counterOf(litBy, normRef(f.machine)).add(dkey(f.department), f.litres);
+  const unitDept = new Map(U.map((u) => [u.id, litBy.get(normRef(u.ref))?.top() ?? '']));
+  out.top = sortBy(U.filter((u) => (u.excessL ?? 0) > 0), (u) => [-(u.excessL ?? 0)]).map((u) => ({
+    ref: u.ref, group: u.group, dept: deptName(unitDept.get(u.id)), judgedOn: u.judgedOn, rate: u.rate, basis: u.basis ?? null,
+    work: r1(u.work ?? 0), judgedL: r1(u.judgedL ?? 0), standardL: u.judgedOn === 'shifts' ? r1(u.shiftStandardL ?? 0) : null,
+    excessL: r1(u.excessL ?? 0), ratio: u.ratio, litres: r1(u.litres ?? 0), shifts: u.judgedShifts, refills: u.usableRefills,
+    tracked: trackedRefs.has(normRef(u.ref)),
+  }));
+  const bd = new Map();
+  for (const u of U) {
+    const k = deptName(unitDept.get(u.id));
+    let x = bd.get(k);
+    if (!x) bd.set(k, x = { units: 0, judgedUnits: 0, judgedL: 0, excessL: 0, consumedL: 0, standardL: 0 });
+    x.units += 1;
+    if (u.judgedOn) {
+      x.judgedUnits += 1; x.judgedL += u.judgedL ?? 0; x.excessL += u.excessL ?? 0;
+      if (u.judgedOn === 'shifts') { x.consumedL += u.consumedL ?? 0; x.standardL += u.shiftStandardL ?? 0; }
+    }
+  }
+  out.byDept = Object.fromEntries([...bd].map(([k, x]) => [k, { ...x, judgedL: r1(x.judgedL), excessL: r1(x.excessL), consumedL: r1(x.consumedL), standardL: r1(x.standardL) }]));
+  // The judged shifts day by day, with the review's own rules: an hour-rated machine's planned
+  // shift, once per machine and window, its burn within 0.1–5× its standard
+  const byRef = new Map(U.map((u) => [normRef(u.ref), u]));
+  const seen = new Set();
+  const perDay = new Map(days.map((d) => [d, [0, 0, 0]]));
+  let n = 0; let cons = 0; let std = 0;
+  for (const k of kept) {
+    if (!perDay.has(k.day)) continue;
+    const u = byRef.get(normRef(k.machine));
+    if (!u || u.basis !== 'HOURS' || !u.rate) continue;
+    const key = `${normRef(k.machine)}|${k.windowStart}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (k.consumedL == null || !(k.hours > 0)) continue;
+    const s = u.rate * k.hours;
+    const r = k.consumedL / s;
+    if (r > 5 || r < 0.1) continue;
+    const d = perDay.get(k.day);
+    d[0] += k.consumedL; d[1] += s; d[2] += 1;
+    cons += k.consumedL; std += s; n += 1;
+  }
+  out.shiftDays = days.map((d) => ({ day: d, consumedL: r1(perDay.get(d)[0]), standardL: r1(perDay.get(d)[1]), shifts: perDay.get(d)[2] }));
+  // The same shifts as the review judged: if not, the cumulative chart is not the review's
+  out.shiftDaysMatch = n === (out.shifts.judged ?? 0) && Math.abs(cons - (t.consumedL ?? 0)) < 1 && Math.abs(std - (t.shiftStandardL ?? 0)) < 1;
+  return out;
+}
+
+// ── Fuel points, guards, the voucher's flags ──────────────────────────────────
+
+function pointRow(label, ss) {
+  const lit = sum(ss, (f) => f.litres);
+  const qty = ss.filter((f) => f.flags.some((x) => QTY_FLAGS.includes(x)));
+  return {
+    label, fills: ss.length, machines: new Set(ss.map((f) => normRef(f.machine))).size, litres: r1(lit), avg: ss.length ? r1(lit / ss.length) : 0,
+    night: ss.filter(night).length, noMeter: ss.filter((f) => f.meter == null).length, overRoom: ss.filter(overRoom).length,
+    sensorMismatch: ss.filter((f) => f.flags.includes('Sensor mismatch')).length,
+    meterFlags: ss.filter((f) => f.flags.some((x) => METER_FLAGS.includes(x))).length,
+    qtyFlagged: qty.length, qtyShare: ss.length ? qty.length / ss.length : 0, anyFlag: ss.filter((f) => f.flags.length).length,
+  };
+}
+
+function pointFigures(fills) {
+  const g = new Map();
+  for (const f of fills) { const k = fuelPoint(f.dispenser); if (!g.has(k)) g.set(k, []); g.get(k).push(f); }
+  const rows = sortBy([...g].map(([k, v]) => pointRow(k, v)), (r) => [-r.litres]);
+  const flagCount = counter();
+  for (const f of fills) for (const x of f.flags) flagCount.add(x);
+  const mm = fills.filter((f) => f.sensorCheck === 'MISMATCH');
+  const ro = fills.filter(overRoom);
+  const gd = new Map();
+  for (const f of fills) { const k = f.guard ?? 'None recorded'; if (!gd.has(k)) gd.set(k, []); gd.get(k).push(f); }
+  const confirmedBy = counter();
+  for (const f of fills) confirmedBy.add(f.confirmedBy ?? 'None recorded');
+  const operatorConfirmed = counter();
+  for (const f of fills) operatorConfirmed.add(f.operatorConfirmed ?? 'None');
+  const sensor = counter();
+  for (const f of fills) sensor.add(f.sensorCheck ?? 'NONE');
+  // A machine filled again within 6 hours of its last fill (FactorySuite's start times)
+  const byMachine = new Map();
+  for (const f of fills) { if (!f.startedAt) continue; if (!byMachine.has(f.machine)) byMachine.set(f.machine, []); byMachine.get(f.machine).push(f); }
+  let refill6h = 0;
+  for (const list of byMachine.values()) {
+    list.sort((a, b) => a.startedAt.localeCompare(b.startedAt));
+    for (let i = 1; i < list.length; i++) if (isoMs(list[i].startedAt.slice(0, 19)) - isoMs(list[i - 1].startedAt.slice(0, 19)) < 6 * 3_600_000) refill6h += 1;
+  }
+  return {
+    rows,
+    total: pointRow('All', fills),
+    // the bowsers and the tanker: DB and DT
+    bowserL: r1(sum(rows.filter((r) => /^(DB|DT)/.test(r.label)), (r) => r.litres)),
+    flags: flagCount.common().map(([flag, n]) => ({ flag, fills: n, litres: r1(sum(fills.filter((f) => f.flags.includes(flag)), (f) => f.litres)) })),
+    sensor: Object.fromEntries(sensor),
+    mismatch: { fills: mm.length, issuedL: r1(sum(mm, (f) => f.litres)), riseL: r1(sum(mm, (f) => f.sensorRiseL ?? 0)) },
+    overRoom: { fills: ro.length, of: fills.filter((f) => f.sensorRoomL != null).length, excessL: r1(sum(ro, (f) => f.litres - f.sensorRoomL)) },
+    photos: {
+      meter: fills.filter((f) => f.photos.includes('Meter')).length,
+      bowserBoth: fills.filter((f) => f.photos.includes('Bowser meter before') && f.photos.includes('Bowser meter after')).length,
+    },
+    guards: sortBy([...gd].map(([k, v]) => ({ guard: k, fills: v.length, litres: r1(sum(v, (f) => f.litres)), notPosted: v.filter((f) => f.flags.includes('Guard not posted here')).length })), (r) => [-r.fills]),
+    confirmedBy: Object.fromEntries(confirmedBy),
+    operatorConfirmed: Object.fromEntries(operatorConfirmed),
+    refill6h,
+  };
+}
+
+// ── Plans sent on time, plan headers ──────────────────────────────────────────
+
+function planFigures(ops, monthFrom, monthTo) {
+  const board = ops?.onTime;
+  const onTime = board ? sortBy(sortBy(board.departments, (d) => [dkey(d.department)]).map((d) => ({
+    key: dkey(d.department), label: deptName(dkey(d.department)), onTime: d.onTime, late: d.late, none: d.none, days: board.days,
+  })), (r) => [-r.onTime]) : [];
+  const plans = (ops?.plans ?? []).filter((p) => p.day >= monthFrom && p.day <= monthTo);
+  const headers = counter();
+  for (const p of plans) headers.add(p.status);
+  const approvedBy = counter();
+  for (const p of plans) if (p.status === 'APPROVED') approvedBy.add(p.reviewedBy ?? 'None recorded');
+  return {
+    from: board?.from ?? null, to: board?.to ?? null, days: board?.days ?? 0, onTime,
+    onTimeTotal: sum(onTime, (r) => r.onTime), cells: onTime.length * (board?.days ?? 0),
+    headers: Object.fromEntries(headers), approvedBy: Object.fromEntries(approvedBy),
+  };
+}
+
+// ── Planned machine-shifts against the trackers ──────────────────────────────────
+
+/** A line's state against its tracker: ran, not-run, untracked, open (no window kept), silent or no-hours. */
+function lineState(l, tracked, kept) {
+  const k = kept.get(l.lineId);
+  if (!((l.plannedHours ?? 0) > 0)) return 'no-hours';
+  if (!tracked.has(normRef(l.machine))) return 'untracked';
+  if (!k || !k.windowStart) return 'open';
+  if (k.hours == null) return 'silent';
+  return k.hours >= RAN_HOURS ? 'ran' : 'not-run';
+}
+
+function workFigures(lines, fuel, kept, ops) {
+  const tracked = new Set((fuel?.machines ?? []).filter((m) => m.vehicleId).map((m) => normRef(m.reference)));
+  const keptBy = new Map(kept.map((k) => [k.lineId, k]));
+  const st = new Map(lines.map((l) => [l.lineId, lineState(l, tracked, keptBy)]));
+  // One window per machine and planned window: two operations sharing it count once in the hours
+  const windows = new Map();
+  for (const l of lines) {
+    if (!['ran', 'not-run'].includes(st.get(l.lineId))) continue;
+    const k = keptBy.get(l.lineId);
+    const wk = `${normRef(l.machine)}|${k.windowStart}|${k.windowEnd}`;
+    if (windows.has(wk)) continue;
+    const len = (isoMs(k.windowEnd) - isoMs(k.windowStart)) / 3_600_000;
+    windows.set(wk, { line: l, planned: len, run: Math.min(Math.max(k.hours, 0), len) });
+  }
+  const block = (keyf) => {
+    const out = new Map();
+    const of = (k) => { let x = out.get(k); if (!x) out.set(k, x = { lines: 0, plannedH: 0, ran: 0, notRun: 0, untracked: 0, untrackedH: 0, other: 0, trackedH: 0, runH: 0, machines: new Set() }); return x; };
+    for (const l of lines) {
+      const x = of(keyf(l));
+      x.lines += 1;
+      x.plannedH += l.plannedHours ?? 0;
+      x.machines.add(normRef(l.machine));
+      const s = st.get(l.lineId);
+      if (s === 'ran') x.ran += 1;
+      else if (s === 'not-run') x.notRun += 1;
+      else if (s === 'untracked') { x.untracked += 1; x.untrackedH += l.plannedHours ?? 0; } else x.other += 1;
+    }
+    for (const w of windows.values()) { const x = of(keyf(w.line)); x.trackedH += w.planned; x.runH += w.run; }
+    return Object.fromEntries([...out].map(([k, x]) => [k, { ...x, plannedH: r1(x.plannedH), untrackedH: r1(x.untrackedH), trackedH: r1(x.trackedH), runH: r1(x.runH), machines: x.machines.size }]));
+  };
+  const states = counter();
+  for (const s of st.values()) states.add(s);
+  const machines = new Set(lines.map((l) => normRef(l.machine)));
+  const out = {
+    lines: lines.length, plannedH: r1(sum(lines, (l) => l.plannedHours)),
+    from: lines.length ? lines.reduce((a, l) => (l.day < a ? l.day : a), lines[0].day) : null,
+    to: lines.length ? lines.reduce((a, l) => (l.day > a ? l.day : a), lines[0].day) : null,
+    states: { ran: 0, 'not-run': 0, untracked: 0, open: 0, silent: 0, 'no-hours': 0, ...Object.fromEntries(states) },
+    windows: windows.size, trackedH: r1(sum([...windows.values()], (w) => w.planned)), runH: r1(sum([...windows.values()], (w) => w.run)),
+    machines: machines.size, machinesTracked: [...machines].filter((m) => tracked.has(m)).length,
+    supervisors: new Set(lines.map((l) => String(l.supervisor ?? '').trim().toLowerCase())).size,
+    operators: new Set(lines.flatMap((l) => (l.operators?.length ? l.operators : [l.operator])).filter(Boolean).map((o) => String(o).trim().toUpperCase())).size,
+  };
+  out.untrackedH = r1(sum(lines.filter((l) => st.get(l.lineId) === 'untracked'), (l) => l.plannedHours));
+  out.byDept = Object.fromEntries(entries(block((l) => dkey(l.department))).map(([k, v]) => [deptName(k), v]));
+  out.bySupervisor = block((l) => String(l.supervisor ?? '').trim());
+  // where the plans sent the machines: the line's work location, as the sheet names it (the cover map)
+  out.byLocation = block((l) => String(l.workLocation ?? '').trim() || '(none)');
+  const supDept = new Map();
+  for (const l of lines) counterOf(supDept, String(l.supervisor ?? '').trim()).add(deptName(dkey(l.department)));
+  out.supervisorDept = Object.fromEntries([...supDept].map(([k, c]) => [k, c.top()]));
+  // machines planned and tracked that never started a shift
+  const bym = new Map();
+  for (const l of lines) {
+    const k = normRef(l.machine);
+    let m = bym.get(k);
+    if (!m) bym.set(k, m = { judged: 0, ran: 0, dept: counter(), name: '' });
+    m.name = l.machine;
+    m.dept.add(deptName(dkey(l.department)));
+    const s = st.get(l.lineId);
+    if (s === 'ran' || s === 'not-run') m.judged += 1;
+    if (s === 'ran') m.ran += 1;
+  }
+  out.neverRan = sortBy([...bym.values()].filter((m) => m.judged > 0 && m.ran === 0).map((m) => ({ machine: m.name, dept: m.dept.top(), shifts: m.judged })), (r) => [-r.shifts]);
+  // planned output, by department, the units read alike
+  const po = new Map();
+  for (const o of ops?.output ?? []) counterOf(po, deptName(dkey(o.department))).add(outputUnit(o.unit), o.quantity);
+  out.output = Object.fromEntries([...po].map(([k, c]) => [k, Object.fromEntries(c.common().map(([u, v]) => [u, r1(v)]))]));
+  return out;
+}
+
+// ── Engine hours, breaches and operators (trackers) ─────────────────────────────
+
+function trackerFigures({ period, units, vehicles, usage, overspeeds, harsh, cam, conduct, fuel, register, lines, kept, fills, review }) {
+  const vById = new Map((vehicles ?? []).map((v) => [v.vehicleId, v]));
+  // The whole register (factory-ops), else the Fuel page's machines: the types come from its categories
+  const regList = register?.length ? register : (fuel?.machines ?? []);
+  const reg = new Map(regList.map((m) => [normUnit(m.reference), m]));
+  const machOf = new Map((fuel?.machines ?? []).filter((m) => m.vehicleId).map((m) => [m.vehicleId, m.reference]));
+  const planDept = new Map();
+  for (const l of lines) counterOf(planDept, normUnit(l.machine)).add(dkey(l.department));
+  const pumpDept = new Map();
+  for (const f of fills) counterOf(pumpDept, normUnit(f.machine)).add(dkey(f.department), f.litres);
+
+  // Each unit: its register machine, department (where it was planned most, else fuelled most) and type
+  const info = new Map();
+  for (const u of units) {
+    const ids = u.vehicles.map((v) => (typeof v === 'string' ? v : v.vehicleId));
+    const v = vById.get(ids[0]) ?? (typeof u.vehicles[0] === 'object' ? u.vehicles[0] : {});
+    const ref = machOf.get(ids[0]);
+    const own = unitRef(v.name ?? u.plate);
+    const r = (ref ? reg.get(normUnit(ref)) : null) ?? reg.get(normUnit(own));
+    const key = ref ? normUnit(ref) : normUnit(own);
+    const dep = planDept.get(key)?.top() ?? pumpDept.get(key)?.top() ?? '';
+    const category = r?.category ?? v.machineName ?? null;
+    // engine hours, idle and km: the unit's tracker with the most km, as the monthly report picks it
+    let best = null;
+    for (const id of ids) {
+      const rec = getOf(usage, id);
+      if (!rec) continue;
+      const km = sum(entries(rec.days), ([, d]) => d.km);
+      if (best == null || km > best[0]) best = [km, rec];
+    }
+    const days = entries(best?.[1]?.days);
+    info.set(u.key, {
+      plate: u.plate, vehicles: ids, ref: ref ?? own, dept: deptName(dep), group: equipmentGroup(category, v.name ?? u.plate),
+      engineH: sum(days, ([, d]) => d.engineOnMin) / 60, idleH: sum(days, ([, d]) => d.idleMin) / 60,
+      km: sum(days, ([, d]) => d.km), readings: sum(days, ([, d]) => d.readings),
+    });
+  }
+  const unitOf = new Map();
+  for (const [k, i] of info) for (const id of i.vehicles) unitOf.set(id, k);
+
+  // ── Breaches: (unit, type, ms; null for an entry logged by hand)
+  const inMonth = (t) => t >= period.from && t < period.to;
+  const ev = [];
+  for (const [vid, list] of entries(overspeeds)) {
+    for (const e of list ?? []) { const t = isoMs(e.startedAt); if (inMonth(t) && unitOf.has(vid)) ev.push([unitOf.get(vid), 'Speeding', t]); }
+  }
+  for (const e of harsh?.events ?? []) {
+    const t = isoMs(e.ts);
+    const typ = HARSH_TYPE[e.alertType];
+    if (typ && inMonth(t) && unitOf.has(e.vehicleId)) ev.push([unitOf.get(e.vehicleId), typ, t]);
+  }
+  const adas = counter();
+  for (const a of cam?.alarms ?? []) {
+    const t = a.occurredMs;
+    if (!inMonth(t) || !unitOf.has(a.vehicleId)) continue;
+    const typ = CAM_TYPE[a.code];
+    if (typ) ev.push([unitOf.get(a.vehicleId), typ, t]);
+    else adas.add(a.label);
+  }
+  let logged = 0;
+  for (const r of conduct ?? []) {
+    const k = r.unit?.key;
+    if (!info.has(k)) continue;
+    for (const [kind, n] of entries(r.manual)) {
+      const typ = MANUAL_TYPE[kind];
+      if (!typ) continue;
+      for (let i = 0; i < Number(n || 0); i++) { ev.push([k, typ, null]); logged += 1; }
+    }
+  }
+  const byType = counter();
+  for (const e of ev) byType.add(e[1]);
+  const camUnits = new Set((cam?.alarms ?? []).filter((a) => unitOf.has(a.vehicleId)).map((a) => unitOf.get(a.vehicleId)));
+  const per = new Map();
+  for (const [k, typ] of ev) counterOf(per, k).add(typ);
+  const rows = [...per].map(([k, c]) => {
+    const i = info.get(k);
+    const total = c.total();
+    return {
+      plate: i.plate, ref: i.ref, group: i.group, dept: i.dept, engineH: r1(i.engineH), km: Math.round(i.km),
+      speed: c.get('Speeding') ?? 0, harsh: (c.get('Harsh acceleration') ?? 0) + (c.get('Harsh braking') ?? 0) + (c.get('Harsh cornering') ?? 0),
+      belt: c.get('No seat belt') ?? 0, phone: c.get('Phone use') ?? 0, fatigue: c.get('Fatigue (eyes closing)') ?? 0, smoking: c.get('Smoking') ?? 0,
+      total, high: sum([...c].filter(([t]) => HIGH.has(t)), ([, n]) => n), per100h: i.engineH >= 20 ? r1((total / i.engineH) * 100) : null,
+    };
+  });
+  const breaches = {
+    total: ev.length, high: ev.filter((e) => HIGH.has(e[1])).length, byType: byType.common(), units: new Set(ev.map((e) => e[0])).size,
+    camFrom: cam && Number.isFinite(cam.reach) ? fleetDay(Math.max(cam.reach, period.from)) : null, cameras: cam?.cameras ?? 0, camUnits: camUnits.size,
+    notCounted: adas.common(), logged,
+    harshMTR: ev.filter(([k, typ]) => typ.startsWith('Harsh') && /^MTR/.test(String(info.get(k).ref).toUpperCase())).length,
+    top: sortBy(rows, (r) => [-r.high, -r.total]).slice(0, 10),
+    topTotal: sortBy(rows, (r) => [-r.total]).slice(0, 10),
+    unitsWith: rows.length,
+  };
+  // by department and type: breaches per 100 engine hours over every unit in it (50 h or more)
+  for (const keyname of ['dept', 'group']) {
+    const agg = new Map();
+    for (const [k, i] of info) {
+      let a = agg.get(i[keyname]);
+      if (!a) agg.set(i[keyname], a = { units: 0, engineH: 0, total: 0, high: 0 });
+      a.units += 1; a.engineH += i.engineH;
+      const c = per.get(k);
+      if (c) { a.total += c.total(); a.high += sum([...c].filter(([t]) => HIGH.has(t)), ([, n]) => n); }
+    }
+    breaches[keyname === 'dept' ? 'byDept' : 'byGroup'] = sortBy([...agg].map(([label, a]) => ({
+      label, ...a, engineH: r1(a.engineH), per100h: a.engineH >= 50 ? r2((a.total / a.engineH) * 100) : null,
+    })), (r) => [-(r.per100h ?? 0)]);
+  }
+
+  // ── Operators on the plan: events inside their machine's planned window
+  const keptBy = new Map(kept.map((k) => [k.lineId, k]));
+  const win = new Map();
+  for (const l of lines) {
+    const k = keptBy.get(l.lineId);
+    if (!k || !k.windowStart || !k.vehicleId) continue;
+    const op = String((l.operators?.length ? l.operators : [l.operator])[0] ?? '').trim();
+    if (!win.has(k.vehicleId)) win.set(k.vehicleId, []);
+    win.get(k.vehicleId).push([isoMs(k.windowStart), isoMs(k.windowEnd), op, l, k]);
+  }
+  const opEv = new Map();
+  const opHours = new Map();
+  const opMach = new Map();
+  const opDept = new Map();
+  const seenW = new Set();
+  for (const [vid, ws] of win) {
+    for (const [s, e, op, l, k] of ws) {
+      if (!op) continue;
+      const wk = `${vid}|${s}|${e}|${op}`;
+      if (seenW.has(wk)) continue;
+      seenW.add(wk);
+      opHours.set(op, (opHours.get(op) ?? 0) + Math.max(k.hours ?? 0, 0));
+      counterOf(opMach, op).add(l.machine);
+      counterOf(opDept, op).add(deptName(dkey(l.department)));
+    }
+  }
+  let attributed = 0;
+  for (const [uk, typ, t] of ev) {
+    if (t == null) continue;
+    let found = false;
+    for (const vid of info.get(uk).vehicles) {
+      for (const [s, e, op] of win.get(vid) ?? []) {
+        if (s <= t && t < e && op) { counterOf(opEv, op).add(typ); attributed += 1; found = true; break; }
+      }
+      if (found) break;
+    }
+  }
+  const ops = [...opHours].map(([name, h]) => {
+    const c = opEv.get(name) ?? counter();
+    const total = c.total();
+    return {
+      name, hours: r1(h), machine: opMach.get(name).top(), dept: opDept.get(name).top(),
+      speed: c.get('Speeding') ?? 0, harsh: (c.get('Harsh acceleration') ?? 0) + (c.get('Harsh braking') ?? 0), belt: c.get('No seat belt') ?? 0,
+      phone: c.get('Phone use') ?? 0, fatigue: c.get('Fatigue (eyes closing)') ?? 0, total, per100h: h > 0 ? r1((total / h) * 100) : null,
+    };
+  });
+  const elig = ops.filter((o) => o.hours >= 50);
+  const operators = {
+    onPlans: ops.length, eligible: elig.length, attributed, events: ev.length, withNone: elig.filter((o) => o.total === 0).length,
+    worst: sortBy(elig.filter((o) => o.total > 0), (o) => [-o.per100h, -o.total]).slice(0, 5),
+    best: sortBy(elig.filter((o) => o.total === 0), (o) => [-o.hours]).slice(0, 5),
+  };
+
+  // ── Use by machine type: planned, tracked and run hours; burn on judged shifts
+  const tracked = new Set((fuel?.machines ?? []).filter((m) => m.vehicleId).map((m) => normRef(m.reference)));
+  const groupOf = new Map(lines.map((l) => [normRef(l.machine), equipmentGroup(reg.get(normUnit(l.machine))?.category ?? l.machineName, l.machine)]));
+  const windows = new Map();
+  for (const l of lines) {
+    const k = keptBy.get(l.lineId);
+    if (!((l.plannedHours ?? 0) > 0) || !tracked.has(normRef(l.machine)) || !k || !k.windowStart || k.hours == null) continue;
+    const wk = `${normRef(l.machine)}|${k.windowStart}|${k.windowEnd}`;
+    if (windows.has(wk)) continue;
+    const len = (isoMs(k.windowEnd) - isoMs(k.windowStart)) / 3_600_000;
+    windows.set(wk, { g: groupOf.get(normRef(l.machine)), planned: len, run: Math.min(Math.max(k.hours, 0), len), ran: k.hours >= RAN_HOURS });
+  }
+  const G = new Map();
+  const gOf = (name) => { let g = G.get(name); if (!g) G.set(name, g = { machinesPlanned: new Set(), plannedH: 0, lines: 0, untrackedH: 0, trackedH: 0, runH: 0, windows: 0, ranWindows: 0, units: 0, engineH: 0, idleH: 0 }); return g; };
+  for (const l of lines) {
+    const g = gOf(groupOf.get(normRef(l.machine)));
+    g.machinesPlanned.add(normRef(l.machine));
+    g.plannedH += l.plannedHours ?? 0;
+    g.lines += 1;
+    if (!tracked.has(normRef(l.machine))) g.untrackedH += l.plannedHours ?? 0;
+  }
+  for (const w of windows.values()) { const g = gOf(w.g); g.trackedH += w.planned; g.runH += w.run; g.windows += 1; g.ranWindows += w.ran ? 1 : 0; }
+  for (const i of info.values()) { const g = gOf(i.group); g.units += 1; g.engineH += i.engineH; g.idleH += i.idleH; }
+  // every type the register rates by the hour has a row, planned or not
+  for (const m of regList) if (m.rate && m.basis === 'HOUR') gOf(equipmentGroup(m.category, m.reference));
+  const pg = new Map((review?.groups ?? []).map((g) => [g.group, g]));
+  const pu = new Map();
+  for (const u of review?.units ?? []) {
+    if (u.judgedOn !== 'shifts') continue;
+    let x = pu.get(u.group);
+    if (!x) pu.set(u.group, x = { consumedL: 0, standardL: 0, hours: 0, judged: 0, over: 0 });
+    x.consumedL += u.consumedL ?? 0; x.standardL += u.shiftStandardL ?? 0; x.hours += u.shiftHours ?? 0; x.judged += 1;
+    x.over += ['over', 'slightly-over'].includes(u.status) ? 1 : 0;
+  }
+  const groups = sortBy([...G].map(([name, g]) => {
+    const p = pg.get(name) ?? {};
+    const x = pu.get(name);
+    return {
+      group: name, units: g.units, machinesPlanned: g.machinesPlanned.size, lines: g.lines, plannedH: r1(g.plannedH), untrackedH: r1(g.untrackedH),
+      trackedH: r1(g.trackedH), runH: r1(g.runH), runShare: g.trackedH ? g.runH / g.trackedH : null, windows: g.windows, ranWindows: g.ranWindows,
+      engineH: r1(g.engineH), idleH: r1(g.idleH), shiftConsumedL: r1(x?.consumedL ?? 0), shiftStandardL: r1(x?.standardL ?? 0), shiftHours: r1(x?.hours ?? 0),
+      actualRate: x?.hours ? x.consumedL / x.hours : null, vsStd: x?.standardL ? x.consumedL / x.standardL - 1 : null,
+      litres: p.litres ?? null, excessL: p.excessL ?? null, assessed: p.assessed ?? null, reviewUnits: p.units ?? null, medianRatio: p.ratio ?? null,
+    };
+  }), (r) => [-(r.plannedH ?? 0)]);
+  const all = [...info.values()];
+  const fleet = { units: all.length, engineH: r1(sum(all, (i) => i.engineH)), idleH: r1(sum(all, (i) => i.idleH)), km: Math.round(sum(all, (i) => i.km)), noData: all.filter((i) => i.readings === 0).length };
+  return { breaches, operators, groups, fleet };
+}
+
+/** The units with the most no-seatbelt alerts (the dashcams' and the control room's), as the monthly report ranks them. */
+function seatbeltTop(conduct) {
+  return sortBy((conduct ?? []).filter((r) => r.seatbelt > 0), (r) => [-r.seatbelt]).slice(0, 5)
+    .map((r) => ({ plate: r.unit?.plate ?? '', alerts: r.seatbelt }));
+}
+
+// ── The report ──────────────────────────────────────────────────────────────
+
+/** The month's fleet days, first and last, as the report counts them: to date for the month running. */
+export function monthDays(month, now = Date.now()) {
+  const period = monthPeriod(month, now);
+  return { period, firstDay: fleetDay(period.from), lastDay: fleetDay(period.to - 1) };
+}
+
+/**
+ * The month's pump days, the first and last day with a fill in it: the days Fuel › Performance review
+ * is read over, as the approved November build read it (15–30 Nov). Null when the month has no fill.
+ */
+export function pumpDays(ops, month, now = Date.now()) {
+  const { firstDay, lastDay } = monthDays(month, now);
+  let from = null;
+  let to = null;
+  for (const f of ops?.fills ?? []) {
+    if (!(f.day >= firstDay && f.day <= lastDay)) continue;
+    if (from == null || f.day < from) from = f.day;
+    if (to == null || f.day > to) to = f.day;
+  }
+  return from ? { from, to } : null;
+}
+
+/**
+ * @param {object} o
+ * @param {string} o.month  "YYYY-MM"
+ * @param {number} [o.now]
+ * @param {object[]} o.vehicles  the organisation's vehicles (mapSnapshotVehicle)
+ * @param {object[]} o.units  monthUnits(vehicles).units
+ * @param {Map|object} o.usage  vehicleId → { days: { [day]: { km, engineOnMin, idleMin, readings } } } (loadUsage)
+ * @param {Map|object} o.overspeeds  vehicleId → overspeed events (loadOverspeeds byVehicle)
+ * @param {{ events: object[] }|null} o.harsh  harsh driving (loadConductPeriod)
+ * @param {object|null} o.cam  the dashcams' alarms (loadConductPeriod)
+ * @param {object[]} o.conduct  behaviourRows: each unit's no-seatbelt count and the control room's entries
+ * @param {object} o.fuel  planner/factory-fuel: plan lines and the register
+ * @param {{ shifts: object[] }} o.kept  planner/factory-fuel/kept: each past line's window and hours run
+ * @param {object|null} o.review  Fuel › Performance review over the month's pump days
+ * @param {object} o.ops  planner/factory-ops: the vouchers, plan headers, output, field records, places
+ */
+export function buildOpsReport(o) {
+  const { period, firstDay, lastDay } = monthDays(o.month, o.now ?? Date.now());
+  const fills = (o.ops?.fills ?? []).filter((f) => f.day >= firstDay && f.day <= lastDay);
+  const lines = (o.fuel?.lines ?? []).filter((l) => l.day >= firstDay && l.day <= lastDay && String(l.planStatus ?? '').toUpperCase() === 'APPROVED');
+  const kept = o.kept?.shifts ?? [];
+  const fuel = fuelFigures(fills, lastDay);
+  const trackedRefs = new Set((o.fuel?.machines ?? []).filter((m) => m.vehicleId).map((m) => normRef(m.reference)));
+  const standard = standardFigures(o.review, fills, kept, fuel.days, trackedRefs);
+  const points = pointFigures(fills);
+  const plans = planFigures(o.ops, firstDay, lastDay);
+  const work = workFigures(lines, o.fuel, kept, o.ops);
+  const tm = trackerFigures({ period, units: o.units ?? [], vehicles: o.vehicles, usage: o.usage, overspeeds: o.overspeeds, harsh: o.harsh, cam: o.cam, conduct: o.conduct, fuel: o.fuel, register: o.ops?.register, lines, kept, fills, review: o.review });
+  return {
+    v: 1,
+    period: { key: period.key, label: period.label, complete: period.complete, firstDay, lastDay },
+    fuel, standard, points, plans, work,
+    breaches: tm.breaches, operators: tm.operators, groups: tm.groups, fleet: tm.fleet,
+    seatbeltTop: seatbeltTop(o.conduct),
+    field: o.ops?.field ?? null,
+    places: o.ops?.places ?? [],
+    roads: o.ops?.roads ?? [],
+    capped: o.ops?.capped ?? [],
+  };
+}
