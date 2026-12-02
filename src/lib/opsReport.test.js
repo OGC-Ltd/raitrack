@@ -1,0 +1,165 @@
+import { describe, it, expect } from 'vitest';
+import { buildOpsReport, pumpDays, monthDays, fuelPoint, equipmentGroup, unitRef, isTestAccount, deptName } from './opsReport';
+import { opsReportHtml } from './opsReportDoc';
+import { toFixedEven, pct, runBand, n1 } from './opsReportParts';
+import { monthUnits } from './monthlyReport';
+import { REPORT_NODES, reportKeysFor, hasOpsReport } from './reportNav';
+
+const at = (s) => Date.parse(`${s}+03:00`);
+const NOW = at('2026-12-02T09:00:00');
+const LOGOS = { rai: 'https://example.test/rai.jpeg', ogc: 'https://example.test/ogc.png' };
+
+// A small Mufindi month: an excavator on the plan with a tracker, a bowser fuelled at a pump
+const VEHICLES = [
+  { id: 'MUFINDI: EX 18', name: 'MUFINDI: EX 18', vehicleId: 'v1', regPlate: 'EX 18', vehicleType: 'TRUCK' },
+  { id: 'MUFINDI: DB 02', name: 'MUFINDI: DB 02', vehicleId: 'v2', regPlate: 'DB 02', vehicleType: 'TRUCK' },
+];
+
+const fill = (x) => ({
+  id: x.id, siv: x.id, day: '2026-11-15', machine: 'EX-18', department: 'LAND DEV', litres: 100, requestId: null, request: null,
+  startedAt: `${x.day ?? '2026-11-15'}T07:10:00`, meter: 1200, sensorCheck: 'MATCH', sensorRiseL: 99, sensorRoomL: 400, flags: [],
+  dispenser: 'DB04', guard: 'Juma Ali', confirmedBy: 'Control One', operatorConfirmed: 'face', photos: ['Meter'], ...x,
+});
+
+const OPS = {
+  factory: 'MUFINDI', from: '2026-11-01', to: '2026-11-30', capped: [],
+  fills: [
+    fill({ id: 's1', litres: 200, request: { litres: 250, fullTank: false }, guard: 'Test Guard', confirmedBy: 'Dev Control' }),
+    fill({ id: 's2', day: '2026-11-20', machine: 'DB 02', department: 'LOGISTICS', litres: 300, request: { litres: null, fullTank: true },
+      flags: ['Sensor mismatch'], dispenser: 'Logisitics 1 pump', sensorCheck: 'MISMATCH', sensorRiseL: 250, sensorRoomL: 280 }),
+    // the day before the month: not in it
+    fill({ id: 's0', day: '2026-10-31', litres: 999 }),
+  ],
+  plans: [{ planCode: 'WP-261115-LD', department: 'LAND DEV', day: '2026-11-15', status: 'APPROVED', submittedAt: '2026-11-14T15:00:00', reviewedBy: 'Dev Admin' }],
+  output: [{ department: 'LAND DEV', unit: 'HA', quantity: 12 }],
+  onTime: { from: '2026-11-01', to: '2026-11-30', days: 30, departments: [{ department: 'LAND DEV', onTime: 10, late: 5, none: 15 }] },
+  field: { audits: 0, auditsTest: 0, checks: 0, checksTest: 0, sightings: 0 },
+  places: [], roads: [],
+  register: [{ reference: 'EX-18', category: 'Excavator', basis: 'HOUR', rate: 20 }],
+};
+const FUEL = {
+  lines: [
+    { lineId: 'l1', day: '2026-11-15', planStatus: 'APPROVED', machine: 'EX-18', department: 'LAND DEV', plannedHours: 8,
+      supervisor: 'Jane Roe', operator: 'Op One', operators: ['Op One'], workLocation: 'Zone 4' },
+    // a plan still waiting for approval is not the month's work
+    { lineId: 'l2', day: '2026-11-16', planStatus: 'SUBMITTED', machine: 'EX-18', department: 'LAND DEV', plannedHours: 8, supervisor: 'Jane Roe', operator: 'Op One', workLocation: 'Zone 4' },
+  ],
+  machines: [{ reference: 'EX-18', vehicleId: 'v1' }],
+};
+const KEPT = { shifts: [{ lineId: 'l1', machine: 'EX-18', day: '2026-11-15', windowStart: '2026-11-15T05:00:00Z', windowEnd: '2026-11-15T13:00:00Z', hours: 6, consumedL: 110 }] };
+
+const report = (o = {}) => buildOpsReport({
+  month: '2026-11', now: NOW, vehicles: VEHICLES, units: monthUnits(VEHICLES).units,
+  usage: new Map([['v1', { days: { '2026-11-15': { km: 3, engineOnMin: 400, idleMin: 30, readings: 50 } } }]]),
+  overspeeds: new Map(), harsh: { events: [] }, cam: { alarms: [], cameras: 0, reach: NaN }, conduct: [],
+  fuel: FUEL, kept: KEPT, review: null, ops: OPS, ...o,
+});
+
+describe('the month and its pump days', () => {
+  it('reads the review over the first and last day with a fill, the month only', () => {
+    expect(pumpDays(OPS, '2026-11', NOW)).toEqual({ from: '2026-11-15', to: '2026-11-20' });
+  });
+  it('has no pump days for a month without a fill', () => {
+    expect(pumpDays({ fills: [] }, '2026-11', NOW)).toBeNull();
+    expect(pumpDays(null, '2026-11', NOW)).toBeNull();
+  });
+  it('counts the month running to date', () => {
+    const { firstDay, lastDay, period } = monthDays('2026-12', NOW);
+    expect([firstDay, lastDay, period.complete]).toEqual(['2026-12-01', '2026-12-02', false]);
+    expect(monthDays('2026-11', NOW).lastDay).toBe('2026-11-30');
+  });
+});
+
+describe('names as the report prints them', () => {
+  it('names the fuel points as FactorySuite means them', () => {
+    expect(fuelPoint('DB04')).toBe('DB-04');
+    expect(fuelPoint('Logisitics 1 pump')).toBe('Logistics 1 pump');
+    expect(fuelPoint('')).toBe('?');
+  });
+  it('sorts machines into the report’s types', () => {
+    expect(equipmentGroup('Excavator', 'EX-18')).toBe('Excavators');
+    expect(equipmentGroup(null, 'MUFINDI: DG 21')).toBe('Diesel generators');
+    expect(equipmentGroup('CASE IH', 'CASE 3')).toBe('CASE tractors');
+    expect(equipmentGroup(null, 'Something else')).toBe('Other equipment');
+  });
+  it('reads a unit’s own reference and the test accounts', () => {
+    expect(unitRef('MUFINDI: DB 02')).toBe('DB 02');
+    expect(unitRef('MUFINDI - BH 01')).toBe('BH 01');
+    expect([isTestAccount('Dev Admin'), isTestAccount('Test Guard'), isTestAccount('Devota Mushi')]).toEqual([true, true, false]);
+    expect(deptName('LAND DEV')).toBe('Land Dev');
+  });
+  it('rounds an exact tie to the even digit, as the approved build printed', () => {
+    expect(toFixedEven(18.5, 0)).toBe('18');
+    expect(toFixedEven(19.5, 0)).toBe('20');
+    expect(pct(0.185)).toBe('18%');
+    expect(n1(0.25)).toBe('0.2');
+    expect(runBand(0.46)[0]).toBe('adv');
+    expect(runBand(0.745)[0]).toBe('att');
+    expect(runBand(0.75)[0]).toBe('fav');
+  });
+});
+
+describe('the report’s figures', () => {
+  it('counts the month’s fills only, by fuel point, with the voucher’s people', () => {
+    const rep = report();
+    expect(rep.fuel.fills).toBe(2);
+    expect(rep.fuel.litres).toBe(500);
+    expect([rep.fuel.from, rep.fuel.to]).toEqual(['2026-11-15', '2026-11-20']);
+    expect(rep.points.rows.map((r) => r.label)).toEqual(['Logistics 1 pump', 'DB-04']);
+    expect(rep.points.total.qtyFlagged).toBe(1);
+    expect(rep.points.guards.map((g) => g.guard)).toEqual(['Test Guard', 'Juma Ali']);
+    expect(rep.fuel.requested).toMatchObject({ reqL: 250, reqIssuedL: 200, fullTankL: 300 });
+  });
+  it('takes approved plan lines only, against the hours the tracker kept', () => {
+    const rep = report();
+    expect(rep.work.lines).toBe(1);
+    expect(rep.work.plannedH).toBe(8);
+    expect(rep.work.states.ran).toBe(1);
+    expect([rep.work.trackedH, rep.work.runH]).toEqual([8, 6]);
+    expect(rep.plans.headers).toEqual({ APPROVED: 1 });
+    expect(rep.plans.approvedBy).toEqual({ 'Dev Admin': 1 });
+  });
+});
+
+/** The document's text and drawings, without the page packer's own script. */
+const printed = (html) => html.split('<script>')[0];
+
+describe('the document', () => {
+  it('lays out a sparse month without failing: cover, pages to pack, the PDF’s name', () => {
+    const doc = opsReportHtml(report(), { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW });
+    expect(doc.filename).toBe('Operations-Performance-Report-KASULU-2026-11.pdf');
+    expect(doc.html).toContain('<section class="page cover">');
+    expect(doc.html).toContain('Reporting period: November 2026');
+    expect(doc.html).toContain('id="tpl-page"');
+    // the test accounts are named as such
+    expect(doc.html).toContain('“Dev Admin”');
+    // Zone 4 has no fence here, so it is placed at the estate drawing's label
+    const note = (html) => /<p class="cm-note">([^<]*)<\/p>/.exec(html)?.[1];
+    expect(note(doc.html)).toMatch(/100% of the 8 planned hours are on the map\.$/);
+    expect(printed(doc.html)).not.toMatch(/undefined|NaN|Infinity/);
+    // a place nothing knows stays off the map, and the note says so
+    const nowhere = report({ fuel: { ...FUEL, lines: FUEL.lines.map((l) => ({ ...l, workLocation: 'Workshop yard' })) } });
+    expect(note(opsReportHtml(nowhere, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html))
+      .toBe('No approved work-plan location could be placed on the map this month.');
+  });
+  it('says a month running is to date', () => {
+    const rep = report({ month: '2026-12', ops: { ...OPS, fills: [fill({ id: 'd1', day: '2026-12-01' })] }, fuel: { ...FUEL, lines: [] }, kept: { shifts: [] } });
+    const doc = opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW });
+    expect(doc.html).toContain('Reporting period: December 2026 (to date)');
+    expect(printed(doc.html)).not.toMatch(/undefined|NaN|Infinity/);
+  });
+});
+
+describe('the Reports entry', () => {
+  const all = () => true;
+  const without = (right) => (r) => r !== right;
+  it('is Mufindi’s alone, for those who read both the fuel records and the trackers', () => {
+    expect(REPORT_NODES.find((n) => n.key === 'opsperf')?.label).toBe('Operations performance');
+    expect(reportKeysFor(all, 'KASULU')).toContain('opsperf');
+    expect(reportKeysFor(all, 'MENENGAI')).not.toContain('opsperf');
+    expect(reportKeysFor(all, null)).not.toContain('opsperf');
+    expect(hasOpsReport(without('fuel_filling:read'), 'KASULU')).toBe(false);
+    expect(hasOpsReport(without('telemetry:read'), 'kasulu')).toBe(false);
+    expect(hasOpsReport(all, 'kasulu')).toBe(true);
+  });
+});

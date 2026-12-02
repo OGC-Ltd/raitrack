@@ -1,0 +1,451 @@
+/**
+ * The Operations performance report's parts (lib/opsReportDoc): numbers, colours, the page's CSS,
+ * cards, tables and plain SVG charts. A4 portrait, sized to read: body 10.5 pt, tables 9.4 pt,
+ * notes 8.8 pt, card values 22 pt, chart text 9–9.5 pt with every chart drawn at the width it
+ * prints (operator, 2 Dec 2026: "the text is quite small").
+ *
+ * The monthly report's colours (lib/monthlyReportDoc C, execReportDoc): navy for the figures, gold
+ * for what needs attention, steel and light grey for the secondary parts, text in ink; its
+ * adverse red and favourable green for planned hours run (operator, 2 Dec 2026: "color the values
+ * in %"). Pure: strings out.
+ */
+
+import { esc } from './letterhead';
+import { textWidth } from './calibriWidths';
+
+export { esc, textWidth };
+
+// ── Colours ─────────────────────────────────────────────────────────────────
+
+export const INK = '#111111';
+export const MUT = '#5f5f5f';
+export const RULE = '#c8c8c8';
+export const NAVY = '#1f3a56';
+export const GOLD = '#c8963e';
+export const STEEL = '#8fa9c2';
+export const LIGHT = '#d9dde1';
+export const TINT = '#c9d6e3';
+export const FAV = '#1e6b3a';
+export const ADV = '#a33030';
+/** The gold darkened for text: 5.2:1 on white, 4.7:1 on a total row (#c8963e is 2.7:1). */
+export const GOLD_TEXT = '#8f6420';
+const GRID = '#ececec';
+const SOFT = '#f1f2f3';
+export const FONT = 'Carlito, Calibri, Arial, sans-serif';
+/** The page body is 184 mm wide (210 − 2 × 13): 695 CSS px. Charts are drawn at that size so their type is true to size. */
+export const FULL_W = 695;
+/** One of two columns 7 mm apart. */
+export const HALF_W = 334;
+
+/**
+ * Planned hours run is coloured the same way wherever it appears, on the value as printed: under
+ * half red (the monthly report's adverse), 50–74% gold (needs attention), 75% or more green (its
+ * favourable). [lowest whole %, class, fill for charts, text colour, legend words]
+ */
+export const RUN_BANDS = [[75, 'fav', FAV, FAV, '75% or more'], [50, 'att', GOLD, GOLD_TEXT, '50–74%'], [0, 'adv', ADV, ADV, 'under 50%']];
+
+// ── Numbers ─────────────────────────────────────────────────────────────────
+
+const group3 = (digits) => digits.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+/**
+ * `x` to `dp` decimals, rounded on the value as stored, an exact tie to the even digit: 17,666.5 L
+ * is 17,666 and 18.5% is 18%, as the approved November build printed them (toFixed would round
+ * them up).
+ */
+export function toFixedEven(x, dp = 0) {
+  const v = Number(x);
+  const s = v.toFixed(dp);
+  const exact = Math.abs(v).toFixed(dp + 25);
+  const dot = exact.indexOf('.');
+  if (!/^50*$/.test(exact.slice(dot + 1 + dp))) return s;
+  const kept = exact.slice(0, dot + 1 + dp).replace(/\.$/, '');
+  return Number(kept.slice(-1)) % 2 === 0 ? `${v < 0 && Number(kept) !== 0 ? '-' : ''}${kept}` : s;
+}
+/** A number as text with `dp` decimals and thousands commas. */
+function fixed(x, dp) {
+  const s = toFixedEven(x, dp);
+  const neg = s.startsWith('-') && Number(s) !== 0;
+  const [int, frac] = s.replace('-', '').split('.');
+  return `${neg ? '-' : ''}${group3(int)}${frac ? `.${frac}` : ''}`;
+}
+export const n0 = (x) => (x == null || !Number.isFinite(Number(x)) ? '–' : fixed(x, 0));
+export const n1 = (x) => (x == null || !Number.isFinite(Number(x)) ? '–' : fixed(x, 1));
+/** A share as a whole per cent (the figure the run bands colour). */
+export const pctNum = (x) => Number(toFixedEven(Number(x) * 100, 0));
+export function pct(x, { signed = false, dp = 0 } = {}) {
+  if (x == null || !Number.isFinite(Number(x))) return '–';
+  const v = Number(x) * 100;
+  const s = toFixedEven(Math.abs(v), dp);
+  const neg = v < 0 && Number(s) !== 0;
+  return `${neg ? '−' : signed ? '+' : ''}${s}%`;
+}
+/** 88,588.9 L → 88.6K L */
+export const kL = (x) => (x == null ? '–' : Math.abs(x) >= 1000 ? `${fixed(x / 1000, 1)}K L` : `${fixed(x, 0)} L`);
+
+/** The band of a share (0–1) of planned hours run: [class, chart fill, text colour]. */
+export function runBand(x) {
+  const v = pctNum(x);
+  const b = RUN_BANDS.find(([lo]) => v >= lo) ?? RUN_BANDS[RUN_BANDS.length - 1];
+  return [b[1], b[2], b[3]];
+}
+/** A share of planned hours run, bold and in its band's colour. */
+export const runPct = (x) => (x == null ? '–' : `<b class="pc ${runBand(x)[0]}">${pct(x)}</b>`);
+/** Legend entries for the run bands, worst first: dots for a dot chart, squares (kind null) for bars. */
+export const runKey = (what = 'Planned hours run', kind = 'dot') => [...RUN_BANDS].reverse()
+  .map(([, , fill, , label], i) => [(i === 0 ? `${what}: ` : '') + label, fill, kind]);
+
+/** A name as entered, each word capitalised: "Elia hangaiko" → "Elia Hangaiko", "MUSSA JARED" → "Mussa Jared". */
+export const proper = (name) => String(name ?? '').split(/\s+/).filter(Boolean)
+  .map((w) => (w === w.toLowerCase() || w === w.toUpperCase() ? w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() : w.charAt(0).toUpperCase() + w.slice(1)))
+  .join(' ');
+
+/** "2026-11-15" → "15 Nov" */
+export const dm = (d) => (d ? `${Number(d.slice(8, 10))} ${new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB', { month: 'short', timeZone: 'UTC' })}` : '–');
+/** "2026-11-14", "2026-11-30" → "14–30 Nov"; across months "28 Oct–3 Nov". */
+export const drange = (a, b) => (!a || !b ? '–' : a.slice(0, 7) === b.slice(0, 7) ? `${Number(a.slice(8, 10))}–${dm(b)}` : `${dm(a)}–${dm(b)}`);
+/** "a", "a and b", "a, b and c" */
+export const andList = (xs) => (xs.length <= 1 ? (xs[0] ?? '') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+
+// ── Icons: Tabler's line style, as in the monthly report ──────────────────────
+
+const ICONS = {
+  shield: '<path d="M12 3a12 12 0 0 0 8.5 3a12 12 0 0 1 -8.5 15a12 12 0 0 1 -8.5 -15a12 12 0 0 0 8.5 -3"/><path d="M12 11v2"/><path d="M12 17v.01"/>',
+  drop: '<path d="M7.502 19.423c2.602 2.105 6.395 2.105 8.996 0c2.602 -2.105 3.262 -5.708 1.566 -8.546l-4.89 -7.26c-.42 -.625 -1.287 -.803 -1.936 -.397a1.376 1.376 0 0 0 -.41 .397l-4.893 7.26c-1.695 2.838 -1.035 6.441 1.567 8.546z"/>',
+  gauge: '<path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"/><path d="M13.41 10.59l2.59 -2.59"/><path d="M7 12a5 5 0 0 1 5 -5"/>',
+  clock: '<path d="M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0"/><path d="M12 7v5l3 3"/>',
+  pump: '<path d="M14 11h1a2 2 0 0 1 2 2v3a1.5 1.5 0 0 0 3 0v-7l-3 -3"/><path d="M4 20v-14a2 2 0 0 1 2 -2h6a2 2 0 0 1 2 2v14"/><path d="M3 20l12 0"/><path d="M18 7v1a1 1 0 0 0 1 1h1"/><path d="M4 11l10 0"/>',
+  warning: '<path d="M12 9v4"/><path d="M10.363 3.591l-8.106 13.534a1.914 1.914 0 0 0 1.636 2.871h16.214a1.914 1.914 0 0 0 1.636 -2.87l-8.106 -13.536a1.914 1.914 0 0 0 -3.274 0z"/><path d="M12 16h.01"/>',
+  nosignal: '<path d="M2 2l20 20"/><path d="M8.5 16.5a5 5 0 0 1 7 0"/><path d="M5 13a10 10 0 0 1 5.17 -2.69"/><path d="M19 13a10 10 0 0 0 -2.007 -1.523"/><path d="M12 20h.01"/>',
+  bell: '<path d="M10 5a2 2 0 1 1 4 0a7 7 0 0 1 4 6v3a4 4 0 0 0 2 3h-16a4 4 0 0 0 2 -3v-3a7 7 0 0 1 4 -6"/><path d="M9 17v1a3 3 0 0 0 6 0v-1"/>',
+  sitemap: '<path d="M3 17a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2v2a2 2 0 0 1 -2 2h-2a2 2 0 0 1 -2 -2z"/><path d="M15 17a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2v2a2 2 0 0 1 -2 2h-2a2 2 0 0 1 -2 -2z"/>'
+    + '<path d="M9 5a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2v2a2 2 0 0 1 -2 2h-2a2 2 0 0 1 -2 -2z"/><path d="M6 15v-1a2 2 0 0 1 2 -2h8a2 2 0 0 1 2 2v1"/><path d="M12 9l0 3"/>',
+  tractor: '<path d="M3 15a4 4 0 1 0 8 0a4 4 0 1 0 -8 0"/><path d="M7 15l0 .01"/><path d="M17 17a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"/><path d="M10.5 17l6.5 0"/>'
+    + '<path d="M20 15.2v-4.2a1 1 0 0 0 -1 -1h-6l-2 -5h-6v6.5"/><path d="M18 5h-1a1 1 0 0 0 -1 1v4"/>',
+  users: '<path d="M5 7a4 4 0 1 0 8 0a4 4 0 1 0 -8 0"/><path d="M3 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>'
+    + '<path d="M21 21v-2a4 4 0 0 0 -3 -3.85"/>',
+};
+
+export const icon = (name, size = 16, colour = 'currentColor') =>
+  `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${colour}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] ?? ''}</svg>`;
+
+// ── The page's CSS ────────────────────────────────────────────────────────────
+
+export const CSS = `
+@page { size: A4 portrait; margin: 0 }
+* { box-sizing: border-box; margin: 0; padding: 0 }
+html, body { background: #fff; color: ${INK}; font-family: Carlito, Calibri, "Segoe UI", Arial, sans-serif; font-size: 10.5pt; line-height: 1.38;
+  font-variant-numeric: tabular-nums; -webkit-print-color-adjust: exact; print-color-adjust: exact }
+@media screen { html { background: #8a8f96 } body { padding: 18px 0 } .page { margin: 0 auto 18px; box-shadow: 0 2px 18px rgba(0,0,0,.35) } }
+.page { width: 210mm; height: 297mm; display: flex; flex-direction: column; overflow: hidden; background: #fff; position: relative; break-after: page }
+.lh { background: #212121; height: 16mm; display: flex; align-items: center; justify-content: space-between; padding: 0 12mm; flex: none; border-bottom: 1.1mm solid #b5b5b5 }
+.lh .rai { height: 12mm } .lh .ogc { height: 6.6mm; opacity: .85 }
+.lh .sec { color: #e8e8e8; font-family: Lora, Georgia, serif; font-size: 10pt; letter-spacing: .08em; text-transform: uppercase; flex: 1; text-align: right; padding-right: 7mm }
+.body { padding: 6mm 13mm 0; flex: 1; min-height: 0; overflow: hidden }
+.foot { display: flex; justify-content: space-between; gap: 6mm; color: ${MUT}; font-size: 8pt; padding: 2.2mm 13mm 4mm; border-top: .6pt solid ${RULE}; flex: none }
+.blk { display: flow-root } .blk + .blk { margin-top: 5mm }
+#flow { position: absolute; left: -10000px; top: 0; width: 184mm }
+#flow .src { display: flow-root; width: 184mm; background: #fff }
+.kick { font-size: 8.8pt; letter-spacing: .14em; text-transform: uppercase; color: ${MUT}; font-weight: 700; margin-bottom: 1.2mm }
+h1 { font-family: Lora, Georgia, serif; font-weight: 400; font-size: 21pt; line-height: 1.16; margin-bottom: 1.8mm }
+.lede { font-size: 11.5pt; color: #262626; line-height: 1.42 }
+h2 { font-family: Lora, Georgia, serif; font-weight: 400; font-size: 14pt; line-height: 1.25; border-bottom: .7pt solid ${INK}; padding-bottom: 1mm; margin: 0 0 2mm;
+  display: flex; align-items: center; gap: 2mm }
+h2 .ic { flex: none }
+h2 .contd { font-family: Carlito, Calibri, Arial, sans-serif; font-size: 10pt; color: ${MUT}; font-style: italic; margin-left: 2.5mm }
+h3 { font-size: 10.5pt; font-weight: 700; margin: 0 0 1.4mm }
+.sub { font-size: 9.2pt; color: ${MUT}; margin: 0 0 2.4mm; line-height: 1.38 }
+.cards { display: grid; grid-template-columns: repeat(var(--n, 4), 1fr); gap: 3mm }
+.card { background: ${NAVY}; color: #fff; border-radius: 1.2mm; padding: 2.7mm 3.4mm 2.8mm; position: relative; min-height: 30mm }
+.card-ic { position: absolute; right: 2.8mm; top: 2.8mm; width: 8.6mm; height: 8.6mm; border-radius: 50%; background: rgba(255,255,255,.14);
+  display: flex; align-items: center; justify-content: center }
+.card-l { font-size: 8pt; letter-spacing: .08em; text-transform: uppercase; font-weight: 700; opacity: .9; padding-right: 10mm; line-height: 1.25; min-height: 7mm }
+.card-v { font-family: Lora, Georgia, serif; font-size: 22pt; line-height: 1.1; margin: 1.1mm 0 .9mm; white-space: nowrap }
+.card-v small { font-size: 11pt; opacity: .9 }
+.card-s { font-size: 9pt; opacity: .92; line-height: 1.27 }
+table.t { width: 100%; border-collapse: collapse; font-size: 9.4pt; line-height: 1.3 }
+table.t th { text-align: left; font-weight: 700; font-size: 8.6pt; color: ${MUT}; border-bottom: .8pt solid ${INK}; padding: 1mm 1.2mm 1mm 0; vertical-align: bottom; line-height: 1.22;
+  white-space: nowrap }
+table.t td { padding: 1.15mm 1.2mm 1.15mm 0; border-bottom: .4pt solid #e2e2e2; vertical-align: top }
+table.t td + td, table.t th + th { padding-left: 1.8mm }
+table.t.dense td + td, table.t.dense th + th { padding-left: 1.2mm }
+table.t .r { text-align: right } table.t .c { text-align: center }
+table.t tr.all td { font-weight: 700; border-top: .8pt solid ${INK}; border-bottom: 0; background: ${SOFT} }
+table.t tr.grp td { font-weight: 700; font-size: 8.4pt; letter-spacing: .08em; text-transform: uppercase; background: ${SOFT}; color: ${NAVY} }
+.pc.fav { color: ${FAV} } .pc.att { color: ${GOLD_TEXT} } .pc.adv { color: ${ADV} }
+.tag { display: inline-block; background: ${ADV}; color: #fff; font-size: 7.6pt; font-weight: 700; padding: .15mm 1.1mm; border-radius: .6mm; letter-spacing: .03em; vertical-align: .2mm }
+.box { background: ${SOFT}; border-left: 1.3mm solid ${NAVY}; padding: 2.8mm 3.8mm; font-size: 10pt; line-height: 1.42 }
+.box.alert { border-left-color: ${GOLD} }
+.box b.h { display: block; font-size: 10.5pt; margin-bottom: .8mm; color: ${NAVY} }
+.note { font-size: 8.8pt; color: ${MUT}; margin-top: 1.6mm; line-height: 1.38 }
+ul.says { list-style: none; margin: 0 } ul.says li { position: relative; padding-left: 4.4mm; margin-bottom: 1.4mm; font-size: 10.5pt; line-height: 1.42 }
+ul.says li:last-child { margin-bottom: 0 }
+ul.says li:before { content: ''; position: absolute; left: .4mm; top: 1.75mm; width: 1.7mm; height: 1.7mm; background: ${NAVY} }
+ol.dec { padding-left: 5mm } ol.dec li { margin-bottom: 1.1mm } ol.dec li:last-child { margin-bottom: 0 }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 7mm }
+.legend { display: flex; flex-wrap: wrap; gap: 1mm 5mm; font-size: 9pt; color: #333; margin: 0 0 1.6mm }
+.legend i { display: inline-block; width: 3.2mm; height: 3.2mm; margin-right: 1.4mm; vertical-align: -.45mm; border-radius: .4mm }
+.legend i.line { height: 0; border-top: .7mm solid; border-radius: 0; vertical-align: .8mm; width: 5mm }
+.legend i.dash { height: 0; border-top: .7mm dashed; border-radius: 0; vertical-align: .8mm; width: 5mm; background: none !important }
+.legend i.dot { border-radius: 50% }
+.legend i.bar { width: 6mm; height: 2mm; border-radius: 1mm; vertical-align: .1mm }
+.cover-top { background: #212121; color: #fff; height: 132mm; padding: 16mm 16mm 0; position: relative; flex: none }
+.cover-top .rai { height: 21mm; position: absolute; right: 16mm; top: 14mm }
+.cover-top .k { font-size: 9.2pt; letter-spacing: .14em; text-transform: uppercase; color: #bdbdbd; font-weight: 700 }
+.cover-top h1 { font-size: 32pt; color: #fff; margin: 28mm 0 4.5mm; line-height: 1.12 }
+.cover-top .org { font-family: Lora, Georgia, serif; font-size: 16pt; color: #e6e6e6 }
+.cover-top .per { font-size: 12pt; margin-top: 4mm; color: #fff; font-weight: 700 }
+.cover-top .gen { font-size: 9.2pt; margin-top: 1.2mm; color: #bdbdbd }
+.cover-rule { height: 1.2mm; width: 60mm; background: #b5b5b5; margin: 0 16mm; flex: none }
+.cover-body { padding: 9mm 16mm 0; flex: 1; min-height: 0 }
+.cover-body .cards { margin-top: 1mm }
+.cover-map { margin-top: 6.5mm }
+.cm-h { display: flex; justify-content: space-between; align-items: baseline; gap: 4mm; margin-bottom: 1.8mm }
+.cm-h b { letter-spacing: .1em; text-transform: uppercase; font-size: 8.6pt; color: ${NAVY} }
+.cm-h span { font-size: 9pt; color: ${MUT} }
+.cm-note { font-size: 8.8pt; color: ${MUT}; margin-top: 1.6mm; line-height: 1.38 }
+.muted { color: ${MUT} }
+.none { color: ${MUT}; font-style: italic }
+`;
+
+// ── Cards and tables ──────────────────────────────────────────────────────────
+
+/** A card as in the monthly report: navy, white text, a line icon in a faint circle. */
+export const card = (label, value, sub, ic = null) =>
+  `<div class="card">${ic ? `<div class="card-ic">${icon(ic, 17, '#fff')}</div>` : ''}<div class="card-l">${esc(label)}</div><div class="card-v">${value}</div><div class="card-s">${sub}</div></div>`;
+
+const plain = (c) => String(c ?? '').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+const isBold = (s) => /<b[\s>]/.test(s) || s.includes('class="b');
+
+/**
+ * Column widths for a dense table (10 or more columns), as percentages: every title and every
+ * figure gets its one-line width, and the first column, the row labels, takes the rest. Its labels
+ * wrap only when the figures leave too little room (operator, 2 Dec 2026: a column title never
+ * wraps or is cut).
+ */
+export function fitWidths(head, rows, total = null, width = FULL_W) {
+  const mm = 96 / 25.4;
+  const n = head.length;
+  const pad = [1.2 * mm, ...Array(n - 1).fill(2.4 * mm)];
+  const need = head.map((h) => textWidth(plain(h), (8.6 * 96) / 72, true));
+  const body = [...rows.filter((r) => Array.isArray(r)).map((r) => [r, false]), ...(total ? [[total, true]] : [])];
+  for (const [r, all] of body) {
+    r.slice(0, n).forEach((c, i) => {
+      const s = String(c ?? '');
+      const bold = all || isBold(s);
+      const tag = /<span class="tag">(.*?)<\/span>/.exec(s);
+      let w = textWidth(plain(s.replace(/<span class="tag">.*?<\/span>/g, '')), (9.4 * 96) / 72, bold);
+      if (tag) w += textWidth(` ${plain(tag[1])}`, (7.6 * 96) / 72, true) + 2.2 * mm;
+      need[i] = Math.max(need[i], w);
+    });
+  }
+  const want = need.map((x, i) => x + pad[i] + 2);
+  const rest = want.slice(1).reduce((s, x) => s + x, 0);
+  const free = width - rest - want[0];
+  let ws;
+  if (free >= 0) {
+    ws = [want[0] + free / 2, ...want.slice(1).map((x) => x + ((free / 2) * x) / rest)];
+  } else {
+    // The row labels wrap: their column still holds its title and each label's longest unbreakable
+    // piece (words split at plain spaces only, so a &nbsp; keeps "Logistics 1" together)
+    let least = textWidth(plain(head[0]), (8.6 * 96) / 72, true);
+    for (const [r, all] of body) {
+      const s = String(r[0] ?? '');
+      const bold = all || isBold(s);
+      for (const w of plain(s).split(' ')) least = Math.max(least, textWidth(w, (9.4 * 96) / 72, bold));
+    }
+    const first = Math.max(width - rest, least + pad[0] + 2);
+    const cut = Math.min(first - (width - rest), 1.6 * (n - 1));
+    ws = [first, ...want.slice(1).map((x) => x - cut / (n - 1))];
+  }
+  return ws.map((w) => `${((w / width) * 100).toFixed(2)}%`);
+}
+
+const cls = (a) => (a === 'r' ? 'r' : a === 'c' ? 'c' : '');
+
+/**
+ * A table: rows are arrays of cells (HTML), or { group } for a heading row. Column titles never
+ * wrap (CSS nowrap); a table of 10 or more columns closes its column gaps so they still fit.
+ */
+export function table(head, rows, { total = null, align = null, widths = null, split = false } = {}) {
+  const al = align ?? ['l', ...Array(head.length - 1).fill('r')];
+  const klass = `t${head.length >= 10 ? ' dense' : ''}${split ? ' split' : ''}`;
+  const cols = widths ? `<colgroup>${widths.map((w) => `<col style="width:${w}">`).join('')}</colgroup>` : '';
+  const th = head.map((h, i) => `<th class="${cls(al[i])}">${h}</th>`).join('');
+  const body = rows.map((r) => (!Array.isArray(r)
+    ? `<tr class="grp"><td colspan="${head.length}">${esc(r.group)}</td></tr>`
+    : `<tr>${r.map((c, i) => `<td class="${cls(al[i])}">${c}</td>`).join('')}</tr>`)).join('');
+  const all = total ? `<tr class="all">${total.map((c, i) => `<td class="${al[i] === 'r' ? 'r' : ''}">${c}</td>`).join('')}</tr>` : '';
+  return `<table class="${klass}">${cols}<thead><tr>${th}</tr></thead><tbody>${body}${all}</tbody></table>`;
+}
+
+/** items: [name, colour] or [name, colour, 'line' | 'dash' | 'dot' | 'bar']. */
+export function legend(items) {
+  return `<div class="legend">${items.map(([name, colour, kind]) => (kind === 'line' || kind === 'dash'
+    ? `<span><i class="${kind}" style="border-color:${colour}"></i>${esc(name)}</span>`
+    : `<span><i${kind === 'dot' || kind === 'bar' ? ` class="${kind}"` : ''} style="background:${colour}"></i>${esc(name)}</span>`)).join('')}</div>`;
+}
+
+// ── Charts: one scale each, from zero; navy figures, gold for what needs attention ─────────
+
+/** A round top a little over `mx`, and its ticks. */
+function nice(mx) {
+  if (!(mx > 0)) return [1, [0, 1]];
+  const raw = mx / 5;
+  const mag = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw);
+  const top = step * Math.ceil(mx / step - 1e-9);
+  const ticks = [];
+  for (let i = 0; i <= Math.round(top / step); i++) ticks.push(Number((step * i).toFixed(6)));
+  return [top, ticks];
+}
+
+const g = (v) => String(Number(Number(v).toPrecision(12)));
+const tickLabel = (v, unit = '') => (v >= 1000 ? `${g(v / 1000)}K` : g(v)) + unit;
+const f1 = (x) => Number(x).toFixed(1);
+const svg = (w, h, inner) => `<svg viewBox="0 0 ${w} ${h}" width="100%" xmlns="http://www.w3.org/2000/svg" font-family="${FONT}" font-size="12.5" style="display:block">${inner}</svg>`;
+
+/** cats: names; series: [{ name, values, fill }]; labels: text over each group. */
+export function groupedBars(cats, series, { w = FULL_W, h = 250, unit = ' L', labels = null } = {}) {
+  const left = 58; const right = 6; const top = 22; const bottom = 34;
+  const pw = w - left - right; const ph = h - top - bottom;
+  const mx = Math.max(0, ...series.flatMap((s) => s.values.map((v) => v || 0)));
+  const [topv, ticks] = nice(mx);
+  const u = unit.trim() ? ` ${unit.trim()}` : '';
+  const out = [];
+  for (const t of ticks) {
+    const y = top + ph - (ph * t) / topv;
+    out.push(`<line x1="${left}" x2="${w - right}" y1="${f1(y)}" y2="${f1(y)}" stroke="${t ? GRID : MUT}" stroke-width="${t ? 0.8 : 1}"/>`);
+    out.push(`<text x="${left - 7}" y="${f1(y + 4)}" text-anchor="end" fill="${MUT}" font-size="12">${tickLabel(t, u)}</text>`);
+  }
+  const n = cats.length; const k = series.length;
+  const gw = pw / Math.max(1, n);
+  const bw = Math.min(19, (gw * 0.74) / k);
+  cats.forEach((c, i) => {
+    const gx = left + gw * i + (gw - bw * k) / 2;
+    series.forEach((s, j) => {
+      const v = s.values[i] || 0;
+      const bh = (ph * v) / topv;
+      out.push(`<rect x="${f1(gx + j * bw)}" y="${f1(top + ph - bh)}" width="${f1(bw - 1.6)}" height="${f1(bh)}" fill="${s.fill}"/>`);
+    });
+    if (labels?.[i]) {
+      const v = Math.max(...series.map((s) => s.values[i] || 0));
+      out.push(`<text x="${f1(gx + (bw * k - 1.6) / 2)}" y="${f1(top + ph - (ph * v) / topv - 6)}" text-anchor="middle" font-weight="700" fill="${INK}" font-size="12">${esc(labels[i])}</text>`);
+    }
+    out.push(`<text x="${f1(left + gw * i + gw / 2)}" y="${h - bottom + 19}" text-anchor="middle" fill="${INK}" font-size="12.5">${esc(c)}</text>`);
+  });
+  return svg(w, h, out.join(''));
+}
+
+/** items: [{ label, value, note, alt, fill }]: the value as a bar, its note after it; alt draws it gold. */
+export function hbars(items, { w = FULL_W, row = 26, labelW = 150, right = 190, unit = '', mx = null, fmt = null, ref = null, refLabel = null, fill = NAVY, altFill = GOLD } = {}) {
+  const fmtV = fmt ?? ((v) => `${n0(v)}${unit}`);
+  const top = 4;
+  const bodyH = row * items.length;
+  const h = top + bodyH + (refLabel ? 40 : 24);
+  const pw = w - labelW - right;
+  const [topv, ticks] = nice(mx ?? (Math.max(0, ...items.map((it) => it.value || 0)) || 1));
+  const out = [];
+  for (const t of ticks) {
+    const x = labelW + (pw * t) / topv;
+    out.push(`<line x1="${f1(x)}" x2="${f1(x)}" y1="${top}" y2="${top + bodyH}" stroke="${t ? GRID : MUT}" stroke-width="${t ? 0.8 : 1}"/>`);
+    out.push(`<text x="${f1(x)}" y="${top + bodyH + 16}" text-anchor="middle" fill="${MUT}" font-size="11.5">${esc(fmtV(t))}</text>`);
+  }
+  if (ref != null) {
+    const x = labelW + (pw * ref) / topv;
+    out.push(`<line x1="${f1(x)}" x2="${f1(x)}" y1="${top - 2}" y2="${top + bodyH + 2}" stroke="${INK}" stroke-width="1.2" stroke-dasharray="4 3"/>`);
+    if (refLabel) out.push(`<text x="${f1(x + 4)}" y="${top + bodyH + 34}" fill="${INK}" font-size="12" font-weight="700">${esc(refLabel)}</text>`);
+  }
+  items.forEach((it, i) => {
+    const y = top + row * i;
+    const bw = (pw * (it.value || 0)) / topv;
+    const f = it.fill ?? (it.alt ? altFill : fill);
+    out.push(`<text x="${labelW - 8}" y="${f1(y + row / 2 + 4.5)}" text-anchor="end" fill="${INK}" font-size="12.5">${esc(it.label)}</text>`);
+    out.push(`<rect x="${labelW}" y="${f1(y + 4)}" width="${f1(Math.max(bw, 1))}" height="${f1(row - 8)}" fill="${f}"/>`);
+    if (it.note) out.push(`<text x="${f1(labelW + bw + 6)}" y="${f1(y + row / 2 + 4.5)}" fill="${INK}" font-size="12" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">${esc(it.note)}</text>`);
+  });
+  return svg(w, h, out.join(''));
+}
+
+/**
+ * Two shares (0–1) a row on one 0–100% scale, joined by a light bar: Section 4's chart, which the
+ * operator calls the Gantt chart (2 Dec 2026). items: [{ label, a, b, aWord, bWord, bFill, bText }],
+ * or [{ label, empty: text }] for a row with no figures. a is a steel dot, b a dot in bFill; each
+ * is labelled on its outer side, the lower one on its left and the higher on its right.
+ */
+export function dumbbell(items, { w = FULL_W, row = 26, labelW = 96, right = 84, ref = null, refLabel = null } = {}) {
+  const top = 6;
+  const bodyH = row * items.length;
+  const h = top + bodyH + (refLabel ? 40 : 24);
+  const pw = w - labelW - right;
+  const X = (v) => labelW + pw * v;
+  const out = [];
+  for (const t of [0, 0.25, 0.5, 0.75, 1]) {
+    const x = X(t);
+    out.push(`<line x1="${f1(x)}" x2="${f1(x)}" y1="${top}" y2="${top + bodyH}" stroke="${t ? GRID : MUT}" stroke-width="${t ? 0.8 : 1}"/>`);
+    out.push(`<text x="${f1(x)}" y="${top + bodyH + 16}" text-anchor="middle" fill="${MUT}" font-size="11.5">${g(t * 100)}%</text>`);
+  }
+  if (ref != null) {
+    const x = X(ref);
+    out.push(`<line x1="${f1(x)}" x2="${f1(x)}" y1="${top - 2}" y2="${top + bodyH + 2}" stroke="${INK}" stroke-width="1.2" stroke-dasharray="4 3"/>`);
+    if (refLabel) out.push(`<text x="${f1(x + 4)}" y="${top + bodyH + 34}" fill="${INK}" font-size="12" font-weight="700">${esc(refLabel)}</text>`);
+  }
+  items.forEach((it, i) => {
+    const cy = top + row * i + row / 2;
+    out.push(`<text x="${labelW - 10}" y="${f1(cy + 4.5)}" text-anchor="end" fill="${INK}" font-size="12.5">${esc(it.label)}</text>`);
+    if (it.empty) {
+      // on a white backing, so the grid and the dashed line stop at the text
+      out.push(`<rect x="${labelW + 5}" y="${f1(cy - 8)}" width="${f1(textWidth(it.empty, 12) + 6)}" height="16" fill="#fff"/>`);
+      out.push(`<text x="${labelW + 8}" y="${f1(cy + 4.3)}" fill="${MUT}" font-size="12" font-style="italic">${esc(it.empty)}</text>`);
+      return;
+    }
+    const dots = [[it.a, STEEL, MUT, false, it.aWord], [it.b, it.bFill, it.bText, true, it.bWord]];
+    const [lo, hi] = [...dots].sort((p, q) => p[0] - q[0]);
+    out.push(`<rect x="${f1(X(lo[0]))}" y="${f1(cy - 3.5)}" width="${f1(X(hi[0]) - X(lo[0]))}" height="7" rx="3.5" fill="${LIGHT}"/>`);
+    for (const [v, fill] of dots) out.push(`<circle cx="${f1(X(v))}" cy="${f1(cy)}" r="6" fill="${fill}" stroke="#fff" stroke-width="1.6"/>`);
+    for (const [[v, , colour, bold, word], side] of [[lo, -1], [hi, 1]]) {
+      const txt = pct(v) + (word ? ` ${word}` : '');
+      const tx = X(v) + side * 10;
+      const tw = textWidth(txt, 12, bold);
+      out.push(`<rect x="${f1((side < 0 ? tx - tw : tx) - 2)}" y="${f1(cy - 8)}" width="${f1(tw + 4)}" height="16" fill="#fff"/>`);
+      out.push(`<text x="${f1(tx)}" y="${f1(cy + 4.3)}" text-anchor="${side < 0 ? 'end' : 'start'}" fill="${colour}" font-size="12"${bold ? ' font-weight="700"' : ''}>${esc(txt)}</text>`);
+    }
+  });
+  return svg(w, h, out.join(''));
+}
+
+/** series: [{ name, values, dash, width, stroke }]; fillBetween [i, j] shades between two series. */
+export function linesChart(xlabels, series, { w = FULL_W, h = 210, unit = ' L', fillBetween = null, endLabel = null, xticksEvery = 7 } = {}) {
+  const left = 62; const right = 30; const top = 22; const bottom = 28;
+  const pw = w - left - right; const ph = h - top - bottom;
+  const mx = Math.max(0, ...series.flatMap((s) => s.values.filter((v) => v != null)));
+  const [topv, ticks] = nice(mx);
+  const n = xlabels.length;
+  const X = (i) => left + (n > 1 ? (pw * i) / (n - 1) : pw / 2);
+  const Y = (v) => top + ph - (ph * v) / topv;
+  const u = unit.trim() ? ` ${unit.trim()}` : '';
+  const out = [];
+  for (const t of ticks) {
+    out.push(`<line x1="${left}" x2="${w - right}" y1="${f1(Y(t))}" y2="${f1(Y(t))}" stroke="${t ? GRID : MUT}" stroke-width="${t ? 0.8 : 1}"/>`);
+    out.push(`<text x="${left - 7}" y="${f1(Y(t) + 4)}" text-anchor="end" fill="${MUT}" font-size="12">${tickLabel(t, u)}</text>`);
+  }
+  if (fillBetween) {
+    const [a, b] = fillBetween.map((i) => series[i].values);
+    const pts = [...a.map((v, i) => `${f1(X(i))},${f1(Y(v))}`), ...b.map((v, i) => [i, v]).reverse().map(([i, v]) => `${f1(X(i))},${f1(Y(v))}`)];
+    out.push(`<polygon points="${pts.join(' ')}" fill="${TINT}" fill-opacity=".55" stroke="none"/>`);
+  }
+  for (const s of series) {
+    const pts = s.values.map((v, i) => (v == null ? null : `${f1(X(i))},${f1(Y(v))}`)).filter(Boolean).join(' ');
+    out.push(`<polyline points="${pts}" fill="none" stroke="${s.stroke ?? NAVY}" stroke-width="${s.width ?? 2.4}" stroke-linejoin="round"${s.dash ? ` stroke-dasharray="${s.dash}"` : ''}/>`);
+  }
+  xlabels.forEach((lab, i) => {
+    if (i % xticksEvery === 0 || i === n - 1) {
+      out.push(`<line x1="${f1(X(i))}" x2="${f1(X(i))}" y1="${top + ph}" y2="${top + ph + 4}" stroke="${MUT}"/>`);
+      out.push(`<text x="${f1(X(i))}" y="${top + ph + 18}" text-anchor="middle" fill="${INK}" font-size="12">${esc(lab)}</text>`);
+    }
+  });
+  if (endLabel) {
+    const [txt, v] = endLabel;
+    out.push(`<text x="${f1(X(n - 1) - 4)}" y="${f1(Y(v) - 8)}" text-anchor="end" font-weight="700" fill="${INK}" font-size="12.5">${esc(txt)}</text>`);
+  }
+  return svg(w, h, out.join(''));
+}
