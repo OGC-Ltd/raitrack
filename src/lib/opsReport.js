@@ -700,6 +700,23 @@ export function buildOpsReport(o) {
   const lines = (o.fuel?.lines ?? []).filter((l) => l.day >= firstDay && l.day <= lastDay && String(l.planStatus ?? '').toUpperCase() === 'APPROVED');
   const kept = o.kept?.shifts ?? [];
   const fuel = fuelFigures(fills, lastDay);
+  // Expected burn by department (user, 2 Dec 2026, the template's "Expected burn / Requested / Issued"):
+  // each approved plan line's need at the register rate (planned hours × L/h, or planned km ÷ km/L, the
+  // plan line's needLitres), over the pump days only so it sits beside the litres issued. A line whose
+  // machine has no rate adds nothing and is counted.
+  const expAt = new Map();
+  const expected = { litres: 0, lines: 0, noRate: 0, from: fuel.from };
+  for (const l of lines) {
+    if (fuel.from && l.day < fuel.from) continue;
+    if (l.needLitres == null) { expected.noRate += 1; continue; }
+    expected.lines += 1;
+    expected.litres += l.needLitres;
+    const k = dkey(l.department);
+    expAt.set(k, (expAt.get(k) ?? 0) + l.needLitres);
+  }
+  expected.litres = r1(expected.litres);
+  for (const d of fuel.byDept) d.expectedL = r1(expAt.get(d.key) ?? 0);
+  fuel.expected = expected;
   const trackedRefs = trackedRefsOf(o.fuel, o.units);
   const standard = standardFigures(o.review, fills, kept, fuel.days, trackedRefs);
   const points = pointFigures(fills);
