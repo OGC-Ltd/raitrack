@@ -82,6 +82,15 @@ describe('names as the report prints them', () => {
     expect(equipmentGroup(null, 'MUFINDI: DG 21')).toBe('Diesel generators');
     expect(equipmentGroup('CASE IH', 'CASE 3')).toBe('CASE tractors');
     expect(equipmentGroup(null, 'Something else')).toBe('Other equipment');
+    // generators and Challengers as FactorySuite files them, the same rule as the Performance review
+    expect(equipmentGroup('DIESEL GENERATORS', 'DG-12')).toBe('Diesel generators');
+    expect(equipmentGroup('Diesel Generator', 'DG-18')).toBe('Other equipment');
+    expect(equipmentGroup('SMALL DIESEL GENERATORS', 'KSPSDG-02')).toBe('Other equipment');
+    expect(equipmentGroup('FES - Challenger', 'FES731')).toBe('Challenger tractors');
+    expect(equipmentGroup('FES - Massey Ferguson', 'FES709')).toBe('Other tractors');
+    expect(equipmentGroup('FES - Grader', 'FES130')).toBe('Graders');
+    expect(equipmentGroup(null, 'FES 703')).toBe('Other equipment');
+    expect(equipmentGroup('DIESEL BOWSER', 'DB-04')).toBe('Trucks');
   });
   it('reads a unit’s own reference and the test accounts', () => {
     expect(unitRef('MUFINDI: DB 02')).toBe('DB 02');
@@ -119,6 +128,18 @@ describe('the report’s figures', () => {
     expect([rep.work.trackedH, rep.work.runH]).toEqual([8, 6]);
     expect(rep.plans.headers).toEqual({ APPROVED: 1 });
     expect(rep.plans.approvedBy).toEqual({ 'Dev Admin': 1 });
+  });
+  it('counts a machine as tracked only when its tracker is one of the units monitored', () => {
+    const live = report();
+    expect([live.work.machinesTracked, live.work.states.untracked]).toEqual([1, 0]);
+    // EX-18's register link points at a vehicle that is not among the month's units: a stale link
+    const stale = report({ fuel: { ...FUEL, machines: [{ reference: 'EX-18', vehicleId: 'gone' }] } });
+    expect([stale.work.machinesTracked, stale.work.states.untracked, stale.work.untrackedH, stale.work.trackedH]).toEqual([0, 1, 8, 0]);
+    // the cover says how many planned machines are among the monitored units, and how many are not
+    const machinesCard = (rep) => [...opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html
+      .matchAll(/<div class="card-s">([^<]*)<\/div>/g)].map((m) => m[1])[1];
+    expect(machinesCard(live)).toBe('1 of the 2 monitored units · 0 not monitored');
+    expect(machinesCard(stale)).toBe('0 of the 2 monitored units · 1 not monitored');
   });
 });
 

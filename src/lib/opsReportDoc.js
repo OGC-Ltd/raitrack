@@ -341,9 +341,11 @@ export function opsReportHtml(rep, { companyName, orgCode, logos, now = Date.now
   // Machine types: the weakest run, the largest planned, those furthest below their standard
   const planned = groups.filter((g) => g.plannedH > 0);
   const weakest = planned.filter((g) => g.trackedH >= 100 && g.runShare != null).sort((a, b) => a.runShare - b.runShare).slice(0, 2);
-  const largest = planned[0] ?? null;
+  // "Other equipment" is the register's leftovers, not a type: never the largest type nor the one to fit trackers on
+  const largest = planned.find((g) => g.group !== 'Other equipment') ?? null;
   const farBelow = groups.filter((g) => g.group !== 'Other equipment' && g.shiftHours >= 20 && g.vsStd != null && g.vsStd < 0).sort((a, b) => a.vsStd - b.vsStd).slice(0, 3);
   const untrackedGroups = [...planned].filter((g) => g.untrackedH > 0).sort((a, b) => b.untrackedH - a.untrackedH);
+  const fitGroups = untrackedGroups.some((g) => g.group !== 'Other equipment') ? untrackedGroups.filter((g) => g.group !== 'Other equipment') : untrackedGroups;
   const groupName = (g) => `${g.untrackedH < g.plannedH ? 'the untracked ' : 'the '}${plural(g.group)}`;
   // Departments: the weakest run, the most shifts never started
   const depts = Object.entries(deptWork).map(([name, d]) => ({ name, ...d, share: d.trackedH ? d.runH / d.trackedH : null }));
@@ -367,9 +369,10 @@ export function opsReportHtml(rep, { companyName, orgCode, logos, now = Date.now
   // ── Cover: the scope as cards, the map of where the plans sent the machines, the scope in a line ──
   const map = workPlanMap(work.byLocation, { places: rep.places, roads: rep.roads, drawing });
   const nDepts = Object.keys(deptWork).length;
+  // The units list is the fleet monitored now: say how many planned machines are in it and how many not (user, 2 Dec 2026)
   const coverCards = [
     card('Planning departments', n0(nDepts), `with approved work plans, ${drange(work.from, work.to)}`, 'sitemap'),
-    card('Machines on approved plans', n0(work.machines), `${n0(work.machinesTracked)} with a tracker · ${n0(fleet.units)} tracked units in all`, 'tractor'),
+    card('Machines on approved plans', n0(work.machines), `${n0(work.machinesTracked)} of the ${n0(fleet.units)} monitored unit${s_(fleet.units)} · ${n0(work.machines - work.machinesTracked)} not monitored`, 'tractor'),
     card('Pump fills', n0(fuel.fills), `at ${pts.rows.length} fuel points, ${drange(fuel.from, fuel.to)}`, 'pump'),
     card('Operators on the plans', n0(work.operators), `and ${n0(work.supervisors)} supervisors`, 'users'),
   ].join('');
@@ -459,7 +462,7 @@ ${map.svg ?? '<p class="cm-empty">No approved work-plan location could be placed
   const decisions = [
     testNames.length ? `Take the development and test accounts (${esc(testNames.join(', '))}) off live approvals and pump records, and re-confirm the ${monthName} records they signed.` : null,
     loose && farBelow.length ? `Have the register’s standard rates reviewed, starting with ${andList(farBelow.map((g) => plural(g.group)))}${top && top.ratio > 2 ? ` (${esc(top.ref)} at ${n0(top.rate)} ${topHours ? 'L/h' : 'km/L'})` : ''}.` : null,
-    untrackedShare != null && untrackedShare >= 0.1 && untrackedGroups.length ? `Fit trackers or hour-meter feeds on ${andList(untrackedGroups.slice(0, 2).map(groupName))}: ${n0(work.untrackedH)} planned hours and their fuel cannot be checked today.` : null,
+    untrackedShare != null && untrackedShare >= 0.1 && fitGroups.length ? `Fit trackers or hour-meter feeds on ${andList(fitGroups.slice(0, 2).map(groupName))}: ${n0(work.untrackedH)} planned hours and their fuel cannot be checked today.` : null,
     ontime != null && ontime < 0.8 && plans.onTime.length ? `Enforce the 16:00 plan cut-off, starting with ${andList([...plans.onTime].sort((a, b) => a.onTime - b.onTime).slice(0, 3).map((r) => esc(r.label)))}.` : null,
     worstStart ? `Ask ${esc(worstStart.name)} to account for ${n0(worstStart.notRun)} of its ${n0(worstStart.ran + worstStart.notRun)} tracked machine-shifts that never started.` : null,
   ].filter(Boolean);
@@ -755,7 +758,7 @@ ${harshAll && br.harshMTR / harshAll > 0.5 ? `${n0(br.harshMTR)} of the ${n0(har
       'Fuel & Logistics Manager', by7, `${n0(top.excessL)} L above std`] : null,
     loose && farBelow.length ? ['Fuel', `Re-rate the register’s standards from measured burn, starting with ${andList(farBelow.map((g) => plural(g.group)))}.`, 'Plant Manager', byEnd, `judged at ${pct(shiftRatio)} of std`] : null,
     qty ? ['Fuel', 'Investigate the bowser fills with a sensor mismatch or a bowser-meter flag, bowser by bowser.', 'Fuel & Logistics Manager', by14, `${n0(qty)} fills flagged`] : null,
-    untrackedShare != null && untrackedShare >= 0.1 && untrackedGroups.length ? ['Fleet', `Fit trackers or hour-meter feeds on ${andList(untrackedGroups.slice(0, 2).map(groupName))}.`, 'Fleet Monitoring (OGC)', byEnd, `${n0(work.untrackedH)} planned h unseen`] : null,
+    untrackedShare != null && untrackedShare >= 0.1 && fitGroups.length ? ['Fleet', `Fit trackers or hour-meter feeds on ${andList(fitGroups.slice(0, 2).map(groupName))}.`, 'Fleet Monitoring (OGC)', byEnd, `${n0(work.untrackedH)} planned h unseen`] : null,
     ontime != null && ontime < 0.8 ? ['Planning', 'Enforce the 16:00 cut-off: late plans escalated to the department head the same day.', 'Operations Director', 'Immediate', `${pct(ontime)} on time`] : null,
     worstStart ? ['Planning', `${esc(andList([worstStart.name, ...weakest.map((g) => plural(g.group))]))}: explain the shifts that never started (breakdown, standby, no operator).`, `${esc(worstStart.name)} head, Workshop`, by14, `${n0(worstStart.notRun)} ${esc(worstStart.name)} shifts`] : null,
     high && onGroup ? ['Safety', `Seatbelt and phone use on the ${plural(onGroup.label)}: brief drivers, then name drivers per shift so alarms reach a person.`, 'HSE Manager', by14, `${n0(high)} high-severity alarms`] : null,

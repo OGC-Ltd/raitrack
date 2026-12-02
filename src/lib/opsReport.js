@@ -77,16 +77,23 @@ export function unitRef(name) {
   return parts.length ? parts[parts.length - 1] : String(name ?? '').trim();
 }
 
-/** The report's machine types, from the register's category, else the unit's reference. */
+/**
+ * The report's machine types, from the register's category, else the unit's reference: the same rule as
+ * fleet-server's Performance review. FactorySuite's own categories decide the generators and the
+ * Challengers (user, 2 Dec 2026): diesel generators are its DIESEL GENERATORS category, or a DG unit it
+ * gives no category, and its other generator categories (small, FES's own, hired) are other equipment.
+ * FES files its machines as "FES - <make>", so the make is read; an FES number alone says nothing.
+ */
 export function equipmentGroup(category, name) {
-  const c = String(category ?? '').toLowerCase();
+  const c = String(category ?? '').trim().toLowerCase().replace(/^fes\s*-\s*/, '');
   const ref = unitRef(name).toUpperCase();
+  if (/generator/.test(c)) return c === 'diesel generators' ? 'Diesel generators' : 'Other equipment';
   if (/excavat/.test(c) || /^EX\b/.test(ref)) return 'Excavators';
   if (/dozer/.test(c) || /^DZ\b/.test(ref)) return 'Bulldozers';
-  if (/generator/.test(c) || /^DG\b/.test(ref)) return 'Diesel generators';
+  if (!c && /^DG\b/.test(ref)) return 'Diesel generators';
   if (/^case\b/.test(c)) return 'CASE tractors';
-  if (/challenger/.test(c) || /^FES\s*\d/.test(ref)) return 'Challenger tractors';
-  if (/tractor/.test(c) || /^CTR\b/.test(ref)) return 'Other tractors';
+  if (/challenger/.test(c)) return 'Challenger tractors';
+  if (/tractor|massey|mahindra|fendt/.test(c) || /^CTR\b/.test(ref)) return 'Other tractors';
   if (/truck/.test(c) || /^(FTT?|DB|HFT|HPT|HST)\b/.test(ref)) return 'Trucks';
   if (/loader/.test(c) || /^WL\b/.test(ref)) return 'Wheel loaders';
   if (/grader/.test(c) || /^GR\b/.test(ref)) return 'Graders';
@@ -316,8 +323,17 @@ function lineState(l, tracked, kept) {
   return k.hours >= RAN_HOURS ? 'ran' : 'not-run';
 }
 
-function workFigures(lines, fuel, kept, ops) {
-  const tracked = new Set((fuel?.machines ?? []).filter((m) => m.vehicleId).map((m) => normRef(m.reference)));
+/**
+ * The register's machines with a tracker the platform monitors: linked to a vehicle among the month's
+ * units. A link to any other vehicle is stale, and that machine counts as having no tracker (user,
+ * 2 Dec 2026: the units list is the fleet monitored now). With no units list, every link counts.
+ */
+function trackedRefsOf(fuel, units) {
+  const live = new Set((units ?? []).flatMap((u) => (u.vehicles ?? []).map((v) => (typeof v === 'string' ? v : v.vehicleId))));
+  return new Set((fuel?.machines ?? []).filter((m) => m.vehicleId && (!live.size || live.has(m.vehicleId))).map((m) => normRef(m.reference)));
+}
+
+function workFigures(lines, tracked, kept, ops) {
   const keptBy = new Map(kept.map((k) => [k.lineId, k]));
   const st = new Map(lines.map((l) => [l.lineId, lineState(l, tracked, keptBy)]));
   // One window per machine and planned window: two operations sharing it count once in the hours
@@ -389,7 +405,7 @@ function workFigures(lines, fuel, kept, ops) {
 
 // ── Engine hours, breaches and operators (trackers) ─────────────────────────────
 
-function trackerFigures({ period, units, vehicles, usage, overspeeds, harsh, cam, conduct, fuel, register, lines, kept, fills, review }) {
+function trackerFigures({ period, units, vehicles, usage, overspeeds, harsh, cam, conduct, fuel, register, lines, kept, fills, review, tracked }) {
   const vById = new Map((vehicles ?? []).map((v) => [v.vehicleId, v]));
   // The whole register (factory-ops), else the Fuel page's machines: the types come from its categories
   const regList = register?.length ? register : (fuel?.machines ?? []);
@@ -551,7 +567,6 @@ function trackerFigures({ period, units, vehicles, usage, overspeeds, harsh, cam
   };
 
   // ── Use by machine type: planned, tracked and run hours; burn on judged shifts
-  const tracked = new Set((fuel?.machines ?? []).filter((m) => m.vehicleId).map((m) => normRef(m.reference)));
   const groupOf = new Map(lines.map((l) => [normRef(l.machine), equipmentGroup(reg.get(normUnit(l.machine))?.category ?? l.machineName, l.machine)]));
   const windows = new Map();
   for (const l of lines) {
@@ -652,12 +667,12 @@ export function buildOpsReport(o) {
   const lines = (o.fuel?.lines ?? []).filter((l) => l.day >= firstDay && l.day <= lastDay && String(l.planStatus ?? '').toUpperCase() === 'APPROVED');
   const kept = o.kept?.shifts ?? [];
   const fuel = fuelFigures(fills, lastDay);
-  const trackedRefs = new Set((o.fuel?.machines ?? []).filter((m) => m.vehicleId).map((m) => normRef(m.reference)));
+  const trackedRefs = trackedRefsOf(o.fuel, o.units);
   const standard = standardFigures(o.review, fills, kept, fuel.days, trackedRefs);
   const points = pointFigures(fills);
   const plans = planFigures(o.ops, firstDay, lastDay);
-  const work = workFigures(lines, o.fuel, kept, o.ops);
-  const tm = trackerFigures({ period, units: o.units ?? [], vehicles: o.vehicles, usage: o.usage, overspeeds: o.overspeeds, harsh: o.harsh, cam: o.cam, conduct: o.conduct, fuel: o.fuel, register: o.ops?.register, lines, kept, fills, review: o.review });
+  const work = workFigures(lines, trackedRefs, kept, o.ops);
+  const tm = trackerFigures({ period, units: o.units ?? [], vehicles: o.vehicles, usage: o.usage, overspeeds: o.overspeeds, harsh: o.harsh, cam: o.cam, conduct: o.conduct, fuel: o.fuel, register: o.ops?.register, lines, kept, fills, review: o.review, tracked: trackedRefs });
   return {
     v: 1,
     period: { key: period.key, label: period.label, complete: period.complete, firstDay, lastDay },
