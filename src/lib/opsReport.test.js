@@ -244,6 +244,20 @@ describe('the document', () => {
     expect(near.lede).toContain('and there machines burned 95% of the register rate, 5,185 L of it above standard.');
     expect(near.html).toContain('<b>Judged shifts burned close to the register standard.</b>');
   });
+  it('names the machine types none of which was assessed, and no partly assessed type', () => {
+    // November's point: the "18 of 37 other tractors were not" tail did not make sense (user, 2 Dec 2026)
+    const base = report();
+    const g = (group, units, assessed, litres) => ({ group, units, assessed, litres });
+    const rep = { ...base, standard: { ...base.standard, notJudgedL: 40771, issuedL: 88589,
+      groups: [g('Trucks', 20, 0, 11100), g('Challenger tractors', 11, 0, 3900), g('Light vehicles', 9, 0, 3700), g('Other tractors', 37, 19, 9000)] } };
+    const html = printed(opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html);
+    const point = /<b>[^<]*cannot yet be judged\.<\/b>[^<]*/.exec(html)?.[0] ?? '';
+    expect(point).toMatch(/was assessed \(11\.1K L, 3\.9K L and 3\.7K L\)\.$/);
+    expect(html).not.toMatch(/of 37 other tractors were not/);
+    // the actions box is named for what the figures show: nothing has been put to management yet
+    expect(html).toContain('<b class="h">What this month’s figures call for</b>');
+    expect(html).not.toMatch(/Decisions requested/);
+  });
 });
 
 describe('the Reports entry', () => {
