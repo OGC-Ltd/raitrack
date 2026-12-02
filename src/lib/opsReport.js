@@ -6,9 +6,8 @@
  *
  * Every figure has a source and a rule:
  *  - Fuel: every pump fill's voucher in the month (factory-ops `fills`), by the department on the
- *    fill; requested = the litres a department named on the request each fill answered. A full-tank request
- *    names none: those fills are counted apart and set against the tank's size where one is known (the
- *    request's own, else the register's, else Wialon's).
+ *    fill; requested = the litres on the request each fill answered; a full-tank request with no litres
+ *    counts as the machine's tank size (the register's, else Wialon's), and carries none when neither is known.
  *  - Against standard: Fuel › Performance review over the month's pump days (`review`).
  *  - Fuel points: the voucher's dispenser, guard, round confirmer and flags.
  *  - Plans: approved plan lines (`fuel.lines`) against the hours the tracker logged in each
@@ -182,36 +181,28 @@ function fuelFigures(fills, lastDay, tanks = new Map()) {
   for (const f of fills) {
     const k = dkey(f.department);
     let x = dep.get(k);
-    if (!x) {
-      dep.set(k, x = {
-        fills: 0, litres: 0, machines: new Set(), reqL: 0, reqIssuedL: 0, reqFills: 0, fullL: 0, fullFills: 0,
-        tankL: 0, tankIssuedL: 0, tankFills: 0, fullTankL: 0, fullTankFills: 0, noReqL: 0, noReqFills: 0,
-      });
-    }
+    if (!x) dep.set(k, x = { fills: 0, litres: 0, machines: new Set(), reqL: 0, reqIssuedL: 0, reqFills: 0, tankL: 0, tankFills: 0, fullTankL: 0, fullTankFills: 0, noReqL: 0 });
     x.fills += 1;
     x.litres += f.litres;
     x.machines.add(normRef(f.machine));
-    const r = f.request;
-    if (r && !r.fullTank && r.litres != null) { x.reqL += r.litres; x.reqIssuedL += f.litres; x.reqFills += 1; } else if (r) {
-      // A full tank names no litres of its own (user, 3 Dec 2026, "fix requested": the report had set the
-      // tank's size against it as if the department had asked for that, which read as departments asking for
-      // more than they drew). Counted apart, and set against the tank's size where one is known: the request's
-      // (FactorySuite writes the tank's size on a full-tank request), else the register's, else Wialon's.
-      x.fullL += f.litres; x.fullFills += 1;
-      const size = r.litres > 0 ? r.litres : tanks.get(normRef(f.machine));
-      if (size > 0) { x.tankL += size; x.tankIssuedL += f.litres; x.tankFills += 1; } else { x.fullTankL += f.litres; x.fullTankFills += 1; }
-    } else { x.noReqL += f.litres; x.noReqFills += 1; }
+    if (f.request && f.request.litres != null) {
+      x.reqL += f.request.litres; x.reqIssuedL += f.litres; x.reqFills += 1;
+      // A full tank goes to requested at the tank's size where it is known (user, 3 Dec 2026: "the fulltank cases
+      // are to go to request if we have the tank capacity"): FactorySuite writes the size on the request itself
+      if (f.request.fullTank) { x.tankL += f.request.litres; x.tankFills += 1; }
+    }
+    else if (f.request && tanks.get(normRef(f.machine)) > 0) {
+      const cap = tanks.get(normRef(f.machine));
+      x.reqL += cap; x.reqIssuedL += f.litres; x.reqFills += 1; x.tankL += cap; x.tankFills += 1;
+    } else if (f.request) { x.fullTankL += f.litres; x.fullTankFills += 1; }
+    else x.noReqL += f.litres;
   }
-  const LITRES = ['reqL', 'reqIssuedL', 'fullL', 'tankL', 'tankIssuedL', 'fullTankL', 'noReqL'];
-  const COUNTS = ['reqFills', 'fullFills', 'tankFills', 'fullTankFills', 'noReqFills'];
   out.byDept = sortBy([...dep].map(([k, x]) => ({
     key: k, label: deptName(k), fills: x.fills, litres: r1(x.litres), machines: x.machines.size,
-    ...Object.fromEntries(LITRES.map((n) => [n, r1(x[n])])), ...Object.fromEntries(COUNTS.map((n) => [n, x[n]])),
+    reqL: r1(x.reqL), reqIssuedL: r1(x.reqIssuedL), reqFills: x.reqFills, tankL: r1(x.tankL), tankFills: x.tankFills, fullTankL: r1(x.fullTankL), fullTankFills: x.fullTankFills, noReqL: r1(x.noReqL),
   })), (r) => [-r.litres]);
-  out.requested = {
-    ...Object.fromEntries(LITRES.map((n) => [n, r1(sum(out.byDept, (r) => r[n]))])),
-    ...Object.fromEntries(COUNTS.map((n) => [n, sum(out.byDept, (r) => r[n])])),
-  };
+  const tot = (k) => r1(sum(out.byDept, (r) => r[k]));
+  out.requested = { reqL: tot('reqL'), reqIssuedL: tot('reqIssuedL'), reqFills: sum(out.byDept, (r) => r.reqFills), tankL: tot('tankL'), tankFills: sum(out.byDept, (r) => r.tankFills), fullTankL: tot('fullTankL'), fullTankFills: sum(out.byDept, (r) => r.fullTankFills), noReqL: tot('noReqL') };
   out.days = out.from ? daysFrom(out.from, lastDay) : [];
   out.byDay = out.days.map((d) => { const mine = fills.filter((f) => f.day === d); return { day: d, litres: r1(sum(mine, (f) => f.litres)), fills: mine.length }; });
   return out;
