@@ -115,8 +115,14 @@ export function workPlanView(data, vehicles, features, now = Date.now(), drawing
   };
   const liveById = new Map((vehicles ?? []).filter((v) => v.vehicleId).map((v) => [v.vehicleId, v]));
 
-  // Every line, carrying its plan's department and status
-  const lines = data.plans.flatMap((p) => p.lines.map((l) => ({ ...l, department: p.department, planCode: p.planCode, planStatus: p.status })));
+  // Every line, carrying its plan's department and status, and its own
+  // location's key as the card lists it ("f:" a shape, "n:" a name with none),
+  // for the fuel each location used (lib/workPlanFuel)
+  const placeKeyOf = (l) => {
+    const shape = shapeOf(l.fenceId, l.workLocation);
+    return shape ? `f:${shape.id}` : l.workLocation ? `n:${l.workLocation}` : null;
+  };
+  const lines = data.plans.flatMap((p) => p.lines.map((l) => ({ ...l, department: p.department, planCode: p.planCode, planStatus: p.status, placeKey: placeKeyOf(l) })));
 
   // One entry per machine
   const byMachine = new Map();

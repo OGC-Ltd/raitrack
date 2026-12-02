@@ -68,6 +68,12 @@ describe("workPlanView", () => {
   it("is null until there is data", () => {
     expect(workPlanView(null, [], [])).toBeNull();
   });
+
+  it("keys every line by its own location, as the card lists it, whatever the machine's line now", () => {
+    const night = line({ id: "n", shiftNo: 2, shiftStart: "18:00:00", shiftFrom: "2026-11-14T15:00:00.000Z", shiftTo: "2026-11-15T01:00:00.000Z", workLocation: "Intake 3", fenceId: null });
+    const v = workPlanView(data([line(), night, line({ id: "x", machine: "EX-09", vehicleId: "v9", workLocation: null, fenceId: null })]), [], [zone4], NOON_EAT);
+    expect(Object.fromEntries(v.lines.map((l) => [l.id, l.placeKey]))).toEqual({ l: "f:z4", n: "n:Intake 3", x: null });
+  });
 });
 
 // The estate drawing's shapes: c = class, n = name, a = hectares

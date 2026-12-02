@@ -7642,6 +7642,9 @@ export default function FleetMap() {
             data={workPlans.data} loading={workPlans.loading} error={workPlans.error}
             vehicles={vehicles} zones={zones}
             drawingUrl={activeCompanyId === ESTATE_PLAN_COMPANY ? ESTATE_PLAN_URL : null}
+            /* Each location's fuel consumed, from the Fuel page's figures:
+               only for those who can open the Fuel page (user, 2 Dec 2026) */
+            companyId={activeCompanyId} fuelAllowed={canDo("factory_fuel:read")}
             onPickVehicle={handleFocusVehicle}
             onShowVehicle={handleShowVehicle}
             onReleaseVehicle={releaseFocus}

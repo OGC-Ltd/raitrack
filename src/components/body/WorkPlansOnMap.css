@@ -82,6 +82,9 @@
 .wpm-place b { padding: 0 4px; border-radius: 999px; background: var(--wpm-place-count); font-weight: 700; }
 .wpm-place--compact { padding: 4px; }
 .wpm-place--compact .wpm-place__name { display: none; }
+/* The fuel consumed there (lib/workPlanFuel), after the count; with the name below NAME_ZOOM it goes */
+.wpm-place__fuel { padding: 0 4px 0 2px; font-weight: 600; }
+.wpm-place--compact .wpm-place__fuel { display: none; }
 .wpm-place--hidden { display: none; }
 .wpm-place--on { box-shadow: 0 0 0 2px var(--wpm-place), 0 2px 8px var(--wpm-shadow-tag); }
 
@@ -292,6 +295,15 @@
 .wpm-loc:active { background: var(--wpm-press); }
 .wpm-loc[aria-pressed="true"] { background: var(--wpm-place-wash); }
 .wpm-loc[aria-pressed="true"] .wpm-loc__name { color: var(--wpm-place-ink); }
+
+/* The fuel consumed at each location, between its name and its count */
+.wpm-places--fuel .wpm-loc { grid-template-columns: minmax(0, 1fr) auto auto; }
+.wpm-loc__fuel { color: var(--wpm-ink); font-size: 12px; font-weight: 600; white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
+.wpm-loc__fuel--none { color: var(--wpm-ink-3); font-weight: 400; }
+.wpm-loc--past { cursor: default; }
+.wpm-loc--past:hover, .wpm-loc--past:active { background: transparent; }
+.wpm-loc--past .wpm-loc__name { font-weight: 400; color: var(--wpm-ink-2); }
+.wpm-fuelnote { margin: 10px 0 0; color: var(--wpm-ink-3); font-size: 12px; line-height: 1.45; }
 
 /* Machines: a fold, then the departments */
 .wpm-block--list { padding-bottom: 0; }
