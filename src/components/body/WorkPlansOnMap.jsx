@@ -37,6 +37,9 @@ import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { workPlanView, scopeView, fitDepartments, drawingAreas, WP_LABEL, WP_ORDER, WP_PLACE_COLOR, shiftText } from "../../lib/workPlanMap";
 import { pathOf, middleOfPath } from "../../lib/planOverlay";
 import { useNowTick } from "../../hooks/useNowTick";
+import { useWorkPlanFuel } from "../../hooks/useWorkPlanFuel";
+import { zoneFuel, fuelWords, litresText } from "../../lib/workPlanFuel";
+import { fleetDay } from "../../lib/fleetReports";
 import "./WorkPlansOnMap.css";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -50,10 +53,13 @@ const ROW_STATE = { here: "At location", away: "Elsewhere", pending: "Pending", 
 /** Tags that need a look sit above the rest where they overlap. */
 const TAG_Z = { away: 950, pending: 949, silent: 948, unplaced: 947, here: 946, offshift: 945 };
 
-const placeHtml = (p, { compact, on, hide }) => hide && !on ? "<div class=\"wpm-place--hidden\"></div>" :
+// With the Fuel page's figures read, a location also carries the fuel consumed
+// there (lib/workPlanFuel); its litres drop with its name below NAME_ZOOM.
+const placeHtml = (p, { compact, on, hide, fuel }) => hide && !on ? "<div class=\"wpm-place--hidden\"></div>" :
   `<div class="wpm-place${compact && !on ? " wpm-place--compact" : ""}${on ? " wpm-place--on" : ""}" ` +
-  `title="${esc(p.name)}: ${p.here} of ${p.planned} planned machines here${p.drawn ? " (shape from the estate drawing)" : ""}">` +
-  `<span class="wpm-place__name">${esc(p.name)}</span><b>${p.here}/${p.planned}</b></div>`;
+  `title="${esc(p.name)}: ${p.here} of ${p.planned} planned machines here${p.drawn ? " (shape from the estate drawing)" : ""}.${fuel ? ` ${esc(fuelWords(fuel))}` : ""}">` +
+  `<span class="wpm-place__name">${esc(p.name)}</span><b>${p.here}/${p.planned}</b>` +
+  `${fuel?.shifts ? `<span class="wpm-place__fuel">${esc(litresText(fuel.litres))}</span>` : ""}</div>`;
 
 const unitHtml = (u) =>
   `<div class="wpm-unit" data-tone="${u.tone}" ` +
@@ -69,6 +75,37 @@ function dayLabel(day) {
 const titleCase = (s) => String(s ?? "").toLowerCase().replace(/\b\p{L}/gu, (c) => c.toUpperCase());
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/**
+ * A location's fuel in its row: whole litres, "-" where it has no figure (the
+ * hover says why), "…" while the Fuel page's figures are being read.
+ */
+function LocFuel({ fuel, read, state }) {
+  if (!read) {
+    return state.error
+      ? <span className="wpm-loc__fuel wpm-loc__fuel--none" title="The fuel could not be read">-</span>
+      : <span className="wpm-loc__fuel wpm-loc__fuel--none" title="Reading the fuel">…</span>;
+  }
+  if (!fuel?.shifts) return <span className="wpm-loc__fuel wpm-loc__fuel--none" title={fuelWords(fuel) || "No fuel figure yet."}>-</span>;
+  return <span className="wpm-loc__fuel" title={fuelWords(fuel)}>{litresText(fuel.litres)}</span>;
+}
+
+/** Under the locations: what the litres are, counted as the Fuel page counts them, and what they leave out. */
+function FuelNote({ read, state, today }) {
+  if (!read) {
+    return (
+      <p className="wpm-fuelnote" role="status">
+        {state.error ? "The fuel could not be read. The Fuel page has the same figures." : "Reading the fuel…"}
+      </p>
+    );
+  }
+  const t = read.total;
+  const parts = [`Fuel consumed: ${litresText(t.litres)} over ${plural(t.shifts, "shift")}${today ? " so far today" : ""}. This is the Fuel page's Consumed: the tank by the fuel probe at the start of a shift, less at its end, plus what the pump issued in it.`];
+  if (t.missing) parts.push(`${plural(t.missing, "line")} ${t.missing === 1 ? "has" : "have"} no figure (no tracker or probe reading, or readings that disagree).`);
+  if (t.waiting) parts.push(`${plural(t.waiting, "shift")} ${t.waiting === 1 ? "has" : "have"} not started.`);
+  if (read.across.shifts) parts.push(`${litresText(read.across.litres)} from ${plural(read.across.shifts, "shift")} spanning two locations is in the total but not in either location.`);
+  return <p className="wpm-fuelnote">{parts.join(" ")}</p>;
+}
 
 /**
  * The department tabs. As many as fit the strip are tabs; the rest sit under
@@ -246,7 +283,7 @@ const unitPanelRect = () => {
   return r && r.width > 0 ? r : null;
 };
 
-export default function WorkPlansOnMap({ map, maps, DomMarker, data, loading, error, vehicles, zones, drawingUrl, onPickVehicle, onShowVehicle, onReleaseVehicle, isolatedVehicleId, docked: dockWanted, unitOpen, onClose }) {
+export default function WorkPlansOnMap({ map, maps, DomMarker, data, loading, error, vehicles, zones, drawingUrl, companyId = null, fuelAllowed = false, onPickVehicle, onShowVehicle, onReleaseVehicle, isolatedVehicleId, docked: dockWanted, unitOpen, onClose }) {
   const now = useNowTick(30_000);
   const drawing = useDrawingAreas(drawingUrl);
   const allView = useMemo(() => workPlanView(data, vehicles, zones?.features, now, drawing), [data, vehicles, zones, now, drawing]);
@@ -254,6 +291,11 @@ export default function WorkPlansOnMap({ map, maps, DomMarker, data, loading, er
   const [dept, setDept] = useState(null);
   const view = useMemo(() => scopeView(allView, dept), [allView, dept]);
   const deptOn = view && view !== allView ? dept : null;
+  // The fuel consumed at each location (user, 2 Dec 2026): the Fuel page's
+  // Consumed, shift by shift, put to each shift's location (lib/workPlanFuel).
+  // Following the department tab, as the rest of the card does.
+  const fuel = useWorkPlanFuel(companyId, data?.day ?? null, fuelAllowed, now);
+  const zf = useMemo(() => (view && fuel.rows ? zoneFuel(view.lines, fuel.rows, now) : null), [view, fuel.rows, now]);
 
   // Open on a desk, folded to its head on a phone, where it would cover the
   // top third of the map. The machine list starts closed either way: open, it
@@ -282,9 +324,18 @@ export default function WorkPlansOnMap({ map, maps, DomMarker, data, loading, er
       planned: view.units.filter((u) => !u.fenceId && u.line.workLocation === name).length,
     }));
     const byPlanned = (a, b) => b.planned - a.planned || a.name.localeCompare(b.name, undefined, { numeric: true });
-    return [...placed.sort(byPlanned), ...bare.sort(byPlanned)];
-  }, [view]);
+    return [...placed.sort(byPlanned), ...bare.sort(byPlanned)].map((l) => ({ ...l, fuel: zf?.places.get(l.key) ?? null }));
+  }, [view, zf]);
   const place = locations.find((l) => l.key === placeKey) ?? null;
+  // A location whose machines have all moved on to later lines still used the
+  // fuel its earlier shifts burned: listed apart, so the litres add up.
+  const earlier = useMemo(() => {
+    if (!zf) return [];
+    const listed = new Set(locations.map((l) => l.key));
+    return [...zf.places.values()]
+      .filter((p) => p.key.startsWith("f:") && !listed.has(p.key) && p.shifts > 0)
+      .sort((a, b) => b.litres - a.litres);
+  }, [zf, locations]);
 
   const matches = useCallback((u) => {
     if (tone && u.tone !== tone) return false;
@@ -479,10 +530,10 @@ export default function WorkPlansOnMap({ map, maps, DomMarker, data, loading, er
       const on = place?.fenceId === p.fenceId;
       const quiet = Boolean(place) && !on;
       s.poly.setOptions({ strokeWeight: on ? 3.5 : 2, strokeOpacity: quiet ? 0.45 : 0.9, fillOpacity: on ? 0.16 : quiet ? 0.03 : 0.08 });
-      const html = placeHtml(p, { compact, on, hide: zoom < LABEL_ZOOM });
+      const html = placeHtml(p, { compact, on, hide: zoom < LABEL_ZOOM, fuel: zf?.places.get(`f:${p.fenceId}`) ?? null });
       if (s.label && s.html !== html) { s.label.setHtml(html); s.html = html; }
     }
-  }, [view, zoom, place, placeSetKey]);
+  }, [view, zoom, place, placeSetKey, zf]);
 
   // The machines: a tag under each live marker, moved as the unit moves.
   // Only the machines the filters keep are tagged, and only the one unit
@@ -643,9 +694,9 @@ export default function WorkPlansOnMap({ map, maps, DomMarker, data, loading, er
             <section className="wpm-block" aria-labelledby="wpm-h-places">
               <div className="wpm-block__head">
                 <h3 id="wpm-h-places" className="wpm-title">Work locations</h3>
-                <span className="wpm-block__meta">here of planned</span>
+                <span className="wpm-block__meta">{fuelAllowed ? "fuel consumed · here of planned" : "here of planned"}</span>
               </div>
-              <ul className="wpm-places">
+              <ul className={`wpm-places${fuelAllowed ? " wpm-places--fuel" : ""}`}>
                 {locations.filter((l) => l.placed).map((l) => (
                   <li key={l.key}>
                     <button
@@ -654,6 +705,7 @@ export default function WorkPlansOnMap({ map, maps, DomMarker, data, loading, er
                       title={l.drawn ? `Show ${l.name} on the map. It has no geofence; its shape is from the estate drawing.` : `Show ${l.name} on the map`}
                     >
                       <span className="wpm-loc__name">{l.name}</span>
+                      {fuelAllowed && <LocFuel fuel={l.fuel} read={zf} state={fuel} />}
                       <span className="wpm-loc__n"><b>{l.here}</b> of {l.planned}</span>
                       <span className="wpm-meter" aria-hidden="true">
                         <i style={{ transform: `scaleX(${l.planned ? l.here / l.planned : 0})` }} />
@@ -665,7 +717,7 @@ export default function WorkPlansOnMap({ map, maps, DomMarker, data, loading, er
               {locations.some((l) => !l.placed) && (
                 <>
                   <p className="wpm-sub">No geofence yet, so not judged</p>
-                  <ul className="wpm-places">
+                  <ul className={`wpm-places${fuelAllowed ? " wpm-places--fuel" : ""}`}>
                     {locations.filter((l) => !l.placed).map((l) => (
                       <li key={l.key}>
                         <button
@@ -674,6 +726,7 @@ export default function WorkPlansOnMap({ map, maps, DomMarker, data, loading, er
                           title={`${l.name} has no geofence. Draw one on the map with the same name and it is picked up.`}
                         >
                           <span className="wpm-loc__name">{l.name}</span>
+                          {fuelAllowed && <LocFuel fuel={l.fuel} read={zf} state={fuel} />}
                           <span className="wpm-loc__n wpm-loc__n--bare">{l.planned} planned</span>
                         </button>
                       </li>
@@ -681,6 +734,23 @@ export default function WorkPlansOnMap({ map, maps, DomMarker, data, loading, er
                   </ul>
                 </>
               )}
+              {earlier.length > 0 && (
+                <>
+                  <p className="wpm-sub">Worked earlier, no machine there now</p>
+                  <ul className="wpm-places wpm-places--fuel">
+                    {earlier.map((p) => (
+                      <li key={p.key}>
+                        <div className="wpm-loc wpm-loc--past">
+                          <span className="wpm-loc__name">{p.name}</span>
+                          <LocFuel fuel={p} read={zf} state={fuel} />
+                          <span className="wpm-loc__n wpm-loc__n--bare">{p.shifts === 1 ? "1 shift" : `${p.shifts} shifts`}</span>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+              {fuelAllowed && <FuelNote read={zf} state={fuel} today={data?.day === fleetDay(now)} />}
             </section>
 
             <section className="wpm-block wpm-block--list" aria-labelledby="wpm-h-machines">
