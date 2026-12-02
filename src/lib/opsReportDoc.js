@@ -408,8 +408,9 @@ ${map.svg ?? '<p class="cm-empty">No approved work-plan location could be placed
   ].filter(Boolean);
   const lede = [
     `In ${monthName} the pumps issued ${n0(issued)} L over ${fuel.days.length} days of pump records.`,
+    // The figures alone, with no verdict on the standards (user, 2 Dec 2026)
     shiftRatio != null ? `${issued && judgedL < issued * 0.6 ? 'Only ' : ''}${n0(judgedL)} L of it could be judged against a machine’s standard, and there machines burned ${pct(shiftRatio)} of the register rate`
-      + (loose ? `: the standards are too loose to show losses, yet ${n0(excessL)} L still ran above them.` : `, ${n0(excessL)} L of it above standard.`) : null,
+      + (loose ? `, yet ${n0(excessL)} L still ran above standard.` : `, ${n0(excessL)} L of it above standard.`) : null,
     work.plannedH ? `The trackers could check ${n0(work.trackedH)} of the ${n0(work.plannedH)} planned machine hours${runShare != null ? `; ${pct(runShare)} of those were run` : ''}.` : null,
   ].filter(Boolean).join(' ');
   // One short line under each figure, as the template's cards put it (user, 2 Dec 2026); the sections give the detail
@@ -430,7 +431,8 @@ ${map.svg ?? '<p class="cm-empty">No approved work-plan location could be placed
       + (partly ? `${noneJudged.length ? ', and' : ':'} ${partly.units - partly.assessed} of ${partly.units} ${plural(partly.group)} were not` : '') + '.');
   }
   if (shiftRatio != null && (std.shifts?.judged ?? 0) >= 20) {
-    const head = loose ? 'The register standards are too generous to expose losses.' : shiftRatio > 1.15 ? 'Judged shifts burned more than the register standard.' : 'Judged shifts burned close to the register standard.';
+    // Said as the figures say it, not as a verdict on the standards (user, 2 Dec 2026: "what do you mean too generous")
+    const head = loose ? 'Judged shifts burned well under the register standard.' : shiftRatio > 1.15 ? 'Judged shifts burned more than the register standard.' : 'Judged shifts burned close to the register standard.';
     const far = loose ? farBelow[0] : null;
     says.push(`<b>${head}</b> On ${n0(std.shifts.judged)} judged shifts machines burned ${n0(std.consumedL)} L against a standard of ${n0(std.shiftStandardL)} L (${pct(shiftRatio)}).`
       + (far ? ` ${cap(plural(far.group))} are rated about ${n0(stdRate(far))} L/h and burned ${n1(far.actualRate)} L/h.` : ''));
@@ -525,7 +527,7 @@ ${lc}`);
       ? `${esc(top.ref)} (${esc(top.dept)})${top.tracked ? ' logged' : ` has no tracker; its own ${topHours ? 'hour meter' : 'odometer'} logged`} ${n0(top.work)} ${topHours ? 'h' : 'km'} between fills${top.tracked ? ` on its own ${topHours ? 'hour meter' : 'odometer'}` : ''}, for which its ${n0(top.rate)} ${rateU} rating allows ${n0(allow)} L. It drew ${n0(top.judgedL)} L on its usable refills: either the rating is wrong or fuel is leaving the tank.`
       : `${esc(top.ref)} (${esc(top.dept)}) ran ${n0(top.work)} tracker ${topHours ? 'hours' : 'km'} on ${top.shifts} judged shift${s_(top.shifts)}, for which its ${n0(top.rate)} ${rateU} rating allows ${n0(top.standardL ?? allow)} L. It burned ${n0(top.judgedL)} L: either the rating is wrong or fuel is leaving the tank.`;
     blk('s1', `<div class="box alert"><b class="h">Finding: ${loose ? `standards and one ${singular(top.group)}` : `one ${singular(top.group)}`}</b>
-${first}${loose ? ` Elsewhere the standard is generous: across ${n0(std.shifts.judged)} judged shifts machines burned ${pct(shiftRatio)} of it, so a loss of ${lossWords(1 - shiftRatio)} would still read as “within standard”.` : ''}
+${first}${loose ? ` Elsewhere machines burned well under their standard: ${pct(shiftRatio)} of it across ${n0(std.shifts.judged)} judged shifts, so a loss of ${lossWords(1 - shiftRatio)} would still read as “within standard”.` : ''}
 Confirm ${esc(top.ref)}’s rating with a dip test${loose ? ', and re-rate the classes that run far below their standard' : ''}.</div>`);
   }
   const typeRows = [...(std.groups ?? [])].sort((a, b) => b.litres - a.litres)
@@ -623,7 +625,7 @@ ${runChart}`);
   const fleetBox = [
     weakest.length && weakest[0].runShare < 0.5 ? `Low run shares on ${andList(weakest.map((g) => plural(g.group)))} are hire or ownership cost with no output: check breakdown and standby before adding machines.` : null,
     work.untrackedH ? `${n0(work.untrackedH)} planned hours are on machines with no tracker (${(noTracker.length ? noTracker : untrackedGroups.slice(0, 1)).map((g) => `${plural(g.group)} ${n0(g.untrackedH)} h`).join(', ')}), so neither their hours nor their fuel can be checked.` : null,
-    loose ? 'Burn rates well below standard point to standards set too high, not to frugal machines: re-rate them before using them to judge losses.' : null,
+    loose ? `Judged shifts burned ${pct(shiftRatio)} of the register standard: confirm the rates with dip tests before using them to judge losses.` : null,
   ].filter(Boolean);
   if (fleetBox.length) blk('s3', `<div class="box"><b class="h">Reading the fleet picture</b>\n${fleetBox.join('\n')}</div>`);
 

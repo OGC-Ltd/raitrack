@@ -180,6 +180,30 @@ describe('the document', () => {
     expect(doc.html).toContain('Scope: 0 departments · 0 assets · 1 fuel point · 1 fuel transaction · 0 operators and drivers');
     expect(printed(doc.html)).not.toMatch(/undefined|NaN|Infinity/);
   });
+  it('gives the judged fuel’s figures without a verdict on the standards', () => {
+    // November's case: 655 judged shifts burned 64% of their standard, which the report once called "too loose" and "too generous"
+    const base = report();
+    // the machine furthest above its standard, as November's review found it
+    const top = { ref: 'DG-21', group: 'Diesel generators', dept: 'Factory', judgedOn: 'refills', rate: 5, basis: 'HOURS', work: 95, judgedL: 2030, standardL: null,
+      excessL: 1555, ratio: 4.31, litres: 2133, shifts: 0, refills: 7, tracked: false };
+    const judged = (consumedL) => {
+      const rep = { ...base, standard: { ...base.standard, judgedL: 44271, excessL: 5185, consumedL, shiftStandardL: 54837, shifts: { ...base.standard.shifts, judged: 655 }, top: [top] } };
+      const html = opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html;
+      const lede = [...html.matchAll(/<p class="lede">([^<]*)<\/p>/g)].map((m) => m[1]).find((t) => t.includes('the pumps issued'));
+      return { html, lede };
+    };
+    const loose = judged(35323);
+    expect(loose.lede).toContain('could be judged against a machine’s standard, and there machines burned 64% of the register rate, yet 5,185 L still ran above standard.');
+    // the summary point, the finding and the fleet note give the figures too
+    expect(loose.html).toContain('<b>Judged shifts burned well under the register standard.</b> On 655 judged shifts machines burned 35,323 L against a standard of 54,837 L (64%).');
+    expect(loose.html).toContain('Elsewhere machines burned well under their standard: 64% of it across 655 judged shifts, so a loss of a third would still read as “within standard”.');
+    expect(loose.html).toContain('Judged shifts burned 64% of the register standard: confirm the rates with dip tests before using them to judge losses.');
+    expect(printed(loose.html)).not.toMatch(/too loose|generous|too high|frugal/);
+    // near the standard, the sentence says how much of the judged fuel ran above it
+    const near = judged(52095);
+    expect(near.lede).toContain('and there machines burned 95% of the register rate, 5,185 L of it above standard.');
+    expect(near.html).toContain('<b>Judged shifts burned close to the register standard.</b>');
+  });
 });
 
 describe('the Reports entry', () => {
