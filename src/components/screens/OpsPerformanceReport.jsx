@@ -39,6 +39,8 @@ import './OpsPerformanceReport.css';
 
 /** The report's kind for saved reports (fleet-server report-files: kept under reports/operations/). */
 const KIND = 'opsperf';
+/** The kept report's version: 2 from 3 Dec 2026 (requested litres no longer take in full tanks), so one kept before is made again. */
+const KEPT_V = 2;
 /** The months offered: this one (to date) and the eleven before it. */
 const MONTHS_BACK = 12;
 
@@ -318,7 +320,7 @@ export default function OpsPerformanceReport({ orgId, orgCode, companyName, vehi
   const workKey = (m) => `${KIND}:${m}:report`;
   useEffect(() => {
     if (run.status !== 'done' || run.restored || !orgId) return;
-    saveWork(orgId, workKey(run.report.period.key), { v: 1, report: run.report, missed: run.missed, made: run.made });
+    saveWork(orgId, workKey(run.report.period.key), { v: KEPT_V, report: run.report, missed: run.missed, made: run.made });
   }, [run, orgId]); // eslint-disable-line react-hooks/exhaustive-deps
   // Nothing on the page for the month: what was kept comes back
   useEffect(() => {
@@ -327,7 +329,7 @@ export default function OpsPerformanceReport({ orgId, orgCode, companyName, vehi
     (async () => {
       const kept = await readWork(orgId, workKey(month));
       const d = kept.data;
-      if (!live || d?.v !== 1 || !d.report || ctl.current) return;
+      if (!live || d?.v !== KEPT_V || !d.report || ctl.current) return;
       const drawing = kasulu ? await estateDrawing() : null;
       // Asked of the run as last set: a run started meanwhile wins
       if (!live || ctl.current || runNow.current.status !== 'idle') return;
