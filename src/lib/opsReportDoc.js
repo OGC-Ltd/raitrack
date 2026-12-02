@@ -357,7 +357,6 @@ export function opsReportHtml(rep, { companyName, orgCode, logos, now = Date.now
   const beltTop = (rep.seatbeltTop ?? []).slice(0, 2);
   // The review's machine types none of whose machines could be judged, and the one judged least
   const noneJudged = (std.groups ?? []).filter((g) => !g.assessed && g.litres > 0).sort((a, b) => b.litres - a.litres).slice(0, 3);
-  const partly = (std.groups ?? []).filter((g) => g.group !== 'Other equipment' && g.assessed > 0 && g.assessed < g.units).sort((a, b) => (b.units - b.assessed) - (a.units - a.assessed))[0] ?? null;
   // Dates for the action plan: a week and two weeks into next month, and its end
   const [y, m] = rep.period.key.split('-').map(Number);
   const nextFirst = `${m === 12 ? y + 1 : y}-${String(m === 12 ? 1 : m + 1).padStart(2, '0')}-01`;
@@ -431,8 +430,8 @@ ${map.svg ?? '<p class="cm-empty">No approved work-plan location could be placed
   const says = [];
   if (notJudgedShare != null && notJudgedShare >= 0.2) {
     says.push(`<b>${cap(shareOf(notJudgedShare, 'the fuel'))} cannot yet be judged.</b> ${kL(notJudged)} (${pct(notJudgedShare)}) went to machines with no standard judgement`
-      + (noneJudged.length ? `: no ${orList(noneJudged.map((g) => singular(g.group)))} was assessed (${andList(noneJudged.map((g) => kL(g.litres)))})` : '')
-      + (partly ? `${noneJudged.length ? ', and' : ':'} ${partly.units - partly.assessed} of ${partly.units} ${plural(partly.group)} were not` : '') + '.');
+      // Only the types none of whose machines was assessed (user, 2 Dec 2026: "18 of 37 other tractors were not" did not make sense, removed)
+      + (noneJudged.length ? `: no ${orList(noneJudged.map((g) => singular(g.group)))} was assessed (${andList(noneJudged.map((g) => kL(g.litres)))})` : '') + '.');
   }
   if (shiftRatio != null && (std.shifts?.judged ?? 0) >= 20) {
     // Said as the figures say it, not as a verdict on the standards (user, 2 Dec 2026: "what do you mean too generous")
@@ -470,7 +469,8 @@ ${map.svg ?? '<p class="cm-empty">No approved work-plan location could be placed
   intro('sum', null, esc(titleParts.length ? titleParts.join(', and ') : `Operations in ${MONTH}`), lede, true);
   blk('sum', `<div class="cards">${cards8}</div>`);
   if (says.length) blk('sum', `<h2>What the data says</h2><ul class="says">${says.map((s) => `<li>${s}</li>`).join('')}</ul>`);
-  if (decisions.length) blk('sum', `<div class="box alert"><b class="h">Decisions requested from management this month</b><ol class="dec">${decisions.map((d) => `<li>${d}</li>`).join('')}</ol></div>`);
+  // Not yet put to management (user, 2 Dec 2026): named for what the figures show, not as a request
+  if (decisions.length) blk('sum', `<div class="box alert"><b class="h">What this month’s figures call for</b><ol class="dec">${decisions.map((d) => `<li>${d}</li>`).join('')}</ol></div>`);
 
   // ── Section 1: fuel control ──────────────────────────────────────────────────
   const deps = fuel.byDept.filter((d) => d.litres >= 1000);
