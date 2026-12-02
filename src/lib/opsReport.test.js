@@ -278,6 +278,8 @@ describe('Section 1’s department chart', () => {
     expect(html).not.toMatch(/Issued, all fills|Issued against those requests|litres on the request\)/);
     // the note in plain words (user, 3 Dec 2026: the first one was "very confusing")
     expect(html).toContain('<div class="sub">Expected burn: what the approved plans should have used at the machines’ rated consumption (1 planned shift on machines with no rating is left out). Requested: what departments asked for. Issued: what the pumps gave out. The % above each department compares issued with requested.</div>');
+    // and no note under the table (user, 3 Dec 2026: the Others list and the judged source taken out)
+    expect(html).not.toMatch(/Others: |Judged and above standard:/);
   });
 });
 
