@@ -498,8 +498,8 @@ ${map.svg ?? '<p class="cm-empty">No approved work-plan location could be placed
   // adding up"): only fills whose request named its litres can be set against a request; the rest are said apart
   const noReqFills = fuel.fills - req.reqFills - req.fullTankFills;
   const restFills = fuel.fills - req.reqFills;
-  const restKinds = [req.fullTankFills ? `${n0(req.fullTankFills)} full-tank request${s_(req.fullTankFills)}` : '', noReqFills ? `${n0(noReqFills)} with no request` : ''].filter(Boolean);
-  const splitWords = `Of that, ${n0(req.reqIssuedL)} L went on ${n0(req.reqFills)} fill${s_(req.reqFills)} whose request named its litres`
+  const restKinds = [req.fullTankFills ? `${n0(req.fullTankFills)} full-tank request${s_(req.fullTankFills)} on ${req.fullTankFills === 1 ? 'a machine' : 'machines'} with no known tank size` : '', noReqFills ? `${n0(noReqFills)} with no request` : ''].filter(Boolean);
+  const splitWords = `Of that, ${n0(req.reqIssuedL)} L went on ${n0(req.reqFills)} fill${s_(req.reqFills)} whose request named its litres${req.tankFills ? ` (${n0(req.tankFills)} of them full-tank request${s_(req.tankFills)}, taken at the tank’s size)` : ''}`
     + (restFills ? ` and ${n0(Math.round(issued) - Math.round(req.reqIssuedL))} L on ${n0(restFills)} that named none (${andList(restKinds)}).` : '.');
   let ca = 0; let cb = 0;
   const cumC = []; const cumS = [];
@@ -513,7 +513,7 @@ ${map.svg ?? '<p class="cm-empty">No approved work-plan location could be placed
 <div class="sub">Expected burn: what the approved plans should have used at the machines’ rated consumption${exp.noRate ? ` (${n0(exp.noRate)} planned shift${s_(exp.noRate)} on machines with no rating ${exp.noRate === 1 ? 'is' : 'are'} left out)` : ''}. Requested: what departments asked for. Issued: what the pumps gave out. The % above each department compares issued with requested.</div>
 ${legend([['Expected burn', TINT], ['Requested', STEEL], ['Issued', NAVY]])}
 ${chart1}<div style="height:3mm"></div>`,
-  ['Department', 'Machines', 'Fills', 'Issued (L)', 'Requested (L)', 'Issued on them (L)', 'Issued vs req.', 'Full-tank fills (L)', 'Judged (L)', 'Above std (L)'], rows1,
+  ['Department', 'Machines', 'Fills', 'Issued (L)', 'Requested (L)', 'Issued on them (L)', 'Issued vs req.', 'Full tank, no size (L)', 'Judged (L)', 'Above std (L)'], rows1,
   { total: tot1, post: `<div class="note">${small.length ? `Others: ${small.map((d) => esc(d.label)).join(', ')}. ` : ''}Judged and above standard: the platform’s Fuel › Performance review (${dm(fuel.from)}–${dm(fuel.to)}), each machine under the department that drew most of its fuel.</div>` });
   if ((std.shifts?.judged ?? 0) > 0 && std.shiftDays.length > 1) {
     const lc = linesChart(std.shiftDays.map((d) => dm(d.day)), [
@@ -788,7 +788,7 @@ ${table(['Cadence', 'What to review', 'Audience'], [
   // ── Appendix: definitions ───────────────────────────────────────────────────
   const defs = [
     ['Fuel issued', `Every pump fill (SIV), by the department on the fill.${fuel.from && fuel.from > rep.period.firstDay ? ` Pump records start ${dm(fuel.from)}.` : ''}`],
-    ['Requested', 'The litres on the fuel request each fill answered. A full-tank request carries none.'],
+    ['Requested', 'The litres on the fuel request each fill answered. A full-tank request with no litres counts as the machine’s tank size, from the machine register or else the tracker; with neither known it carries none.'],
     ['Judged, standard, above standard', 'The platform’s Fuel › Performance review: a planned machine is judged on its shifts (probe-measured burn against tracker engine hours × the register’s L/h), otherwise on 5 or more usable refills (meter step × L/h; 3 for CASE tractors). Readings above 5× or below 0.1× standard are left out. Above standard adds only the litres over it.'],
     ['Planned hours run', 'Approved plan lines only. Hours the tracker logged inside each planned window, capped at the window, over the windows’ planned hours. Ran: 15 minutes or more.'],
     ['Plans sent on time', 'A department-day whose plan was sent (or approved) by 16:00 the day before, as the planning board counts it.'],
