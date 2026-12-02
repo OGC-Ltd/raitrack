@@ -477,10 +477,12 @@ ${map.svg ?? '<p class="cm-empty">No approved work-plan location could be placed
   const small = fuel.byDept.filter((d) => d.litres < 1000);
   const sd = std.byDept;
   const reqVs = (d) => (d.reqL ? d.reqIssuedL / d.reqL - 1 : null);
+  // The template's three bars (user, 2 Dec 2026): Expected burn, Requested, Issued
+  const exp = fuel.expected ?? { litres: 0, lines: 0, noRate: 0 };
   const chart1 = groupedBars(deps.map((d) => d.label), [
-    { name: 'Requested (litres on the request)', values: deps.map((d) => d.reqL), fill: TINT },
-    { name: 'Issued against those requests', values: deps.map((d) => d.reqIssuedL), fill: STEEL },
-    { name: 'Issued, all fills', values: deps.map((d) => d.litres), fill: NAVY },
+    { name: 'Expected burn', values: deps.map((d) => d.expectedL ?? 0), fill: TINT },
+    { name: 'Requested', values: deps.map((d) => d.reqL), fill: STEEL },
+    { name: 'Issued', values: deps.map((d) => d.litres), fill: NAVY },
   ], { h: 250, labels: deps.map((d) => (reqVs(d) != null ? pct(reqVs(d), { signed: true }) : '')) });
   const rows1 = deps.map((d) => {
     const s = sd[d.label] ?? {};
@@ -492,16 +494,24 @@ ${map.svg ?? '<p class="cm-empty">No approved work-plan location could be placed
     rows1.push([`Others (${small.length} departments)`, n0(sm('machines')), n0(sm('fills')), n0(sm('litres')), n0(sm('reqL')), n0(sm('reqIssuedL')), '–', sm('fullTankL') ? n0(sm('fullTankL')) : '–', '–', '–']);
   }
   const tot1 = ['Total', n0(fuel.machines), n0(fuel.fills), n0(issued), n0(req.reqL), n0(req.reqIssuedL), reqRatio != null ? pct(reqRatio - 1, { signed: true }) : '–', n0(req.fullTankL), n0(judgedL), n0(excessL)];
+  // The issued litres split so the parts add up to the total (user, 2 Dec 2026: "the numbers here are not
+  // adding up"): only fills whose request named its litres can be set against a request; the rest are said apart
+  const noReqFills = fuel.fills - req.reqFills - req.fullTankFills;
+  const restFills = fuel.fills - req.reqFills;
+  const restKinds = [req.fullTankFills ? `${n0(req.fullTankFills)} full-tank request${s_(req.fullTankFills)}` : '', noReqFills ? `${n0(noReqFills)} with no request` : ''].filter(Boolean);
+  const splitWords = `Of that, ${n0(req.reqIssuedL)} L went on ${n0(req.reqFills)} fill${s_(req.reqFills)} whose request named its litres`
+    + (restFills ? ` and ${n0(Math.round(issued) - Math.round(req.reqIssuedL))} L on ${n0(restFills)} that named none (${andList(restKinds)}).` : '.');
   let ca = 0; let cb = 0;
   const cumC = []; const cumS = [];
   for (const d of std.shiftDays) { ca += d.consumedL; cb += d.standardL; cumC.push(ca); cumS.push(cb); }
   const under = cumS.length ? cumS[cumS.length - 1] - cumC[cumC.length - 1] : 0;
   intro('s1', 'Section 1', 'Fuel control: requested, issued and judged against standard',
-    `The pumps issued ${n0(issued)} L from ${dm(fuel.from)}${fuel.from && fuel.from > rep.period.firstDay ? ', the first day of pump records in the month' : ''}.`
-    + (reqRatio != null ? ` ${reqRatio < 1 ? 'Departments asked for more than they drew' : 'Departments drew more than they asked for'}: on the ${n0(req.reqFills)} fills made against a request with litres, ${n0(req.reqIssuedL)} L was issued against ${n0(req.reqL)} L requested (${pct(reqRatio)}).` : ''), true);
-  tblk('s1', 'Fuel by department', `<h2>Fuel by department: requested and issued</h2>
-<div class="sub">Department as recorded on the fill. Labels: issued against requested on the same fills. A full-tank request carries no litres, so its fills sit in “Issued, all fills” only.</div>
-${legend([['Requested (litres on the request)', TINT], ['Issued against those requests', STEEL], ['Issued, all fills', NAVY]])}
+    `The pumps issued ${n0(issued)} L on ${n0(fuel.fills)} fill${s_(fuel.fills)} from ${dm(fuel.from)}${fuel.from && fuel.from > rep.period.firstDay ? ', the first day of pump records in the month' : ''}.`
+    + (reqRatio != null ? ` ${splitWords}`
+      + ` ${reqRatio < 1 ? 'Departments asked for more than they drew' : 'Departments drew more than they asked for'}: those ${n0(req.reqFills)} fill${s_(req.reqFills)} drew ${n0(req.reqIssuedL)} L of the ${n0(req.reqL)} L requested (${pct(reqRatio)}).` : ''), true);
+  tblk('s1', 'Fuel by department', `<h2>Fuel by department: expected, requested and issued</h2>
+<div class="sub">Expected burn: approved plan lines from ${dm(fuel.from)} at the register rate (planned hours × L/h, or planned km ÷ km/L)${exp.noRate ? `; ${n0(exp.noRate)} line${s_(exp.noRate)} whose machine has no rate add${exp.noRate === 1 ? 's' : ''} nothing` : ''}. Requested: the litres on the requests (a full-tank request carries none). Issued: every fill, by the department recorded on it. Labels: issued against requested on the same fills.</div>
+${legend([['Expected burn', TINT], ['Requested', STEEL], ['Issued', NAVY]])}
 ${chart1}<div style="height:3mm"></div>`,
   ['Department', 'Machines', 'Fills', 'Issued (L)', 'Requested (L)', 'Issued on them (L)', 'Issued vs req.', 'Full-tank fills (L)', 'Judged (L)', 'Above std (L)'], rows1,
   { total: tot1, post: `<div class="note">${small.length ? `Others: ${small.map((d) => esc(d.label)).join(', ')}. ` : ''}Judged and above standard: the platform’s Fuel › Performance review (${dm(fuel.from)}–${dm(fuel.to)}), each machine under the department that drew most of its fuel.</div>` });

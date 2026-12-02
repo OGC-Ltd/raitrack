@@ -260,6 +260,43 @@ describe('the document', () => {
   });
 });
 
+describe('Section 1’s department chart', () => {
+  it('sets each department’s expected burn beside its requested and issued litres, over the pump days', () => {
+    const line = (id, day, dept, needLitres) => ({ ...FUEL.lines[0], lineId: id, day, department: dept, needLitres });
+    const rep = report({ fuel: { ...FUEL, lines: [
+      line('e1', '2026-11-15', 'LAND DEV', 160), line('e2', '2026-11-16', 'Land Dev', 40.5),
+      line('e3', '2026-11-14', 'LAND DEV', 999), // before the first pump record: not beside the issued litres
+      line('e4', '2026-11-16', 'LAND DEV', null), // no register rate
+      line('e5', '2026-11-17', 'LOGISTICS', 75),
+    ] } });
+    const at = (k) => rep.fuel.byDept.find((d) => d.key === k)?.expectedL;
+    expect([at('LAND DEV'), at('LOGISTICS')]).toEqual([200.5, 75]);
+    expect(rep.fuel.expected).toEqual({ litres: 275.5, lines: 3, noRate: 1, from: '2026-11-15' });
+    const html = printed(opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html);
+    expect(html).toContain('Fuel by department: expected, requested and issued');
+    for (const t of ['Expected burn', 'Requested', 'Issued']) expect(html).toMatch(new RegExp(`>${t}</`));
+    expect(html).not.toMatch(/Issued, all fills|Issued against those requests|litres on the request\)/);
+    expect(html).toContain('1 line whose machine has no rate adds nothing');
+  });
+});
+
+describe('Section 1’s opening', () => {
+  it('splits the issued litres so the parts add up to the total (user, 2 Dec 2026: "the numbers here are not adding up")', () => {
+    const fills = [
+      fill({ id: 'a', litres: 200.4, request: { litres: 250, fullTank: false } }),
+      fill({ id: 'b', litres: 100.4, request: { litres: 150, fullTank: false } }),
+      fill({ id: 'c', litres: 300.4, request: { litres: null, fullTank: true } }),
+      fill({ id: 'd', litres: 50.4, request: null }),
+    ];
+    const rep = report({ ops: { ...OPS, fills } });
+    const html = printed(opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html);
+    const intro = /The pumps issued [^<]*/.exec(html)?.[0];
+    expect(intro).toBe('The pumps issued 652 L on 4 fills from 15 Nov, the first day of pump records in the month.'
+      + ' Of that, 301 L went on 2 fills whose request named its litres and 351 L on 2 that named none (1 full-tank request and 1 with no request).'
+      + ' Departments asked for more than they drew: those 2 fills drew 301 L of the 400 L requested (75%).');
+  });
+});
+
 describe('the Reports entry', () => {
   const all = () => true;
   const without = (right) => (r) => r !== right;
