@@ -23,8 +23,6 @@ export const RULE = '#c8c8c8';
 export const NAVY = '#1f3a56';
 export const GOLD = '#c8963e';
 export const STEEL = '#8fa9c2';
-/** Between navy and steel: the part of a navy bar told apart (Section 1, issued on full tanks). */
-export const MID = '#56789a';
 export const LIGHT = '#d9dde1';
 export const TINT = '#c9d6e3';
 export const FAV = '#1e6b3a';
@@ -307,19 +305,11 @@ const tickLabel = (v, unit = '') => (v >= 1000 ? `${g(v / 1000)}K` : g(v)) + uni
 const f1 = (x) => Number(x).toFixed(1);
 const svg = (w, h, inner) => `<svg viewBox="0 0 ${w} ${h}" width="100%" xmlns="http://www.w3.org/2000/svg" font-family="${FONT}" font-size="12.5" style="display:block">${inner}</svg>`;
 
-/**
- * cats: names; series: [{ name, values, fill, stack }]; labels: text over each group. A series with
- * `stack: true` sits on top of the one before it, in the same bar.
- */
+/** cats: names; series: [{ name, values, fill }]; labels: text over each group. */
 export function groupedBars(cats, series, { w = FULL_W, h = 250, unit = ' L', labels = null } = {}) {
   const left = 58; const right = 6; const top = 22; const bottom = 34;
   const pw = w - left - right; const ph = h - top - bottom;
-  const slot = [];
-  let k = 0;
-  series.forEach((s, j) => { slot[j] = s.stack && j > 0 ? slot[j - 1] : k++; });
-  const barTotal = (i, sl) => series.reduce((t, s, j) => t + (slot[j] === sl ? s.values[i] || 0 : 0), 0);
-  const tallest = (i) => Math.max(0, ...Array.from({ length: k }, (_, sl) => barTotal(i, sl)));
-  const mx = Math.max(0, ...cats.map((_, i) => tallest(i)));
+  const mx = Math.max(0, ...series.flatMap((s) => s.values.map((v) => v || 0)));
   const [topv, ticks] = nice(mx);
   const u = unit.trim() ? ` ${unit.trim()}` : '';
   const out = [];
@@ -328,21 +318,18 @@ export function groupedBars(cats, series, { w = FULL_W, h = 250, unit = ' L', la
     out.push(`<line x1="${left}" x2="${w - right}" y1="${f1(y)}" y2="${f1(y)}" stroke="${t ? GRID : MUT}" stroke-width="${t ? 0.8 : 1}"/>`);
     out.push(`<text x="${left - 7}" y="${f1(y + 4)}" text-anchor="end" fill="${MUT}" font-size="12">${tickLabel(t, u)}</text>`);
   }
-  const n = cats.length;
+  const n = cats.length; const k = series.length;
   const gw = pw / Math.max(1, n);
   const bw = Math.min(19, (gw * 0.74) / k);
   cats.forEach((c, i) => {
     const gx = left + gw * i + (gw - bw * k) / 2;
-    const base = new Array(k).fill(0);
     series.forEach((s, j) => {
       const v = s.values[i] || 0;
       const bh = (ph * v) / topv;
-      const y = top + ph - (ph * (base[slot[j]] + v)) / topv;
-      out.push(`<rect x="${f1(gx + slot[j] * bw)}" y="${f1(y)}" width="${f1(bw - 1.6)}" height="${f1(bh)}" fill="${s.fill}"/>`);
-      base[slot[j]] += v;
+      out.push(`<rect x="${f1(gx + j * bw)}" y="${f1(top + ph - bh)}" width="${f1(bw - 1.6)}" height="${f1(bh)}" fill="${s.fill}"/>`);
     });
     if (labels?.[i]) {
-      const v = tallest(i);
+      const v = Math.max(...series.map((s) => s.values[i] || 0));
       out.push(`<text x="${f1(gx + (bw * k - 1.6) / 2)}" y="${f1(top + ph - (ph * v) / topv - 6)}" text-anchor="middle" font-weight="700" fill="${INK}" font-size="12">${esc(labels[i])}</text>`);
     }
     out.push(`<text x="${f1(left + gw * i + gw / 2)}" y="${h - bottom + 19}" text-anchor="middle" fill="${INK}" font-size="12.5">${esc(c)}</text>`);
