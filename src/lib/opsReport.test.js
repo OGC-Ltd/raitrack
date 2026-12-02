@@ -144,6 +144,10 @@ describe('the document', () => {
     expect(scope(doc.html)).toBe('Scope: 1 department · 1 asset (heavy machinery) · 2 fuel points · 2 fuel transactions · 1 operator or driver');
     expect(doc.html).not.toContain('<p class="cm-empty">');
     expect(printed(doc.html)).not.toMatch(/undefined|NaN|Infinity/);
+    // the report names no outside system, and its appendix is the definitions alone
+    expect(printed(doc.html)).not.toMatch(/FactorySuite/i);
+    expect(doc.html).not.toContain('Not measurable yet');
+    expect(doc.html).toContain('<b>Fuel issued</b>');
     // a place nothing knows stays off the map, and the cover says so above the scope line
     const nowhere = report({ fuel: { ...FUEL, lines: FUEL.lines.map((l) => ({ ...l, workLocation: 'Workshop yard' })) } });
     const nowhereHtml = opsReportHtml(nowhere, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html;
