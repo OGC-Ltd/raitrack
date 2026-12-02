@@ -202,7 +202,8 @@ ol.dec { padding-left: 5mm } ol.dec li { margin-bottom: 1.1mm } ol.dec li:last-c
 .cm-h { display: flex; justify-content: space-between; align-items: baseline; gap: 4mm; margin-bottom: 1.8mm }
 .cm-h b { letter-spacing: .1em; text-transform: uppercase; font-size: 8.6pt; color: ${NAVY} }
 .cm-h span { font-size: 9pt; color: ${MUT} }
-.cm-note { font-size: 8.8pt; color: ${MUT}; margin-top: 1.6mm; line-height: 1.38 }
+.cm-scope { font-size: 10.5pt; color: ${INK}; margin-top: 2.6mm; line-height: 1.42 }
+.cm-empty { font-size: 10pt; color: ${MUT}; margin: 1mm 0 0 }
 .muted { color: ${MUT} }
 .none { color: ${MUT}; font-style: italic }
 `;

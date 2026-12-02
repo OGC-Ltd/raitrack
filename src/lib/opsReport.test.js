@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { buildOpsReport, pumpDays, monthDays, fuelPoint, equipmentGroup, unitRef, isTestAccount, deptName } from './opsReport';
 import { opsReportHtml } from './opsReportDoc';
+import { workPlanMap } from './opsReportMap';
 import { toFixedEven, pct, runBand, n1 } from './opsReportParts';
 import { monthUnits } from './monthlyReport';
 import { REPORT_NODES, reportKeysFor, hasOpsReport } from './reportNav';
@@ -133,19 +134,40 @@ describe('the document', () => {
     expect(doc.html).toContain('id="tpl-page"');
     // the test accounts are named as such
     expect(doc.html).toContain('“Dev Admin”');
-    // Zone 4 has no fence here, so it is placed at the estate drawing's label
-    const note = (html) => /<p class="cm-note">([^<]*)<\/p>/.exec(html)?.[1];
-    expect(note(doc.html)).toMatch(/100% of the 8 planned hours are on the map\.$/);
+    // Zone 4 has no fence here, so the map places it at the estate drawing's label
+    const rep = report();
+    const { svg, facts } = workPlanMap(rep.work.byLocation, { places: rep.places, roads: rep.roads, drawing: null });
+    expect(svg).toContain('<svg');
+    expect([facts.placedH, facts.totalH]).toEqual([8, 8]);
+    // under the map, the scope in a line: the cards' counts, the machines' kinds as the template names them
+    const scope = (html) => /<p class="cm-scope">([^<]*)<\/p>/.exec(html)?.[1];
+    expect(scope(doc.html)).toBe('Scope: 1 department · 1 asset (heavy machinery) · 2 fuel points · 2 fuel transactions · 1 operator or driver');
+    expect(doc.html).not.toContain('<p class="cm-empty">');
     expect(printed(doc.html)).not.toMatch(/undefined|NaN|Infinity/);
-    // a place nothing knows stays off the map, and the note says so
+    // a place nothing knows stays off the map, and the cover says so above the scope line
     const nowhere = report({ fuel: { ...FUEL, lines: FUEL.lines.map((l) => ({ ...l, workLocation: 'Workshop yard' })) } });
-    expect(note(opsReportHtml(nowhere, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html))
-      .toBe('No approved work-plan location could be placed on the map this month.');
+    const nowhereHtml = opsReportHtml(nowhere, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html;
+    expect(nowhereHtml).toContain('<p class="cm-empty">No approved work-plan location could be placed on the map this month.</p>');
+    expect(scope(nowhereHtml)).toMatch(/^Scope: 1 department · 1 asset /);
+  });
+  it('names the kinds of machine on the plans as the template did', () => {
+    const kindsOf = (machines) => {
+      const lines = machines.map(([ref], i) => ({ ...FUEL.lines[0], lineId: `k${i}`, machine: ref, operators: [`Op ${i}`], operator: `Op ${i}` }));
+      const register = machines.map(([ref, category]) => ({ reference: ref, category, basis: 'HOUR', rate: 10 }));
+      const rep = report({ fuel: { ...FUEL, lines }, ops: { ...OPS, register } });
+      const html = opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html;
+      return /\d+ assets? \(([^)]*)\)/.exec(/<p class="cm-scope">([^<]*)<\/p>/.exec(html)[1])?.[1];
+    };
+    expect(kindsOf([['EX-18', 'Excavator'], ['FTT 03', 'Truck'], ['DG 21', 'DIESEL GENERATORS'], ['LMV 12', 'LMV'], ['MC 4', 'Motor Cycle']]))
+      .toBe('heavy machinery, trucks &amp; plant, light vehicles, other equipment');
+    expect(kindsOf([['FTT 03', 'Truck']])).toBe('trucks');
+    expect(kindsOf([['DG 21', 'DIESEL GENERATORS'], ['CASE 3', 'CASE PUMA']])).toBe('heavy machinery, plant');
   });
   it('says a month running is to date', () => {
     const rep = report({ month: '2026-12', ops: { ...OPS, fills: [fill({ id: 'd1', day: '2026-12-01' })] }, fuel: { ...FUEL, lines: [] }, kept: { shifts: [] } });
     const doc = opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW });
     expect(doc.html).toContain('Reporting period: December 2026 (to date)');
+    expect(doc.html).toContain('Scope: 0 departments · 0 assets · 1 fuel point · 1 fuel transaction · 0 operators and drivers');
     expect(printed(doc.html)).not.toMatch(/undefined|NaN|Infinity/);
   });
 });
