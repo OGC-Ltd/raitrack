@@ -493,7 +493,7 @@ ${map.svg ?? '<p class="cm-empty">No approved work-plan location could be placed
     `The pumps issued ${n0(issued)} L from ${dm(fuel.from)}${fuel.from && fuel.from > rep.period.firstDay ? ', the first day of pump records in the month' : ''}.`
     + (reqRatio != null ? ` ${reqRatio < 1 ? 'Departments asked for more than they drew' : 'Departments drew more than they asked for'}: on the ${n0(req.reqFills)} fills made against a request with litres, ${n0(req.reqIssuedL)} L was issued against ${n0(req.reqL)} L requested (${pct(reqRatio)}).` : ''), true);
   tblk('s1', 'Fuel by department', `<h2>Fuel by department: requested and issued</h2>
-<div class="sub">Department as FactorySuite records the fill. Labels: issued against requested on the same fills. A full-tank request carries no litres, so its fills sit in “Issued, all fills” only.</div>
+<div class="sub">Department as recorded on the fill. Labels: issued against requested on the same fills. A full-tank request carries no litres, so its fills sit in “Issued, all fills” only.</div>
 ${legend([['Requested (litres on the request)', TINT], ['Issued against those requests', STEEL], ['Issued, all fills', NAVY]])}
 ${chart1}<div style="height:3mm"></div>`,
   ['Department', 'Machines', 'Fills', 'Issued (L)', 'Requested (L)', 'Issued on them (L)', 'Issued vs req.', 'Full-tank fills (L)', 'Judged (L)', 'Above std (L)'], rows1,
@@ -557,7 +557,7 @@ ${pchart}`);
     ['Fuel point', 'Fills', 'Machines', 'Litres', 'Avg fill (L)', '18:00–06:00', 'No meter', 'Over tank room', 'Sensor mismatch', 'Bowser meter', 'Qty flag rate'], pointRows,
     { total: pointTotal, post: `<div class="note">Over tank room: the fill was larger than the room the probe showed in the tank (more than 5% + 5 L), on the ${pts.overRoom.of} fills where the probe gave it; ${pts.overRoom.fills} fills, ${n0(pts.overRoom.excessL)} L beyond it.
 Bowser meter: the dispenser’s own meter had a gap, went back, or disagreed. Quantity flag rate: fills with a sensor mismatch, a bowser-meter flag or more than the planned litres. ${pts.refill6h ? `${pts.refill6h} fill${s_(pts.refill6h)} came within 6 hours of the machine’s last.` : 'No machine was refilled within 6 hours.'}</div>` });
-  tblk('s2', 'The pump’s own checks', '<h2>The pump’s own checks (FactorySuite SIV flags)</h2>',
+  tblk('s2', 'The pump’s own checks', '<h2>The pump’s own checks (SIV flags)</h2>',
     ['Flag', 'Fills', 'Share of fills', 'Litres'], pts.flags.map((f) => [esc(f.flag), n0(f.fills), pct(fuel.fills ? f.fills / fuel.fills : null), n0(f.litres)]),
     { widths: ['52%', '16%', '16%', '16%'], post: `<div class="note">A fill can carry several flags. ${pts.photos.meter} of ${fuel.fills} fills have a photo of the machine’s meter and ${pts.photos.bowserBoth} the bowser meter before and after${fuel.fills && pts.photos.meter / fuel.fills >= 0.95 ? ', so meter photo capture is already in place' : ''}.</div>` });
   const guardRows = pts.guards.map((g) => [isTestAccount(g.guard) ? `<b>${esc(g.guard)}</b>${accountTag(g.guard)}` : esc(proper(g.guard)),
@@ -577,7 +577,7 @@ Bowser meter: the dispenser’s own meter had a gap, went back, or disagreed. Qu
   const sens = pts.sensor;
   const withRead = (sens.MATCH ?? 0) + (sens.MISMATCH ?? 0);
   blk('s2', `<h2>The probe’s check at the pump</h2>
-<div class="sub">FactorySuite reads the tank’s probe before and after each fill and compares the rise with the litres issued.</div>
+<div class="sub">At each fill the tank’s probe is read before and after, and the rise is compared with the litres issued.</div>
 ${table(['Check', 'Fills'], [['Matched the litres issued', n0(sens.MATCH ?? 0)], ['Did not match', n0(sens.MISMATCH ?? 0)], ['No probe fitted', n0(sens.NO_SENSOR ?? 0)], ['Probe gave no reading', n0(sens.NO_READING ?? 0)], ['Not checked', n0(sens.NONE ?? 0)]], { widths: ['70%', '30%'] })}`);
   const ctl = [
     ...testGuards.map((g) => `“${esc(g.guard)}”, a test account, witnessed ${n0(g.fills)} fills (${n0(g.litres)} L)${g.notPosted ? ` and was “not posted here” on ${g.notPosted} of them` : ''}`),
@@ -652,7 +652,7 @@ ${runChart}`);
   ]).filter(Boolean);
   intro('s4', 'Section 4', 'Work-plan delivery: what the trackers can confirm',
     `${n0(work.lines)} approved machine-shifts planned ${n0(work.plannedH)} h from ${dm(work.from)}. The trackers could check ${n0(judgedShifts)} of them: ${n0(st.ran)} ran and ${n0(st['not-run'])} never started. `
-    + 'FactorySuite holds each line’s planned output but no actual output yet, so delivery can be measured in machine hours only.');
+    + 'The plan lines hold planned output but no actual output yet, so delivery can be measured in machine hours only.');
   if (dd.length) {
     blk('s4', `<h2>Shifts started and planned hours run, by department</h2>
 <div class="sub">Of the ${n0(judgedShifts)} machine-shifts the trackers could check: the share that started and the share of their planned hours run.</div>
@@ -664,11 +664,11 @@ ${dumbbell(dd, { row: 21, ref: runShare })}`);
   ['Department', 'Machines', 'Shifts', 'Planned h', 'No tracker h', 'Tracked h', 'Run h', 'Run %', 'Ran', 'Not started'], deptRows,
   { total: deptTotal, post: `<div class="note">${st.silent} shifts are on machines whose tracker sent nothing in the window and ${st.open} have no window kept yet; they count in neither column.</div>` });
   tblk('s4', 'Planned output on the approved plans', `<h2>Planned output on the approved plans</h2>
-<div class="sub">The quantities FactorySuite’s plan lines set out, by unit as entered. Reported and verified output are not recorded anywhere yet.</div>`,
+<div class="sub">The quantities the plan lines set out, by unit as entered. Reported and verified output are not recorded anywhere yet.</div>`,
   ['Department', 'Planned output (as entered)', 'Reported', 'Verified'], outRows, { align: ['l', 'l', 'c', 'c'], widths: ['16%', '64%', '10%', '10%'] });
   const gap4 = [
     'Delivery is best measured as verified output against plan. That needs actual output per line and a verification record'
-      + (field.audits != null && field.checks != null ? `; FactorySuite’s field audits (${field.audits}) and field checks (${field.checks}) this month${field.auditsTest || field.checksTest ? ` were entered as “Test Data” (${field.auditsTest} and ${field.checksTest})` : ' are the only records of the kind'}` : '') + '.',
+      + (field.audits != null && field.checks != null ? `; the field audits (${field.audits}) and field checks (${field.checks}) this month${field.auditsTest || field.checksTest ? ` were entered as “Test Data” (${field.auditsTest} and ${field.checksTest})` : ' are the only records of the kind'}` : '') + '.',
     implausible.length ? `Some planned quantities are not credible as entered (${implausible.join('; ')}), so the units need checking at plan entry.` : null,
   ].filter(Boolean).join('\n');
   blk('s4', `<h2>Planned and tracked, but never started</h2><div class="cols">
@@ -693,7 +693,7 @@ ${gap4}</div></div>
   const worstSup = sup[0] ?? null;
   const lowest = [...ot].slice(1).sort((a, b) => a.onTime - b.onTime).slice(0, 3);
   intro('s5', 'Section 5', 'Supervisor activity and planning discipline',
-    ot.length ? `Plans reached FactorySuite by 16:00 the day before on ${plans.onTimeTotal} of ${plans.cells} department-days (${pct(ontime)}). ${esc(ot[0].label)} was on time ${ot[0].onTime} days of ${ot[0].days}`
+    ot.length ? `Plans were sent by 16:00 the day before on ${plans.onTimeTotal} of ${plans.cells} department-days (${pct(ontime)}). ${esc(ot[0].label)} was on time ${ot[0].onTime} days of ${ot[0].days}`
       + (lowest.length ? `; ${andList(lowest.map((r) => `${esc(r.label)} ${r.onTime}`))}.` : '.') : 'No work plan was made this month.');
   blk('s5', `<div class="cols">
 <div><h2>Plans sent by the 16:00 cut-off</h2><div class="sub">Days on time, ${dm(plans.from)}–${dm(plans.to)} (${plans.days} days). Gold: on time on fewer than half the days.</div>${ot.length ? otChart : '<p class="none">No plans.</p>'}</div>
@@ -702,7 +702,7 @@ ${gap4}</div></div>
   const supBox = [
     worstSup ? `${esc(proper(worstSup[0]))} (${esc(work.supervisorDept[worstSup[0]] ?? '')}) has the lowest share on the scorecard below: ${worstSup[1].notRun} of ${worstSup[2]} tracked shifts never started and ${pct(worstSup[1].trackedH ? worstSup[1].runH / worstSup[1].trackedH : null)} of the hours were run.` : null,
     untrackedSups.length ? `${untrackedSups.length} supervisor${s_(untrackedSups.length)} (${untrackedSups.slice(0, 4).map(([n]) => esc(proper(n))).join(', ')}${untrackedSups.length > 4 ? '…' : ''}) planned only machines with no tracker, so their shifts cannot be checked at all.` : null,
-    `No inspection, verification or action record exists for supervisors yet${field.sightings != null ? ` (FactorySuite holds ${field.sightings} field sightings for the month)` : ''}, so supervisors’ inspections and close-outs cannot be scored.`,
+    `No inspection, verification or action record exists for supervisors yet${field.sightings != null ? ` (there were ${field.sightings} field sightings in the month)` : ''}, so supervisors’ inspections and close-outs cannot be scored.`,
   ].filter(Boolean);
   blk('s5', `<div class="box alert"><b class="h">Finding: supervision</b>\n${supBox.join('\n')}</div>`);
   tblk('s5', 'Supervisor scorecard', `<h2>Supervisor scorecard</h2>
@@ -768,27 +768,18 @@ ${table(['Cadence', 'What to review', 'Audience'], [
     ['<b>Monthly</b>', 'This report: fuel issued against requests and standard, planned hours run, controls on the records, action plan status', 'Executive management'],
   ], { align: ['l', 'l', 'l'], widths: ['12%', '62%', '26%'] })}`);
 
-  // ── Appendix: definitions and items not yet measurable ─────────────────────────────
+  // ── Appendix: definitions ───────────────────────────────────────────────────
   const defs = [
-    ['Fuel issued', `Every pump fill (SIV) in FactorySuite, by the department on the fill.${fuel.from && fuel.from > rep.period.firstDay ? ` Pump records start ${dm(fuel.from)}.` : ''}`],
-    ['Requested', 'The litres on the fuel request each fill answered (FactorySuite /fuel/requests). A full-tank request carries none.'],
+    ['Fuel issued', `Every pump fill (SIV), by the department on the fill.${fuel.from && fuel.from > rep.period.firstDay ? ` Pump records start ${dm(fuel.from)}.` : ''}`],
+    ['Requested', 'The litres on the fuel request each fill answered. A full-tank request carries none.'],
     ['Judged, standard, above standard', 'The platform’s Fuel › Performance review: a planned machine is judged on its shifts (probe-measured burn against tracker engine hours × the register’s L/h), otherwise on 5 or more usable refills (meter step × L/h; 3 for CASE tractors). Readings above 5× or below 0.1× standard are left out. Above standard adds only the litres over it.'],
     ['Planned hours run', 'Approved plan lines only. Hours the tracker logged inside each planned window, capped at the window, over the windows’ planned hours. Ran: 15 minutes or more.'],
-    ['Plans sent on time', 'A department-day whose plan was sent (or approved) by 16:00 the day before, as FactorySuite’s own board counts it.'],
-    ['Fuel exception', 'A fill with a sensor mismatch, a bowser-meter gap, roll-back or disagreement, or more than the planned litres (FactorySuite’s SIV flags); over tank room from the probe.'],
+    ['Plans sent on time', 'A department-day whose plan was sent (or approved) by 16:00 the day before, as the planning board counts it.'],
+    ['Fuel exception', 'A fill with a sensor mismatch, a bowser-meter gap, roll-back or disagreement, or more than the planned litres (the SIV’s flags); over tank room from the probe.'],
     ['Policy breach', 'Overspeed (Speed report), harsh acceleration or braking (trackers), and the dashcams’ no-seatbelt, phone, eyes-closing (fatigue) and smoking alarms. High severity: seatbelt, phone, eyes closing.'],
   ];
-  const gaps = [
-    ['Output reported and verified', `Not recorded: plan lines carry planned output only${field.auditsTest || field.checksTest ? '; field audits and checks are test records' : ''}.`],
-    ['Supervisor inspections, verifications, close-out', `Not recorded${field.sightings != null ? `; ${field.sightings} field sightings in the month` : ''}.`],
-    ['Fuel attendants', 'FactorySuite records the dispenser and the witnessing guard, not an attendant.'],
-    ['Cost of fuel', 'No landed diesel price for Kasulu; the platform’s one configured price (KES 214.03/L) is not Kasulu’s.'],
-    ['Drivers of trucks and light vehicles', 'Not recorded at Kasulu; operators are known only from the work plan.'],
-  ];
-  intro('app', 'Appendix', 'Definitions and items not yet measurable', null, true);
-  tblk('app', 'Definitions', '<h2>Definitions</h2>', ['Term', 'Meaning'], defs.map(([a, b]) => [`<b>${a}</b>`, b]), { align: ['l', 'l'], widths: ['22%', '78%'] });
-  blk('app', `<h2>Not measurable yet</h2>
-${table(['Item', 'Why'], gaps.map(([a, b]) => [`<b>${a}</b>`, b]), { align: ['l', 'l'], widths: ['30%', '70%'] })}`);
+  intro('app', 'Appendix', 'Definitions', null, true);
+  tblk('app', 'Definitions', '', ['Term', 'Meaning'], defs.map(([a, b]) => [`<b>${a}</b>`, b]), { align: ['l', 'l'], widths: ['22%', '78%'] });
 
   // ── The document ────────────────────────────────────────────────────────────
   const tpl = `<template id="tpl-page"><section class="page"><div class="lh"><img class="rai" src="${logos.rai}" alt="Rai Group"><div class="sec"></div><img class="ogc" src="${logos.ogc}" alt="OGC Monitoring"></div><div class="body"></div><div class="foot"><span>${esc(FOOT)}</span><span class="pn"></span></div></section></template>`;
