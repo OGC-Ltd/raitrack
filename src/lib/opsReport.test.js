@@ -483,6 +483,73 @@ describe('Section 2’s fuel point table', () => {
   });
 });
 
+describe('Section 3 against FactorySuite (user, 3 Dec 2026: "lets validate this data across factorysuite")', () => {
+  const V = [
+    ...VEHICLES,
+    ...['DZ 01', 'DZ 02', 'DZ 03'].map((p, i) => ({ id: `MUFINDI: ${p}`, name: `MUFINDI: ${p}`, vehicleId: `v${i + 3}`, regPlate: p, vehicleType: 'TRUCK' })),
+  ];
+  const line = (lineId, machine, day, plannedHours) => ({ ...FUEL.lines[0], lineId, machine, day, plannedHours });
+  const shift = (lineId, machine, day, start, end, hours) => ({ lineId, machine, day, windowStart: start, windowEnd: end, hours, consumedL: null });
+  const lines = [
+    FUEL.lines[0], // EX-18 ran 6 h of its 8 h window
+    line('l3', 'EX-18', '2026-11-15', 2), // shares l1's window
+    line('l4', 'EX-18', '2026-11-17', 8), // the tracker sent nothing
+    line('l5', 'EX-18', '2026-11-18', 8), // no window kept
+    line('d1', 'DZ-01', '2026-11-15', 120), // not used: no fuel, half an hour on the tracker
+    line('d2', 'DZ-02', '2026-11-15', 120), // drew 600 L while its tracker logged nothing
+    line('d3', 'DZ-03', '2026-11-16', 120), // planned after FactorySuite marked it down
+    line('c1', 'CTR-05', '2026-11-15', 30), line('h1', 'CH-01', '2026-11-15', 600), line('v9', 'LMV-01', '2026-11-15', 20), // no tracker
+  ];
+  const kept = { shifts: [
+    KEPT.shifts[0],
+    shift('l3', 'EX-18', '2026-11-15', '2026-11-15T05:00:00Z', '2026-11-15T13:00:00Z', 6),
+    shift('l4', 'EX-18', '2026-11-17', '2026-11-17T05:00:00Z', '2026-11-17T13:00:00Z', null),
+    ...['d1', 'd2'].map((id, i) => shift(id, `DZ-0${i + 1}`, '2026-11-15', '2026-11-15T00:00:00Z', '2026-11-20T00:00:00Z', 0)),
+    shift('d3', 'DZ-03', '2026-11-16', '2026-11-16T00:00:00Z', '2026-11-21T00:00:00Z', 0),
+  ] };
+  const bulldozer = (reference, x = {}) => ({ reference, category: 'Bull Dozer', basis: 'HOUR', rate: 50, status: 'AVAILABLE', downSince: null, downReason: null, ...x });
+  const rep = () => report({
+    vehicles: V, units: monthUnits(V).units,
+    usage: new Map([['v1', { days: { '2026-11-15': { km: 3, engineOnMin: 400, idleMin: 30, readings: 50 } } }],
+      ['v3', { days: { '2026-11-15': { km: 0, engineOnMin: 30, idleMin: 0, readings: 9 } } }], ['v4', { days: { '2026-11-15': { km: 0, engineOnMin: 0, idleMin: 0, readings: 9 } } }],
+      ['v5', { days: { '2026-11-16': { km: 0, engineOnMin: 0, idleMin: 0, readings: 9 } } }]]),
+    fuel: { ...FUEL, lines, machines: [...FUEL.machines, { reference: 'DZ-01', vehicleId: 'v3' }, { reference: 'DZ-02', vehicleId: 'v4' }, { reference: 'DZ-03', vehicleId: 'v5' }] },
+    kept,
+    ops: { ...OPS, fills: [...OPS.fills, fill({ id: 'z1', machine: 'DZ-02', litres: 600 })],
+      register: [...OPS.register, bulldozer('DZ-01'), bulldozer('DZ-02'), bulldozer('DZ-03', { status: 'BROKEN_DOWN', downSince: '2026-11-10', downReason: 'Engine problem' }),
+        { reference: 'CTR-05', category: 'CASE PUMA', basis: 'HOUR', rate: 45 }, { reference: 'CH-01', category: 'CHALLENGER', basis: 'HOUR', rate: 40 }, { reference: 'LMV-01', category: 'LMV', basis: 'KM_PER_LITRE', rate: 8 }] },
+  });
+  const html = () => printed(opsReportHtml(rep(), { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html);
+
+  it('says under the type table where the planned hours its columns do not place went', () => {
+    const w = rep().work;
+    expect([w.plannedH, w.untrackedH, w.trackedH, w.silentH, w.openH, w.sharedH]).toEqual([1036, 650, 368, 8, 8, 2]);
+    expect(html()).toContain('<div class="note">Planned h is 18 h more than No tracker h and Tracked h together: 8 h on 1 shift when the tracker sent nothing,'
+      + ' 8 h on 1 shift with no shift window and 2 h on plan lines that share a window with another line (Tracked h counts each window once).</div>');
+  });
+
+  it('names every untracked type, so the hours add up to the total', () => {
+    expect(html()).toContain('650 planned hours are on machines with no tracker (Challenger tractors 600 h, and 50 h on CASE tractors and light vehicles), so neither their hours nor their fuel can be checked.');
+  });
+
+  it('says which of the least-run machines were not used, which stayed on the plans while down, and which tracker to check', () => {
+    const dz = rep().groups.find((g) => g.group === 'Bulldozers');
+    expect(dz).toMatchObject({ machinesPlanned: 3, idle: { machines: 1, plannedH: 120, names: ['DZ-01'] },
+      downPlanned: [{ machine: 'DZ-03', since: '2026-11-10', plannedH: 120 }], trackerGap: [{ machine: 'DZ-02', litres: 600 }] });
+    expect(html()).toContain('Bulldozers ran least. One of the 3 bulldozers drew no fuel and ran under 2 engine hours: 120 planned hours on machines that were not used.'
+      + ' DZ-03 (down since 10 Nov) stayed on the plans for 120 h. DZ-02 drew 600 L while its tracker logged under an hour: that tracker needs checking.'
+      + ' Put unused machines to work, or take them off the plans, before adding more.');
+    expect(html()).not.toContain('hire or ownership cost');
+  });
+
+  it('keeps the general advice when FactorySuite gives no status and the trackers no days', () => {
+    const r = rep();
+    for (const g of r.groups) Object.assign(g, { idle: { machines: 0, plannedH: 0, names: [] }, downPlanned: [], trackerGap: [] });
+    expect(printed(opsReportHtml(r, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html))
+      .toContain('Low run shares on bulldozers are hire or ownership cost with no output: check breakdown and standby before adding machines.');
+  });
+});
+
 describe('the Reports entry', () => {
   const all = () => true;
   const without = (right) => (r) => r !== right;

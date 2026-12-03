@@ -18,7 +18,7 @@
  */
 
 import { reportNumber } from './reportLetterhead';
-import { isTestAccount, unitRef } from './opsReport';
+import { isTestAccount, unitRef, IDLE_ENGINE_H } from './opsReport';
 import { workPlanMap, FUEL } from './opsReportMap';
 import {
   CSS, esc, n0, n1, pct, kL, dm, drange, andList, proper, card, table, fitWidths, legend, toFixedEven, footed,
@@ -726,13 +726,62 @@ ${table(['Check', 'Fills'], [['Matched the litres issued', n0(sens.MATCH ?? 0)],
 <div class="sub">Hours the tracker logged inside each planned shift window, over the window’s planned hours; only machines with a tracker.</div>
 ${legend([...runKey('Hours run', null), ['All types (dashed line)', INK, 'dash']])}
 ${runChart}`);
+  // Under the type table, the planned hours its columns do not place (user, 3 Dec 2026, validating Section 3: Planned h
+  // was 1,541 h more than No tracker h and Tracked h together, and nothing said why)
+  const gapNote = (w) => {
+    const gapH = whole(w.plannedH) - whole(w.untrackedH) - whole(w.trackedH);
+    if (!(gapH > 0)) return '';
+    const parts = [
+      [whole(w.silentH), (h) => `${n0(h)} h on ${n0(w.states?.silent ?? 0)} shift${s_(w.states?.silent ?? 0)} when the tracker sent nothing`],
+      [whole(w.openH), (h) => `${n0(h)} h on ${n0(w.states?.open ?? 0)} shift${s_(w.states?.open ?? 0)} with no shift window`],
+      [whole(w.sharedH), (h) => `${n0(h)} h on plan lines that share a window with another line (Tracked h counts each window once)`],
+    ].filter(([h]) => h > 0);
+    // what is left is the windows' own length against their lines' planned hours
+    const longer = parts.reduce((t, [h]) => t + h, 0) - gapH;
+    const items = [...parts.map(([h, f]) => f(h)), ...(longer < 0 ? [`${n0(-longer)} h by which the windows ran shorter than planned`] : [])];
+    return `<div class="note">Planned h is ${n0(gapH)} h more than No tracker h and Tracked h together: ${andList(items)}`
+      + `${longer > 0 ? `, less ${n0(longer)} h by which the windows ran longer than planned` : ''}.</div>`;
+  };
+  // The types that ran least, as FactorySuite tells it (user, 3 Dec 2026, validating Section 3): machines planned but
+  // not used, machines planned while its register had them down, trackers that missed a machine's work. Without the
+  // register's status or the trackers' days, the advice stays general.
+  const lowRunWords = (weak) => {
+    if (!weak.length || !(weak[0].runShare < 0.5)) return null;
+    const types = andList(weak.map((g) => plural(g.group)));
+    const idleTypes = weak.filter((g) => g.idle?.machines > 0);
+    const downs = [...weak.flatMap((g) => g.downPlanned ?? [])].sort((a, b) => b.plannedH - a.plannedH);
+    const gaps = weak.flatMap((g) => g.trackerGap ?? []);
+    if (!idleTypes.length && !downs.length && !gaps.length) return `Low run shares on ${types} are hire or ownership cost with no output: check breakdown and standby before adding machines.`;
+    const idleH = whole(idleTypes.reduce((t, g) => t + g.idle.plannedH, 0));
+    const downH = whole(downs.reduce((t, m) => t + m.plannedH, 0));
+    const dn = downs.map((m, i) => `${esc(m.machine)} (${i ? 'since' : 'down since'} ${dm(m.since)})`);
+    return [
+      `${cap(types)} ran least.`,
+      idleTypes.length ? `${cap(andList(idleTypes.map((g) => `${count(g.idle.machines)} of the ${n0(g.machinesPlanned)} ${plural(g.group)}`)))} drew no fuel and ran under ${IDLE_ENGINE_H} engine hours: ${n0(idleH)} planned hours on machines that were not used.` : '',
+      dn.length ? `${dn.length > 3 ? `${dn.slice(0, 3).join(', ')} and ${count(dn.length - 3)} more` : andList(dn)} stayed on the plans for ${n0(downH)} h.` : '',
+      gaps.length ? `${andList(gaps.map((m) => esc(m.machine)))} drew ${andList(gaps.map((m) => `${n0(m.litres)} L`))} while ${gaps.length === 1 ? 'its tracker' : 'their trackers'} logged under an hour: ${gaps.length === 1 ? 'that tracker needs' : 'those trackers need'} checking.` : '',
+      idleTypes.length || dn.length ? 'Put unused machines to work, or take them off the plans, before adding more.' : '',
+    ].filter(Boolean).join(' ');
+  };
   tblk('s3', 'Use and burn rate against standard', `<h2>Use and burn rate against standard</h2>
 <div class="sub">Standard and actual L/h over the judged shifts only (litres burned ÷ tracker engine hours); above std as in Section 1. Run&nbsp;% is coloured as in the chart above.</div>`,
-  ['Machine type', 'Machines planned', 'Planned h', 'No tracker h', 'Tracked h', 'Run h', 'Run %', 'Std L/h', 'Actual L/h', 'vs std', 'Above std (L)'], useRows, { total: useTotal });
+  ['Machine type', 'Machines planned', 'Planned h', 'No tracker h', 'Tracked h', 'Run h', 'Run %', 'Std L/h', 'Actual L/h', 'vs std', 'Above std (L)'], useRows,
+  { total: useTotal });
+  // Its own block, not the table's `post`: in November the table fills page 8 and three more lines under it split the
+  // table, four rows and the total going over; as a block the note can lead the next page instead.
+  const gap = gapNote(work);
+  if (gap) blk('s3', gap);
   const noTracker = untrackedGroups.filter((g) => g.untrackedH >= 500);
+  // The untracked hours by type add up to the total: the large types by name, the rest together (user, 3 Dec 2026)
+  const fU = footed(untrackedGroups.map((g) => g.untrackedH), whole(work.untrackedH));
+  const uNamed = untrackedGroups.map((g, i) => [g, fU[i]]).filter(([g], i) => (noTracker.length ? g.untrackedH >= 500 : i === 0));
+  const uRest = untrackedGroups.map((g, i) => [g, fU[i]]).filter(([g]) => !uNamed.some(([n]) => n === g));
+  const uNamedWords = uNamed.map(([g, h]) => `${plural(g.group)} ${n0(h)} h`);
+  const uRestWords = !uRest.length ? '' : uRest.length === 1 ? `${plural(uRest[0][0].group)} ${n0(uRest[0][1])} h`
+    : `${n0(uRest.reduce((t, [, h]) => t + h, 0))} h on ${uRest.length <= 3 ? andList(uRest.map(([g]) => plural(g.group))) : `${count(uRest.length)} other types`}`;
   const fleetBox = [
-    weakest.length && weakest[0].runShare < 0.5 ? `Low run shares on ${andList(weakest.map((g) => plural(g.group)))} are hire or ownership cost with no output: check breakdown and standby before adding machines.` : null,
-    work.untrackedH ? `${n0(work.untrackedH)} planned hours are on machines with no tracker (${(noTracker.length ? noTracker : untrackedGroups.slice(0, 1)).map((g) => `${plural(g.group)} ${n0(g.untrackedH)} h`).join(', ')}), so neither their hours nor their fuel can be checked.` : null,
+    lowRunWords(weakest),
+    work.untrackedH ? `${n0(whole(work.untrackedH))} planned hours are on machines with no tracker (${uRestWords ? `${uNamedWords.join(', ')}, and ${uRestWords}` : andList(uNamedWords)}), so neither their hours nor their fuel can be checked.` : null,
     loose ? `Judged shifts burned ${pct(shiftRatio)} of the register standard: confirm the rates with dip tests before using them to judge losses.` : null,
   ].filter(Boolean);
   if (fleetBox.length) blk('s3', `<div class="box"><b class="h">Reading the fleet picture</b>\n${fleetBox.join('\n')}</div>`);

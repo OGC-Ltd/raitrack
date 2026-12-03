@@ -127,6 +127,10 @@ export function outputUnit(s) {
 
 /** A shift ran when the tracker logged this long inside its window (h): 15 minutes. */
 export const RAN_HOURS = 0.25;
+/** A planned machine was not used when it drew no fuel and its tracker logged less than this over the plan days (h). */
+export const IDLE_ENGINE_H = 2;
+/** A tracker to check: its machine drew at least this much (L) while the tracker logged under an hour. */
+export const GAP_LITRES = 500;
 /** The voucher flags that question the litres. */
 export const QTY_FLAGS = ['Sensor mismatch', 'Bowser meter gap', 'Bowser meter went back', 'Bowser meters disagree', 'Over planned litres'];
 const METER_FLAGS = ['Bowser meter gap', 'Bowser meter went back', 'Bowser meters disagree'];
@@ -392,11 +396,12 @@ function workFigures(lines, tracked, kept, ops) {
   const st = new Map(lines.map((l) => [l.lineId, lineState(l, tracked, keptBy)]));
   // One window per machine and planned window: two operations sharing it count once in the hours
   const windows = new Map();
+  let sharedH = 0;
   for (const l of lines) {
     if (!['ran', 'not-run'].includes(st.get(l.lineId))) continue;
     const k = keptBy.get(l.lineId);
     const wk = `${normRef(l.machine)}|${k.windowStart}|${k.windowEnd}`;
-    if (windows.has(wk)) continue;
+    if (windows.has(wk)) { sharedH += l.plannedHours ?? 0; continue; }
     const len = (isoMs(k.windowEnd) - isoMs(k.windowStart)) / 3_600_000;
     windows.set(wk, { line: l, planned: len, run: Math.min(Math.max(k.hours, 0), len) });
   }
@@ -430,6 +435,11 @@ function workFigures(lines, tracked, kept, ops) {
     operators: new Set(lines.flatMap((l) => (l.operators?.length ? l.operators : [l.operator])).filter(Boolean).map((o) => String(o).trim().toUpperCase())).size,
   };
   out.untrackedH = r1(sum(lines.filter((l) => st.get(l.lineId) === 'untracked'), (l) => l.plannedHours));
+  // The planned hours on tracked machines that no window holds: the tracker sent nothing, no window was kept, or
+  // the line shares its window with another (the type table's note accounts for them, user 3 Dec 2026)
+  out.silentH = r1(sum(lines.filter((l) => st.get(l.lineId) === 'silent'), (l) => l.plannedHours));
+  out.openH = r1(sum(lines.filter((l) => st.get(l.lineId) === 'open'), (l) => l.plannedHours));
+  out.sharedH = r1(sharedH);
   out.byDept = Object.fromEntries(entries(block((l) => dkey(l.department))).map(([k, v]) => [deptName(k), v]));
   out.bySupervisor = block((l) => String(l.supervisor ?? '').trim());
   // where the plans sent the machines: the line's work location, as the sheet names it (the cover map)
@@ -677,6 +687,44 @@ function trackerFigures({ period, units, vehicles, usage, overspeeds, harsh, cam
   for (const i of info.values()) { const g = gOf(i.group); g.units += 1; g.engineH += i.engineH; g.idleH += i.idleH; }
   // every type the register rates by the hour has a row, planned or not
   for (const m of regList) if (m.rate && m.basis === 'HOUR') gOf(equipmentGroup(m.category, m.reference));
+  // What FactorySuite says of each type's planned machines (user, 3 Dec 2026: "lets validate this data across
+  // factorysuite"): those planned after the day its register marked them down, those that drew no fuel and
+  // barely ran, and those that drew plenty while their tracker logged nothing. The register's status is the one at
+  // the read: a machine repaired since shows no down day.
+  const DOWN = new Set(['BROKEN_DOWN', 'IN_WORKSHOP']);
+  const planFrom = lines.reduce((a, l) => (a == null || l.day < a ? l.day : a), null);
+  const planTo = lines.reduce((a, l) => (a == null || l.day > a ? l.day : a), null);
+  const vidOf = new Map((fuel?.machines ?? []).filter((m) => m.vehicleId).map((m) => [normRef(m.reference), m.vehicleId]));
+  const engineOf = (k) => {
+    const rec = getOf(usage, vidOf.get(k));
+    return rec ? sum(entries(rec.days).filter(([d]) => d >= planFrom && d <= planTo), ([, d]) => d.engineOnMin ?? 0) / 60 : null;
+  };
+  const fuelOf = new Map();
+  for (const f of fills) fuelOf.set(normRef(f.machine), (fuelOf.get(normRef(f.machine)) ?? 0) + f.litres);
+  const mach = new Map();
+  for (const l of lines) {
+    const k = normRef(l.machine);
+    let m = mach.get(k);
+    if (!m) {
+      const r = reg.get(normUnit(l.machine));
+      const since = r && DOWN.has(String(r.status ?? '').toUpperCase()) && r.downSince ? String(r.downSince).slice(0, 10) : null;
+      mach.set(k, m = { key: k, machine: String(l.machine).trim(), group: groupOf.get(k), plannedH: 0, downH: 0, since });
+    }
+    m.plannedH += l.plannedHours ?? 0;
+    // a plan for the day it went down was made before; the days after are the plans it stayed on
+    if (m.since && l.day > m.since) m.downH += l.plannedHours ?? 0;
+  }
+  const fsOf = (name) => {
+    const ms = [...mach.values()].filter((m) => m.group === name);
+    const down = sortBy(ms.filter((m) => m.downH > 0), (m) => [-m.downH]);
+    const idle = ms.filter((m) => !(m.downH > 0) && tracked.has(m.key) && !(fuelOf.get(m.key) > 0) && (engineOf(m.key) ?? Infinity) < IDLE_ENGINE_H);
+    const gap = sortBy(ms.filter((m) => tracked.has(m.key) && (fuelOf.get(m.key) ?? 0) >= GAP_LITRES && (engineOf(m.key) ?? Infinity) < 1), (m) => [-fuelOf.get(m.key)]);
+    return {
+      downPlanned: down.map((m) => ({ machine: m.machine, since: m.since, plannedH: r1(m.downH) })),
+      idle: { machines: idle.length, plannedH: r1(sum(idle, (m) => m.plannedH)), names: idle.map((m) => m.machine) },
+      trackerGap: gap.map((m) => ({ machine: m.machine, litres: r1(fuelOf.get(m.key)) })),
+    };
+  };
   const pg = new Map((review?.groups ?? []).map((g) => [g.group, g]));
   const pu = new Map();
   for (const u of review?.units ?? []) {
@@ -695,6 +743,7 @@ function trackerFigures({ period, units, vehicles, usage, overspeeds, harsh, cam
       engineH: r1(g.engineH), idleH: r1(g.idleH), shiftConsumedL: r1(x?.consumedL ?? 0), shiftStandardL: r1(x?.standardL ?? 0), shiftHours: r1(x?.hours ?? 0),
       actualRate: x?.hours ? x.consumedL / x.hours : null, vsStd: x?.standardL ? x.consumedL / x.standardL - 1 : null,
       litres: p.litres ?? null, excessL: p.excessL ?? null, assessed: p.assessed ?? null, reviewUnits: p.units ?? null, medianRatio: p.ratio ?? null,
+      ...fsOf(name),
     };
   }), (r) => [-(r.plannedH ?? 0)]);
   const all = [...info.values()];
