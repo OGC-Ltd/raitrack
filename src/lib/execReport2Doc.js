@@ -353,9 +353,10 @@ function listWords(list) {
 /** The three policy breaches, with the words the overview uses for each. */
 function breachMix(s) {
   return [
-    { key: 'seatbelt', words: 'seatbelt non-compliance', value: s.seatbelt?.total ?? 0, colour: P.amber },
-    { key: 'overspeed', words: 'overspeeding', value: s.events, colour: P.red },
-    { key: 'night', words: 'night driving', value: s.night, colour: P.navy },
+    { key: 'seatbelt', words: 'seatbelt non-compliance', short: 'No seatbelt', value: s.seatbelt?.total ?? 0, colour: P.amber },
+    { key: 'phone', words: 'phone use at the wheel', short: 'Phone use', value: s.phone?.total ?? 0, colour: '#7a6a9e' },
+    { key: 'overspeed', words: 'overspeeding', short: 'Overspeeding', value: s.events, colour: P.red },
+    { key: 'night', words: 'night driving', short: 'Night driving', value: s.night, colour: P.navy },
   ];
 }
 
@@ -484,7 +485,7 @@ ${takeaway('n2.take.fuel',
       ? `Confirmed losses totalled ${num(`${n0(f.theftL)} litres`)} across ${countWords(f.cases.length)} ${plural(f.cases.length, 'case')}, valued at ${num(`KSh ${n0(f.theftL * KES_PER_LITRE)}`)}. `
       : 'No fuel theft was confirmed during the period. '}`
     + `${p.notReporting > 0
-      ? `Detection remains limited: ${num(`${n0(p.notReporting)} of ${n0(p.fitted)} probes fitted (${pct(p.notReporting / p.fitted)})`)} returned no data, and a probe that is not reporting cannot detect a drain.`
+      ? `Detection remains limited: ${num(`${n0(p.notReporting)} ${plural(p.notReporting, 'probe')}`)} returned no data, and a probe that is not reporting cannot detect a drain.`
       : 'Every probe fitted is reporting, so the figure is as complete as the installed hardware allows.'}`)}`;
 }
 
@@ -492,18 +493,15 @@ ${takeaway('n2.take.fuel',
 
 function p3(rep) {
   const s = rep.safety;
-  const belt = s.seatbelt;
-  const groups = s.byGroup.filter((g) => g.km > 0 || g.events > 0 || g.night > 0 || (g.seatbelt ?? 0) > 0);
-  const breaches = [
-    { label: 'Night driving', value: s.night, colour: P.navy },
-    { label: 'Overspeeding', value: s.events, colour: P.red },
-    belt ? { label: 'No seatbelt', value: belt.total, colour: P.amber } : null,
-  ].filter(Boolean);
+  const belt = s.seatbelt; const ph = s.phone;
+  const groups = s.byGroup.filter((g) => g.km > 0 || g.events > 0 || g.night > 0 || (g.seatbelt ?? 0) > 0 || (g.phone ?? 0) > 0);
+  const breaches = breachMix(s).filter((b) => b.value > 0 || b.key === 'overspeed');
   const total = breaches.reduce((x, b) => x + b.value, 0);
-  const top = (s.top ?? []).slice(0, 6);
   const worst = s.top?.[0] ?? null;
+  const off = s.offenders ?? [];
+  const cam = belt && !belt.whole ? dmy(belt.from) : null;
   return `<h1 class="sm">Safety and driver conduct</h1>
-<div class="kpis" style="--n:5">
+<div class="kpis" style="--n:${ph ? 6 : 5}">
 ${kpi('Overspeed events', F('safety.events', n0(s.events)), 'over the posted limit', 'gauge')}
 ${kpi('Time above limit', F('safety.hours', timeWords(s.hours)), 'cumulative over the period', 'clock')}
 ${kpi('Units affected', F('safety.units', n0(s.units)), `of ${n0(rep.use.units)} monitored`, 'truck')}
@@ -511,26 +509,41 @@ ${kpi('Night trips', F('safety.night', n0(s.night)), `on ${n0(s.nightUnits)} ${p
 ${belt
     ? kpi('Seatbelt alerts', F('safety.seatbelt', n0(belt.total)), belt.whole ? `on ${n0(belt.units)} ${plural(belt.units, 'unit')}` : `from ${dmy(belt.from)}, on ${n0(belt.units)} ${plural(belt.units, 'unit')}`, 'bell')
     : kpi('Seatbelt alerts', '–', 'no dashcam alarms could be read', 'bell')}
+${ph ? kpi('Phone use', n0(ph.total), ph.whole ? `on ${n0(ph.units)} ${plural(ph.units, 'unit')}` : `from ${dmy(ph.from)}, on ${n0(ph.units)} ${plural(ph.units, 'unit')}`, 'bell') : ''}
 </div>
 ${secTitle('By fleet group')}
-${table([['Group'], ['Distance, km', 1], ['Overspeeds', 1], ['Units', 1], ['Time over', 1], ['Night trips', 1], ...(belt ? [['Seatbelt', 1]] : [])],
-    groups.map((g) => [esc(g.label), g.noDistance ? '–' : F(`use.g.${g.kind}.km`, n0(g.km)), F(`safety.g.${g.kind}.events`, n0(g.events)), n0(g.units), timeWords(g.hours), g.noDistance ? '–' : n0(g.night), ...(belt ? [n0(g.seatbelt ?? 0)] : [])]),
-    ['All groups', n0(rep.use.km), n0(s.events), n0(s.units), timeWords(s.hours), n0(s.night), ...(belt ? [n0(belt.total)] : [])])}
-<div class="trio">
+${table([['Group'], ['Distance, km', 1], ['Overspeeds', 1], ['Units', 1], ['Time over', 1], ['Night trips', 1], ...(belt ? [['Seatbelt', 1]] : []), ...(ph ? [['Phone use', 1]] : [])],
+    groups.map((g) => [esc(g.label), g.noDistance ? '–' : F(`use.g.${g.kind}.km`, n0(g.km)), F(`safety.g.${g.kind}.events`, n0(g.events)), n0(g.units), timeWords(g.hours), g.noDistance ? '–' : n0(g.night), ...(belt ? [n0(g.seatbelt ?? 0)] : []), ...(ph ? [n0(g.phone ?? 0)] : [])]),
+    ['All groups', n0(rep.use.km), n0(s.events), n0(s.units), timeWords(s.hours), n0(s.night), ...(belt ? [n0(belt.total)] : []), ...(ph ? [n0(ph.total)] : [])])}
+<div class="two">
 <div>${secTitle('Policy breaches', total ? `${n0(total)} in total` : '')}
-<div class="chart">${total ? bars(breaches.map((b) => ({ ...b, text: pct(b.value / total) })), { max: total }) : '<p class="none">No breach was recorded this month.</p>'}
-${belt && !belt.whole ? `<p class="note">Seatbelt alerts counted from ${esc(dmy(belt.from))}, when the dashcams' alarms begin.</p>` : ''}</div></div>
+<div class="chart">${total ? bars(breaches.map((b) => ({ ...b, label: b.short, text: pct(b.value / total) })), { max: total }) : '<p class="none">No breach was recorded this month.</p>'}
+${cam ? `<p class="note">Seatbelt and phone alerts counted from ${esc(cam)}, when the dashcams' alarms begin.</p>` : ''}</div></div>
 <div>${secTitle('Night trips by group', '22:00 to 04:00')}
-<div class="chart">${bars(groups.filter((g) => !g.noDistance).map((g) => ({ label: g.label, value: g.night })), { colour: P.navy, labelW: 24 })}</div></div>
-<div>${secTitle('Most overspeeds', top.length ? 'this month' : '')}
-${table([['Unit'], ['Events', 1], ['Time over', 1]], top.slice(0, 6).map((r) => [esc(r.plate), n0(r.events), timeWords(r.hours)]))}</div>
+<div class="chart">${bars(groups.filter((g) => !g.noDistance).map((g) => ({ label: g.label, value: g.night })), { colour: P.navy })}</div></div>
 </div>
+${secTitle('Worst offenders', off.length ? 'most violations first, with the action taken' : '')}
+${offendersTable(off, Boolean(belt), Boolean(ph))}
 ${takeaway('n2.take.safety',
     s.events === 0
-      ? `No overspeeding was recorded on any unit this month.${s.night ? ` Night driving is the only policy breach the figures show, ${n0(s.night)} ${plural(s.night, 'trip')}.` : ''}`
+      ? `No overspeeding was recorded on any unit during the period.${s.night ? ` Night driving is the only breach the figures show, at ${n0(s.night)} ${plural(s.night, 'trip')}.` : ''}`
       : worst && worst.events / s.events >= 0.3
-        ? `The month's overspeeding is concentrated rather than general: <b>${esc(worst.plate)} accounts for ${pct(worst.events / s.events)} of all ${n0(s.events)} events</b> and ${timeWords(worst.hours)} of the ${timeWords(s.hours)} spent over the limit. Only ${n0(s.units)} of ${n0(rep.use.units)} monitored units overspeed at all, so attention on that short list, starting with its first name, covers most of the exposure.`
-        : `Overspeeding is spread across <b>${n0(s.units)} units</b> rather than a few, ${n0(s.events)} events and ${timeWords(s.hours)} over the limit in all. A fleet-wide reminder, and route checks where the limit is low, will do more here than action on single drivers.`)}`;
+        ? `Exposure is concentrated rather than general: <b>${esc(worst.plate)} accounts for ${pct(worst.events / s.events)} of all ${n0(s.events)} overspeed events</b> and ${timeWords(worst.hours)} of the ${timeWords(s.hours)} recorded above the limit. Only ${n0(s.units)} of ${n0(rep.use.units)} monitored units overspeed at all, so action on that short list addresses most of the exposure.`
+        : `Exposure is spread across <b>${n0(s.units)} units</b> rather than a few, at ${n0(s.events)} events and ${timeWords(s.hours)} above the limit. A fleet-wide reminder, with route checks where limits are low, will achieve more here than action on individual drivers.`)}`;
+}
+
+/**
+ * The worst offenders, each with a line of its own for what was done about it (operator,
+ * 3 Dec 2026). The action is typed on the page and kept with the draft, like a theft case's.
+ */
+function offendersTable(off, belt, phone) {
+  if (!off.length) return '<p class="none">No unit recorded a policy breach during the period.</p>';
+  const cols = ['Unit', 'Group', 'Overspeeds', 'Time over', 'Night trips', ...(belt ? ['Seatbelt'] : []), ...(phone ? ['Phone use'] : []), 'Total'];
+  const span = cols.length - 1;
+  const row = (r, i) => `<tr class="case"><td>${esc(r.plate)}</td><td>${esc(r.group)}</td><td class="r">${n0(r.overspeed)}</td><td class="r">${timeWords(r.hours)}</td><td class="r">${n0(r.night)}</td>`
+    + `${belt ? `<td class="r">${n0(r.seatbelt ?? 0)}</td>` : ''}${phone ? `<td class="r">${n0(r.phone ?? 0)}</td>` : ''}<td class="r"><b>${n0(r.total)}</b></td></tr>`
+    + `<tr class="fb"><td colspan="${span}"><b>Action taken:</b> ${W(`safety.off.${i}.action`, '<i>to be recorded</i>')}</td><td class="r"></td></tr>`;
+  return `<table><thead><tr>${cols.map((c, i) => `<th${i > 1 ? ' class="r"' : ''}>${esc(c)}</th>`).join('')}</tr></thead><tbody>${off.map(row).join('')}</tbody></table>`;
 }
 
 // ── Page 4: Fleet utilization ───────────────────────────────────────────────

@@ -324,6 +324,39 @@ describe('Monthly report 2, the document', () => {
     expect(typed).not.toContain('<li></li>');
   });
 
+  it('phone use is counted beside the seatbelt, and both wait on the dashcams', () => {
+    const conduct = [
+      { unit: unit('KCH 012A'), accel: 0, brake: 0, corner: 0, seatbelt: 4, phone: 3, covered: 0, days: {} },
+      { unit: unit('KBT 112R'), accel: 0, brake: 0, corner: 0, seatbelt: 0, phone: 2, covered: 0, days: {} },
+    ];
+    expect(buildExecReport(base({ conduct })).safety.phone).toBeNull();
+    const rep = buildExecReport(base({ conduct, dashcam: { from: at('2026-10-01T00:00:00') } }));
+    expect(rep.safety.phone).toMatchObject({ total: 5, units: 2, whole: true });
+    expect(rep.safety.byGroup.find((g) => g.label === 'Tankers').phone).toBe(3);
+    const { html } = docOf(rep);
+    expect(html).toContain('Phone use');
+    expect(html).toMatch(/[Pp]hone use at the wheel/);
+  });
+
+  it('the worst offenders are ranked across every breach, each with a line for the action taken', () => {
+    const conduct = [{ unit: unit('KCH 012A'), accel: 0, brake: 0, corner: 0, seatbelt: 4, phone: 3, covered: 0, days: {} }];
+    const rep = buildExecReport(base({ conduct, dashcam: { from: at('2026-10-01T00:00:00') } }));
+    // KCH 012A: 1 overspeed + 4 seatbelt + 3 phone
+    expect(rep.safety.offenders[0]).toMatchObject({ plate: 'KCH 012A', overspeed: 1, seatbelt: 4, phone: 3, total: 8 });
+    const { html } = docOf(rep);
+    expect(html).toContain('Worst offenders');
+    expect(html).toContain('<b>Action taken:</b>');
+    expect(html).toContain('<i>to be recorded</i>');
+    // and what is typed there stands in its place
+    expect(docOf(rep, { texts: { 'safety.off.0.action': 'Driver stood down for retraining' } }).html).toContain('Driver stood down for retraining');
+  });
+
+  it('no breach at all: the offenders table says so rather than drawing an empty one', () => {
+    const rep = buildExecReport(base({ overspeeds: new Map() }));
+    expect(rep.safety.offenders).toEqual([]);
+    expect(docOf(rep).html).toContain('No unit recorded a policy breach during the period.');
+  });
+
   it('the seatbelt figure says where it starts, and is not shown as a zero when it cannot be read', () => {
     const conduct = [{ unit: unit('KCH 012A'), accel: 0, brake: 0, corner: 0, seatbelt: 4, phone: 0, covered: 0, days: {} }];
     const without = docOf(buildExecReport(base({ conduct }))).html;

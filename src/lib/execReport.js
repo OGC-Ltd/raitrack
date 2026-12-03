@@ -168,12 +168,33 @@ export function buildExecReport(o) {
       top: rows.filter((r) => r.seatbelt > 0).sort((a, b) => b.seatbelt - a.seatbelt).slice(0, 5)
         .map((r) => ({ plate: r.unit.plate, group: fleetTypeLabel(r.kind), alerts: r.seatbelt })),
     },
+    // Phone use at the wheel, from the same dashcam alarms as the seatbelt figure and on the same
+    // footing: null where no alarm could be read at all (operator, 3 Dec 2026)
+    phone: beltFrom == null ? null : {
+      total: total((r) => r.phone), units: rows.filter((r) => r.phone > 0).length,
+      from: beltFrom, whole: beltFrom <= period.from,
+    },
     byGroup: groups.map((g) => {
       const mine = inGroup(g.kind);
       const k = sum(mine, (r) => r.km);
       const e = sum(mine, (r) => r.overspeed);
-      return { kind: g.kind, label: g.label, km: k, events: e, units: mine.filter((r) => r.overspeed > 0).length, hours: sum(mine, (r) => r.overSeconds) / 3600, per1000: per1000(e, k), night: sum(mine, (r) => r.night), seatbelt: beltFrom == null ? null : sum(mine, (r) => r.seatbelt), noDistance: mine.length > 0 && mine.every((r) => r.noDistance) };
+      return { kind: g.kind, label: g.label, km: k, events: e, units: mine.filter((r) => r.overspeed > 0).length, hours: sum(mine, (r) => r.overSeconds) / 3600, per1000: per1000(e, k), night: sum(mine, (r) => r.night), seatbelt: beltFrom == null ? null : sum(mine, (r) => r.seatbelt), phone: beltFrom == null ? null : sum(mine, (r) => r.phone), noDistance: mine.length > 0 && mine.every((r) => r.noDistance) };
     }),
+    /**
+     * The units with most against them over the month, counted across every policy breach the
+     * report carries. The page gives each a line for the action taken (operator, 3 Dec 2026).
+     */
+    offenders: [...rows]
+      .map((r) => ({
+        plate: r.unit.plate, group: fleetTypeLabel(r.kind),
+        overspeed: r.overspeed, night: r.night,
+        seatbelt: beltFrom == null ? null : r.seatbelt, phone: beltFrom == null ? null : r.phone,
+        hours: r.overSeconds / 3600,
+        total: r.overspeed + r.night + (beltFrom == null ? 0 : r.seatbelt + r.phone),
+      }))
+      .filter((r) => r.total > 0)
+      .sort((a, b) => b.total - a.total || b.overspeed - a.overspeed || a.plate.localeCompare(b.plate, 'en', { numeric: true }))
+      .slice(0, 6),
     weeks: weeks.map((w, i) => {
       const e = total((r) => r.overWeek[i]);
       // `seatbelt` is null where no dashcam alarm could be read at all, so a week with none is not
