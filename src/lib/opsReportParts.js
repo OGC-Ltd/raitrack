@@ -70,6 +70,20 @@ function fixed(x, dp) {
 }
 export const n0 = (x) => (x == null || !Number.isFinite(Number(x)) ? '–' : fixed(x, 0));
 export const n1 = (x) => (x == null || !Number.isFinite(Number(x)) ? '–' : fixed(x, 1));
+/**
+ * Whole numbers for a table's rows (or any parts) that add up to the whole number its total prints (user, 3 Dec 2026:
+ * "not adding up to 88589"): each row is rounded down, then the units still to give go one each to the rows
+ * with the largest remainders. A row of nothing gets none.
+ */
+export function footed(values, total) {
+  const out = values.map((v) => Math.floor(v + 1e-6));
+  let left = total - out.reduce((t, x) => t + x, 0);
+  const order = values.map((_, i) => i).filter((i) => values[i] > 0).sort((a, b) => (values[b] - out[b]) - (values[a] - out[a]));
+  for (const i of order) { if (left <= 0) break; out[i] += 1; left -= 1; }
+  // only float noise gets here: it goes on the largest row
+  if (left !== 0 && out.length) out[out.indexOf(Math.max(...out))] += left;
+  return out;
+}
 /** A share as a whole per cent (the figure the run bands colour). */
 export const pctNum = (x) => Number(toFixedEven(Number(x) * 100, 0));
 export function pct(x, { signed = false, dp = 0 } = {}) {
@@ -198,10 +212,12 @@ ol.dec { padding-left: 5mm } ol.dec li { margin-bottom: 1.1mm } ol.dec li:last-c
 .cover-rule { height: 1.2mm; width: 60mm; background: #b5b5b5; margin: 0 16mm; flex: none }
 .cover-body { padding: 9mm 16mm 0; flex: 1; min-height: 0 }
 .cover-body .cards { margin-top: 1mm }
-.cover-map { margin-top: 6.5mm }
+.cover-map { margin-top: 5.5mm }
 .cm-h { display: flex; justify-content: space-between; align-items: baseline; gap: 4mm; margin-bottom: 1.8mm }
 .cm-h b { letter-spacing: .1em; text-transform: uppercase; font-size: 8.6pt; color: ${NAVY} }
 .cm-h span { font-size: 9pt; color: ${MUT} }
+.cm-tally { font-size: 9.4pt; color: ${INK}; margin-top: 2mm; line-height: 1.38 }
+.cm-tally + .cm-scope { margin-top: 1.6mm }
 .cm-scope { font-size: 10.5pt; color: ${INK}; margin-top: 2.6mm; line-height: 1.42 }
 .cm-empty { font-size: 10pt; color: ${MUT}; margin: 1mm 0 0 }
 .muted { color: ${MUT} }

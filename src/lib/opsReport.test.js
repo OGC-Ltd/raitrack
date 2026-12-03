@@ -158,6 +158,25 @@ describe('fuel consumed by work location', () => {
     expect([at('Zone 4'), at('Reservoir'), at('Nursery A'), at('Camp')]).toEqual([[100, 1], [25.5, 1], [0, 0], [0, 0]]);
     expect(rep.work.fuelByLocation).toEqual({ litres: 165.5, shifts: 3, across: { litres: 40, shifts: 1 } });
   });
+
+  it('gives the cover map’s total, and a line whose parts add up to it (user, 3 Dec 2026: "the fuel consumed should match and tally correct")', () => {
+    // Zone 4 is on the drawing's labels; the Workshop yard is nowhere, so the map has no outline for it
+    const rep = report({
+      fuel: { ...FUEL, lines: [line('a', 'EX-18', 'Zone 4'), line('c', 'EX-20', 'Nursery A'), line('d', 'EX-20', 'Reservoir'), line('e', 'EX-18', 'Workshop yard')] },
+      kept: { shifts: [shift('a', 'EX-18', 5, 100.4), shift('c', 'EX-20', 5, 40.4), shift('d', 'EX-20', 5, 40.4), shift('e', 'EX-18', 6, 25.4)] },
+    });
+    const html = printed(opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html);
+    expect(/<div class="cm-h"><b>Fuel consumed by work location<\/b><span>([^<]*)<\/span>/.exec(html)?.[1]).toBe('166 L on 3 approved planned shifts, 15–15 Nov');
+    const tally = /<p class="cm-tally">([^<]*)<\/p>/.exec(html)?.[1];
+    // 100.4 + 25.4 + 40.4 = 166.2: rounded alone they come to 165, rounded together to 166
+    expect(tally).toBe('Of the 166 L: 101 L at the place named on the map, 25 L at a place the map has no outline for (Workshop yard 25 L) and 40 L on 1 shift across two places.');
+    const [total, ...parts] = [...tally.matchAll(/(\d[\d,]*) L(?! \()/g)].map((m) => Number(m[1].replace(/,/g, '')));
+    expect(parts.filter((_, i) => i !== 2).reduce((s, v) => s + v, 0)).toBe(total);
+    // the figure on the map is the one in the tally
+    expect(html).toContain('>101 L</text>');
+    // the scope line still closes the cover
+    expect(html).toMatch(/<p class="cm-tally">[^<]*<\/p><p class="cm-scope">Scope: /);
+  });
 });
 
 describe('the document', () => {
@@ -277,13 +296,20 @@ describe('Section 1’s department chart', () => {
     for (const t of ['Expected burn', 'Requested', 'Issued']) expect(html).toMatch(new RegExp(`>${t}</`));
     expect(html).not.toMatch(/Issued, all fills|Issued against those requests|litres on the request\)/);
     // the note in plain words (user, 3 Dec 2026: the first one was "very confusing")
-    expect(html).toContain('<div class="sub">Expected burn: what the approved plans should have used at the machines’ rated consumption (1 planned shift on machines with no rating is left out). Requested: what departments asked for. Issued: what the pumps gave out. The % above each department compares issued with requested.</div>');
+    expect(html).toContain('<div class="sub">Expected burn: what the approved plans should have used at the machines’ rated consumption (1 planned shift on machines with no rating is left out). Requested: what departments asked for. Issued: what the pumps gave out. The % compares issued with requested, leaving out the fuel given where no litres were asked: full tanks with no known size, and fills with no request.</div>');
     // and no note under the table (user, 3 Dec 2026: the Others list and the judged source taken out)
     expect(html).not.toMatch(/Others: |Judged and above standard:/);
   });
 });
 
 describe('Section 1’s opening', () => {
+  /** The department table's cells, header and total row included, as printed. */
+  const deptRows = (html) => {
+    const at = html.indexOf('<h2>Fuel by department: expected');
+    const t = html.slice(html.indexOf('<table', at), html.indexOf('</table>', at));
+    return [...t.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)].map((m) => [...m[1].matchAll(/<t[hd][^>]*>([\s\S]*?)<\/t[hd]>/g)].map((c) => c[1].replace(/<[^>]+>/g, '').trim()));
+  };
+
   it('splits the issued litres so the parts add up to the total (user, 2 Dec 2026: "the numbers here are not adding up")', () => {
     const fills = [
       fill({ id: 'a', litres: 200.4, request: { litres: 250, fullTank: false } }),
@@ -302,17 +328,32 @@ describe('Section 1’s opening', () => {
   it('rounds the department rows together, so each litre column adds up to its total (user, 3 Dec 2026: "not adding up to 88589")', () => {
     const fills = ['IRRIGATION', 'ROADS', 'CIVIL'].map((department, i) => fill({ id: `f${i}`, department, litres: 1000.4, request: { litres: 1200.4, fullTank: false } }));
     const html = printed(opsReportHtml(report({ ops: { ...OPS, fills } }), { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html);
-    const at = html.indexOf('<h2>Fuel by department: expected');
-    const t = html.slice(html.indexOf('<table', at), html.indexOf('</table>', at));
-    const rows = [...t.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)].map((m) => [...m[1].matchAll(/<t[hd][^>]*>([\s\S]*?)<\/t[hd]>/g)].map((c) => c[1].replace(/<[^>]+>/g, '').trim()));
     // 1,000.4 L each rounds to 1,000, three of them to 3,000, but the total is 3,001: the largest remainder takes the litre
-    expect(rows.map((r) => r.slice(0, 6))).toEqual([
-      ['Department', 'Machines', 'Fills', 'Issued (L)', 'Requested (L)', 'Issued on them (L)'],
-      ['Irrigation', '1', '1', '1,001', '1,201', '1,001'],
-      ['Roads', '1', '1', '1,000', '1,200', '1,000'],
-      ['Civil', '1', '1', '1,000', '1,200', '1,000'],
-      ['Total', '1', '3', '3,001', '3,601', '3,001'],
+    expect(deptRows(html).map((r) => r.slice(0, 7))).toEqual([
+      ['Department', 'Machines', 'Fills', 'Issued (L)', 'No litres asked (L)', 'Requested (L)', 'Issued vs req.'],
+      ['Irrigation', '1', '1', '1,001', '–', '1,201', '−17%'],
+      ['Roads', '1', '1', '1,000', '–', '1,200', '−17%'],
+      ['Civil', '1', '1', '1,000', '–', '1,200', '−17%'],
+      ['Total', '1', '3', '3,001', '0', '3,601', '−17%'],
     ]);
+  });
+
+  it('works issued vs requested from the printed columns, with one Issued column (user, 3 Dec 2026: "the % does not add up")', () => {
+    const fills = [
+      fill({ id: 'a', department: 'ROADS', litres: 800, request: { litres: 1000, fullTank: false } }),
+      // a full tank with no known size, and a fill with no request: no litres asked on either
+      fill({ id: 'b', department: 'ROADS', machine: 'FES 731', litres: 700, request: { litres: null, fullTank: true } }),
+      fill({ id: 'c', department: 'ROADS', litres: 100, request: null }),
+    ];
+    const html = printed(opsReportHtml(report({ ops: { ...OPS, fills } }), { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html);
+    const rows = deptRows(html);
+    expect(rows[0]).not.toContain('Issued on them (L)');
+    // (1,600 − 800) ÷ 1,000 − 1 = −20%, the same as the opening's 800 L of the 1,000 L requested (80%)
+    expect(rows.slice(1).map((r) => r.slice(0, 7))).toEqual([
+      ['Roads', '2', '3', '1,600', '800', '1,000', '−20%'],
+      ['Total', '2', '3', '1,600', '800', '1,000', '−20%'],
+    ]);
+    expect(/The pumps issued [^<]*/.exec(html)?.[0]).toContain('those 1 fill drew 800 L of the 1,000 L requested (80%).');
   });
 });
 
@@ -339,7 +380,7 @@ describe('full-tank requests at the tank’s size (user, 3 Dec 2026: "we can pic
       + ' Of that, 850 L went on 3 fills whose request named its litres (2 of them full-tank requests, taken at the tank’s size)'
       + ' and 400 L on 1 that named none (1 full-tank request on a machine with no known tank size).'
       + ' Departments asked for more than they drew: those 3 fills drew 850 L of the 1,200 L requested (71%).');
-    expect(html).toContain('Full tank, no size (L)');
+    expect(html).toContain('No litres asked (L)');
   });
 
   it('counts a full tank FactorySuite gave the tank’s size among those taken at the tank’s size', () => {
