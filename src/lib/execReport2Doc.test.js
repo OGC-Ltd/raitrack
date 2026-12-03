@@ -109,8 +109,34 @@ describe('Monthly report 2, the document', () => {
     expect(rep.safety.weeks.map((w) => w.seatbelt)).toEqual([4, 0, 0, 1]);
     const { html } = docOf(rep);
     expect(html).toContain('Trend analysis');
-    expect(html).toContain('Measured from the first week to the last,');
-    expect(html).toContain('no seatbelt declined 75%');
+    // the sentence the operator approved: the verb once per direction, the percentage with both figures
+    expect(html).toContain('Between the first and last weeks of the period,');
+    expect(html).toContain('seatbelt non-compliance declined by 75% (4 to 1)');
+  });
+
+  it('a week before the dashcams reach is a dash, and the sentence says why', () => {
+    const conduct = [{ unit: unit('KCH 012A'), accel: 0, brake: 0, corner: 0, seatbelt: 6, phone: 0, covered: 0,
+      days: { '2026-10-12': { harsh: 0, dashcam: 4, belt: 4 }, '2026-10-28': { harsh: 0, dashcam: 2, belt: 2 } } }];
+    const rep = buildExecReport(base({ conduct, dashcam: { from: at('2026-10-11T00:00:00') } }));
+    expect(rep.safety.weeks.map((w) => w.seatbelt)).toEqual([null, 4, 0, 2]);
+    const { html } = docOf(rep);
+    expect(html).toContain('Weeks marked with a dash fall outside dashcam coverage and should not be read as incident-free');
+  });
+
+  it('a measure that starts at nil is said so, with its unit', () => {
+    const rep = buildExecReport(base({ thefts: [
+      { vehicleId: 'v1', beganAt: '2026-10-28T10:00:00Z', reviewStatus: 'CONFIRMED_THEFT', verdict: 'DRAIN', stolenMl: 26_000, cleanDropMl: 26_000, initialLocation: 'Molo' },
+    ] }));
+    expect(docOf(rep).html).toContain('confirmed fuel theft from nil to 26 litres');
+  });
+
+  it('nothing moved: the sentence says so rather than listing four no-changes', () => {
+    const rep = buildExecReport(base());
+    rep.safety.weeks = rep.safety.weeks.map((w) => ({ ...w, events: 10, night: 10, seatbelt: null }));
+    rep.fuel.weeks = rep.fuel.weeks.map((w) => ({ ...w, theftL: 0 }));
+    const { html } = docOf(rep);
+    expect(html).toContain('Two measures closed the period broadly where they opened.');
+    expect(html).not.toContain('Between the first and last weeks');
   });
 
   it('no dashcam at all: the seatbelt week is blank, not a clean week', () => {

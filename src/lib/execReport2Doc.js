@@ -335,28 +335,40 @@ ${card(4, 'System visibility', (u.noData > 0 || open) ? 'Hardware faults are cos
 function trendAnalysis(rep) {
   const s = rep.safety; const f = rep.fuel;
   const weeks = rep.weeks.map((w) => w.label);
+  // `label` heads the chart column, `name` is what the sentence calls it (the narrative uses the
+  // formal term, the chart the short one, as on the Safety page)
   const series = [
-    { label: 'No seatbelt', colour: P.amber, values: s.weeks.map((w) => w.seatbelt) },
-    { label: 'Overspeeding', colour: P.red, values: s.weeks.map((w) => w.events) },
-    { label: 'Night driving', colour: P.navy, values: s.weeks.map((w) => w.night) },
-    { label: 'Confirmed theft, L', colour: P.teal, values: f.weeks.map((w) => w.theftL) },
+    { label: 'No seatbelt', name: 'seatbelt non-compliance', colour: P.amber, values: s.weeks.map((w) => w.seatbelt) },
+    { label: 'Overspeeding', name: 'overspeeding', colour: P.red, values: s.weeks.map((w) => w.events) },
+    { label: 'Night driving', name: 'night driving', colour: P.navy, values: s.weeks.map((w) => w.night) },
+    { label: 'Confirmed theft, L', name: 'confirmed fuel theft', unit: 'litres', colour: P.teal, values: f.weeks.map((w) => w.theftL) },
   ].filter((x) => x.values.some((v) => Number.isFinite(v) && v > 0));
-  if (!series.length) return '<p class="none">No breach and no confirmed theft was recorded in any week, so there is no trend to read.</p>';
-  // Grouped by what each did, so the sentence does not repeat itself four times
-  const moved = { steady: [], rose: [], fell: [], from0: [] };
+  if (!series.length) return '<p class="none">No policy breach and no confirmed theft was recorded in any week, so there is no trend to report.</p>';
+
+  // The sentence the operator approved on 3 Dec 2026:
+  //   "Between the first and last weeks of the period, seatbelt non-compliance increased by 132%
+  //    (188 to 436), night driving by 33% (260 to 346) and confirmed fuel theft from nil to
+  //    26 litres; overspeeding remained broadly unchanged."
+  // A measure that moved carries its percentage and both figures, so a large percentage off a
+  // small base can be checked at once. The verb is said once per direction and not repeated.
+  const steady = []; const movers = [];
+  const amount = (x, v) => `${n0(v)}${x.unit ? ` ${x.unit}` : ''}`;
+  let saidUp = false; let saidDown = false;
   for (const x of series) {
     const read = x.values.filter(Number.isFinite);
     const first = read[0]; const last = read[read.length - 1];
-    const name = x.label.replace(/, L$/, '').toLowerCase();
     const d = direction(first, last);
-    if (!d) { moved.from0.push(`${name} rose from none to ${n0(last)}`); continue; }
-    if (d.word.startsWith('about the same')) moved.steady.push(name);
-    else (d.down ? moved.fell : moved.rose).push(`${name} ${d.down ? 'declined' : 'increased'} ${pct(Math.abs((last - first) / first))}`);
+    if (!d) { movers.push(`${x.name} from nil to ${amount(x, last)}`); continue; }
+    if (d.word.startsWith('about the same')) { steady.push(x.name); continue; }
+    const said = d.down ? saidDown : saidUp;
+    if (d.down) saidDown = true; else saidUp = true;
+    movers.push(`${x.name}${said ? '' : d.down ? ' declined' : ' increased'} by ${pct(Math.abs((last - first) / first))} (${amount(x, first)} to ${amount(x, last)})`);
   }
-  const words = [
-    moved.steady.length ? `${listWords(moved.steady)} closed the period close to where ${moved.steady.length === 1 ? 'it' : 'they'} opened` : '',
-    ...moved.fell, ...moved.rose, ...moved.from0,
-  ].filter(Boolean);
+  const sentence = movers.length
+    ? `Between the first and last weeks of the period, ${listWords(movers)}`
+      + `${steady.length ? `; ${listWords(steady)} remained broadly unchanged.` : '.'}`
+    : `${countWords(series.length).replace(/^\w/, (c) => c.toUpperCase())} ${plural(series.length, 'measure')} closed the period broadly where ${series.length === 1 ? 'it' : 'they'} opened.`;
+
   const rows = series.map((x) => {
     const top = Math.max(...x.values.filter(Number.isFinite), 0) || 1;
     const cells = x.values.map((v, i) => {
@@ -365,10 +377,10 @@ function trendAnalysis(rep) {
     }).join('');
     return `<div class="wkcol"><div class="wkt"><i style="background:${x.colour}"></i>${esc(x.label)}</div><div class="wkrow">${cells}</div></div>`;
   }).join('');
-  return `<div class="chart" style="--n:${series.length}"><div class="wkgrid" style="--n:${series.length}">${rows}</div></div>
-<p class="narrative">${W('n2.trend', `Measured from the first week to the last, ${esc(words.join('; '))}. `
-    + `${series.some((x) => x.values.some((v) => !Number.isFinite(v))) ? 'A week shown as a dash is one with no dashcam coverage, not a week without incident. ' : ''}`
-    + `The same weeks, with distance and units in service alongside them, appear on the final page.`)}</p>`;
+  return `<div class="chart"><div class="wkgrid" style="--n:${series.length}">${rows}</div></div>
+<p class="narrative">${W('n2.trend', `${esc(sentence)} `
+    + `${series.some((x) => x.values.some((v) => !Number.isFinite(v))) ? 'Weeks marked with a dash fall outside dashcam coverage and should not be read as incident-free. ' : ''}`
+    + `The same weeks, set against distance and units in service, appear on the final page.`)}</p>`;
 }
 
 function p1(rep, ctx) {
