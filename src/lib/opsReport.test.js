@@ -263,6 +263,27 @@ describe('the document', () => {
     expect(near.lede).toContain('and there machines burned 95% of the register rate, 5,185 L of it above standard.');
     expect(near.html).toContain('<b>Judged shifts burned close to the register standard.</b>');
   });
+  it('works each machine’s × std from its printed Judged and Standard (user, 3 Dec 2026: DG-21 printed its refills’ median, 4.31×)', () => {
+    const base = report();
+    // November's DG-21, judged on refills: the review's ratio is the median of its seven refills
+    const dg = { ref: 'DG-21', group: 'Diesel generators', dept: 'Factory', judgedOn: 'refills', rate: 5, basis: 'HOUR', work: 95, judgedL: 2030, standardL: null,
+      excessL: 1555, ratio: 4.312080536912767, litres: 2133, shifts: 0, refills: 7, tracked: false };
+    // EX 18 on one shift: 508.6 L against 172.3 L prints as 509 and 172, so its × std is 509 ÷ 172
+    const ex = { ref: 'EX 18', group: 'Excavators', dept: 'Irrigation', judgedOn: 'shifts', rate: 30, basis: 'HOUR', work: 5.8, judgedL: 508.6, standardL: 172.3,
+      excessL: 336.6, ratio: 508.6 / 172.3, litres: 493, shifts: 1, refills: 0, tracked: true };
+    const rep = { ...base, standard: { ...base.standard, judgedL: 44271, excessL: 5185, top: [dg, ex] } };
+    const html = printed(opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html);
+    const at = html.indexOf('<h2>Machines with the most fuel above standard');
+    const t = html.slice(html.indexOf('<table', at), html.indexOf('</table>', at));
+    const rows = [...t.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)].map((m) => [...m[1].matchAll(/<t[hd][^>]*>([\s\S]*?)<\/t[hd]>/g)].map((c) => c[1].replace(/<[^>]+>/g, '').trim()));
+    expect(rows.slice(1).map((r) => r.slice(4))).toEqual([
+      ['95.0', '2,030', '475', '1,555', '4.27×'],
+      ['5.8', '509', '172', '337', '2.96×'],
+    ]);
+    expect(t).not.toContain('4.31×');
+    // the summary point says the same figure
+    expect(html).toContain('DG-21 drew 2,030 L on 7 refills for 95 hours on its own meter, 4.3× its 5 L/h rating');
+  });
   it('names the machine types none of which was assessed, and no partly assessed type', () => {
     // November's point: the "18 of 37 other tractors were not" tail did not make sense (user, 2 Dec 2026)
     const base = report();

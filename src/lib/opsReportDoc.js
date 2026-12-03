@@ -308,6 +308,14 @@ export function opsReportHtml(rep, { companyName, orgCode, logos, now = Date.now
   // issued against requested, on the whole litres printed (Section 1's opening and its table's total row)
   const reqRatio = Number(toFixedEven(req.reqL ?? 0, 0)) > 0 ? Number(toFixedEven(issued, 0)) / Number(toFixedEven(req.reqL, 0)) : null;
   const judgedL = std.judgedL ?? 0;
+  // A machine's standard for the work it was judged on, and its × std worked from the litres printed, so the row can
+  // be checked: Judged ÷ Standard (user, 3 Dec 2026: DG-21 printed the review's 4.31×, the median of its refills,
+  // where its row gives 2,030 ÷ 475 = 4.27×)
+  const stdOf = (t) => t.standardL ?? (t.rate ? (t.basis === 'KM' ? t.work / t.rate : t.work * t.rate) : null);
+  const xStdOf = (t) => {
+    const s = Number(toFixedEven(stdOf(t) ?? 0, 0));
+    return s > 0 ? Number(toFixedEven(t.judgedL ?? 0, 0)) / s : (t.ratio ?? null);
+  };
   const excessL = std.excessL ?? 0;
   const shiftRatio = std.shiftStandardL ? std.consumedL / std.shiftStandardL : null;
   const loose = shiftRatio != null && shiftRatio < 0.85 && (std.shifts?.judged ?? 0) >= 20;
@@ -466,7 +474,7 @@ ${mapTally}<p class="cm-scope">Scope: ${esc(scope)}</p></div>
     const how = top.judgedOn === 'refills'
       ? `on ${top.refills} refills for ${n0(top.work)} ${topHours ? 'hours' : 'km'} on its own meter`
       : `on ${top.shifts} judged shift${s_(top.shifts)} for ${n0(top.work)} tracker ${topHours ? 'hours' : 'km'}`;
-    says.push(`<b>One ${singular(top.group)} stands out.</b> ${esc(top.ref)} drew ${n0(top.judgedL)} L ${how}, ${n1(top.ratio)}× its ${n0(top.rate)} ${topHours ? 'L/h' : 'km/L'} rating: ${n0(top.excessL)} L above standard, ${pct(top.excessL / excessL)} of all the fuel above standard.`);
+    says.push(`<b>One ${singular(top.group)} stands out.</b> ${esc(top.ref)} drew ${n0(top.judgedL)} L ${how}, ${n1(xStdOf(top))}× its ${n0(top.rate)} ${topHours ? 'L/h' : 'km/L'} rating: ${n0(top.excessL)} L above standard, ${pct(top.excessL / excessL)} of all the fuel above standard.`);
   }
   if (runShare != null) {
     const head = runShare < 0.5 ? 'Work plans are under half run.' : runShare < 0.75 ? 'Work plans are not fully run.' : 'Work plans are largely run.';
@@ -483,7 +491,7 @@ ${mapTally}<p class="cm-scope">Scope: ${esc(scope)}</p></div>
   }
   const decisions = [
     testNames.length ? `Take the development and test accounts (${esc(testNames.join(', '))}) off live approvals and pump records, and re-confirm the ${monthName} records they signed.` : null,
-    loose && farBelow.length ? `Have the register’s standard rates reviewed, starting with ${andList(farBelow.map((g) => plural(g.group)))}${top && top.ratio > 2 ? ` (${esc(top.ref)} at ${n0(top.rate)} ${topHours ? 'L/h' : 'km/L'})` : ''}.` : null,
+    loose && farBelow.length ? `Have the register’s standard rates reviewed, starting with ${andList(farBelow.map((g) => plural(g.group)))}${top && xStdOf(top) > 2 ? ` (${esc(top.ref)} at ${n0(top.rate)} ${topHours ? 'L/h' : 'km/L'})` : ''}.` : null,
     untrackedShare != null && untrackedShare >= 0.1 && fitGroups.length ? `Fit trackers or hour-meter feeds on ${andList(fitGroups.slice(0, 2).map(groupName))}: ${n0(work.untrackedH)} planned hours and their fuel cannot be checked today.` : null,
     ontime != null && ontime < 0.8 && plans.onTime.length ? `Enforce the 16:00 plan cut-off, starting with ${andList([...plans.onTime].sort((a, b) => a.onTime - b.onTime).slice(0, 3).map((r) => esc(r.label)))}.` : null,
     worstStart ? `Ask ${esc(worstStart.name)} to account for ${n0(worstStart.notRun)} of its ${n0(worstStart.ran + worstStart.notRun)} tracked machine-shifts that never started.` : null,
@@ -567,9 +575,9 @@ ${legend([['Burned', NAVY, 'line'], ['Standard', GOLD, 'dash'], [`Gap: burned ${
 ${lc}`);
   }
   const topRows = std.top.slice(0, 12).map((t) => {
-    const standard = t.standardL ?? (t.rate ? (t.basis === 'KM' ? t.work / t.rate : t.work * t.rate) : null);
+    const standard = stdOf(t);
     return [`<b>${esc(t.ref)}</b>`, esc(t.group), esc(t.dept), t.judgedOn === 'refills' ? 'refills' : `${t.shifts} shift${s_(t.shifts)}`,
-      n1(t.work), n0(t.judgedL), n0(standard), `<b>${n0(t.excessL)}</b>`, ratioX(t.ratio)];
+      n1(t.work), n0(t.judgedL), n0(standard), `<b>${n0(t.excessL)}</b>`, ratioX(xStdOf(t))];
   });
   tblk('s1', 'Machines with the most fuel above standard', `<h2>Machines with the most fuel above standard: start the reconciliation here</h2>
 <div class="sub">Above standard: on each judged shift (or usable refill), the litres over the standard, added up. × std: litres judged over the standard for them.</div>`,
