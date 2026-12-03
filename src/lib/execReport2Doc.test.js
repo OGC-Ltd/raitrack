@@ -38,16 +38,16 @@ describe('Monthly report 2, the document', () => {
     expect(html).toContain('A4 portrait');
     expect(filename).toBe('Monthly-Report-2-MENENGAI-2026-10.pdf');
     expect(reportNo).toMatch(/^MR2-/);
-    for (const s of ['Executive summary', 'Fuel integrity', 'Safety performance', 'Fleet utilization', 'System health', 'The month week by week']) {
+    for (const s of ['Executive summary', 'Fuel', 'Safety performance', 'Fleet utilization', 'System health', 'The month week by week']) {
       expect(html).toContain(s);
     }
   });
 
   it('every page closes with what the figures mean', () => {
     const { html } = docOf(buildExecReport(base()));
-    // Fuel, safety, fleet utilization and system health; the summary and the week-by-week page
-    // close on their own words instead
-    expect(html.match(/class="tt">Key takeaway/g)).toHaveLength(4);
+    // Fuel, safety, fleet utilization and system health close on a Key insight; the summary and
+    // the week-by-week page close on their own words instead
+    expect(html.match(/class="tt">Key insight/g)).toHaveLength(4);
   });
 
   it('the overview opens on the month, the units that ran and the distance', () => {
@@ -96,37 +96,36 @@ describe('Monthly report 2, the document', () => {
     expect(html).toContain('a probe that is not reporting cannot detect a drain');
   });
 
-  it('key findings close the page in the approved wording, numbered and never empty', () => {
-    const rep = buildExecReport(base({ thefts: [
-      { vehicleId: 'v1', beganAt: '2026-10-02T10:00:00Z', reviewStatus: 'CONFIRMED_THEFT', verdict: 'DRAIN', stolenMl: 54_000, cleanDropMl: 54_000, initialLocation: 'Molo' },
-    ] }));
-    const { html } = docOf(rep);
-    expect(html).toContain('Key findings');
-    expect(html).toContain('units reporting telemetry');
-    expect(html).toContain('were in service during the period');
-    expect(html).toContain('Safety policy violations are concentrated:');
-    expect(html).toContain('Fuel theft of <span class="num">54 litres</span> was confirmed across one case.');
-    expect(html).toContain('Equipment faults remain the principal constraint on reporting:');
-    // the cards they replaced are gone, and with them the probe share that disagreed with page 2
-    expect(html).not.toContain('Strategic overview');
-    expect(html).not.toContain('probes fitted are working');
-  });
-
-  it('a quiet month drops the findings it has nothing to say for', () => {
-    const rep = buildExecReport(base({ overspeeds: new Map() }));
-    rep.monitoring.silent = [];
-    rep.monitoring.repairs = null;
-    rep.fuel.probes.notReporting = 0;
-    const { html } = docOf(rep);
-    expect(html).toContain('No fuel theft was confirmed during the period.');
-    expect(html).not.toContain('Safety policy violations');
-    expect(html).not.toContain('Equipment faults remain');
-  });
-
-  it('there is no recommended-focus table any more', () => {
+  it('neither the focus table nor the cards are on the page: the paragraphs carry it', () => {
     const { html } = docOf(buildExecReport(base()));
     expect(html).not.toContain('Recommended focus areas');
     expect(html).not.toContain('class="tag t-high"');
+    expect(html).not.toContain('Strategic overview');
+    expect(html).not.toContain('Key findings');
+    // "Prepared for" went with them; the organisation stands on its own
+    expect(html).toContain('<strong>Test</strong></div>');
+    expect(html).not.toContain('Prepared for');
+  });
+
+  it('the cards are dark and carry an icon', () => {
+    const { html } = docOf(buildExecReport(base()));
+    expect(html).toMatch(/<div class="kpi"><div class="kpi-ic"><svg/);
+  });
+
+  it('landscape prints the same report on a wider page', () => {
+    const rep = buildExecReport(base());
+    const tall = docOf(rep).html;
+    const wide = docOf(rep, { landscape: true }).html;
+    expect(tall).toContain('A4 portrait');
+    expect(tall).toContain('width:210mm; height:297mm');
+    expect(wide).toContain('A4 landscape');
+    expect(wide).toContain('width:297mm; height:210mm');
+    // the same pages, with the same figures, in the same order
+    expect(wide.match(/class="page"/g)).toHaveLength(tall.match(/class="page"/g).length);
+    for (const s of ['Overview of the month', 'Trend analysis', 'Fuel', 'System health']) expect(wide).toContain(s);
+    // and the sentences run in columns, which only landscape does
+    expect(wide).toContain('column-count:2');
+    expect(tall).not.toContain('column-count:2');
   });
 
   it('trend analysis: the breaches and the theft, first week against last', () => {
@@ -193,6 +192,41 @@ describe('Monthly report 2, the document', () => {
     const { html } = docOf(buildExecReport(base()));
     expect(html).toContain('No confirmed fuel theft');
     expect(html).toContain('No fuel probes are fitted on this fleet');
+  });
+
+  it('each theft case carries a line for the action taken and what the fuel was worth', () => {
+    const rep = buildExecReport(base({ thefts: [
+      { vehicleId: 'v1', beganAt: '2026-10-02T10:00:00Z', reviewStatus: 'CONFIRMED_THEFT', verdict: 'DRAIN', stolenMl: 12_000, cleanDropMl: 12_000,
+        initialLocation: 'Molo', reviewNote: 'Driver suspended pending enquiry', reviewedBy: { fullName: 'J. Mwangi' } },
+    ] }));
+    const { html } = docOf(rep);
+    expect(html).toContain('Feedback and action taken:');
+    expect(html).toContain('Confirmed by J. Mwangi: Driver suspended pending enquiry');
+    // 12 L at the standing rate, on the case and in the total
+    expect(html).toContain('KSh 2,160');
+    expect(html).toContain('value at KSh 180 per litre');
+  });
+
+  it('a case with nothing recorded against it says so, and can be typed on the page', () => {
+    const rep = buildExecReport(base({ thefts: [
+      { vehicleId: 'v1', beganAt: '2026-10-02T10:00:00Z', reviewStatus: 'CONFIRMED_THEFT', verdict: 'DRAIN', stolenMl: 12_000, cleanDropMl: 12_000, initialLocation: 'Molo' },
+    ] }));
+    expect(docOf(rep).html).toContain('<i>to be recorded</i>');
+    expect(docOf(rep, { texts: { 'fuel.case.0.feedback': 'Recovered in full' } }).html).toContain('Recovered in full');
+  });
+
+  it('the busiest weighing point is named, and never the factory', () => {
+    const rep = buildExecReport(base());
+    rep.weighbridge = {
+      tonnes: 100, loads: 10, avgTonnes: 10, units: 5, days: 20, toMill: 6,
+      byWeek: [], byGroup: [{ key: 'mg:T', label: 'Tractors', units: 4, loads: 10, tonnes: 100 }],
+      byCentre: [{ key: 'FACTORY', label: 'FACTORY', units: 4, loads: 6, tonnes: 60 }, { key: 'OPAPO', label: 'OPAPO', units: 3, loads: 3, tonnes: 30 },
+        { key: 'OYANI', label: 'OYANI', units: 1, loads: 1, tonnes: 10 }],
+      busiestWeek: { label: '1–7', loads: 6, tonnes: 60 }, top: [],
+    };
+    const { html } = docOf(rep);
+    expect(html).toContain('OPAPO was the busiest weighing point over the period');
+    expect(html).not.toContain('FACTORY was the busiest');
   });
 
   it('theft cases are listed with the place, and the takeaway counts the places', () => {

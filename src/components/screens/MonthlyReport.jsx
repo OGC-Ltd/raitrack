@@ -126,6 +126,9 @@ function monthOptions(now) {
  */
 export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, can, variant = 'v1' }) {
   const v2 = variant === 'v2';
+  // Monthly report 2 prints portrait or landscape, the operator's choice (3 Dec 2026). It lasts
+  // while the page is open; the PDF follows whatever is on screen.
+  const [wide, setWide] = useState(false);
   const [now] = useState(() => Date.now());
   const options = useMemo(() => monthOptions(now), [now]);
   const [month, setMonth] = useState(() => lastCompleteMonth(now));
@@ -418,7 +421,7 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
     const o = { companyName: companyName ?? orgCode ?? 'Fleet', orgCode, logos: letterheadLogos(), now: run.made, notes: notes.split('\n'), marks, history };
     // Monthly report 2 writes sentences from the figures; a sentence rewritten in Edit is kept
     // with the draft like any correction, so the document is given what was typed.
-    return v2 ? execReport2Html(shown, { ...o, texts: edits.texts }) : execReportHtml(shown, o);
+    return v2 ? execReport2Html(shown, { ...o, texts: edits.texts, landscape: wide }) : execReportHtml(shown, o);
   };
   const doc = useMemo(() => (shown ? pagesOf(true) : null), [shown, companyName, orgCode, notes, history, v2, edits]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -427,7 +430,7 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
   const [pdf, setPdf] = useState({ busy: false, words: '', error: null });
   useEffect(() => { setPdf({ busy: false, words: '', error: null }); }, [run]);
   const makePdf = (keep) => saveLetterheadPdf(pagesOf(false).html, {
-    filename: doc.filename, landscape: !v2, keep,
+    filename: doc.filename, landscape: !v2 || wide, keep,
     onProgress: (words) => setPdf((p) => (p.busy ? { ...p, words } : p)),
   });
   const downloadPdf = async () => {
@@ -705,6 +708,12 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
                       <i className="ti ti-trash" aria-hidden="true" /> Delete draft
                     </button>
                   )}
+                  {v2 && (
+                    <button type="button" className="sp4-ghost-btn" onClick={() => setWide((x) => !x)}
+                            title={wide ? 'Print the report upright' : 'Print the report on its side, A4 landscape'}>
+                      <i className={`ti ti-${wide ? 'layout-align-middle' : 'layout-align-center'}`} aria-hidden="true" /> {wide ? 'Portrait' : 'Landscape'}
+                    </button>
+                  )}
                   <button type="button" className="sp4-ghost-btn" onClick={downloadPdf} disabled={pdf.busy}
                           title={edited ? 'The report as a PDF, with your corrections' : 'The report as a PDF'}>
                     <i className="ti ti-file-type-pdf" aria-hidden="true" /> PDF
@@ -774,7 +783,7 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
               )}
               {done ? (
                 <div ref={wrapRef} className="mr-frame-wrap mr2-wrap" tabIndex={0} role="region" aria-label="Report pages, scroll sideways">
-                  <iframe ref={frameRef} onLoad={armFrame} className={`mr-frame${v2 ? ' mr-frame--portrait' : ''}`} title="Monthly report: click a figure to correct it" srcDoc={doc.html} />
+                  <iframe ref={frameRef} onLoad={armFrame} className={`mr-frame${v2 && !wide ? ' mr-frame--portrait' : ''}`} title="Monthly report: click a figure to correct it" srcDoc={doc.html} />
                   {box && (
                     <form className="mr2-box" style={{ top: box.top, left: box.left }} role="dialog" aria-label="Correct this figure"
                           onSubmit={(e) => { e.preventDefault(); saveBox(e.currentTarget.elements.v.value); }}
