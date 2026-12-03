@@ -34,7 +34,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
-import { workPlanView, scopeView, fitDepartments, drawingAreas, WP_LABEL, WP_ORDER, WP_PLACE_COLOR, shiftText } from "../../lib/workPlanMap";
+import { workPlanView, scopeView, fitDepartments, drawingAreas, factorySuiteFigures, planLinesText, WP_LABEL, WP_ORDER, WP_PLACE_COLOR, shiftText } from "../../lib/workPlanMap";
 import { pathOf, middleOfPath } from "../../lib/planOverlay";
 import { useNowTick } from "../../hooks/useNowTick";
 import { useWorkPlanFuel } from "../../hooks/useWorkPlanFuel";
@@ -50,6 +50,8 @@ const NAME_ZOOM = 13;
 const LABEL_ZOOM = 11;
 /** The key's labels, cut to fit a machine row */
 const ROW_STATE = { here: "At location", away: "Elsewhere", pending: "Pending", offshift: "Off shift", silent: "Not reporting", unplaced: "No geofence" };
+/** A FactorySuite figure's title when its fuel requests could not be read. */
+const FS_UNREAD = "FactorySuite's fuel requests could not be read just now; trying again each minute";
 /** Tags that need a look sit above the rest where they overlap. */
 const TAG_Z = { away: 950, pending: 949, silent: 948, unplaced: 947, here: 946, offshift: 945 };
 
@@ -291,6 +293,8 @@ export default function WorkPlansOnMap({ map, maps, DomMarker, data, loading, er
   const [dept, setDept] = useState(null);
   const view = useMemo(() => scopeView(allView, dept), [allView, dept]);
   const deptOn = view && view !== allView ? dept : null;
+  // FactorySuite's own figures for the day: factory-wide, so on the All tab only
+  const fsFigures = useMemo(() => (deptOn ? null : factorySuiteFigures(allView)), [deptOn, allView]);
   // The fuel consumed at each location (user, 2 Dec 2026): the Fuel page's
   // Consumed, shift by shift, put to each shift's location (lib/workPlanFuel).
   // Following the department tab, as the rest of the card does.
@@ -663,10 +667,27 @@ export default function WorkPlansOnMap({ map, maps, DomMarker, data, loading, er
                 <h3 id="wpm-h-today" className="wpm-title">Today</h3>
                 <span className="wpm-block__meta">{plural(c.plans, "plan")}{statusText ? `, ${statusText}` : ""}</span>
               </div>
-              <p className="wpm-plans">
-                {plural(c.lines, "plan line")} on {plural(c.units, "machine")}
-                {c.pendingLines ? `, ${c.pendingLines} pending approval` : ""}. {c.onShift} on shift now.
-              </p>
+              {/* FactorySuite's own figures for the day, under its Control
+                  Room's names (operator 2026-12-04: "factorysuite has 145",
+                  "you can see 148 machines"): lines and requests, one per
+                  machine per shift over every department, so on All only */}
+              {fsFigures && (
+                <dl className="wpm-figs">
+                  <div className="wpm-fig" title="Plan lines on the day's approved plans, one per machine per shift: what FactorySuite's Work Plans counts as machines">
+                    <dt>On approved plans</dt>
+                    <dd>{fsFigures.linesOnApproved}</dd>
+                  </div>
+                  <div className="wpm-fig" title={fsFigures.approvedForDay == null ? FS_UNREAD : "The day's approved fuel requests, one per machine per shift, vehicle requests included: FactorySuite's Approved for the day"}>
+                    <dt>Approved for the day</dt>
+                    <dd>{fsFigures.approvedForDay ?? "–"}</dd>
+                  </div>
+                  <div className="wpm-fig" title={fsFigures.awaitingDecision == null ? FS_UNREAD : "Plan lines' fuel requests waiting for a decision: FactorySuite's Awaiting decision"}>
+                    <dt>Awaiting decision</dt>
+                    <dd>{fsFigures.awaitingDecision ?? "–"}</dd>
+                  </div>
+                </dl>
+              )}
+              <p className="wpm-plans">{planLinesText(c, fsFigures)}</p>
               <div className="wpm-bar" aria-hidden="true">
                 {WP_ORDER.map((t) => c[t] > 0 && <span key={t} data-tone={t} style={{ flexGrow: c[t] }} />)}
               </div>
