@@ -515,13 +515,9 @@ ${secTitle('By fleet group')}
 ${table([['Group'], ['Distance, km', 1], ['Overspeeds', 1], ['Units', 1], ['Time over', 1], ['Night trips', 1], ...(belt ? [['Seatbelt', 1]] : []), ...(ph ? [['Phone use', 1]] : [])],
     groups.map((g) => [esc(g.label), g.noDistance ? '–' : F(`use.g.${g.kind}.km`, n0(g.km)), F(`safety.g.${g.kind}.events`, n0(g.events)), n0(g.units), timeWords(g.hours), g.noDistance ? '–' : n0(g.night), ...(belt ? [n0(g.seatbelt ?? 0)] : []), ...(ph ? [n0(g.phone ?? 0)] : [])]),
     ['All groups', n0(rep.use.km), n0(s.events), n0(s.units), timeWords(s.hours), n0(s.night), ...(belt ? [n0(belt.total)] : []), ...(ph ? [n0(ph.total)] : [])])}
-<div class="two">
-<div>${secTitle('Policy breaches', total ? `${n0(total)} in total` : '')}
+${secTitle('Policy breaches', total ? `${n0(total)} in total` : '')}
 <div class="chart">${total ? bars(breaches.map((b) => ({ ...b, label: b.short, text: pct(b.value / total) })), { max: total }) : '<p class="none">No breach was recorded this month.</p>'}
-${cam ? `<p class="note">Seatbelt and phone alerts counted from ${esc(cam)}, when the dashcams' alarms begin.</p>` : ''}</div></div>
-<div>${secTitle('Night trips by group', '22:00 to 04:00')}
-<div class="chart">${bars(groups.filter((g) => !g.noDistance).map((g) => ({ label: g.label, value: g.night })), { colour: P.navy })}</div></div>
-</div>
+${cam ? `<p class="note">Seatbelt and phone alerts counted from ${esc(cam)}, when the dashcams' alarms begin.</p>` : ''}</div>
 ${secTitle('Worst offenders', off.length ? 'most violations first, with the action taken' : '')}
 ${offendersTable(off, Boolean(belt), Boolean(ph))}
 ${takeaway('n2.take.safety',

@@ -194,7 +194,7 @@ export function buildExecReport(o) {
       }))
       .filter((r) => r.total > 0)
       .sort((a, b) => b.total - a.total || b.overspeed - a.overspeed || a.plate.localeCompare(b.plate, 'en', { numeric: true }))
-      .slice(0, 6),
+      .slice(0, 5),
     weeks: weeks.map((w, i) => {
       const e = total((r) => r.overWeek[i]);
       // `seatbelt` is null where no dashcam alarm could be read at all, so a week with none is not
