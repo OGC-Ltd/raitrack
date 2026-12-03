@@ -19,9 +19,9 @@
 
 import { reportNumber } from './reportLetterhead';
 import { isTestAccount, unitRef, deptName, IDLE_ENGINE_H } from './opsReport';
-import { workPlanMap, FUEL } from './opsReportMap';
+import { workPlanMap, ISSUED } from './opsReportMap';
 import {
-  CSS, esc, n0, n1, pct, kL, dm, drange, andList, proper, card, table, fitWidths, legend, toFixedEven, footed,
+  CSS, esc, textWidth, n0, n1, pct, kL, dm, drange, andList, proper, card, table, fitWidths, legend, toFixedEven, footed,
   groupedBars, hbars, dumbbell, linesChart, runPct, runBand, runKey,
   INK, NAVY, GOLD, STEEL, TINT, LIGHT, HALF_W,
 } from './opsReportParts';
@@ -30,6 +30,14 @@ const SECTIONS = {
   sum: [null, 'Executive summary'], s1: [1, 'Fuel control'], s2: [2, 'Fuel points'], s3: [3, 'Fleet utilisation'],
   s4: [4, 'Work-plan delivery'], s5: [5, 'Supervision'], s6: [6, 'Driver behaviour'], s7: [7, 'Actions'], app: [null, 'Appendix'],
 };
+
+/** The cover map's height (px) with three lines of figures under it, and the least it is drawn. */
+const MAP_H = 304;
+const MAP_H_MIN = 220;
+/** The cover's width (px), and the line under its map: 9.4 pt, 1.38 lines (.cm-tally). */
+const COVER_W = 673;
+const TALLY_PX = (9.4 * 96) / 72;
+const TALLY_LINE_PX = TALLY_PX * 1.38;
 
 // ── Words ───────────────────────────────────────────────────────────────────
 
@@ -417,31 +425,34 @@ export function opsReportHtml(rep, { companyName, orgCode, logos, now = Date.now
   const by14 = dm(addDays(nextFirst, 14));
   const byEnd = dm(nextLast);
 
-  // ── Cover: the scope as cards, the map of the fuel consumed by work location, the scope in a line ──
-  // (user, 2 Dec 2026: "we need the map now to show the fuel consumption per zone")
-  const fbl = work.fuelByLocation ?? { litres: 0, shifts: 0, across: { litres: 0, shifts: 0 } };
-  // a little shorter than the page's width alone would make it, so the tally line under it clears the footer
-  const map = workPlanMap(work.byLocation, { places: rep.places, roads: rep.roads, drawing, measure: FUEL, across: { value: fbl.across?.litres ?? 0, shifts: fbl.across?.shifts ?? 0 }, h: 304 });
+  // ── Cover: the scope as cards, the map of the fuel consumed by location, the scope in a line ──
+  // (user, 2 Dec 2026: "we need the map now to show the fuel consumption per zone"). Each location gets the
+  // litres the pumps issued there, as each fill records its location: FactorySuite's own Consumption by
+  // location (user, 4 Dec 2026, showing that screen: "these are the actual consumption by location"). Its
+  // total is therefore the litres issued the summary opens with. Every location the approved plans name keeps
+  // its outline, with or without fuel.
+  const issuedAt = Object.fromEntries(Object.entries(work.byLocation ?? {}).map(([p, x]) => [p, { ...x, issuedL: 0, fills: 0 }]));
+  for (const [p, x] of Object.entries(fuel.byLocation ?? {})) issuedAt[p] = { plannedH: 0, lines: 0, machines: 0, ...issuedAt[p], issuedL: x.litres, fills: x.fills };
+  const noPlace = fuel.noLocation ?? { litres: 0, fills: 0 };
+  const drawMap = (h) => workPlanMap(issuedAt, {
+    places: rep.places, roads: rep.roads, drawing, measure: ISSUED, apart: { value: noPlace.litres, name: 'Not recorded' },
+    whole: Number(toFixedEven(issued ?? 0, 0)), h,
+  });
   // The map's figures tally (user, 3 Dec 2026: "the fuel consumed should match and tally correct"): its heading
-  // gives the total, and the line under it what makes that total: the names on the map, the unnamed dots, the
-  // places it has no outline for and the shifts across two places, rounded together so they add up
+  // gives the total, the summary's litres issued, and the line under it every location by its own name with its
+  // litres, largest first, as FactorySuite lists them (user, 4 Dec 2026: "don't use the text smaller places or
+  // other places use the exact names"), rounded together so they add up
+  let map = drawMap(MAP_H);
   const tl = map.facts.tally;
-  const tlNamed = tl.named.reduce((s, [, v]) => s + v, 0);
-  const tlOff = tl.unplaced.reduce((s, [, v]) => s + v, 0);
-  // the four largest by name, any more together, so the line stays short enough for the cover
-  const offMore = tl.unplaced.slice(4);
-  const offWords = [...tl.unplaced.slice(0, 4).map(([name, v]) => `${esc(name)} ${n0(v)} L`),
-    ...(offMore.length ? [`${n0(offMore.length)} more with ${n0(offMore.reduce((s, [, v]) => s + v, 0))} L`] : [])];
-  const tallyParts = [
-    tl.named.length ? `${n0(tlNamed)} L at the ${tl.named.length === 1 ? 'place' : `${n0(tl.named.length)} places`} named on the map` : null,
-    tl.smaller.value > 0 ? `${n0(tl.smaller.value)} L at ${n0(tl.smaller.places)} smaller place${s_(tl.smaller.places)} (the unnamed dot${s_(tl.smaller.places)})` : null,
-    tlOff > 0 ? `${n0(tlOff)} L at ${tl.unplaced.length === 1 ? 'a place' : 'places'} the map has no outline for (${andList(offWords)})` : null,
-    tl.across.value > 0 ? `${n0(tl.across.value)} L on ${n0(tl.across.shifts)} shift${s_(tl.across.shifts)} across two places` : null,
-  ].filter(Boolean);
+  const tallyWords = (f) => (tl.total > 0 && tl.rows.length > 1 ? `Of the ${n0(tl.total)} L: ${andList(tl.rows.map((r) => `${f(r.name)} ${n0(r.printed)} L`))}.` : '');
+  // The map is a little shorter than the page's width alone would make it, so the line under it clears the
+  // footer: MAP_H holds three lines; a longer list takes a line's height off the map for each line more
+  const tallyLines = Math.ceil(textWidth(tallyWords((s) => s), TALLY_PX) / (COVER_W * 0.94));
+  if (tallyLines > 3) map = drawMap(Math.max(MAP_H_MIN, Math.round(MAP_H - (tallyLines - 3) * TALLY_LINE_PX)));
   const mapHead = tl.total > 0
-    ? `${n0(tl.total)} L on ${n0(fbl.shifts)} approved planned shift${s_(fbl.shifts)}, ${drange(work.from, work.to)}`
-    : `Litres on approved planned shifts, ${drange(work.from, work.to)}`;
-  const mapTally = tl.total > 0 && tallyParts.length > 1 ? `<p class="cm-tally">Of the ${n0(tl.total)} L: ${andList(tallyParts)}.</p>` : '';
+    ? `${n0(tl.total)} L issued at the pumps on ${n0(fuel.fills)} fill${s_(fuel.fills)}, ${drange(fuel.from, fuel.to)}`
+    : 'No fuel issued at the pumps this month';
+  const mapTally = tallyWords(esc) ? `<p class="cm-tally">${tallyWords(esc)}</p>` : '';
   const nDepts = Object.keys(deptWork).length;
   // The units list is the fleet monitored now: say how many planned machines are in it and how many not (user, 2 Dec 2026)
   const coverCards = [
@@ -471,8 +482,8 @@ export function opsReportHtml(rep, { companyName, orgCode, logos, now = Date.now
 <div class="cover-rule"></div>
 <div class="cover-body">
 <div class="cards">${coverCards}</div>
-<div class="cover-map"><div class="cm-h"><b>Fuel consumed by work location</b><span>${mapHead}</span></div>
-${map.svg ?? '<p class="cm-empty">No approved work-plan location could be placed on the map this month.</p>'}
+<div class="cover-map"><div class="cm-h"><b>Fuel consumed by location</b><span>${mapHead}</span></div>
+${map.svg ?? '<p class="cm-empty">No location of this month’s plans or fills could be placed on the map.</p>'}
 ${mapTally}</div>
 </div>
 <div class="foot" style="margin-top:auto"><span>${esc(FOOT)}</span><span class="pn">Page 1</span></div>
