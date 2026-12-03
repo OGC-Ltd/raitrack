@@ -1154,6 +1154,10 @@ export async function downloadAnalyticsReport({
   fuelAverages,
   fuelPrice,
   fuelByDay,
+  /* Whether this fleet's fuel figures are drawn at all — the page's own
+     FUEL_CARD_FLEETS gate. A report that printed the section the screen
+     withholds would be the screen's figures arriving by another door. */
+  showFuelSection = true,
   fuelDrains,
 }) {
   const C =
@@ -1602,10 +1606,11 @@ export async function downloadAnalyticsReport({
 
     // Fuel consumption & cost
     if (
-      (fuelTotals?.fillings ??
+      showFuelSection &&
+      ((fuelTotals?.fillings ??
         0) > 0 ||
-      (fuelTotals?.thefts ??
-        0) > 0
+        (fuelTotals?.thefts ??
+          0) > 0)
     ) {
       sectionTitle(
         doc,

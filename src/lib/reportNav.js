@@ -116,6 +116,9 @@ export const hasShiftHoursTab = hasMachineryTab;
  * The Operations performance report (operator, 2 Dec 2026): FactorySuite's pump vouchers, work plans
  * and field records against the trackers, for the month. Mufindi (KASULU) alone fuels and plans in
  * FactorySuite. It reads both the fuel records and the trackers, so both rights.
+ *
+ * Opening this to every organisation is in hand but not finished (the branch it belongs to meets
+ * #216 on main), so it stays Mufindi's here: this branch is Monthly report 2.
  */
 export const hasOpsReport = (can, orgCode) => can('fuel_filling:read') && can('telemetry:read') && MACHINERY_ORGS.has(String(orgCode ?? '').toUpperCase());
 

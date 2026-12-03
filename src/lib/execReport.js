@@ -17,6 +17,7 @@ import { fleetTypeLabel } from './vehicleMap';
 import { overspeedRows, fleetDay } from './fleetReports';
 import { sectionOf } from './offlineReport';
 import { tripsOf } from './tankerTrips';
+import { ticketLoad } from './weighbridgeTonnage';
 import { monthPeriod, monthWeeks, weekOf, monthUnits, unitFinder, unitFigures, per1000, drainKind, drainLitres, MOVED_KM } from './monthlyReport';
 
 const sum = (list, f) => list.reduce((s, x) => s + (Number(f(x)) || 0), 0);
@@ -91,6 +92,7 @@ const lastMovedDay = (r) => Object.entries(r.kmDays).filter(([, km]) => km >= MO
  * @param {object[]|null} o.repairs  repair jobs, null where not read
  * @param {{ cards: object[] }|null} [o.jobCards]  FactorySuite's job cards over the month (Mufindi), null where not kept or read
  * @param {string|null} [o.tankerGroup]  the group whose trips depot → MORL count (Menengai's Tankers), from the usage's visits
+ * @param {object[]|null} [o.weighbridge]  the month's weighbridge tickets (api/weighbridgeTonnage loadTickets); null without scales or rights
  */
 export function buildExecReport(o) {
   const period = monthPeriod(o.month, o.now);
@@ -233,6 +235,7 @@ export function buildExecReport(o) {
 
   const rep = { period, weeks, groups, use, safety, fuel, monitoring, units: list, fillsRead: Boolean(filled) };
   rep.ops = o.tankerGroup ? tankerOps(units, o.usage, o.tankerGroup, period, weeks) : null;
+  rep.weighbridge = weighbridgeMonth(o.weighbridge, find, groups, period, weeks);
   rep.machinery = o.plans ? machineryPlan(o.plans, rows, period, weeks) : null;
   rep.fuel.split = rep.machinery ? fuelSplit(o.plans.fuel, rows, o.fills, period, weeks, groups) : null;
   rep.use.split = rep.machinery ? utilizationSplit(o.plans.fuel, rows, period, weeks, groups, silentKeys) : null;
@@ -278,6 +281,64 @@ export function trendMonths(current, saved) {
   const byMonth = new Map();
   for (const p of saved ?? []) if (p.period >= TREND_FROM && p.period < current.period && !byMonth.has(p.period)) byMonth.set(p.period, p);
   return [...[...byMonth.values()].sort((a, b) => a.period.localeCompare(b.period)), current].slice(-TREND_MONTHS);
+}
+
+// ── Weighbridge ─────────────────────────────────────────────────────────────
+
+/**
+ * The month's weighed loads, for the organisations that have scales (operator, 3 Dec 2026: "can we
+ * add weighbridge data for the organizations that do have"). Null where there are none, or where the
+ * reader has no weighbridge right, so the report simply carries no tonnage rather than carrying nil.
+ *
+ * The tickets are the ones the Drivers page already reads (api/weighbridgeTonnage loadTickets), and
+ * each load's weight and instant are lib/weighbridgeTonnage's own `ticketLoad`: the mill's weight
+ * where it took one, the outstation's otherwise, so a load is never counted twice. A load belongs to
+ * the fleet day of its weighing, and to the week that day falls in.
+ *
+ * Tonnage is credited to a fleet group through the same unit finder the rest of this report uses, so
+ * a ticket's plate lines up with the unit on the map. Loads weighed for a lorry that is not on the
+ * platform — a contractor's or a farmer's — still count in the totals, under "Not on the platform",
+ * because the scale weighed them.
+ */
+export function weighbridgeMonth(tickets, find, groups, period, weeks) {
+  const loads = [];
+  for (const t of tickets ?? []) {
+    const l = ticketLoad(t);
+    if (!l) continue;
+    if (!(l.at >= period.from && l.at < period.to)) continue;
+    const unit = find({ vehicleId: l.vehicleId, plate: l.plate });
+    loads.push({ ...l, week: weekOf(l.at), day: fleetDay(l.at), kind: unit ? unit.kind : null, unitPlate: unit?.plate ?? l.plate });
+  }
+  if (!loads.length) return null;
+  const t1 = (kg) => Math.round((kg / 1000) * 10) / 10;
+  const tally = (list) => ({ loads: list.length, tonnes: t1(sum(list, (x) => x.kg)) });
+  const bucket = (keyOf, labelOf) => {
+    const m = new Map();
+    for (const l of loads) {
+      const k = keyOf(l);
+      if (!m.has(k)) m.set(k, []);
+      m.get(k).push(l);
+    }
+    return [...m].map(([k, list]) => ({ key: k, label: labelOf(k), ...tally(list) })).sort((a, b) => b.tonnes - a.tonnes);
+  };
+  const days = new Set(loads.map((l) => l.day));
+  const groupLabel = new Map(groups.map((g) => [g.kind, g.label]));
+  return {
+    ...tally(loads),
+    avgTonnes: Math.round((sum(loads, (l) => l.kg) / 1000 / loads.length) * 10) / 10,
+    units: new Set(loads.map((l) => l.unitPlate).filter(Boolean)).size,
+    // Weighed at the mill itself rather than only at an outstation
+    toMill: loads.filter((l) => l.toMill).length,
+    days: days.size,
+    firstDay: [...days].sort()[0],
+    lastDay: [...days].sort().pop(),
+    byWeek: weeks.map((w) => ({ label: w.label, ...tally(loads.filter((l) => l.week === w.index)) })),
+    byCentre: bucket((l) => l.where ?? 'Not recorded', (k) => k),
+    byGroup: bucket((l) => l.kind ?? '', (k) => (k ? groupLabel.get(k) ?? fleetTypeLabel(k) : 'Not on the platform')),
+    top: bucket((l) => l.unitPlate ?? 'Not recorded', (k) => k).slice(0, 8),
+    busiestWeek: weeks.map((w) => ({ label: w.label, ...tally(loads.filter((l) => l.week === w.index)) }))
+      .reduce((b, w) => (w.tonnes > b.tonnes ? w : b)),
+  };
 }
 
 // ── Tanker trips ────────────────────────────────────────────────────────────

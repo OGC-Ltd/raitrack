@@ -22,6 +22,7 @@ import TableToolbar from '../body/TableToolbar';
 import ReportIcon from '../shared/ReportIcon';
 import { loadUsage, loadActiveTrackers, loadOverspeeds, loadConductPeriod, loadFuelDrains } from '../../api/fleetReports';
 import { loadFuelFillings } from '../../api/reports';
+import { loadTickets } from '../../api/weighbridgeTonnage';
 import { getProbeHealth } from '../../api/probeHealth';
 import { listAllRepairItems } from '../../api/repairs';
 import { fetchJobCardsBetween } from '../../api/repairWorkflow';
@@ -75,6 +76,10 @@ function blocksFor(can, orgCode) {
     thefts: can('fuel_theft:read'), fills: can('fuel_filling:read'), probes: can('sensor:read'), repairs: can('repair:read'),
     // Machinery against the work plan: FactorySuite's plans and fuel, where the organisation keeps them (Mufindi)
     plans: MACHINERY_ORGS.has(String(orgCode ?? '').toUpperCase()) && can('fuel_filling:read'),
+    // The scales, for the organisations that have them (operator, 3 Dec 2026). Gated on the right
+    // alone: whether there are any scales is only known once the tickets come back, and an
+    // organisation with none simply gets no weighbridge page.
+    weighbridge: can('weighbridge:read'),
   };
 }
 
@@ -89,6 +94,7 @@ function stepsFor(blocks) {
     blocks.probes && { key: 'probes', words: 'Reading fuel probes' },
     blocks.repairs && { key: 'repairs', words: 'Reading repairs' },
     blocks.plans && { key: 'plans', words: 'Reading work plans and fuel plans' },
+    blocks.weighbridge && { key: 'weighbridge', words: 'Reading weighbridge tickets, day' },
   ].filter(Boolean);
 }
 
@@ -363,11 +369,16 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
       const jobCards = blocks.plans && blocks.repairs
         ? await attempt('repairs', () => fetchJobCardsBetween(orgId, firstDay, lastDay).catch(() => null), null)
         : null;
+      // The scales. A fallback of null, like every other optional read: an organisation with no
+      // weighbridge, or a day that could not be read, costs the report its tonnage page and nothing else.
+      const weighbridge = blocks.weighbridge
+        ? await attempt('weighbridge', () => loadTickets(orgId, daysCovering(from, to), progress('weighbridge')), null)
+        : null;
       const usage = await usageRead;
       const plans = await plansRead;
       if (!live()) return;
 
-      const report = buildExecReport({ month, now: Date.now(), vehicles, usage, overspeeds, conduct, dashcam, thefts, fills, probes, repairs, jobCards, plans, tankerGroup: watch?.group ?? null });
+      const report = buildExecReport({ month, now: Date.now(), vehicles, usage, overspeeds, conduct, dashcam, thefts, fills, probes, repairs, jobCards, plans, weighbridge, tankerGroup: watch?.group ?? null });
       over = true;
       setRun({ status: 'done', report, missed, made: Date.now() });
     } catch (err) {

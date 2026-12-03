@@ -363,3 +363,94 @@ describe('Monthly report 2', () => {
     expect(html).toContain('data-max-pages="5"');
   });
 });
+
+// ── Weighbridge ─────────────────────────────────────────────────────────────
+// Operator, 3 Dec 2026: "for the current monthly report that is live, can we
+// add weighbridge data for the organizations that do have". So the tonnage is
+// added for the fleets with scales and nothing changes for the rest — the
+// report other organisations already receive must come out exactly as before.
+describe('the weighbridge, where the organisation has scales', () => {
+  const ticket = (x) => ({
+    id: x.id, token: x.id, grossAt: x.at, vehicleId: x.vehicleId ?? null,
+    vehiclePlate: x.plate ?? null, driverName: 'A. Driver',
+    factoryNetWeightKg: x.mill ?? null, netWeightKg: x.centre ?? null, centerName: x.where ?? null,
+  });
+  // Three loads inside October and one outside it, across two weighing points
+  const TICKETS = [
+    ticket({ id: 't1', at: '2026-10-02T08:00:00Z', vehicleId: 'v1', plate: 'KCH 012A', mill: 28_000, where: 'Mill' }),
+    ticket({ id: 't2', at: '2026-10-09T08:00:00Z', vehicleId: 'v1', plate: 'KCH 012A', mill: 30_000, where: 'Mill' }),
+    ticket({ id: 't3', at: '2026-10-16T08:00:00Z', vehicleId: null, plate: 'T 777 ZZZ', centre: 12_000, where: 'Outstation' }),
+    ticket({ id: 't4', at: '2026-09-28T08:00:00Z', vehicleId: 'v1', plate: 'KCH 012A', mill: 99_000, where: 'Mill' }),
+  ];
+  const wb = (o = {}) => buildExecReport(base({ weighbridge: TICKETS, ...o })).weighbridge;
+  const html = (o = {}) => execReportHtml(buildExecReport(base(o)), {
+    companyName: 'Menengai Oil Refineries Ltd', orgCode: 'MENENGAI', logos: { rai: 'a', ogc: 'b' }, now: NOW,
+  }).html;
+
+  it('is null for an organisation with no scales, and adds no page', () => {
+    expect(buildExecReport(base()).weighbridge).toBeNull();
+    const page = html();
+    expect(page).not.toContain('Weighbridge');
+    expect(page).not.toContain('Tonnage weighed');
+    // And the report keeps the page count it had
+    expect(page).toContain('data-max-pages="5"');
+  });
+
+  it('weighs only the loads inside the month', () => {
+    const w = wb();
+    // The 28 September load is last month's
+    expect([w.loads, w.tonnes]).toEqual([3, 70]);
+    expect(w.avgTonnes).toBe(23.3);
+    expect(w.days).toBe(3);
+  });
+
+  it('takes the mill’s weight where it took one, the outstation’s otherwise, never both', () => {
+    const w = wb({
+      weighbridge: [ticket({ id: 'x', at: '2026-10-02T08:00:00Z', plate: 'KCH 012A', mill: 28_000, centre: 27_500, where: 'Mill' })],
+    });
+    expect([w.loads, w.tonnes]).toEqual([1, 28]);
+    expect(w.toMill).toBe(1);
+  });
+
+  it('buckets the month into the report’s own weeks', () => {
+    expect(wb().byWeek.map((x) => [x.label, x.loads, x.tonnes])).toEqual([
+      ['1–7', 1, 28], ['8–14', 1, 30], ['15–21', 1, 12], ['22–31', 0, 0],
+    ]);
+    expect(wb().busiestWeek.label).toBe('8–14');
+  });
+
+  it('credits tonnage to the fleet group of the unit the scale weighed', () => {
+    const groups = wb().byGroup;
+    // KCH 012A is a Menengai tanker; T 777 ZZZ is on no fleet, so it is named as such rather than dropped
+    const onPlatform = groups.filter((g) => g.key);
+    expect(onPlatform.reduce((t, g) => t + g.tonnes, 0)).toBe(58);
+    const off = groups.find((g) => !g.key);
+    expect([off.label, off.loads, off.tonnes]).toEqual(['Not on the platform', 1, 12]);
+    // Every load is in exactly one group, so the groups add up to the month
+    expect(groups.reduce((t, g) => t + g.loads, 0)).toBe(wb().loads);
+    expect(groups.reduce((t, g) => t + g.tonnes, 0)).toBe(wb().tonnes);
+  });
+
+  it('ranks weighing points and units by tonnage', () => {
+    expect(wb().byCentre.map((c) => [c.label, c.tonnes])).toEqual([['Mill', 58], ['Outstation', 12]]);
+    expect(wb().top[0]).toMatchObject({ label: 'KCH 012A', loads: 2, tonnes: 58 });
+  });
+
+  it('prints its own page and a card, and raises the page count', () => {
+    const page = html({ weighbridge: TICKETS });
+    expect(page).toContain('Tonnage weighed');
+    expect(page).toContain('Tonnage by week');
+    expect(page).toContain('Tonnage by fleet group');
+    expect(page).toContain('Tonnage by weighing point');
+    expect(page).toContain('data-max-pages="6"');
+    expect(page).toContain('data-section="Weighbridge"');
+    // The scales' own coverage is stated, so a part-month of tickets is not read as a quiet month
+    expect(page).toMatch(/Scale records run 2 October to 16 October/);
+  });
+
+  it('never prints a broken figure', () => {
+    for (const page of [html(), html({ weighbridge: TICKETS }), html({ weighbridge: [] })]) {
+      expect(page.split('<script>')[0]).not.toMatch(/undefined|NaN|Infinity/);
+    }
+  });
+});

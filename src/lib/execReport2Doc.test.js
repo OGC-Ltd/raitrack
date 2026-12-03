@@ -132,23 +132,35 @@ describe('Monthly report 2, the document', () => {
     expect(direction(0, 5)).toBeNull();
   });
 
-  it('a weighbridge adds its page and the cargo card', () => {
-    const rep = buildExecReport(base());
-    rep.weighbridge = {
-      tonnes: 1000, loads: 100, avgTonnes: 10, units: 20, days: 25, toMill: 60,
-      byWeek: [{ label: 'Week 1', loads: 25, tonnes: 250 }, { label: 'Week 2', loads: 25, tonnes: 250 }, { label: 'Week 3', loads: 25, tonnes: 250 }, { label: 'Week 4', loads: 25, tonnes: 250 }],
-      byCentre: [{ key: 'FACTORY', label: 'FACTORY', loads: 60, tonnes: 600 }, { key: 'OPAPO', label: 'OPAPO', loads: 40, tonnes: 400 }],
-      byGroup: [{ key: 'mg:Tankers', label: 'Tankers', loads: 70, tonnes: 700 }, { key: '', label: 'Not on the platform', loads: 30, tonnes: 300 }],
-      busiestWeek: { label: 'Week 1', loads: 25, tonnes: 250 },
-      top: [],
-    };
+  it('real weighbridge tickets add the page, the cargo card and the off-platform share', () => {
+    // The tickets api/weighbridgeTonnage loadTickets brings back, through the figures themselves —
+    // not a hand-made weighbridge object (operator, 3 Dec 2026: Sukari saw no weighbridge data)
+    const ticket = (o) => ({ id: o.id, token: o.id, grossAt: o.at, vehicleId: o.vehicleId ?? null, vehiclePlate: o.plate ?? null,
+      driverName: 'A. Driver', factoryNetWeightKg: o.millKg ?? null, netWeightKg: o.centreKg ?? null, centerName: o.where });
+    const rep = buildExecReport(base({ weighbridge: [
+      ticket({ id: 1, at: '2026-10-02T08:00:00Z', vehicleId: 'v1', plate: 'KCH 012A', millKg: 28_000, where: 'FACTORY' }),
+      ticket({ id: 2, at: '2026-10-09T08:00:00Z', vehicleId: 'v2', plate: 'KCK 456G', millKg: 30_000, where: 'FACTORY' }),
+      ticket({ id: 3, at: '2026-10-20T08:00:00Z', vehicleId: null, plate: 'KXX 999X', centreKg: 30_000, where: 'OPAPO' }),
+      // outside the month: not counted
+      ticket({ id: 4, at: '2026-09-20T08:00:00Z', vehicleId: 'v1', plate: 'KCH 012A', millKg: 99_000, where: 'FACTORY' }),
+    ] }));
+    expect(rep.weighbridge).toMatchObject({ loads: 3, tonnes: 88, units: 3 });
     const { html } = docOf(rep);
     expect(html.match(/class="page"/g)).toHaveLength(7);
     expect(html).toContain('Cargo and weighbridge');
     expect(html).toContain('Cargo weighed');
-    // Cargo on vehicles we do not track is said plainly, on the page and in the focus table
-    expect(html).toContain('not on the platform');
+    expect(html).toContain('FACTORY');
+    expect(html).toContain('OPAPO');
+    // the load on a vehicle we do not track is named, and reaches the focus table
+    expect(html).toContain('Not on the platform');
     expect(focusAreas(rep).some((a) => /do not track/.test(a.what))).toBe(true);
+  });
+
+  it('no tickets: no weighbridge page at all, and nothing claims a tonnage', () => {
+    const { html } = docOf(buildExecReport(base()));
+    expect(html.match(/class="page"/g)).toHaveLength(6);
+    expect(html).not.toContain('Cargo and weighbridge');
+    expect(html).not.toContain('Cargo weighed');
   });
 
   it('key notes print numbered, and leave blank lines when there are none', () => {

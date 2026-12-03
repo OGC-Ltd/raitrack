@@ -135,6 +135,9 @@ const ICONS = {
     + '<path d="M9 5a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2v2a2 2 0 0 1 -2 2h-2a2 2 0 0 1 -2 -2z"/><path d="M6 15v-1a2 2 0 0 1 2 -2h8a2 2 0 0 1 2 2v1"/><path d="M12 9l0 3"/>',
   tractor: '<path d="M3 15a4 4 0 1 0 8 0a4 4 0 1 0 -8 0"/><path d="M7 15l0 .01"/><path d="M17 17a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"/><path d="M10.5 17l6.5 0"/>'
     + '<path d="M20 15.2v-4.2a1 1 0 0 0 -1 -1h-6l-2 -5h-6v6.5"/><path d="M18 5h-1a1 1 0 0 0 -1 1v4"/>',
+  // The weighbridge's tonnage and the fleet's distance, for the executive summary's cards
+  scale: '<path d="M7 20l10 0"/><path d="M12 3l0 17"/><path d="M9 3l6 0"/><path d="M6 9l-3 7h6z"/><path d="M18 9l-3 7h6z"/><path d="M6 9l12 0"/>',
+  road: '<path d="M4 19l4 -14"/><path d="M20 19l-4 -14"/><path d="M12 5l0 2"/><path d="M12 11l0 2"/><path d="M12 17l0 2"/>',
   users: '<path d="M5 7a4 4 0 1 0 8 0a4 4 0 1 0 -8 0"/><path d="M3 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>'
     + '<path d="M21 21v-2a4 4 0 0 0 -3 -3.85"/>',
 };

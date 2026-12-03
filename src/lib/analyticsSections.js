@@ -40,6 +40,31 @@ export function sectionState({ loading = false, error = null, hasRows = false } 
 /** Draw it? Everything but a definite, answered emptiness. */
 export const showSection = (state) => state !== "empty";
 
+/**
+ * The fleets whose Fuel Consumption & Cost card is drawn (operator,
+ * 2026-12-02: "only mufindi and aquamist should show data since we have
+ * verified, the rest should not show the graph").
+ *
+ * Mufindi is KASULU, whose litres come off the FactorySuite pump rather than
+ * the probes (lib/issuedFuel); Aquamist's are reconciled against its own
+ * sheet. Everywhere else the probe ledger has not been checked against the
+ * fleet's paperwork, and a chart is a claim.
+ *
+ * A LIST, not a test on the data — the same kind of per-org presentation
+ * choice the Analytics page already makes for its fleet-state donut and its
+ * weighbridge card. The day another fleet is reconciled, adding it here is
+ * the whole change. Testing "does this org have fuel rows" instead would put
+ * the card back the moment a probe reported, which is exactly the figure
+ * nobody has checked.
+ *
+ * A withheld section is one with nothing to say in THIS window; this is a
+ * section the fleet does not have. So the page leaves it out of its sections
+ * map rather than hiding it, and the foot note never claims "no records".
+ */
+export const FUEL_CARD_FLEETS = new Set(["kasulu", "aquamist"]);
+export const showsFuelCard = (companyId) =>
+  FUEL_CARD_FLEETS.has(String(companyId ?? "").toLowerCase());
+
 /* ───────────────────────────── the feeds ─────────────────────────────────
  *
  * One predicate per section, each naming the rows THAT SECTION draws rather
