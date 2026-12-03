@@ -109,7 +109,7 @@ tr.all td { font-weight:700; background:#f4f6f9 }
 .row .tr { flex:1; background:${P.track}; height:4.2mm; border-radius:.8mm; overflow:hidden }
 .row .fl { height:100%; border-radius:.8mm }
 .row .vl { width:21mm; text-align:right; font-weight:700; color:${P.navy}; flex:none }
-.rings { display:flex; justify-content:space-around; align-items:flex-start; padding:1mm 0 }
+.rings { display:flex; justify-content:space-around; align-items:flex-start; padding:0 }
 .ring { text-align:center } .ring .rl { font-size:7.5pt; font-weight:700; color:${P.mut}; text-transform:uppercase; margin-top:1.4mm; line-height:1.35 }
 .ring .rl span { font-weight:400; font-size:7.8pt; color:${P.soft}; text-transform:none }
 .split { display:flex; height:7mm; border-radius:1.2mm; overflow:hidden; margin-bottom:1.6mm }
@@ -131,8 +131,8 @@ tr.all td { font-weight:700; background:#f4f6f9 }
 ol.notes { padding-left:4.4mm }
 .sign { display:grid; grid-template-columns:repeat(3,1fr); gap:7mm; margin-top:4mm }
 .sign div { border-top:.5pt solid ${P.ink}; padding-top:1.4mm; font-size:7.8pt; color:${P.mut} }
-tr.case td { border-bottom:0; padding-bottom:.6mm }
-tr.fb td { padding-top:0; padding-bottom:1.6mm; color:${P.mut}; font-size:7.6pt; white-space:normal; border-bottom:.4pt solid ${P.rule} }
+tr.case td { border-bottom:0; padding-bottom:.3mm; padding-top:1.2mm }
+tr.fb td { padding-top:0; padding-bottom:1.2mm; color:${P.mut}; font-size:7.6pt; white-space:normal; border-bottom:.4pt solid ${P.rule} }
 tr.fb b { color:${P.ink}; font-weight:700 }
 tr.fb i { color:${P.soft} }
 tr.case td, tr.fb td { background:#fff }
@@ -157,7 +157,7 @@ table { font-size:8.2pt } td { padding:1.3mm 1.6mm } th { padding:1.4mm 1.6mm }
 .row { margin-bottom:1.8mm }
 .trio { grid-template-columns:1fr 1fr 1fr; gap:7mm }
 .wide2 { grid-template-columns:1fr 1fr; gap:7mm }
-.ring svg { width:84px; height:84px }
+.ring svg { width:78px; height:78px }
 ` : ''}
 /* Trend analysis: one little column of weeks per breach, side by side */
 .wkgrid { display:grid; grid-template-columns:repeat(var(--n,4), 1fr); gap:4mm }
@@ -223,7 +223,7 @@ function bars(items, { colour = P.navy, fmt = n0, max = null } = {}) {
 function ring(share, colour, label, sub) {
   const r = 11; const circ = 2 * Math.PI * r;
   const on = Number.isFinite(share) ? Math.max(0, Math.min(1, share)) : 0;
-  return `<div class="ring"><svg width="112" height="112" viewBox="0 0 30 30">
+  return `<div class="ring"><svg width="86" height="86" viewBox="0 0 30 30">
 <circle cx="15" cy="15" r="${r}" fill="none" stroke="${P.track}" stroke-width="4"/>
 ${on > 0 ? `<circle cx="15" cy="15" r="${r}" fill="none" stroke="${colour}" stroke-width="4" stroke-dasharray="${(on * circ).toFixed(2)} ${circ.toFixed(2)}" transform="rotate(-90 15 15)"/>` : ''}
 <text x="15" y="16.6" text-anchor="middle" font-size="6.4" font-weight="700" fill="${P.navy}">${pct(share)}</text></svg>
@@ -462,7 +462,7 @@ ${cases.map(row).join('')}
 
 function p2(rep) {
   const f = rep.fuel; const p = f.probes;
-  const cases = f.cases.slice(0, 10);
+  const cases = f.cases.slice(0, 8);
   const where = [...new Set(f.cases.map((c) => c.where).filter(Boolean))];
   return `<h1 class="sm">Fuel</h1>
 <div class="alert${f.theftL > 0 ? '' : ' ok'}">
