@@ -136,9 +136,13 @@ export function buildExecReport(o) {
       const k = sum(mine, (r) => r.km);
       const w = mine.filter(didWork);
       const ud = sum(mine, (r) => r.movedDays);
-      return { kind: g.kind, label: g.label, units: mine.length, worked: w.length, share: mine.length ? w.length / mine.length : 0, km: k, kmPerWorkingDay: ud ? k / ud : null, workDays: ud, idle: mine.length - w.length, noDistance: mine.length > 0 && mine.every((r) => r.noDistance) };
+      // `reporting`: how many of the group's units sent any data, so a share can be taken on the
+      // same footing as the fleet's (Monthly report 2, 3 Dec 2026). `share` is left as it was.
+      return { kind: g.kind, label: g.label, units: mine.length, reporting: mine.filter(sentData).length, worked: w.length, share: mine.length ? w.length / mine.length : 0, km: k, kmPerWorkingDay: ud ? k / ud : null, workDays: ud, idle: mine.length - w.length, noDistance: mine.length > 0 && mine.every((r) => r.noDistance) };
     }),
-    weeks: weeks.map((w, i) => ({ label: w.label, km: total((r) => r.kmWeek[i]), byGroup: Object.fromEntries(groups.map((g) => [g.kind, sum(inGroup(g.kind), (r) => r.kmWeek[i])])) })),
+    // `moved`: how many units moved in that week, for the week-by-week page of Monthly report 2
+    // (3 Dec 2026). A machine judged by its engine has no distance, so it is not counted here.
+    weeks: weeks.map((w, i) => ({ label: w.label, km: total((r) => r.kmWeek[i]), moved: rows.filter((r) => r.kmWeek[i] > 0).length, byGroup: Object.fromEntries(groups.map((g) => [g.kind, sum(inGroup(g.kind), (r) => r.kmWeek[i])])) })),
     // The fleet in three: worked, did not work (its tracker sent data), no data all month
     glance: { worked: worked.length, idleReporting: rows.filter((r) => !didWork(r) && sentData(r)).length, idleSilent: noData },
     idle: rows.filter((r) => !didWork(r))

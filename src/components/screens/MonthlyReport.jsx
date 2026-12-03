@@ -57,6 +57,7 @@ async function tankerWatch(orgId, orgCode, units) {
   return { group, ids, placeOf: (p) => storageAt(p, places)?.key ?? null };
 }
 import { execReportHtml } from '../../lib/execReportDoc';
+import { execReport2Html } from '../../lib/execReport2Doc';
 import { applyEdits, parseTyped } from '../../lib/execEdits';
 import { listDrafts, openDraft, saveDraft, deleteDraft } from '../../api/reportDrafts';
 import { listReportFiles, fileReport, reportFileLink } from '../../api/reportFiles';
@@ -110,7 +111,15 @@ function monthOptions(now) {
   return out;
 }
 
-export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, can }) {
+/**
+ * `variant`: which document the same figures are laid out as. 'v1' (the default) is the live
+ * Monthly report, A4 landscape (lib/execReportDoc). 'v2' is the layout being tried out on
+ * Reports › Monthly report 2, A4 portrait with the sentences and the week-by-week page
+ * (lib/execReport2Doc, operator 3 Dec 2026). Everything above this line — every loader, every
+ * figure, the drafts and the corrections — is shared, so the two cannot drift apart on data.
+ */
+export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, can, variant = 'v1' }) {
+  const v2 = variant === 'v2';
   const [now] = useState(() => Date.now());
   const options = useMemo(() => monthOptions(now), [now]);
   const [month, setMonth] = useState(() => lastCompleteMonth(now));
@@ -126,7 +135,7 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
     if (r.status === 'loading') {
       const parts = Object.values(r.prog ?? {});
       const share = parts.length ? parts.reduce((t, x) => t + (x.state === 'read' ? 1 : x.total > 0 ? Math.min(1, x.done / x.total) : 0), 0) / parts.length : 0;
-      taskUpdate(taskId, { label: `Monthly report, ${monthPeriod(month, now).label}`, tab: 'reports', report: 'monthly', done: Math.round(share * 100), total: 100 });
+      taskUpdate(taskId, { label: `${v2 ? 'Monthly report 2' : 'Monthly report'}, ${monthPeriod(month, now).label}`, tab: 'reports', report: v2 ? 'monthly2' : 'monthly', done: Math.round(share * 100), total: 100 });
     } else if (r.status === 'done') taskEnd(taskId, 'ready');
     else if (r.status === 'error') taskEnd(taskId, 'failed');
     else taskClear(taskId);
@@ -394,15 +403,20 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
     })();
     return () => { live = false; };
   }, [orgId, period]);
-  const pagesOf = (marks) => execReportHtml(shown, { companyName: companyName ?? orgCode ?? 'Fleet', orgCode, logos: letterheadLogos(), now: run.made, notes: notes.split('\n'), marks, history });
-  const doc = useMemo(() => (shown ? pagesOf(true) : null), [shown, companyName, orgCode, notes, history]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pagesOf = (marks) => {
+    const o = { companyName: companyName ?? orgCode ?? 'Fleet', orgCode, logos: letterheadLogos(), now: run.made, notes: notes.split('\n'), marks, history };
+    // Monthly report 2 writes sentences from the figures; a sentence rewritten in Edit is kept
+    // with the draft like any correction, so the document is given what was typed.
+    return v2 ? execReport2Html(shown, { ...o, texts: edits.texts }) : execReportHtml(shown, o);
+  };
+  const doc = useMemo(() => (shown ? pagesOf(true) : null), [shown, companyName, orgCode, notes, history, v2, edits]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The PDF: the pages as shown, edits and all (the frame's document once edited), drawn
   // A4 landscape on the letterhead path the other reports use (api/letterheadPdf)
   const [pdf, setPdf] = useState({ busy: false, words: '', error: null });
   useEffect(() => { setPdf({ busy: false, words: '', error: null }); }, [run]);
   const makePdf = (keep) => saveLetterheadPdf(pagesOf(false).html, {
-    filename: doc.filename, landscape: true, keep,
+    filename: doc.filename, landscape: !v2, keep,
     onProgress: (words) => setPdf((p) => (p.busy ? { ...p, words } : p)),
   });
   const downloadPdf = async () => {
@@ -749,7 +763,7 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
               )}
               {done ? (
                 <div ref={wrapRef} className="mr-frame-wrap mr2-wrap" tabIndex={0} role="region" aria-label="Report pages, scroll sideways">
-                  <iframe ref={frameRef} onLoad={armFrame} className="mr-frame" title="Monthly report: click a figure to correct it" srcDoc={doc.html} />
+                  <iframe ref={frameRef} onLoad={armFrame} className={`mr-frame${v2 ? ' mr-frame--portrait' : ''}`} title="Monthly report: click a figure to correct it" srcDoc={doc.html} />
                   {box && (
                     <form className="mr2-box" style={{ top: box.top, left: box.left }} role="dialog" aria-label="Correct this figure"
                           onSubmit={(e) => { e.preventDefault(); saveBox(e.currentTarget.elements.v.value); }}
