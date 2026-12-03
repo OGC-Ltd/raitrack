@@ -115,7 +115,7 @@ import WorkPlansOnMap from "./WorkPlansOnMap";
 import WorkPlanHoverCard from "./WorkPlanHoverCard";
 import { planEntryFor } from "../../lib/workPlanCard";
 import { useWorkPlans } from "../../hooks/useWorkPlans";
-import { WP_TONE, WP_LABEL, WP_ORDER } from "../../lib/workPlanMap";
+import { WP_TONE, WP_LABEL, WP_ORDER, withoutHiddenDepartments } from "../../lib/workPlanMap";
 import { fenceExtent, clusterFences, fenceBadgeLabel, fenceNames } from "../../lib/fenceCluster";
 import { claimSidePanel, onSidePanelClaim, claimMapWindow, onMapWindowClaim } from "../../lib/sidePanels";
 const STATUS_COLORS = {
@@ -2635,6 +2635,8 @@ export default function FleetMap() {
   // Not for a technician (operator, 2026-11-21: no work plans)
   const workPlansAllowed = activeCompanyId === ESTATE_PLAN_COMPANY && !techOnly;
   const workPlans = useWorkPlans(orgId, workPlansAllowed && showWorkPlans);
+  // The layer's plans, less the departments it hides (Control room)
+  const workPlanData = useMemo(() => withoutHiddenDepartments(workPlans.data), [workPlans.data]);
   areaHoverQuietRef.current = workPlansAllowed && showWorkPlans;
   // What the rail's search can find: the fences this layer can draw.
   const searchableFences = useMemo(() => (zones?.features ?? []).filter((f) =>
@@ -2828,7 +2830,7 @@ export default function FleetMap() {
      plan (operator 2026-11-14) in the weighbridge card's design, in place of
      the unit card. A click still pins the unit card. */
   const planHover = !pinnedVehicle && hoveredVehicle && workPlansAllowed && showWorkPlans
-    ? planEntryFor(workPlans.data, hoveredVehicle.vehicleId)
+    ? planEntryFor(workPlanData, hoveredVehicle.vehicleId)
     : null;
 
   /* The pinned (else the selected) unit's road to the end of its current
@@ -7639,7 +7641,7 @@ export default function FleetMap() {
         {workPlansAllowed && showWorkPlans && mapReady && mapRef.current && (
           <WorkPlansOnMap
             map={mapRef.current} maps={mapsLibRef.current} DomMarker={DomMarkerRef.current}
-            data={workPlans.data} loading={workPlans.loading} error={workPlans.error}
+            data={workPlanData} loading={workPlans.loading} error={workPlans.error}
             vehicles={vehicles} zones={zones}
             drawingUrl={activeCompanyId === ESTATE_PLAN_COMPANY ? ESTATE_PLAN_URL : null}
             /* Each location's fuel consumed, from the Fuel page's figures:

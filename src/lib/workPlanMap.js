@@ -39,6 +39,28 @@ const DRAWING_RANK = { zone: 0 };
 const fold = (s) => String(s ?? "").toLowerCase()
   .replace(/centre/g, "center").replace(/resevoir/g, "reservoir").replace(/[^a-z0-9]/g, "");
 
+/** Departments the layer leaves out (operator 2026-12-03: hide "Control room"). */
+const HIDDEN_DEPARTMENTS = new Set(["controlroom"]);
+/** Whether a department is one the work plan screens leave out. */
+export const isHiddenDepartment = (name) => HIDDEN_DEPARTMENTS.has(fold(name));
+
+/**
+ * The server's day of plans without the hidden departments: their plans, and
+ * any work location only they named. Same object back when nothing is hidden.
+ */
+export function withoutHiddenDepartments(data) {
+  if (!data?.plans?.some((p) => isHiddenDepartment(p.department))) return data;
+  const plans = data.plans.filter((p) => !isHiddenDepartment(p.department));
+  const named = new Set(plans.flatMap((p) => p.lines.map((l) => l.workLocation)));
+  const machines = new Set(plans.flatMap((p) => p.lines.map((l) => l.machine)));
+  return {
+    ...data,
+    plans,
+    locations: data.locations?.filter((l) => named.has(l.name)),
+    unplacedMachines: data.unplacedMachines?.filter((m) => machines.has(m)),
+  };
+}
+
 /** The estate drawing's area polygons, from its FeatureCollection. */
 export function drawingAreas(fc) {
   return (fc?.features ?? []).filter((f) => DRAWING_AREAS.has(f.properties?.c) && f.geometry?.type === "Polygon");
