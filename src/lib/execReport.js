@@ -157,6 +157,7 @@ export function buildExecReport(o) {
   // ── Safety ───────────────────────────────────────────────────────────────
   const over = total((r) => r.overspeed);
   const topRows = overspeedRows(units, o.overspeeds ?? new Map());
+  const driverOf = new Map(topRows.filter((r) => r.driver).map((r) => [r.unit.key, r.driver]));
   const kindOf = new Map(rows.map((r) => [r.unit.key, r.kind]));
   const safety = {
     events: over, per1000: per1000(over, km), hours: total((r) => r.overSeconds) / 3600,
@@ -187,6 +188,10 @@ export function buildExecReport(o) {
     offenders: [...rows]
       .map((r) => ({
         plate: r.unit.plate, group: fleetTypeLabel(r.kind),
+        // The driver who was at the wheel for its overspeeds where the trips say so; failing that
+        // the one the unit is assigned to now. Named as such on the page: it is who to speak to,
+        // not proof of who was driving at each incident (operator, 3 Dec 2026).
+        driver: driverOf.get(r.unit.key) ?? r.unit.vehicles.map((v) => (v.driver && v.driver !== 'Unassigned' ? v.driver : null)).find(Boolean) ?? null,
         overspeed: r.overspeed, night: r.night,
         seatbelt: beltFrom == null ? null : r.seatbelt, phone: beltFrom == null ? null : r.phone,
         hours: r.overSeconds / 3600,

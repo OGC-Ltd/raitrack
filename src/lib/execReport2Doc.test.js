@@ -38,7 +38,7 @@ describe('Monthly report 2, the document', () => {
     expect(html).toContain('A4 portrait');
     expect(filename).toBe('Monthly-Report-2-MENENGAI-2026-10.pdf');
     expect(reportNo).toMatch(/^MR2-/);
-    for (const s of ['Executive summary', 'Fuel', 'Safety performance', 'Worst offenders', 'Fleet utilization', 'System health', 'The month week by week']) {
+    for (const s of ['Executive summary', 'Fuel', 'Safety performance', 'Worst offenders', 'Units with most recorded policy breaches', 'Fleet utilization', 'System health', 'The month week by week']) {
       expect(html).toContain(s);
     }
   });
@@ -149,6 +149,28 @@ describe('Monthly report 2, the document', () => {
     expect(html).toContain('seatbelt non-compliance declined by 75% (4 to 1)');
   });
 
+  it('shows each trend measure in its own weekly bar group', () => {
+    const conduct = [{ unit: unit('KCH 012A'), accel: 0, brake: 0, corner: 0, seatbelt: 5, phone: 0, covered: 0,
+      days: { '2026-10-02': { harsh: 0, dashcam: 4, belt: 4 }, '2026-10-28': { harsh: 0, dashcam: 1, belt: 1 } } }];
+    const rep = buildExecReport(base({
+      conduct,
+      dashcam: { from: at('2026-10-01T00:00:00') },
+      thefts: [{ vehicleId: 'v1', beganAt: '2026-10-28T10:00:00Z', reviewStatus: 'CONFIRMED_THEFT', verdict: 'DRAIN', stolenMl: 26_000, cleanDropMl: 26_000 }],
+    }));
+    rep.safety.weeks = rep.safety.weeks.map((week, i) => ({ ...week, night: [237, 231, 230, 316][i] }));
+    rep.fuel.weeks = rep.fuel.weeks.map((week, i) => ({ ...week, theftL: [0, 12, 17, 26][i] }));
+    const { html } = docOf(rep);
+    const chart = html.match(/<div class="chart"><div class="wkgrid"[\s\S]*?<\/div><\/div>\s*<p class="narrative">/);
+    expect(chart).not.toBeNull();
+    expect((chart[0].match(/class="wkcol"/g) ?? [])).toHaveLength(4);
+    expect(chart[0]).toContain('No seatbelt');
+    expect(chart[0]).toContain('Overspeeding');
+    expect(chart[0]).toContain('Night driving');
+    expect(chart[0]).toContain('Confirmed theft, L');
+    expect(chart[0]).toContain('class="wkb"');
+    expect(chart[0]).toContain('22–31');
+  });
+
   it('a week before the dashcams reach is drawn as a dash, not a zero', () => {
     const conduct = [{ unit: unit('KCH 012A'), accel: 0, brake: 0, corner: 0, seatbelt: 6, phone: 0, covered: 0,
       days: { '2026-10-12': { harsh: 0, dashcam: 4, belt: 4 }, '2026-10-28': { harsh: 0, dashcam: 2, belt: 2 } } }];
@@ -199,8 +221,21 @@ describe('Monthly report 2, the document', () => {
 
   it('no theft, every probe reporting: the page says so rather than leaving a hole', () => {
     const { html } = docOf(buildExecReport(base()));
-    expect(html).toContain('No confirmed fuel theft');
+    expect(html).toContain('No confirmed case of fuel theft was recorded during the period');
+    expect(html).not.toContain('class="alert');
     expect(html).toContain('No fuel probes are fitted on this fleet');
+  });
+
+  it('uses the letterhead for the Fuel page title without repeating it below', () => {
+    const { html } = docOf(buildExecReport(base()));
+    expect(html).toContain('<span class="sec">Fuel</span>');
+    expect(html).not.toContain('<h1 class="sm">Fuel</h1>');
+  });
+
+  it('labels the platform fleet total as units in platform', () => {
+    const { html } = docOf(buildExecReport(base()));
+    expect(html).toContain('<div class="lbl">Units in platform</div>');
+    expect(html).not.toContain('Units monitored');
   });
 
   it('each theft case carries a line for the action taken and what the fuel was worth', () => {
@@ -209,6 +244,8 @@ describe('Monthly report 2, the document', () => {
         initialLocation: 'Molo', reviewNote: 'Driver suspended pending enquiry', reviewedBy: { fullName: 'J. Mwangi' } },
     ] }));
     const { html } = docOf(rep);
+    expect(html).not.toContain('class="alert');
+    expect(html).not.toContain('Every case below was reviewed and confirmed');
     expect(html).toContain('Feedback and action taken:');
     expect(html).toContain('Driver suspended pending enquiry');
     expect(html).not.toContain('Confirmed by J. Mwangi');
@@ -344,7 +381,8 @@ describe('Monthly report 2, the document', () => {
     // KCH 012A: 1 overspeed + 4 seatbelt + 3 phone
     expect(rep.safety.offenders[0]).toMatchObject({ plate: 'KCH 012A', overspeed: 1, seatbelt: 4, phone: 3, total: 8 });
     const { html } = docOf(rep);
-    expect(html).toContain('Worst offenders');
+    expect(html).toContain('Units with most recorded policy breaches');
+    expect(html).toContain('<th>Driver</th>');
     expect(html).toContain('<b>Action taken:</b>');
     expect(html).toContain('violations recorded in the period');
     expect(html).toContain('<i>to be recorded</i>');

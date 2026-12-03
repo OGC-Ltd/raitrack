@@ -33,7 +33,6 @@ const P = {
   line: '#dde4ee', wash: '#f8fafd', rule: '#eef1f6',
   teal: '#0d7a6f', red: '#c0392b', amber: '#f59e0b', track: '#eef2f6',
 };
-
 const dmy = (ms) => { if (!Number.isFinite(ms)) return '–'; const s = new Date(ms + 3 * 3_600_000).toISOString(); return `${s.slice(8, 10)}/${s.slice(5, 7)}`; };
 const dayWords = (key) => (key ? `${key.slice(8, 10)}/${key.slice(5, 7)}` : 'Before the month');
 const plural = (n, one, many = `${one}s`) => (n === 1 ? one : many);
@@ -89,12 +88,6 @@ td { padding:1.7mm 1.8mm; border-bottom:.4pt solid ${P.rule} }
 tr:nth-child(even) td { background:#fafbfc }
 tr.all td { font-weight:700; background:#f4f6f9 }
 .r { text-align:right }
-.alert { border-left:1mm solid ${P.red}; background:#fdf0ee; padding:3.2mm 3.6mm; border-radius:1.2mm; margin-bottom:3.5mm; display:flex; justify-content:space-between; align-items:center }
-.alert b { color:${P.red}; font-size:7.8pt; text-transform:uppercase; letter-spacing:.4pt }
-.alert .sub { font-size:8.2pt; color:${P.mut} }
-.alert .big { font-size:19pt; font-weight:800; color:${P.ink}; white-space:nowrap }
-.alert .big span { font-size:9pt; font-weight:500; color:${P.mut} }
-.ok { border-left-color:${P.teal}; background:#e8f8f5 } .ok b { color:${P.teal} }
 .advisory th { background:${P.navy}; color:#fff; border-bottom:0 }
 .advisory td { font-size:8.4pt; vertical-align:top; padding:2mm }
 .tag { display:inline-block; padding:.7mm 1.8mm; border-radius:2mm; font-size:7.1pt; font-weight:700; text-transform:uppercase; letter-spacing:.3pt; white-space:nowrap }
@@ -168,6 +161,7 @@ table { font-size:8.2pt } td { padding:1.3mm 1.6mm } th { padding:1.4mm 1.6mm }
 .wkb { width:100%; border-radius:.6mm .6mm 0 0; min-height:.6mm }
 .wk span { font-size:6.8pt; font-weight:700; color:${P.navy}; margin-top:.6mm }
 .wk em { font-size:6pt; color:${P.soft}; font-style:normal }
+.wk-note { margin:1.2mm 0 0 }
 /* The summary page carries the most: sentences, four cards and the focus table. It is set a
    little tighter so all four rows of the table stay on it. */
 .tight .narrative { font-size:8.8pt; margin-bottom:2.4mm }
@@ -465,11 +459,7 @@ function p2(rep) {
   const num = (x) => `<span class="num">${x}</span>`;
   const f = rep.fuel; const p = f.probes;
   const cases = f.cases.slice(0, 8);
-  return `<h1 class="sm">Fuel</h1>
-<div class="alert${f.theftL > 0 ? '' : ' ok'}">
-<div><b>${f.theftL > 0 ? 'Confirmed fuel theft' : 'No confirmed fuel theft'}</b><div class="sub">${f.theftL > 0 ? 'Every case below was reviewed and confirmed' : 'No drain was confirmed as theft this month'}</div></div>
-<div class="big">${F('fuel.theftL', n0(f.theftL))} L <span>/ ${n0(f.theftUnits)} ${plural(f.theftUnits, 'unit')}</span></div></div>
-${secTitle('Fuel probe coverage', p.fitted ? `${n0(p.fitted)} probes fitted, ${n0(p.none)} units without one` : '')}
+  return `${secTitle('Fuel probe coverage', p.fitted ? `${n0(p.fitted)} probes fitted, ${n0(p.none)} units without one` : '')}
 ${p.fitted
     ? `<div class="chart"><div class="rings">
 ${ring(p.working / p.fitted, P.teal, 'Reporting normally', `${n0(p.working)} probes`)}
@@ -531,12 +521,12 @@ ${takeaway('n2.take.safety',
  */
 function offendersTable(off, belt, phone) {
   if (!off.length) return '<p class="none">No unit recorded a policy breach during the period.</p>';
-  const cols = ['Unit', 'Group', 'Overspeeds', 'Time over', 'Night trips', ...(belt ? ['Seatbelt'] : []), ...(phone ? ['Phone use'] : []), 'Total'];
+  const cols = ['Unit', 'Driver', 'Group', 'Overspeeds', 'Time over', 'Night trips', ...(belt ? ['Seatbelt'] : []), ...(phone ? ['Phone use'] : []), 'Total'];
   const span = cols.length - 1;
-  const row = (r, i) => `<tr class="case"><td>${esc(r.plate)}</td><td>${esc(r.group)}</td><td class="r">${n0(r.overspeed)}</td><td class="r">${timeWords(r.hours)}</td><td class="r">${n0(r.night)}</td>`
+  const row = (r, i) => `<tr class="case"><td>${esc(r.plate)}</td><td>${r.driver ? esc(r.driver) : 'Not assigned'}</td><td>${esc(r.group)}</td><td class="r">${n0(r.overspeed)}</td><td class="r">${timeWords(r.hours)}</td><td class="r">${n0(r.night)}</td>`
     + `${belt ? `<td class="r">${n0(r.seatbelt ?? 0)}</td>` : ''}${phone ? `<td class="r">${n0(r.phone ?? 0)}</td>` : ''}<td class="r"><b>${n0(r.total)}</b></td></tr>`
     + `<tr class="fb"><td colspan="${span}"><b>Action taken:</b> ${W(`safety.off.${i}.action`, '<i>to be recorded</i>')}</td><td class="r"></td></tr>`;
-  return `<table><thead><tr>${cols.map((c, i) => `<th${i > 1 ? ' class="r"' : ''}>${esc(c)}</th>`).join('')}</tr></thead><tbody>${off.map(row).join('')}</tbody></table>`;
+  return `<table><thead><tr>${cols.map((c, i) => `<th${i > 2 ? ' class="r"' : ''}>${esc(c)}</th>`).join('')}</tr></thead><tbody>${off.map(row).join('')}</tbody></table>`;
 }
 
 /** The units with most against them, and what was done about each. */
@@ -546,8 +536,8 @@ function pOff(rep) {
   const num = (x) => `<span class="num">${x}</span>`;
   const theirs = off.reduce((t, r) => t + r.total, 0);
   const all = s.events + s.night + (s.seatbelt?.total ?? 0) + (s.phone?.total ?? 0);
-  return `<h1 class="sm">Worst offenders</h1>
-<div class="q">The units with most recorded against them over the period, counted across every breach in this report. Each carries the action taken.</div>
+  return `<h1 class="sm">Units with most recorded policy breaches</h1>
+<div class="q">Counted across every breach in this report, with the driver assigned to each unit and the action taken.</div>
 ${offendersTable(off, Boolean(s.seatbelt), Boolean(s.phone))}
 ${takeaway('n2.take.off', off.length
     ? `These ${countWords(off.length)} units account for ${num(n0(theirs))} of the ${num(n0(all))} violations recorded in the period`
@@ -572,7 +562,7 @@ function p4(rep) {
   const worstGroup = [...groups].sort((a, b) => notWorking(b) - notWorking(a))[0];
   return `<h1 class="sm">Fleet utilization</h1>
 <div class="kpis" style="--n:5">
-${kpi('Units monitored', F('use.units', n0(u.units)), `${n0(rep.groups.length)} fleet ${plural(rep.groups.length, 'group')}`, 'truck')}
+${kpi('Units in platform', F('use.units', n0(u.units)), `${n0(rep.groups.length)} fleet ${plural(rep.groups.length, 'group')}`, 'truck')}
 ${kpi('Units in service', F('use.worked', n0(u.worked)), 'moved, or ran their engine', 'wheel')}
 ${kpi('Share in service', pct(avg), 'of the units reporting telemetry', 'bars')}
 ${kpi('Distance covered', `${F('use.km', n0(u.km))} <span>km</span>`, u.kmPerWorkingDay != null ? `${n0(u.kmPerWorkingDay)} km per working unit a day` : '', 'road')}
