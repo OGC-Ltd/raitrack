@@ -111,11 +111,14 @@ export function fuelPoint(name) {
   return s.replace(/logisitics/gi, (m) => (m[0] === 'L' ? 'Logistics' : 'logistics'));
 }
 
-/** Planned output units as entered, read alike: "Mtrs" = "m", "HA" = "ha", "Cubic Metres" = "m³". */
+/**
+ * Planned output units as entered, read alike: "Mtrs" = "m", "HA" = "ha", "Cubic Metres" = "m³", "Kilometres" = "km".
+ * "m²" is square metres: a loose "m." once read it as m³, and Roads' 4,820 m² went into its m³ (user, 3 Dec 2026).
+ */
 const UNIT = [
-  [/^(mtrs?|m|meters?|metres?)$/, 'm'], [/^(ha|hectares?)$/, 'ha'], [/^(cubic ?met(er|re)s?|cubic m|m.?3|m.)$/, 'm³'], [/^trips?$/, 'trips'],
-  [/^loads?$/, 'loads'], [/^(tons?|tonnes?)$/, 't'], [/^kwh$/, 'kWh'], [/^(l|lit(er|re)s?)$/, 'L'], [/^km$/, 'km'], [/^hours?$/, 'h'], [/^(pcs|no\.?)$/, 'pcs'],
-  [/^square met(er|re)s?$/, 'm²'],
+  [/^(mtrs?|m|meters?|metres?)$/, 'm'], [/^(ha|hectares?)$/, 'ha'], [/^(cubic ?met(er|re)s?|cubic m|m³|m\^?3)$/, 'm³'],
+  [/^(square ?met(er|re)s?|sq\.? ?m|m²|m\^?2)$/, 'm²'], [/^trips?$/, 'trips'], [/^loads?$/, 'loads'], [/^(tons?|tonnes?)$/, 't'], [/^kwh$/, 'kWh'],
+  [/^(l|lit(er|re)s?)$/, 'L'], [/^(kms?|kilomet(er|re)s?)$/, 'km'], [/^hours?$/, 'h'], [/^(pcs|no\.?)$/, 'pcs'],
 ];
 export function outputUnit(s) {
   const t = String(s ?? '').trim().toLowerCase();
@@ -127,6 +130,29 @@ export function outputUnit(s) {
 
 /** A shift ran when the tracker logged this long inside its window (h): 15 minutes. */
 export const RAN_HOURS = 0.25;
+/**
+ * …or when a machine that travels to work moved this far inside it (km), the server's own MIN_KM for a worked shift.
+ * A shift's hours are the engine-hour counter's advance, and some counters never move: MTR-10, HFT-03, DZ-02 and
+ * LMV-12 read 0 h on shifts they drove 50–140 km in (November 2026; user, 3 Dec 2026).
+ */
+export const RAN_KM = 1;
+
+/**
+ * Machines that work standing still, so distance says nothing of them and GPS drift adds a few km a day (November's
+ * diesel generators read 1–17 km in 30 of their 168 windows): generators, pumps, drills and mixers by the register's
+ * category, or a DG, WP or DWP unit it gives none.
+ */
+export function worksStanding(category, name) {
+  const c = String(category ?? '').toLowerCase();
+  if (/generator|pump|drill|mixer|drum/.test(c)) return true;
+  return !c && /^(DG|WP|DWP)\b/.test(unitRef(name).toUpperCase());
+}
+
+/** A kept shift ran: its engine-hour counter moved 15 minutes, or a machine that travels to work moved 1 km in it. */
+const shiftRan = (k, travels) => k.hours >= RAN_HOURS || (travels && (k.km ?? 0) >= RAN_KM);
+
+/** The register's broken-down states. */
+const DOWN_STATUS = new Set(['BROKEN_DOWN', 'IN_WORKSHOP']);
 /** A planned machine was not used when it drew no fuel and its tracker logged less than this over the plan days (h). */
 export const IDLE_ENGINE_H = 2;
 /** A tracker to check: its machine drew at least this much (L) while the tracker logged under an hour. */
@@ -371,14 +397,92 @@ function planFigures(ops, monthFrom, monthTo) {
 
 // ── Planned machine-shifts against the trackers ──────────────────────────────────
 
-/** A line's state against its tracker: ran, not-run, untracked, open (no window kept), silent or no-hours. */
-function lineState(l, tracked, kept) {
+/**
+ * A line's state against its tracker: ran, not-run, untracked, open (no window kept), silent (no engine hours in the
+ * window) or no-hours. `standing`: the machines that work standing still, for which distance does not count.
+ */
+function lineState(l, tracked, kept, standing) {
   const k = kept.get(l.lineId);
   if (!((l.plannedHours ?? 0) > 0)) return 'no-hours';
   if (!tracked.has(normRef(l.machine))) return 'untracked';
   if (!k || !k.windowStart) return 'open';
   if (k.hours == null) return 'silent';
-  return k.hours >= RAN_HOURS ? 'ran' : 'not-run';
+  return shiftRan(k, !standing?.has(normRef(l.machine))) ? 'ran' : 'not-run';
+}
+
+/** The planned machines that work standing still, by the register's category (else the line's machine name). */
+function standingRefsOf(lines, register) {
+  const cat = new Map((register ?? []).map((m) => [normUnit(m.reference), m.category]));
+  return new Set(lines.filter((l) => worksStanding(cat.get(normUnit(l.machine)) ?? l.machineName, l.machine)).map((l) => normRef(l.machine)));
+}
+
+const median = (xs) => {
+  if (!xs.length) return null;
+  const s = [...xs].sort((a, b) => a - b);
+  const m = Math.floor(s.length / 2);
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+};
+/** No machine averages more than this over a shift (km/h), so more km than this per planned hour cannot be right. */
+const MAX_KM_PER_HOUR = 100;
+
+/**
+ * Planned quantities to check at plan entry, judged line by line, not on a department's total (user, 3 Dec 2026):
+ *  - distance: km no machine could cover in its shift (Roads' water bowsers, 80,000 km in 8 h);
+ *  - line: one line at ten times the rate of its activity's other lines (5 or more), that alone makes a quarter of its
+ *    department's total in that unit (Irrigation's DWP.No 7, 24,000,000 L in 10 h against 5,280,000 L in 22 h);
+ *  - unit: a unit one department enters for activities a thousand times apart, so it stands for two things
+ *    (Irrigation's "L" on dewatering, in millions, and on pipe hauling, about 4 a shift).
+ * Rates are per planned hour; lines with no planned hours are left out of them.
+ */
+export function outputChecks(outputLines) {
+  const ls = (outputLines ?? []).map((l) => ({
+    dept: deptName(dkey(l.department)), unit: outputUnit(l.unit), act: String(l.activity ?? '').trim(), machine: String(l.machine ?? '').trim(),
+    quantity: Number(l.quantity) || 0, hours: l.plannedHours ?? null, rate: (l.plannedHours ?? 0) > 0 ? (Number(l.quantity) || 0) / l.plannedHours : null,
+  })).filter((l) => l.unit && l.quantity > 0);
+  const total = new Map();
+  for (const l of ls) total.set(`${l.dept}\u0000${l.unit}`, (total.get(`${l.dept}\u0000${l.unit}`) ?? 0) + l.quantity);
+  const tooFast = (l) => l.unit === 'km' && l.rate != null && l.rate > MAX_KM_PER_HOUR;
+  const out = [];
+  const fast = new Map();
+  for (const l of ls.filter(tooFast)) { const k = `${l.dept}\u0000${l.act}`; fast.set(k, [...(fast.get(k) ?? []), l]); }
+  for (const xs of fast.values()) {
+    out.push({ kind: 'distance', dept: xs[0].dept, activity: xs[0].act, unit: 'km', lines: xs.length, least: Math.min(...xs.map((x) => x.quantity)), quantity: r1(sum(xs, (x) => x.quantity)) });
+  }
+  const acts = new Map();
+  for (const l of ls) {
+    if (l.rate == null) continue;
+    const k = `${l.dept}\u0000${l.unit}\u0000${l.act}`;
+    if (!acts.has(k)) acts.set(k, { dept: l.dept, unit: l.unit, act: l.act, xs: [] });
+    acts.get(k).xs.push(l);
+  }
+  for (const a of acts.values()) {
+    if (a.xs.length < 5) continue;
+    for (const x of a.xs) {
+      if (tooFast(x)) continue;
+      const typical = median(a.xs.filter((y) => y !== x).map((y) => y.rate));
+      if (typical > 0 && x.rate / typical >= 10 && x.quantity >= 0.25 * total.get(`${x.dept}\u0000${x.unit}`)) {
+        out.push({ kind: 'line', dept: x.dept, activity: x.act, unit: x.unit, machine: x.machine, quantity: x.quantity, hours: x.hours, times: r1(x.rate / typical) });
+      }
+    }
+  }
+  const units = new Map();
+  for (const a of acts.values()) {
+    const k = `${a.dept}\u0000${a.unit}`;
+    if (!units.has(k)) units.set(k, []);
+    units.get(k).push({ ...a, typical: median(a.xs.map((x) => x.rate)) });
+  }
+  for (const as of units.values()) {
+    if (as.length < 2) continue;
+    const top = Math.max(...as.map((a) => a.typical));
+    const low = as.filter((a) => a.typical > 0 && top / a.typical >= 1000);
+    if (!low.length) continue;
+    const xs = low.flatMap((a) => a.xs);
+    out.push({
+      kind: 'unit', dept: as[0].dept, unit: as[0].unit, activities: low.map((a) => a.act), lines: xs.length,
+      typical: median(xs.map((x) => x.quantity)), beside: as.filter((a) => a.typical === top).map((a) => a.act),
+    });
+  }
+  return out;
 }
 
 /**
@@ -391,9 +495,9 @@ function trackedRefsOf(fuel, units) {
   return new Set((fuel?.machines ?? []).filter((m) => m.vehicleId && (!live.size || live.has(m.vehicleId))).map((m) => normRef(m.reference)));
 }
 
-function workFigures(lines, tracked, kept, ops) {
+function workFigures(lines, tracked, kept, ops, { standing = null, fills = [] } = {}) {
   const keptBy = new Map(kept.map((k) => [k.lineId, k]));
-  const st = new Map(lines.map((l) => [l.lineId, lineState(l, tracked, keptBy)]));
+  const st = new Map(lines.map((l) => [l.lineId, lineState(l, tracked, keptBy, standing)]));
   // One window per machine and planned window: two operations sharing it count once in the hours
   const windows = new Map();
   let sharedH = 0;
@@ -492,17 +596,27 @@ function workFigures(lines, tracked, kept, ops) {
     if (s === 'ran' || s === 'not-run') m.judged += 1;
     if (s === 'ran') m.ran += 1;
   }
-  out.neverRan = sortBy([...bym.values()].filter((m) => m.judged > 0 && m.ran === 0).map((m) => ({ machine: m.name, dept: m.dept.top(), shifts: m.judged })), (r) => [-r.shifts]);
+  // …each with what the register and the pumps record of it (user, 3 Dec 2026): down since when, or the fuel it drew
+  const regBy = new Map((ops?.register ?? []).map((m) => [normUnit(m.reference), m]));
+  const drew = new Map();
+  for (const f of fills ?? []) drew.set(normRef(f.machine), (drew.get(normRef(f.machine)) ?? 0) + (f.litres ?? 0));
+  out.neverRan = sortBy([...bym.entries()].filter(([, m]) => m.judged > 0 && m.ran === 0).map(([k, m]) => {
+    const r = regBy.get(normUnit(m.name));
+    const downSince = r && DOWN_STATUS.has(String(r.status ?? '').toUpperCase()) && r.downSince ? String(r.downSince).slice(0, 10) : null;
+    return { machine: m.name, dept: m.dept.top(), shifts: m.judged, downSince, litres: r1(drew.get(k) ?? 0) };
+  }), (r) => [-r.shifts]);
   // planned output, by department, the units read alike
   const po = new Map();
   for (const o of ops?.output ?? []) counterOf(po, deptName(dkey(o.department))).add(outputUnit(o.unit), o.quantity);
   out.output = Object.fromEntries([...po].map(([k, c]) => [k, Object.fromEntries(c.common().map(([u, v]) => [u, r1(v)]))]));
+  // and line by line, the quantities to check at plan entry (null: the server sent no lines)
+  out.outputChecks = ops?.outputLines ? outputChecks(ops.outputLines) : null;
   return out;
 }
 
 // ── Engine hours, breaches and operators (trackers) ─────────────────────────────
 
-function trackerFigures({ period, units, vehicles, usage, overspeeds, harsh, cam, conduct, fuel, register, lines, kept, fills, review, tracked }) {
+function trackerFigures({ period, units, vehicles, usage, overspeeds, harsh, cam, conduct, fuel, register, lines, kept, fills, review, tracked, standing }) {
   const vById = new Map((vehicles ?? []).map((v) => [v.vehicleId, v]));
   // The whole register (factory-ops), else the Fuel page's machines: the types come from its categories
   const regList = register?.length ? register : (fuel?.machines ?? []);
@@ -672,7 +786,7 @@ function trackerFigures({ period, units, vehicles, usage, overspeeds, harsh, cam
     const wk = `${normRef(l.machine)}|${k.windowStart}|${k.windowEnd}`;
     if (windows.has(wk)) continue;
     const len = (isoMs(k.windowEnd) - isoMs(k.windowStart)) / 3_600_000;
-    windows.set(wk, { g: groupOf.get(normRef(l.machine)), planned: len, run: Math.min(Math.max(k.hours, 0), len), ran: k.hours >= RAN_HOURS });
+    windows.set(wk, { g: groupOf.get(normRef(l.machine)), planned: len, run: Math.min(Math.max(k.hours, 0), len), ran: shiftRan(k, !standing?.has(normRef(l.machine))) });
   }
   const G = new Map();
   const gOf = (name) => { let g = G.get(name); if (!g) G.set(name, g = { machinesPlanned: new Set(), plannedH: 0, lines: 0, untrackedH: 0, trackedH: 0, runH: 0, windows: 0, ranWindows: 0, units: 0, engineH: 0, idleH: 0 }); return g; };
@@ -691,7 +805,6 @@ function trackerFigures({ period, units, vehicles, usage, overspeeds, harsh, cam
   // factorysuite"): those planned after the day its register marked them down, those that drew no fuel and
   // barely ran, and those that drew plenty while their tracker logged nothing. The register's status is the one at
   // the read: a machine repaired since shows no down day.
-  const DOWN = new Set(['BROKEN_DOWN', 'IN_WORKSHOP']);
   const planFrom = lines.reduce((a, l) => (a == null || l.day < a ? l.day : a), null);
   const planTo = lines.reduce((a, l) => (a == null || l.day > a ? l.day : a), null);
   const vidOf = new Map((fuel?.machines ?? []).filter((m) => m.vehicleId).map((m) => [normRef(m.reference), m.vehicleId]));
@@ -707,7 +820,7 @@ function trackerFigures({ period, units, vehicles, usage, overspeeds, harsh, cam
     let m = mach.get(k);
     if (!m) {
       const r = reg.get(normUnit(l.machine));
-      const since = r && DOWN.has(String(r.status ?? '').toUpperCase()) && r.downSince ? String(r.downSince).slice(0, 10) : null;
+      const since = r && DOWN_STATUS.has(String(r.status ?? '').toUpperCase()) && r.downSince ? String(r.downSince).slice(0, 10) : null;
       mach.set(k, m = { key: k, machine: String(l.machine).trim(), group: groupOf.get(k), plannedH: 0, downH: 0, since });
     }
     m.plannedH += l.plannedHours ?? 0;
@@ -824,8 +937,9 @@ export function buildOpsReport(o) {
   const standard = standardFigures(o.review, fills, kept, fuel.days, trackedRefs);
   const points = pointFigures(fills);
   const plans = planFigures(o.ops, firstDay, lastDay);
-  const work = workFigures(lines, trackedRefs, kept, o.ops);
-  const tm = trackerFigures({ period, units: o.units ?? [], vehicles: o.vehicles, usage: o.usage, overspeeds: o.overspeeds, harsh: o.harsh, cam: o.cam, conduct: o.conduct, fuel: o.fuel, register: o.ops?.register, lines, kept, fills, review: o.review, tracked: trackedRefs });
+  const standing = standingRefsOf(lines, o.ops?.register);
+  const work = workFigures(lines, trackedRefs, kept, o.ops, { standing, fills });
+  const tm = trackerFigures({ period, units: o.units ?? [], vehicles: o.vehicles, usage: o.usage, overspeeds: o.overspeeds, harsh: o.harsh, cam: o.cam, conduct: o.conduct, fuel: o.fuel, register: o.ops?.register, lines, kept, fills, review: o.review, tracked: trackedRefs, standing });
   return {
     v: 1,
     period: { key: period.key, label: period.label, complete: period.complete, firstDay, lastDay },

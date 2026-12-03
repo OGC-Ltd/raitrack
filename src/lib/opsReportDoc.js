@@ -732,7 +732,7 @@ ${runChart}`);
     const gapH = whole(w.plannedH) - whole(w.untrackedH) - whole(w.trackedH);
     if (!(gapH > 0)) return '';
     const parts = [
-      [whole(w.silentH), (h) => `${n0(h)} h on ${n0(w.states?.silent ?? 0)} shift${s_(w.states?.silent ?? 0)} when the tracker sent nothing`],
+      [whole(w.silentH), (h) => `${n0(h)} h on ${n0(w.states?.silent ?? 0)} shift${s_(w.states?.silent ?? 0)} when the tracker sent no engine hours`],
       [whole(w.openH), (h) => `${n0(h)} h on ${n0(w.states?.open ?? 0)} shift${s_(w.states?.open ?? 0)} with no shift window`],
       [whole(w.sharedH), (h) => `${n0(h)} h on plan lines that share a window with another line (Tracked h counts each window once)`],
     ].filter(([h]) => h > 0);
@@ -800,13 +800,28 @@ ${runChart}`);
   });
   const OUT = work.output ?? {};
   const outRows = Object.keys(OUT).sort((a, b) => (deptWork[b]?.plannedH ?? 0) - (deptWork[a]?.plannedH ?? 0)).map((name) => {
-    const items = Object.entries(OUT[name]).filter(([u]) => u && u !== 'null' && u !== 'None').slice(0, 4);
-    return [`<b>${esc(name)}</b>`, items.map(([u, v]) => `${n0(v)} ${esc(u)}`).join(' · '), '–', '–'];
+    // every unit the plans used (user, 3 Dec 2026: the four largest alone hid Factory's hours, tonnes and metres)
+    const items = Object.entries(OUT[name]).filter(([u]) => u && u !== 'null' && u !== 'None');
+    return [`<b>${esc(name)}</b>`, items.map(([u, v]) => `${n0(v)}&nbsp;${esc(u)}`).join(' · '), '–', '–'];
   });
-  const never = (work.neverRan ?? []).slice(0, 12).map((x) => [esc(x.machine), esc(x.dept), n0(x.shifts)]);
+  // Beside each machine, what the register and the pumps record of it (user, 3 Dec 2026)
+  const records = (x) => (x.downSince ? `Down since ${dm(x.downSince)}` : x.litres > 0 ? `Drew ${n0(x.litres)} L` : x.litres === 0 ? 'No fuel drawn' : '–');
+  const never = (work.neverRan ?? []).slice(0, 12).map((x) => [esc(x.machine), esc(x.dept), n0(x.shifts), records(x)]);
   const field = rep.field ?? {};
-  // Planned quantities no machine-month could reach (a department's km or litres in the millions)
-  const implausible = Object.entries(OUT).flatMap(([name, u]) => [
+  const q = (s) => `“${esc(s)}”`;
+  // Planned quantities to check, line by line (opsReport outputChecks); a report made before the lines were sent
+  // keeps the old reading, a department's km or litres in the millions
+  const checks = work.outputChecks;
+  const checkWords = checks ? checks.map((c) => {
+    if (c.kind === 'distance') {
+      return c.lines === 1 ? `one ${esc(c.dept)} ${q(c.activity)} line enters ${n0(c.quantity)} km for one shift`
+        : `${n0(c.lines)} ${esc(c.dept)} ${q(c.activity)} lines enter ${n0(c.least)} km or more for one shift (${n0(c.quantity)} km in all)`;
+    }
+    if (c.kind === 'line') return `${esc(c.machine)} (${esc(c.dept)}) enters ${n0(c.quantity)} ${esc(c.unit)} in ${n0(c.hours)} h, ${n0(c.times)} times the rate of the other ${q(c.activity)} lines`;
+    return `${esc(c.dept)} enters ${q(c.unit)} for ${andList(c.beside.map(q))} and also on ${n0(c.lines)} ${andList(c.activities.map(q))} line${s_(c.lines)}, about ${n0(c.typical)} a shift`;
+  }) : null;
+  const semis = (xs) => (xs.length > 1 ? `${xs.slice(0, -1).join('; ')}; and ${xs[xs.length - 1]}` : xs[0] ?? '');
+  const implausible = checks ? [] : Object.entries(OUT).flatMap(([name, u]) => [
     (u.km ?? 0) > 50_000 ? `${esc(name)}: ${n0(u.km)} km` : null,
     (u.L ?? 0) > 1_000_000 ? `${esc(name)}: ${n0(u.L)} L` : null,
   ]).filter(Boolean);
@@ -820,19 +835,20 @@ ${legend([['Shifts started', STEEL, 'dot'], ...runKey('Hours run'), ['Started, r
 ${dumbbell(dd, { row: 21, ref: runShare })}`);
   }
   tblk('s4', 'Planned machine-shifts by department', `<h2>Planned machine-shifts against the trackers, by department</h2>
-<div class="sub">Ran: the tracker logged 15 minutes or more inside the planned window. Two operations sharing one window count once in the hours. Run&nbsp;% is coloured as in the chart.</div>`,
+<div class="sub">Ran: the tracker logged 15 minutes or more inside the planned window, or the machine moved 1&nbsp;km or more in it (not generators, pumps, drills or mixers, which work standing still). Two operations sharing one window count once in the hours. Run&nbsp;% is coloured as in the chart.</div>`,
   ['Department', 'Machines', 'Shifts', 'Planned h', 'No tracker h', 'Tracked h', 'Run h', 'Run %', 'Ran', 'Not started'], deptRows,
-  { total: deptTotal, post: `<div class="note">${st.silent} shifts are on machines whose tracker sent nothing in the window and ${st.open} have no window kept yet; they count in neither column.</div>` });
+  { total: deptTotal, post: `<div class="note">${st.silent} shifts are on machines whose tracker sent no engine hours in the window and ${st.open} have no window kept yet; they count in neither column.</div>` });
   tblk('s4', 'Planned output on the approved plans', `<h2>Planned output on the approved plans</h2>
 <div class="sub">The quantities the plan lines set out, by unit as entered. Reported and verified output are not recorded anywhere yet.</div>`,
   ['Department', 'Planned output (as entered)', 'Reported', 'Verified'], outRows, { align: ['l', 'l', 'c', 'c'], widths: ['16%', '64%', '10%', '10%'] });
   const gap4 = [
     'Delivery is best measured as verified output against plan. That needs actual output per line and a verification record'
       + (field.audits != null && field.checks != null ? `; the field audits (${field.audits}) and field checks (${field.checks}) this month${field.auditsTest || field.checksTest ? ` were entered as “Test Data” (${field.auditsTest} and ${field.checksTest})` : ' are the only records of the kind'}` : '') + '.',
+    checkWords?.length ? `Some planned quantities need checking at plan entry: ${semis(checkWords)}.` : null,
     implausible.length ? `Some planned quantities are not credible as entered (${implausible.join('; ')}), so the units need checking at plan entry.` : null,
   ].filter(Boolean).join('\n');
   blk('s4', `<h2>Planned and tracked, but never started</h2><div class="cols">
-<div>${never.length ? table(['Machine', 'Department', 'Tracked shifts'], never, { align: ['l', 'l', 'r'], widths: ['34%', '38%', '28%'] }) : '<p class="none">Every tracked machine started at least one planned shift.</p>'}</div>
+<div>${never.length ? table(['Machine', 'Department', 'Tracked shifts', 'Register and pump'], never, { align: ['l', 'l', 'r', 'l'], widths: ['19%', '25%', '22%', '34%'] }) : '<p class="none">Every tracked machine started at least one planned shift.</p>'}</div>
 <div><div class="box alert"><b class="h">Data gap: output</b>
 ${gap4}</div></div>
 </div>`);
@@ -933,7 +949,7 @@ ${table(['Cadence', 'What to review', 'Audience'], [
     ['Fuel issued', `Every pump fill (SIV), by the department on the fill.${fuel.from && fuel.from > rep.period.firstDay ? ` Pump records start ${dm(fuel.from)}.` : ''}`],
     ['Requested', 'The litres on the fuel request each fill answered. A full-tank request with no litres counts as the machine’s tank size, from the machine register or else the tracker; with neither known it carries none.'],
     ['Judged, standard, above standard', 'The platform’s Fuel › Performance review: a planned machine is judged on its shifts (probe-measured burn against tracker engine hours × the register’s L/h), otherwise on 5 or more usable refills (meter step × L/h; 3 for CASE tractors). Readings above 5× or below 0.1× standard are left out. Above standard adds only the litres over it.'],
-    ['Planned hours run', 'Approved plan lines only. Hours the tracker logged inside each planned window, capped at the window, over the windows’ planned hours. Ran: 15 minutes or more.'],
+    ['Planned hours run', 'Approved plan lines only. Hours the tracker logged inside each planned window, capped at the window, over the windows’ planned hours. Ran: 15 minutes or more on the tracker’s engine-hour counter, or 1 km or more moved by a machine that travels to work.'],
     ['Plans sent on time', 'A department-day whose plan was sent (or approved) by 16:00 the day before, as the planning board counts it.'],
     ['Fuel exception', 'A fill with a sensor mismatch, a bowser-meter gap, roll-back or disagreement, or more than the planned litres (the SIV’s flags); over tank room from the probe.'],
     ['Policy breach', 'Overspeed (Speed report), harsh acceleration or braking (trackers), and the dashcams’ no-seatbelt, phone, eyes-closing (fatigue) and smoking alarms. High severity: seatbelt, phone, eyes closing.'],
