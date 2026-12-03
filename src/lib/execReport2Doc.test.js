@@ -96,6 +96,33 @@ describe('Monthly report 2, the document', () => {
     expect(html).toContain('a probe that is not reporting cannot detect a drain');
   });
 
+  it('key findings close the page in the approved wording, numbered and never empty', () => {
+    const rep = buildExecReport(base({ thefts: [
+      { vehicleId: 'v1', beganAt: '2026-10-02T10:00:00Z', reviewStatus: 'CONFIRMED_THEFT', verdict: 'DRAIN', stolenMl: 54_000, cleanDropMl: 54_000, initialLocation: 'Molo' },
+    ] }));
+    const { html } = docOf(rep);
+    expect(html).toContain('Key findings');
+    expect(html).toContain('units reporting telemetry');
+    expect(html).toContain('were in service during the period');
+    expect(html).toContain('Safety policy violations are concentrated:');
+    expect(html).toContain('Fuel theft of <span class="num">54 litres</span> was confirmed across one case.');
+    expect(html).toContain('Equipment faults remain the principal constraint on reporting:');
+    // the cards they replaced are gone, and with them the probe share that disagreed with page 2
+    expect(html).not.toContain('Strategic overview');
+    expect(html).not.toContain('probes fitted are working');
+  });
+
+  it('a quiet month drops the findings it has nothing to say for', () => {
+    const rep = buildExecReport(base({ overspeeds: new Map() }));
+    rep.monitoring.silent = [];
+    rep.monitoring.repairs = null;
+    rep.fuel.probes.notReporting = 0;
+    const { html } = docOf(rep);
+    expect(html).toContain('No fuel theft was confirmed during the period.');
+    expect(html).not.toContain('Safety policy violations');
+    expect(html).not.toContain('Equipment faults remain');
+  });
+
   it('there is no recommended-focus table any more', () => {
     const { html } = docOf(buildExecReport(base()));
     expect(html).not.toContain('Recommended focus areas');

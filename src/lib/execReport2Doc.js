@@ -121,6 +121,10 @@ tr.all td { font-weight:700; background:#f4f6f9 }
 ol.notes { padding-left:4.4mm }
 .sign { display:grid; grid-template-columns:repeat(3,1fr); gap:7mm; margin-top:4mm }
 .sign div { border-top:.5pt solid ${P.ink}; padding-top:1.4mm; font-size:7.8pt; color:${P.mut} }
+ol.findings { padding-left:5mm; margin-top:1mm }
+ol.findings li { font-size:9pt; line-height:1.55; color:#3a475c; margin-bottom:1.8mm; padding-left:1mm }
+ol.findings li::marker { color:${P.navy}; font-weight:700 }
+ol.findings .num { font-weight:800; color:${P.navy} }
 /* Trend analysis: one little column of weeks per breach, side by side */
 .wkgrid { display:grid; grid-template-columns:repeat(var(--n,4), 1fr); gap:4mm }
 .wkt { font-size:7.4pt; font-weight:700; color:${P.navy}; margin-bottom:1.6mm; white-space:nowrap }
@@ -306,25 +310,42 @@ function breachMix(s) {
   ];
 }
 
-/** Four cards: use, safety, fuel, visibility — a headline and a sentence each, from the figures. */
-function storyCards(rep) {
+/**
+ * Key findings: four numbered lines closing the summary page, in the wording the operator
+ * approved on 3 December 2026. They replaced four cards that restated the paragraphs above them.
+ *
+ * Each line is skipped when the month gives it nothing to say, so the list never carries an
+ * empty finding; what is left is numbered in order.
+ */
+function keyFindings(rep) {
   const u = rep.use; const s = rep.safety; const f = rep.fuel; const m = rep.monitoring;
   const reporting = u.reporting ?? u.units;
-  const share = reporting ? u.worked / reporting : null;
-  const idleGroup = [...u.byGroup].filter((g) => notWorking(g) > 0).sort((a, b) => notWorking(b) - notWorking(a))[0];
+  const num = (x) => `<span class="num">${x}</span>`;
   const worst = s.top?.[0] ?? null;
-  const open = m.repairs ? Math.max(0, m.repairs.raised - m.repairs.closed) : null;
-  const card = (i, ch, hd, bd) => `<div class="story-card"><div class="ch">${esc(`0${i} · ${ch}`)}</div><div class="hd">${W(`n2.card.${i}.hd`, esc(hd))}</div><div class="bd">${W(`n2.card.${i}.bd`, bd)}</div></div>`;
-  return `<div class="story-grid">
-${card(1, 'Fleet utilization', share != null && share >= 0.6 ? 'Most of the fleet was put to work' : 'Part of the fleet carried the month',
-    `${n0(u.worked)} units worked (${pct(share)}), ${n0(Math.max(0, reporting - u.worked))} did not.${idleGroup ? ` ${esc(idleGroup.label)} holds the most standing units (${n0(notWorking(idleGroup))}).` : ''}`)}
-${card(2, 'Safety performance', s.events === 0 ? 'No overspeeding recorded' : worst && s.events && worst.events / s.events >= 0.3 ? 'Risk sits with a few units' : 'Overspeeding spread across the fleet',
-    s.events === 0 ? `No overspeed was recorded${s.night ? `, against ${n0(s.night)} night ${plural(s.night, 'trip')}` : ''}.` : `${n0(s.events)} overspeeds on ${n0(s.units)} ${plural(s.units, 'unit')}, ${timeWords(s.hours)} over the limit.${worst ? ` ${esc(worst.plate)} accounts for ${pct(worst.events / s.events)}.` : ''}`)}
-${card(3, 'Fuel integrity', f.theftL > 0 ? 'Theft confirmed this month' : 'No theft confirmed this month',
-    `${f.theftL > 0 ? `${n0(f.theftL)} L confirmed stolen in ${n0(f.cases.length)} ${plural(f.cases.length, 'case')}. ` : ''}${f.probes.fitted ? `${pct(f.probes.workingShare)} of the ${n0(f.probes.fitted)} probes fitted are working${f.probes.notReporting ? `; ${n0(f.probes.notReporting)} stopped reporting` : ''}.` : 'No fuel probes are fitted.'}`)}
-${card(4, 'System visibility', (u.noData > 0 || open) ? 'Hardware faults are costing visibility' : 'Monitoring held up all month',
-    `${u.noData ? `${n0(u.noData)} trackers silent all month. ` : ''}${open ? `${n0(open)} ${plural(open, 'repair')} raised and still open. ` : ''}${pct(m.reportingAll)} of trackers reported every week.`)}
-</div>`;
+  const open = m.repairs ? Math.max(0, m.repairs.raised - m.repairs.closed) : 0;
+  const out = [];
+
+  out.push(`Of the ${num(n0(reporting))} units reporting telemetry, ${num(n0(u.worked))} were in service during the period`
+    + `${u.noData ? `; a further ${num(n0(u.noData))} units returned no data and cannot be assessed.` : '.'}`);
+
+  if (s.events > 0) {
+    out.push(`${worst && worst.events / s.events >= 0.3 ? 'Safety policy violations are concentrated: ' : 'Safety policy violations are spread across the fleet: '}`
+      + `${num(n0(s.events))} overspeed ${plural(s.events, 'event')} arose from ${num(n0(s.units))} ${plural(s.units, 'unit')}`
+      + `${worst ? `, with ${esc(worst.plate)} accounting for ${num(pct(worst.events / s.events))}` : ''}.`);
+  }
+
+  out.push(f.theftL > 0
+    ? `Fuel theft of ${num(`${n0(f.theftL)} litres`)} was confirmed across ${countWords(f.cases.length)} ${plural(f.cases.length, 'case')}.`
+    : 'No fuel theft was confirmed during the period.');
+
+  const faults = [
+    m.silent.length ? `${num(n0(m.silent.length))} ${plural(m.silent.length, 'tracker')} silent at month end` : '',
+    open ? `${num(n0(open))} repair ${plural(open, 'request')} open` : '',
+    f.probes.notReporting ? `${num(n0(f.probes.notReporting))} fuel ${plural(f.probes.notReporting, 'probe')} returning no data` : '',
+  ].filter(Boolean);
+  if (faults.length) out.push(`Equipment faults remain the principal constraint on reporting: ${listWords(faults)}.`);
+
+  return `<ol class="findings">${out.map((x, i) => `<li>${W(`n2.find.${i}`, x)}</li>`).join('')}</ol>`;
 }
 
 /**
@@ -406,8 +427,8 @@ ${secTitle('Overview of the month')}
 ${overview(rep)}
 ${secTitle('Trend analysis', 'week by week, breaches and confirmed theft')}
 ${trendAnalysis(rep)}
-${secTitle('Strategic overview')}
-${storyCards(rep)}</div>`;
+${secTitle('Key findings')}
+${keyFindings(rep)}</div>`;
 }
 
 // ── Page 2: Fuel integrity ──────────────────────────────────────────────────
