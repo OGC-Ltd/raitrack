@@ -174,8 +174,8 @@ describe('fuel consumed by work location', () => {
     expect(parts.filter((_, i) => i !== 2).reduce((s, v) => s + v, 0)).toBe(total);
     // the figure on the map is the one in the tally
     expect(html).toContain('>101 L</text>');
-    // the scope line still closes the cover
-    expect(html).toMatch(/<p class="cm-tally">[^<]*<\/p><p class="cm-scope">Scope: /);
+    // the tally line closes the cover map
+    expect(html).toMatch(/<p class="cm-tally">[^<]*<\/p><\/div>/);
   });
 });
 
@@ -198,8 +198,12 @@ describe('the document', () => {
     expect(doc.html).toContain('>110 L</text>');
     expect(doc.html).toContain('>Fuel consumed</text>');
     expect(doc.html).not.toContain('>Planned hours</text>');
-    // under the map, the scope in a line: the cards' counts, the machines' kinds as the template names them
-    const scope = (html) => /<p class="cm-scope">([^<]*)<\/p>/.exec(html)?.[1];
+    // the scope in a line: the cards' counts, the machines' kinds as the template names them. It closes the executive
+    // summary, pinned to the foot of its page, and is no longer on the cover (user, 3 Dec 2026)
+    const scope = (html) => /<p class="scope-line">([^<]*)<\/p>/.exec(html)?.[1];
+    const cover = doc.html.slice(doc.html.indexOf('<section class="page cover">'), doc.html.indexOf('</section>', doc.html.indexOf('<section class="page cover">')));
+    expect(cover).not.toContain('Scope:');
+    expect(doc.html).toMatch(/<div class="src" data-sec="sum" data-kind="html" data-kwn="0" data-brk="0" data-pin="1"[^>]*><p class="scope-line">Scope: /);
     expect(scope(doc.html)).toBe('Scope: 1 department · 1 asset (heavy machinery) · 2 fuel points · 2 fuel transactions · 1 operator or driver');
     expect(doc.html).not.toContain('<p class="cm-empty">');
     expect(printed(doc.html)).not.toMatch(/undefined|NaN|Infinity/);
@@ -213,7 +217,7 @@ describe('the document', () => {
     expect(printed(doc.html)).not.toMatch(/FactorySuite/i);
     expect(doc.html).not.toContain('Not measurable yet');
     expect(doc.html).toContain('<b>Fuel issued</b>');
-    // a place nothing knows stays off the map, and the cover says so above the scope line
+    // a place nothing knows stays off the map, and the cover says so
     const nowhere = report({ fuel: { ...FUEL, lines: FUEL.lines.map((l) => ({ ...l, workLocation: 'Workshop yard' })) } });
     const nowhereHtml = opsReportHtml(nowhere, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html;
     expect(nowhereHtml).toContain('<p class="cm-empty">No approved work-plan location could be placed on the map this month.</p>');
@@ -225,7 +229,7 @@ describe('the document', () => {
       const register = machines.map(([ref, category]) => ({ reference: ref, category, basis: 'HOUR', rate: 10 }));
       const rep = report({ fuel: { ...FUEL, lines }, ops: { ...OPS, register } });
       const html = opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html;
-      return /\d+ assets? \(([^)]*)\)/.exec(/<p class="cm-scope">([^<]*)<\/p>/.exec(html)[1])?.[1];
+      return /\d+ assets? \(([^)]*)\)/.exec(/<p class="scope-line">([^<]*)<\/p>/.exec(html)[1])?.[1];
     };
     expect(kindsOf([['EX-18', 'Excavator'], ['FTT 03', 'Truck'], ['DG 21', 'DIESEL GENERATORS'], ['LMV 12', 'LMV'], ['MC 4', 'Motor Cycle']]))
       .toBe('heavy machinery, trucks &amp; plant, light vehicles, other equipment');
@@ -262,6 +266,27 @@ describe('the document', () => {
     const near = judged(52095);
     expect(near.lede).toContain('and there machines burned 95% of the register rate, 5,185 L of it above standard.');
     expect(near.html).toContain('<b>Judged shifts burned close to the register standard.</b>');
+  });
+  it('works each machine’s × std from its printed Judged and Standard (user, 3 Dec 2026: DG-21 printed its refills’ median, 4.31×)', () => {
+    const base = report();
+    // November's DG-21, judged on refills: the review's ratio is the median of its seven refills
+    const dg = { ref: 'DG-21', group: 'Diesel generators', dept: 'Factory', judgedOn: 'refills', rate: 5, basis: 'HOUR', work: 95, judgedL: 2030, standardL: null,
+      excessL: 1555, ratio: 4.312080536912767, litres: 2133, shifts: 0, refills: 7, tracked: false };
+    // EX 18 on one shift: 508.6 L against 172.3 L prints as 509 and 172, so its × std is 509 ÷ 172
+    const ex = { ref: 'EX 18', group: 'Excavators', dept: 'Irrigation', judgedOn: 'shifts', rate: 30, basis: 'HOUR', work: 5.8, judgedL: 508.6, standardL: 172.3,
+      excessL: 336.6, ratio: 508.6 / 172.3, litres: 493, shifts: 1, refills: 0, tracked: true };
+    const rep = { ...base, standard: { ...base.standard, judgedL: 44271, excessL: 5185, top: [dg, ex] } };
+    const html = printed(opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html);
+    const at = html.indexOf('<h2>Machines with the most fuel above standard');
+    const t = html.slice(html.indexOf('<table', at), html.indexOf('</table>', at));
+    const rows = [...t.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)].map((m) => [...m[1].matchAll(/<t[hd][^>]*>([\s\S]*?)<\/t[hd]>/g)].map((c) => c[1].replace(/<[^>]+>/g, '').trim()));
+    expect(rows.slice(1).map((r) => r.slice(4))).toEqual([
+      ['95.0', '2,030', '475', '1,555', '4.27×'],
+      ['5.8', '509', '172', '337', '2.96×'],
+    ]);
+    expect(t).not.toContain('4.31×');
+    // the summary point says the same figure
+    expect(html).toContain('DG-21 drew 2,030 L on 7 refills for 95 hours on its own meter, 4.3× its 5 L/h rating');
   });
   it('names the machine types none of which was assessed, and no partly assessed type', () => {
     // November's point: the "18 of 37 other tractors were not" tail did not make sense (user, 2 Dec 2026)

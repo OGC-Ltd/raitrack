@@ -85,6 +85,8 @@ const ratioX = (r) => (r == null ? '–' : `${toFixedEven(r, 2)}×`);
 function makeBlocks() {
   const blocks = [];
   const blk = (sec, html, { kwn = false, brk = false } = {}) => blocks.push({ sec, kind: 'html', html, kwn, brk });
+  /** A block set at the foot of its page, kept on the page of the block before it. */
+  const pin = (sec, html) => blocks.push({ sec, kind: 'html', html, kwn: false, brk: false, pin: true });
   /** A section's opening: kept with the block after it, optionally on a new page. */
   const intro = (sec, kick, title, lede = null, brk = false) => blk(sec,
     `${kick ? `<div class="kick">${esc(kick)}</div>` : ''}<h1>${title}</h1>${lede ? `<p class="lede">${lede}</p>` : ''}`, { kwn: true, brk });
@@ -98,12 +100,12 @@ function makeBlocks() {
     const w = head.length >= 10 ? fitWidths(head, rows, total) : widths;
     blocks.push({ sec, kind: 'table', title, html: `<div class="pre">${pre}</div>${table(head, rows, { total, align, widths: w, split: true })}<div class="post">${post}</div>`, kwn: false, brk: false });
   };
-  return { blocks, blk, intro, tblk };
+  return { blocks, blk, pin, intro, tblk };
 }
 
 function srcHtml(b) {
   const [n, name] = SECTIONS[b.sec];
-  return `<div class="src" data-sec="${b.sec}" data-kind="${b.kind}" data-kwn="${b.kwn ? 1 : 0}" data-brk="${b.brk ? 1 : 0}" data-title="${esc(b.title ?? '')}"`
+  return `<div class="src" data-sec="${b.sec}" data-kind="${b.kind}" data-kwn="${b.kwn ? 1 : 0}" data-brk="${b.brk ? 1 : 0}" data-pin="${b.pin ? 1 : 0}" data-title="${esc(b.title ?? '')}"`
     + ` data-one="${esc(n ? `Section ${n} · ${name}` : name)}" data-name="${esc(name)}">${b.html}</div>`;
 }
 
@@ -141,7 +143,7 @@ export function packOps(doc) {
       sample.remove();
       const B = [...flow.children].filter((el) => el.classList.contains('src')).map((el) => {
         const r = el.getBoundingClientRect();
-        const b = { el, sec: el.dataset.sec, kind: el.dataset.kind, kwn: el.dataset.kwn === '1', brk: el.dataset.brk === '1', title: el.dataset.title, one: el.dataset.one, name: el.dataset.name, H: r.height / K };
+        const b = { el, sec: el.dataset.sec, kind: el.dataset.kind, kwn: el.dataset.kwn === '1', brk: el.dataset.brk === '1', pin: el.dataset.pin === '1', title: el.dataset.title, one: el.dataset.one, name: el.dataset.name, H: r.height / K };
         const t = el.querySelector('table.split');
         if (b.kind === 'table' && t) {
           const rows = [...t.tBodies[0].rows].filter((x) => !x.classList.contains('all'));
@@ -185,7 +187,8 @@ export function packOps(doc) {
           }
           used += gap + h;
           first = false;
-          if (!b.kwn) out.push([[j + 1, 0], used, 0]);
+          // a page may end after this block, unless it opens a section or a pinned block comes next
+          if (!b.kwn && !(j + 1 < N && B[j + 1].pin)) out.push([[j + 1, 0], used, 0]);
           j += 1; rr = 0;
         }
         return out;
@@ -258,7 +261,9 @@ export function packOps(doc) {
         const body = pg.querySelector('.body');
         for (const [i, s, e] of items) {
           const wrap = doc.createElement('div');
-          wrap.className = 'blk';
+          wrap.className = B[i].pin ? 'blk pin' : 'blk';
+          // a pinned block sits at the foot of the page: the page's body lays out as a column
+          if (B[i].pin) body.classList.add('pinned');
           const node = part(B[i], s, e);
           while (node.firstChild) wrap.appendChild(node.firstChild);
           body.appendChild(wrap);
@@ -300,7 +305,7 @@ export function opsReportHtml(rep, { companyName, orgCode, logos, now = Date.now
   const monthName = MONTH.split(' ')[0];
   const FOOT = `${ORG} · Operations Performance Report · ${MONTH}${rep.period.complete ? '' : ' (to date)'}`;
   const kasulu = String(orgCode ?? '').toUpperCase() === 'KASULU';
-  const { blocks, blk, intro, tblk } = makeBlocks();
+  const { blocks, blk, pin, intro, tblk } = makeBlocks();
 
   const { fuel, standard: std, points: pts, plans, work, breaches: br, operators: ops, groups, fleet } = rep;
   const req = fuel.requested;
@@ -308,6 +313,14 @@ export function opsReportHtml(rep, { companyName, orgCode, logos, now = Date.now
   // issued against requested, on the whole litres printed (Section 1's opening and its table's total row)
   const reqRatio = Number(toFixedEven(req.reqL ?? 0, 0)) > 0 ? Number(toFixedEven(issued, 0)) / Number(toFixedEven(req.reqL, 0)) : null;
   const judgedL = std.judgedL ?? 0;
+  // A machine's standard for the work it was judged on, and its × std worked from the litres printed, so the row can
+  // be checked: Judged ÷ Standard (user, 3 Dec 2026: DG-21 printed the review's 4.31×, the median of its refills,
+  // where its row gives 2,030 ÷ 475 = 4.27×)
+  const stdOf = (t) => t.standardL ?? (t.rate ? (t.basis === 'KM' ? t.work / t.rate : t.work * t.rate) : null);
+  const xStdOf = (t) => {
+    const s = Number(toFixedEven(stdOf(t) ?? 0, 0));
+    return s > 0 ? Number(toFixedEven(t.judgedL ?? 0, 0)) / s : (t.ratio ?? null);
+  };
   const excessL = std.excessL ?? 0;
   const shiftRatio = std.shiftStandardL ? std.consumedL / std.shiftStandardL : null;
   const loose = shiftRatio != null && shiftRatio < 0.85 && (std.shifts?.judged ?? 0) >= 20;
@@ -368,8 +381,8 @@ export function opsReportHtml(rep, { companyName, orgCode, logos, now = Date.now
   // ── Cover: the scope as cards, the map of the fuel consumed by work location, the scope in a line ──
   // (user, 2 Dec 2026: "we need the map now to show the fuel consumption per zone")
   const fbl = work.fuelByLocation ?? { litres: 0, shifts: 0, across: { litres: 0, shifts: 0 } };
-  // a little shorter than the page's width alone would make it, so the tally line fits above the scope line
-  const map = workPlanMap(work.byLocation, { places: rep.places, roads: rep.roads, drawing, measure: FUEL, across: { value: fbl.across?.litres ?? 0, shifts: fbl.across?.shifts ?? 0 }, h: 276 });
+  // a little shorter than the page's width alone would make it, so the tally line under it clears the footer
+  const map = workPlanMap(work.byLocation, { places: rep.places, roads: rep.roads, drawing, measure: FUEL, across: { value: fbl.across?.litres ?? 0, shifts: fbl.across?.shifts ?? 0 }, h: 304 });
   // The map's figures tally (user, 3 Dec 2026: "the fuel consumed should match and tally correct"): its heading
   // gives the total, and the line under it what makes that total: the names on the map, the unnamed dots, the
   // places it has no outline for and the shifts across two places, rounded together so they add up
@@ -398,8 +411,8 @@ export function opsReportHtml(rep, { companyName, orgCode, logos, now = Date.now
     card('Pump fills', n0(fuel.fills), `at ${pts.rows.length} fuel points, ${drange(fuel.from, fuel.to)}`, 'pump'),
     card('Operators on the plans', n0(work.operators), `and ${n0(work.supervisors)} supervisors`, 'users'),
   ].join('');
-  // Under the map, the template's "Scope:" line with this month's figures, the cards' own counts (user,
-  // 2 Dec 2026). It replaced the note on how the map places the locations.
+  // The template's "Scope:" line with this month's figures, the cards' own counts (user, 2 Dec 2026). It was under
+  // the cover map until 3 Dec 2026; it now closes the executive summary, at the foot of page 2.
   const kinds = assetKinds(groups);
   const scope = [
     `${n0(nDepts)} department${s_(nDepts)}`,
@@ -421,7 +434,7 @@ export function opsReportHtml(rep, { companyName, orgCode, logos, now = Date.now
 <div class="cards">${coverCards}</div>
 <div class="cover-map"><div class="cm-h"><b>Fuel consumed by work location</b><span>${mapHead}</span></div>
 ${map.svg ?? '<p class="cm-empty">No approved work-plan location could be placed on the map this month.</p>'}
-${mapTally}<p class="cm-scope">Scope: ${esc(scope)}</p></div>
+${mapTally}</div>
 </div>
 <div class="foot" style="margin-top:auto"><span>${esc(FOOT)}</span><span class="pn">Page 1</span></div>
 </section>`;
@@ -466,7 +479,7 @@ ${mapTally}<p class="cm-scope">Scope: ${esc(scope)}</p></div>
     const how = top.judgedOn === 'refills'
       ? `on ${top.refills} refills for ${n0(top.work)} ${topHours ? 'hours' : 'km'} on its own meter`
       : `on ${top.shifts} judged shift${s_(top.shifts)} for ${n0(top.work)} tracker ${topHours ? 'hours' : 'km'}`;
-    says.push(`<b>One ${singular(top.group)} stands out.</b> ${esc(top.ref)} drew ${n0(top.judgedL)} L ${how}, ${n1(top.ratio)}× its ${n0(top.rate)} ${topHours ? 'L/h' : 'km/L'} rating: ${n0(top.excessL)} L above standard, ${pct(top.excessL / excessL)} of all the fuel above standard.`);
+    says.push(`<b>One ${singular(top.group)} stands out.</b> ${esc(top.ref)} drew ${n0(top.judgedL)} L ${how}, ${n1(xStdOf(top))}× its ${n0(top.rate)} ${topHours ? 'L/h' : 'km/L'} rating: ${n0(top.excessL)} L above standard, ${pct(top.excessL / excessL)} of all the fuel above standard.`);
   }
   if (runShare != null) {
     const head = runShare < 0.5 ? 'Work plans are under half run.' : runShare < 0.75 ? 'Work plans are not fully run.' : 'Work plans are largely run.';
@@ -483,7 +496,7 @@ ${mapTally}<p class="cm-scope">Scope: ${esc(scope)}</p></div>
   }
   const decisions = [
     testNames.length ? `Take the development and test accounts (${esc(testNames.join(', '))}) off live approvals and pump records, and re-confirm the ${monthName} records they signed.` : null,
-    loose && farBelow.length ? `Have the register’s standard rates reviewed, starting with ${andList(farBelow.map((g) => plural(g.group)))}${top && top.ratio > 2 ? ` (${esc(top.ref)} at ${n0(top.rate)} ${topHours ? 'L/h' : 'km/L'})` : ''}.` : null,
+    loose && farBelow.length ? `Have the register’s standard rates reviewed, starting with ${andList(farBelow.map((g) => plural(g.group)))}${top && xStdOf(top) > 2 ? ` (${esc(top.ref)} at ${n0(top.rate)} ${topHours ? 'L/h' : 'km/L'})` : ''}.` : null,
     untrackedShare != null && untrackedShare >= 0.1 && fitGroups.length ? `Fit trackers or hour-meter feeds on ${andList(fitGroups.slice(0, 2).map(groupName))}: ${n0(work.untrackedH)} planned hours and their fuel cannot be checked today.` : null,
     ontime != null && ontime < 0.8 && plans.onTime.length ? `Enforce the 16:00 plan cut-off, starting with ${andList([...plans.onTime].sort((a, b) => a.onTime - b.onTime).slice(0, 3).map((r) => esc(r.label)))}.` : null,
     worstStart ? `Ask ${esc(worstStart.name)} to account for ${n0(worstStart.notRun)} of its ${n0(worstStart.ran + worstStart.notRun)} tracked machine-shifts that never started.` : null,
@@ -493,6 +506,9 @@ ${mapTally}<p class="cm-scope">Scope: ${esc(scope)}</p></div>
   if (says.length) blk('sum', `<h2>What the data says</h2><ul class="says">${says.map((s) => `<li>${s}</li>`).join('')}</ul>`);
   // Not yet put to management (user, 2 Dec 2026): named for what the figures show, not as a request
   if (decisions.length) blk('sum', `<div class="box alert"><b class="h">What this month’s figures call for</b><ol class="dec">${decisions.map((d) => `<li>${d}</li>`).join('')}</ol></div>`);
+  // The template's "Scope:" line closes the executive summary, at the foot of its page (user, 3 Dec 2026: moved
+  // there from under the cover map)
+  pin('sum', `<p class="scope-line">Scope: ${esc(scope)}</p>`);
 
   // ── Section 1: fuel control ──────────────────────────────────────────────────
   const deps = fuel.byDept.filter((d) => d.litres >= 1000);
@@ -567,9 +583,9 @@ ${legend([['Burned', NAVY, 'line'], ['Standard', GOLD, 'dash'], [`Gap: burned ${
 ${lc}`);
   }
   const topRows = std.top.slice(0, 12).map((t) => {
-    const standard = t.standardL ?? (t.rate ? (t.basis === 'KM' ? t.work / t.rate : t.work * t.rate) : null);
+    const standard = stdOf(t);
     return [`<b>${esc(t.ref)}</b>`, esc(t.group), esc(t.dept), t.judgedOn === 'refills' ? 'refills' : `${t.shifts} shift${s_(t.shifts)}`,
-      n1(t.work), n0(t.judgedL), n0(standard), `<b>${n0(t.excessL)}</b>`, ratioX(t.ratio)];
+      n1(t.work), n0(t.judgedL), n0(standard), `<b>${n0(t.excessL)}</b>`, ratioX(xStdOf(t))];
   });
   tblk('s1', 'Machines with the most fuel above standard', `<h2>Machines with the most fuel above standard: start the reconciliation here</h2>
 <div class="sub">Above standard: on each judged shift (or usable refill), the litres over the standard, added up. × std: litres judged over the standard for them.</div>`,

@@ -212,13 +212,15 @@ ol.dec { padding-left: 5mm } ol.dec li { margin-bottom: 1.1mm } ol.dec li:last-c
 .cover-rule { height: 1.2mm; width: 60mm; background: #b5b5b5; margin: 0 16mm; flex: none }
 .cover-body { padding: 9mm 16mm 0; flex: 1; min-height: 0 }
 .cover-body .cards { margin-top: 1mm }
-.cover-map { margin-top: 5.5mm }
+.cover-map { margin-top: 6.5mm }
 .cm-h { display: flex; justify-content: space-between; align-items: baseline; gap: 4mm; margin-bottom: 1.8mm }
 .cm-h b { letter-spacing: .1em; text-transform: uppercase; font-size: 8.6pt; color: ${NAVY} }
 .cm-h span { font-size: 9pt; color: ${MUT} }
 .cm-tally { font-size: 9.4pt; color: ${INK}; margin-top: 2mm; line-height: 1.38 }
-.cm-tally + .cm-scope { margin-top: 1.6mm }
-.cm-scope { font-size: 10.5pt; color: ${INK}; margin-top: 2.6mm; line-height: 1.42 }
+/* the Scope line at the foot of the executive summary: a page with a pinned block lays out as a column */
+.body.pinned { display: flex; flex-direction: column }
+.body.pinned > .blk.pin { margin-top: auto }
+.scope-line { font-size: 10.5pt; color: ${INK}; line-height: 1.42; margin: 0 }
 .cm-empty { font-size: 10pt; color: ${MUT}; margin: 1mm 0 0 }
 .muted { color: ${MUT} }
 .none { color: ${MUT}; font-style: italic }
