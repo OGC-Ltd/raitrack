@@ -25,6 +25,7 @@ import { esc } from './letterhead';
 import { reportNumber } from './reportLetterhead';
 import { C, n0, n1, pct } from './monthlyReportDoc';
 import { timeWords } from './execReportDoc';
+import { KES_PER_LITRE } from '../api/analytics';
 
 /** The design's palette (3 December 2026 sample), on our letterhead. */
 const P = {
@@ -121,6 +122,15 @@ tr.all td { font-weight:700; background:#f4f6f9 }
 ol.notes { padding-left:4.4mm }
 .sign { display:grid; grid-template-columns:repeat(3,1fr); gap:7mm; margin-top:4mm }
 .sign div { border-top:.5pt solid ${P.ink}; padding-top:1.4mm; font-size:7.8pt; color:${P.mut} }
+/* Trend analysis: one little column of weeks per breach, side by side */
+.wkgrid { display:grid; grid-template-columns:repeat(var(--n,4), 1fr); gap:4mm }
+.wkt { font-size:7.4pt; font-weight:700; color:${P.navy}; margin-bottom:1.6mm; white-space:nowrap }
+.wkt i { display:inline-block; width:2.2mm; height:2.2mm; border-radius:.4mm; margin-right:1.4mm }
+.wkrow { display:flex; align-items:flex-end; gap:1.6mm; height:20mm }
+.wk { flex:1; display:flex; flex-direction:column; justify-content:flex-end; align-items:center; height:100% }
+.wkb { width:100%; border-radius:.6mm .6mm 0 0; min-height:.6mm }
+.wk span { font-size:6.8pt; font-weight:700; color:${P.navy}; margin-top:.6mm }
+.wk em { font-size:6pt; color:${P.soft}; font-style:normal }
 /* The summary page carries the most: sentences, four cards and the focus table. It is set a
    little tighter so all four rows of the table stay on it. */
 .tight .narrative { font-size:8.8pt; margin-bottom:2.4mm }
@@ -204,44 +214,88 @@ function pageHtml({ n, total, section, body, ctx }) {
 
 // ── Page 1: Executive summary ───────────────────────────────────────────────
 
-/** The month in three paragraphs: what the fleet did, what it risked, what we could not see. */
-function overview(rep, ctx) {
+/**
+ * The month in the operator's own four paragraphs (3 Dec 2026): what the fleet did and what its
+ * fuel cost, what crossed the weighbridges where there are any, what was reported against it, and
+ * what broke. Each is built from the figures and can be rewritten on the page.
+ *
+ * Two cautions kept in the words themselves: the litres are fuel FILLED, which is what we can read
+ * for a whole month, and the shillings are those litres at a standing price, said on the page.
+ */
+function overview(rep) {
   const u = rep.use; const s = rep.safety; const f = rep.fuel; const m = rep.monitoring;
   const reporting = u.reporting ?? u.units;
   const wb = rep.weighbridge;
   const num = (x) => `<span class="num">${x}</span>`;
-  const idleGroup = [...u.byGroup].filter((g) => notWorking(g) > 0).sort((a, b) => notWorking(b) - notWorking(a))[0];
-  const worst = s.top?.[0] ?? null;
-  const open = m.repairs ? Math.max(0, m.repairs.raised - m.repairs.closed) : null;
+  const out = [];
 
-  const one = `In ${esc(monthName(rep.period.label))}, ${esc(ctx.companyName)}&rsquo;s monitored fleet ran `
-    + `${num(n0(u.worked))} of the ${num(n0(reporting))} units whose trackers sent data`
-    + `${u.km > 0 ? `, covering ${num(`${n0(u.km)} km`)}` : ''}`
-    + `${wb ? ` and weighing ${num(`${n0(wb.tonnes)} t`)} of cargo over ${n0(wb.loads)} ${plural(wb.loads, 'load')}` : ''}. `
-    + `That is ${num(pct(reporting ? u.worked / reporting : null))} of the units with data`
-    + `${idleGroup ? `; the group with most units standing was ${esc(idleGroup.label)}, ${num(n0(notWorking(idleGroup)))} of the ${n0(seen(idleGroup))} it reported on`  : ''}.`;
+  // 1 ── the fleet, its distance and its fuel
+  const litres = f.filled?.total ?? null;
+  out.push(`In ${esc(monthName(rep.period.label))}, ${num(n0(u.worked))} of the ${num(n0(reporting))} ${plural(reporting, 'unit')} whose trackers sent data ran, `
+    + `covering ${num(`${n0(u.km)} km`)}`
+    + `${litres != null ? ` and taking on ${num(`${n0(litres)} litres`)} of fuel, about ${num(`KSh ${n0(litres * KES_PER_LITRE)}`)} at KSh ${n0(KES_PER_LITRE)} a litre` : ', with no fuel filling read for the month'}. `
+    + `${litres != null ? 'That is fuel put into the tanks, not fuel burnt: it is what can be read for a whole month. ' : ''}`
+    + `${u.noData ? `A further ${num(n0(u.noData))} ${plural(u.noData, 'unit')} sent nothing at all.` : 'Every unit sent some data.'}`);
 
-  const two = s.events > 0
-    ? `Overspeeding was recorded ${num(n0(s.events))} ${plural(s.events, 'time')} on ${num(n0(s.units))} ${plural(s.units, 'unit')}, `
-      + `${num(timeWords(s.hours))} above the limit in all`
-      + `${worst ? `. ${esc(worst.plate)} alone accounts for ${num(n0(worst.events))} of them (${pct(s.events ? worst.events / s.events : null)})${Number.isFinite(worst.peakKmh) ? `, peaking at ${n0(worst.peakKmh)} km/h${Number.isFinite(worst.limitKmh) ? ` where the limit is ${n0(worst.limitKmh)}` : ''}` : ''}` : ''}. `
-      + `${s.night > 0 ? `There were ${num(n0(s.night))} night ${plural(s.night, 'trip')}. ` : ''}`
-      + `${s.seatbelt ? `Dashcams raised ${num(n0(s.seatbelt.total))} seatbelt ${plural(s.seatbelt.total, 'alert')}${s.seatbelt.whole ? '' : `, from ${esc(dmy(s.seatbelt.from))} onwards`}. ` : ''}`
-      + `${f.theftL > 0 ? `Fuel theft was confirmed in ${num(n0(f.cases.length))} ${plural(f.cases.length, 'case')}, ${num(`${n0(f.theftL)} L`)} in all.` : 'No fuel theft was confirmed this month.'}`
-    : `No overspeeding was recorded this month`
-      + `${s.night > 0 ? `, against ${num(n0(s.night))} night ${plural(s.night, 'trip')}` : ''}. `
-      + `${f.theftL > 0 ? `Fuel theft was confirmed in ${num(n0(f.cases.length))} ${plural(f.cases.length, 'case')}, ${num(`${n0(f.theftL)} L`)} in all.` : 'No fuel theft was confirmed either.'}`;
+  // 2 ── the weighbridges, for the organisations that have them
+  if (wb) {
+    const named = wb.byGroup.filter((g) => g.key && g.tonnes > 0).slice(0, 3);
+    const off = wb.byGroup.find((g) => !g.key);
+    const words = named.map((g) => `${num(n0(g.units))} ${esc(String(g.label).toLowerCase())} carried ${num(`${n0(g.tonnes)} t`)}`);
+    out.push(`Those movements took ${num(n0(wb.loads))} loads across the weighbridges, ${num(`${n0(wb.tonnes)} t`)} in all, `
+      + `an average of ${n1(wb.avgTonnes)} t a load over ${n0(wb.days)} ${plural(wb.days, 'day')}. `
+      + `${words.length ? `${words.join(', ')}. ` : ''}`
+      + `${wb.toMill ? `${num(n0(wb.toMill))} of the loads (${pct(wb.toMill / wb.loads)}) were weighed at the factory itself. ` : ''}`
+      + `${off && off.tonnes > 0 ? `${num(`${n0(off.tonnes)} t`)} (${pct(off.tonnes / wb.tonnes)}) rode on vehicles that are not on the platform, so nothing else in this report covers them.` : ''}`);
+  }
 
-  const gaps = [];
-  if (u.noData > 0) gaps.push(`${num(n0(u.noData))} trackers sent nothing at all`);
-  if (f.probes.notReporting > 0) gaps.push(`${num(n0(f.probes.notReporting))} of the ${n0(f.probes.fitted)} fuel probes fitted stopped reporting`);
-  if (open) gaps.push(`${num(n0(open))} repair ${plural(open, 'request')} raised this month ${open === 1 ? 'is' : 'are'} still open`);
-  const three = gaps.length
-    ? `What could not be seen matters as much as what could: ${gaps.join(', ')}. `
-      + `${num(pct(m.reportingAll))} of trackers reported in every week of the month, and a figure can only cover the units that reported.`
-    : `Coverage held up: ${num(pct(m.reportingAll))} of trackers reported in every week of the month, and every fuel probe fitted was reporting.`;
+  // 3 ── what was reported: the critical cases, then the breaches by share
+  const breaches = breachMix(s);
+  const total = breaches.reduce((t, b) => t + b.value, 0);
+  const ranked = [...breaches].filter((b) => b.value > 0).sort((a, b) => b.value - a.value);
+  const upper = (w) => w.charAt(0).toUpperCase() + w.slice(1);
+  const share = (b) => `${esc(b.words)} at ${num(pct(b.value / total))}`;
+  out.push(`${f.cases.length
+    ? `${num(n0(f.cases.length))} critical ${plural(f.cases.length, 'case')} of fuel theft ${f.cases.length === 1 ? 'was' : 'were'} confirmed in the month, ${num(`${n0(f.theftL)} L`)} on ${n0(f.theftUnits)} ${plural(f.theftUnits, 'unit')}`
+    : 'No case of fuel theft was confirmed in the month'}`
+    + `${total
+      ? `, against ${num(n0(total))} policy ${plural(total, 'breach', 'breaches')}. `
+        + `${upper(esc(ranked[0].words))} accounted for the largest share at ${num(pct(ranked[0].value / total))}`
+        + `${ranked.length > 1 ? `, followed by ${listWords(ranked.slice(1).map(share))}` : ''}.`
+      : ', and no policy breach was recorded.'}`
+    + `${s.seatbelt && !s.seatbelt.whole ? ` No-seatbelt alarms are counted from ${esc(dmy(s.seatbelt.from))}, when the dashcams reach, so their share covers part of the month only.` : ''}`);
 
-  return [one, two, three].map((html, i) => `<div class="narrative">${W(`n2.over.${i}`, html)}</div>`).join('');
+  // 4 ── what broke, worst first
+  const faults = [
+    { n: f.probes.notReporting, words: (n) => `fuel ${plural(n, 'probe')} sending no data`, probe: true },
+    { n: m.silent.length, words: (n) => `${plural(n, 'tracker')} silent at the month end` },
+    { n: m.repairs ? Math.max(0, m.repairs.raised - m.repairs.closed) : 0, words: (n) => `repair ${plural(n, 'request')} raised and still open` },
+    { n: f.probes.uncalibrated, words: (n) => `fuel ${plural(n, 'probe')} needing calibration`, probe: true },
+  ].filter((x) => x.n > 0).sort((a, b) => b.n - a.n);
+  const faultWords = faults.map((x) => `${num(n0(x.n))} ${esc(x.words(x.n))}`);
+  out.push(faults.length
+    ? `In hardware, ${faultWords[0]} took the largest share${faultWords.length > 1 ? `, followed by ${listWords(faultWords.slice(1))}` : ''}. `
+      + `${f.probes.notReporting > 0
+        ? `A probe that sends nothing cannot raise a drain, so fixing those ${num(n0(f.probes.notReporting))} is what keeps the fuel in the tanks watched at all.`
+        : 'Each of these leaves part of the fleet unwatched for as long as it stays unfixed.'}`
+    : `No hardware fault stood out: ${num(pct(m.reportingAll))} of trackers reported in every week of the month, and every fuel probe fitted is working.`);
+
+  return out.map((html, i) => `<div class="narrative">${W(`n2.over.${i}`, html)}</div>`).join('');
+}
+
+/** "a", "a and b", "a, b and c". */
+function listWords(list) {
+  if (list.length <= 1) return list[0] ?? '';
+  return `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`;
+}
+
+/** The three policy breaches, with the words the overview uses for each. */
+function breachMix(s) {
+  return [
+    { key: 'seatbelt', words: 'no seatbelt', value: s.seatbelt?.total ?? 0, colour: P.amber },
+    { key: 'overspeed', words: 'overspeeding', value: s.events, colour: P.red },
+    { key: 'night', words: 'night driving', value: s.night, colour: P.navy },
+  ];
 }
 
 /** Four cards: use, safety, fuel, visibility — a headline and a sentence each, from the figures. */
@@ -266,66 +320,41 @@ ${card(4, 'System visibility', (u.noData > 0 || open) ? 'Hardware faults are cos
 }
 
 /**
- * Recommended focus areas: the observations the figures justify, each with what to do and how
- * urgent, worst first, at most four. Nothing is suggested about anything we do not measure.
+ * Trend analysis: how the month went from its first week to its last, for the breaches and the
+ * confirmed theft (operator, 3 Dec 2026). Each line says what it did, in its own direction: fewer
+ * is better for every one of them.
  */
-export function focusAreas(rep) {
-  const u = rep.use; const s = rep.safety; const f = rep.fuel; const m = rep.monitoring;
-  const reporting = u.reporting ?? u.units;
-  const open = m.repairs ? Math.max(0, m.repairs.raised - m.repairs.closed) : 0;
-  const worst = s.top?.[0] ?? null;
-  const out = [];
-
-  const blind = (u.noData ?? 0) + f.probes.notReporting;
-  if (blind > 0 || open > 0) {
-    const bits = [];
-    if (u.noData) bits.push(`${n0(u.noData)} trackers sent nothing all month`);
-    if (f.probes.notReporting) bits.push(`${n0(f.probes.notReporting)} fuel probes stopped reporting`);
-    if (open) bits.push(`${n0(open)} repair ${plural(open, 'request')} still open`);
-    out.push({
-      rank: u.units && blind / u.units > 0.1 ? 0 : 1,
-      what: `<b>Reduced visibility.</b> ${esc(bits.join(', '))}.`,
-      act: 'Work through the open repair queue and check tracker and probe coverage across the fleet. A unit that sends nothing cannot be reported on.',
-    });
-  }
-  if (s.events > 0) {
-    const concentrated = Boolean(worst && worst.events / s.events >= 0.3);
-    out.push({
-      rank: concentrated || s.events >= 200 ? 0 : 2,
-      what: `<b>Overspeeding.</b> ${n0(s.events)} ${plural(s.events, 'event')} on ${n0(s.units)} ${plural(s.units, 'unit')}, ${timeWords(s.hours)} over the limit${worst ? `; ${esc(worst.plate)} alone ${n0(worst.events)}` : ''}.`,
-      act: concentrated
-        ? `Start with ${worst.plate} and its driver: it carries ${pct(worst.events / s.events)} of the month's events. Then the rest of the ${n0(s.units)} ${plural(s.units, 'unit')} on the list.`
-        : `Review the ${n0(s.units)} ${plural(s.units, 'unit')} on the overspeed list with their drivers, and check the routes they run.`,
-    });
-  }
-  if (f.theftL > 0) {
-    const where = [...new Set(f.cases.map((c) => c.where).filter(Boolean))];
-    out.push({
-      rank: f.theftL >= 200 ? 0 : 2,
-      what: `<b>Confirmed fuel theft.</b> ${n0(f.theftL)} L in ${n0(f.cases.length)} ${plural(f.cases.length, 'case')} on ${n0(f.theftUnits)} ${plural(f.theftUnits, 'unit')}.`,
-      act: `Every case is on the Fuel page with its unit, date and place. ${where.length > 1 ? 'The places differ, so the units and their drivers are the thing to look at rather than one route.' : where.length === 1 ? `All of them at ${where[0]}.` : ''} Restoring the silent probes is what finds the next one.`,
-    });
-  }
-  const share = reporting ? u.worked / reporting : null;
-  if (share != null && share < 0.6) {
-    const idleGroup = [...u.byGroup].filter((g) => notWorking(g) > 0).sort((a, b) => notWorking(b) - notWorking(a))[0];
-    out.push({
-      rank: 2,
-      what: `<b>Units not worked.</b> ${n0(Math.max(0, reporting - u.worked))} of ${n0(reporting)} units with data did not work${idleGroup ? `, ${n0(notWorking(idleGroup))} of them ${esc(idleGroup.label)}` : ''}.`,
-      act: 'Whether these are down for repair, between seasons or simply not called on is not something the trackers can say. The list, with the day each last moved, is on the Fleet utilization page.',
-    });
-  }
-  if (rep.weighbridge) {
-    const off = rep.weighbridge.byGroup.find((g) => !g.key);
-    if (off && rep.weighbridge.tonnes && off.tonnes / rep.weighbridge.tonnes > 0.2) {
-      out.push({
-        rank: 3,
-        what: `<b>Cargo on vehicles we do not track.</b> ${n0(off.tonnes)} t (${pct(off.tonnes / rep.weighbridge.tonnes)}) was weighed on vehicles that are not on the platform.`,
-        act: 'Worth knowing whose they are before tonnage is read as a fleet figure: nothing else in this report covers those vehicles.',
-      });
-    }
-  }
-  return out.sort((a, b) => a.rank - b.rank).slice(0, 4);
+function trendAnalysis(rep) {
+  const s = rep.safety; const f = rep.fuel;
+  const weeks = rep.weeks.map((w) => w.label);
+  const series = [
+    { label: 'No seatbelt', colour: P.amber, values: s.weeks.map((w) => w.seatbelt) },
+    { label: 'Overspeeding', colour: P.red, values: s.weeks.map((w) => w.events) },
+    { label: 'Night driving', colour: P.navy, values: s.weeks.map((w) => w.night) },
+    { label: 'Confirmed theft, L', colour: P.teal, values: f.weeks.map((w) => w.theftL) },
+  ].filter((x) => x.values.some((v) => Number.isFinite(v) && v > 0));
+  if (!series.length) return '<p class="none">No breach and no confirmed theft was recorded in any week, so there is no trend to read.</p>';
+  const words = series.map((x) => {
+    const read = x.values.filter(Number.isFinite);
+    const first = read[0]; const last = read[read.length - 1];
+    const d = direction(first, last);
+    const name = x.label.replace(/, L$/, '').toLowerCase();
+    if (d && d.word.startsWith('about the same')) return `${name} ended the month about where it began`;
+    if (d) return `${name} ${d.down ? 'fell' : 'rose'} ${pct(Math.abs((last - first) / first))} between the first week read and the last`;
+    return `${name} began at none and ended at ${n0(last)}`;
+  });
+  const rows = series.map((x) => {
+    const top = Math.max(...x.values.filter(Number.isFinite), 0) || 1;
+    const cells = x.values.map((v, i) => {
+      const h = Number.isFinite(v) ? Math.max(v > 0 ? 6 : 1.5, (v / top) * 100) : 0;
+      return `<div class="wk"><div class="wkb" style="height:${h.toFixed(0)}%;background:${x.colour}"></div><span>${Number.isFinite(v) ? n0(v) : '–'}</span><em>${esc(weeks[i])}</em></div>`;
+    }).join('');
+    return `<div class="wkcol"><div class="wkt"><i style="background:${x.colour}"></i>${esc(x.label)}</div><div class="wkrow">${cells}</div></div>`;
+  }).join('');
+  return `<div class="chart"><div class="wkgrid">${rows}</div></div>
+<p class="narrative">${W('n2.trend', `Through the month, ${esc(words.join('; '))}. `
+    + `${series.some((x) => x.values.some((v) => !Number.isFinite(v))) ? 'A week with no figure is one no dashcam alarm could be read for, not a clean week. ' : ''}`
+    + `The same weeks, with distance and the units that moved beside them, are on the last page.`)}</p>`;
 }
 
 function p1(rep, ctx) {
@@ -338,8 +367,6 @@ function p1(rep, ctx) {
     : rep.ops
       ? kpi('Tanker trips', F('ops.trips', n0(rep.ops.trips)), rep.ops.avgHours != null ? `${n1(rep.ops.avgHours)} h average, depot to MORL` : 'Depot to MORL')
       : kpi('Trackers reporting', F('mon.reportingAll', pct(rep.monitoring.reportingAll)), 'every week of the month');
-  const focus = focusAreas(rep);
-  const tag = (rank) => (rank === 0 ? ['t-high', 'High'] : rank <= 2 ? ['t-med', 'Medium'] : ['t-low', 'Low']);
   return `<div class="tight"><div class="kick">Monthly fleet report</div><h1>${esc(rep.period.label)}</h1>
 <div class="meta"><div><strong>${esc(ctx.companyName)}</strong>Prepared for</div><div><strong>1 – ${days} ${esc(rep.period.label)}${rep.period.complete ? '' : ' (to date)'}</strong>Reporting period</div><div><strong>${esc(ctx.reportNo)}</strong>Reference</div></div>
 <div class="kpis" style="--n:5">
@@ -350,16 +377,11 @@ ${kpi('Fuel theft confirmed', `${F('fuel.theftL', n0(f.theftL))} <span>L</span>`
 ${fifth}
 </div>
 ${secTitle('Overview of the month')}
-${overview(rep, ctx)}
+${overview(rep)}
+${secTitle('Trend analysis', 'week by week, breaches and confirmed theft')}
+${trendAnalysis(rep)}
 ${secTitle('Strategic overview')}
-${storyCards(rep)}
-${secTitle('Recommended focus areas', focus.length ? 'most urgent first' : '')}
-${focus.length
-    ? `<table class="advisory"><thead><tr><th>Observation</th><th>What we suggest</th><th>Priority</th></tr></thead><tbody>${focus.map((x, i) => {
-      const [cls, word] = tag(x.rank);
-      return `<tr><td>${W(`n2.focus.${i}.what`, x.what)}</td><td>${W(`n2.focus.${i}.act`, esc(x.act))}</td><td><span class="tag ${cls}">${word}</span></td></tr>`;
-    }).join('')}</tbody></table>`
-    : '<p class="none">Nothing this month needs attention beyond the figures above.</p>'}</div>`;
+${storyCards(rep)}</div>`;
 }
 
 // ── Page 2: Fuel integrity ──────────────────────────────────────────────────

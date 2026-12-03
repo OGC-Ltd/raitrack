@@ -176,7 +176,12 @@ export function buildExecReport(o) {
     }),
     weeks: weeks.map((w, i) => {
       const e = total((r) => r.overWeek[i]);
-      return { label: w.label, events: e, per1000: per1000(e, total((r) => r.kmWeek[i])), night: total((r) => r.nightWeek[i]) };
+      // `seatbelt` is null where no dashcam alarm could be read at all, so a week with none is not
+      // drawn as a good week (Monthly report 2's trend analysis, 3 Dec 2026)
+      // Null, not zero, for a week the dashcams had not reached: a week nothing could be seen in is
+      // not a week without breaches (Monthly report 2's trend analysis, 3 Dec 2026)
+      return { label: w.label, events: e, per1000: per1000(e, total((r) => r.kmWeek[i])), night: total((r) => r.nightWeek[i]),
+        seatbelt: beltFrom == null || w.to <= beltFrom ? null : total((r) => r.beltWeek?.[i] ?? 0) };
     }),
     top: [...topRows].sort((a, b) => b.count - a.count || b.seconds - a.seconds).slice(0, 10).map((r) => ({
       plate: r.unit.plate, group: fleetTypeLabel(kindOf.get(r.unit.key)), driver: r.driver ?? null,
@@ -319,7 +324,7 @@ export function weighbridgeMonth(tickets, find, groups, period, weeks) {
       if (!m.has(k)) m.set(k, []);
       m.get(k).push(l);
     }
-    return [...m].map(([k, list]) => ({ key: k, label: labelOf(k), ...tally(list) })).sort((a, b) => b.tonnes - a.tonnes);
+    return [...m].map(([k, list]) => ({ key: k, label: labelOf(k), units: new Set(list.map((l) => l.unitPlate).filter(Boolean)).size, ...tally(list) })).sort((a, b) => b.tonnes - a.tonnes);
   };
   const days = new Set(loads.map((l) => l.day));
   const groupLabel = new Map(groups.map((g) => [g.kind, g.label]));

@@ -114,6 +114,21 @@ describe('driver conduct', () => {
     expect(rows[0]).toMatchObject({ accel: 1, corner: 2, total: 3 });
   });
 
+  it('counts no seatbelt by day as its own figure, inside the dashcam count', () => {
+    // The monthly report follows this one breach week by week (3 Dec 2026), so it is counted apart
+    const two = { from: at('2026-11-01T00:00:00'), to: at('2026-11-03T00:00:00') };
+    const rows = behaviourRows(units, [], [
+      alarm('v1', '2026-11-01T09:00:00', 125),   // no seatbelt
+      alarm('v1', '2026-11-01T10:00:00', 51),    // no seatbelt again
+      alarm('v1', '2026-11-02T09:00:00', 116),   // on the phone: dashcam, not belt
+    ], two);
+    const v1 = rows.find((r) => r.unit.plate === 'KCS 082M');
+    expect(v1).toMatchObject({ seatbelt: 2, phone: 1 });
+    expect(v1.days).toEqual({ '2026-11-01': { harsh: 0, dashcam: 2, belt: 2 }, '2026-11-02': { harsh: 0, dashcam: 1, belt: 0 } });
+    // belt is a part of dashcam, never added to it
+    for (const d of Object.values(v1.days)) expect(d.belt).toBeLessThanOrEqual(d.dashcam);
+  });
+
   it('counts each fleet day, adding up to the row (the stats cards’ trends, 25 Nov 2026)', () => {
     const two = { from: at('2026-11-01T00:00:00'), to: at('2026-11-03T00:00:00') };
     const rows = behaviourRows(units, [
@@ -122,11 +137,13 @@ describe('driver conduct', () => {
       ev('v2', '2026-11-01T07:00:00'), ev('v3', '2026-11-01T07:00:00'), ev('v3', '2026-11-02T07:30:00'),
     ], [alarm('v1', '2026-11-02T09:00:00', 116), alarm('v2', '2026-11-02T09:00:00', 116)], two);
     const v1 = rows.find((r) => r.unit.plate === 'KCS 082M');
-    expect(v1.days).toEqual({ '2026-11-01': { harsh: 1, dashcam: 0 }, '2026-11-02': { harsh: 1, dashcam: 1 } });
+    // `belt` is no-seatbelt alone, part of `dashcam` and never added to it (alarm 116 is a phone
+    // alarm, so it counts in dashcam and not in belt)
+    expect(v1.days).toEqual({ '2026-11-01': { harsh: 1, dashcam: 0, belt: 0 }, '2026-11-02': { harsh: 1, dashcam: 1, belt: 0 } });
     const truck = rows.find((r) => r.unit.plate === 'KCN 901F');
     // v2's phone alarm is not counted (no dashcam), nor in its days
     expect(truck).toMatchObject({ accel: 2, total: 2 });
-    expect(truck.days).toEqual({ '2026-11-01': { harsh: 1, dashcam: 0 }, '2026-11-02': { harsh: 1, dashcam: 0 } });
+    expect(truck.days).toEqual({ '2026-11-01': { harsh: 1, dashcam: 0, belt: 0 }, '2026-11-02': { harsh: 1, dashcam: 0, belt: 0 } });
     for (const r of rows) {
       const days = Object.values(r.days).reduce((t, d) => t + d.harsh + d.dashcam, 0);
       expect(days).toBe(r.total);

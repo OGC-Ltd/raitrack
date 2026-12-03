@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { buildExecReport } from './execReport';
-import { execReport2Html, focusAreas, direction } from './execReport2Doc';
+import { execReport2Html, direction } from './execReport2Doc';
 import { applyEdits } from './execEdits';
 import { monthUnits } from './monthlyReport';
 
@@ -50,19 +50,79 @@ describe('Monthly report 2, the document', () => {
     expect(html.match(/class="tt">Key takeaway/g)).toHaveLength(4);
   });
 
-  it('the overview is written from the figures, and names the worst unit', () => {
+  it('the overview opens on the month, the units that ran and the distance', () => {
     const { html } = docOf(buildExecReport(base()));
-    expect(html).toContain('In October, Test&rsquo;s monitored fleet ran');
-    expect(html).toContain('KCH 012A alone accounts for');
-    expect(html).toContain('peaking at 95 km/h where the limit is 80');
+    expect(html).toContain('In October, <span class="num">3</span> of the <span class="num">4</span> units whose trackers sent data ran');
+    expect(html).toContain('3,500 km');
+    // no fills read: the page says so rather than printing a cost from nothing
+    expect(html).toContain('no fuel filling read for the month');
+    expect(html).not.toContain('KSh');
+  });
+
+  it('fuel filled is priced at the dashboard’s own rate, and never called fuel burnt', () => {
+    const fills = [
+      { vehicleId: 'v1', filledAt: '2026-10-05T08:00:00Z', filledMl: 100_000, verdict: 'REFILL' },
+      { vehicleId: 'v2', filledAt: '2026-10-06T08:00:00Z', filledMl: 50_000, verdict: 'REFILL' },
+    ];
+    const rep = buildExecReport(base({ fills }));
+    const { html } = docOf(rep);
+    const litres = rep.fuel.filled.total;
+    expect(litres).toBeGreaterThan(0);
+    expect(html).toContain(`${litres.toLocaleString('en-GB')} litres`);
+    expect(html).toContain(`KSh ${(litres * 180).toLocaleString('en-GB')}`);
+    expect(html).toContain('KSh 180 a litre');
+    expect(html).toContain('fuel put into the tanks, not fuel burnt');
+  });
+
+  it('the breaches are ranked by share, and theft is counted as the critical case', () => {
+    const conduct = [{ unit: unit('KCH 012A'), accel: 0, brake: 0, corner: 0, seatbelt: 9, phone: 0, covered: 0, days: { '2026-10-02': { harsh: 0, dashcam: 9, belt: 9 } } }];
+    const rep = buildExecReport(base({ conduct, dashcam: { from: at('2026-10-01T00:00:00') } }));
+    const { html } = docOf(rep);
+    expect(html).toContain('policy');
+    expect(html).toContain('accounted for the largest share at');
+    expect(html).toContain('No case of fuel theft was confirmed in the month');
+  });
+
+  it('the hardware paragraph ranks the faults and makes the probe point', () => {
+    const rep = buildExecReport(base({
+      // "sending no data" is a probe whose unit read no fuel in the last week of the month: v3 last
+      // moved on the 3rd, v1 was still reading on the 31st
+      probes: [{ vehicleId: 'v1', fuelSensor: { fitted: true } }, { vehicleId: 'v3', fuelSensor: { fitted: true } }],
+    }));
+    const { html } = docOf(rep);
+    expect(html).toContain('took the largest share');
+    expect(html).toContain('fuel probe sending no data');
+    expect(html).toContain('cannot raise a drain');
+  });
+
+  it('there is no recommended-focus table any more', () => {
+    const { html } = docOf(buildExecReport(base()));
+    expect(html).not.toContain('Recommended focus areas');
+    expect(html).not.toContain('class="tag t-high"');
+  });
+
+  it('trend analysis: the breaches and the theft, first week against last', () => {
+    const conduct = [{ unit: unit('KCH 012A'), accel: 0, brake: 0, corner: 0, seatbelt: 5, phone: 0, covered: 0,
+      days: { '2026-10-02': { harsh: 0, dashcam: 4, belt: 4 }, '2026-10-28': { harsh: 0, dashcam: 1, belt: 1 } } }];
+    const rep = buildExecReport(base({ conduct, dashcam: { from: at('2026-10-01T00:00:00') } }));
+    expect(rep.safety.weeks.map((w) => w.seatbelt)).toEqual([4, 0, 0, 1]);
+    const { html } = docOf(rep);
+    expect(html).toContain('Trend analysis');
+    expect(html).toContain('Through the month,');
+    expect(html).toContain('no seatbelt fell 75% between the first week read and the last');
+  });
+
+  it('no dashcam at all: the seatbelt week is blank, not a clean week', () => {
+    const rep = buildExecReport(base());
+    expect(rep.safety.weeks.map((w) => w.seatbelt)).toEqual([null, null, null, null]);
   });
 
   it('a figure corrected moves the sentences with it', () => {
     const rep = buildExecReport(base());
     const one = docOf(applyEdits(rep, {})).html;
     const two = docOf(applyEdits(rep, { figures: { 'safety.events': 400 } })).html;
-    expect(one).toContain('Overspeeding was recorded <span class="num">1</span> time');
-    expect(two).toContain('Overspeeding was recorded <span class="num">400</span> times');
+    expect(one).toContain('<span class="num">1</span> policy breach');
+    expect(two).toContain('<span class="num">400</span> policy breaches');
     // and the correction is marked in the preview, never in the PDF
     expect(docOf(applyEdits(rep, { figures: { 'safety.events': 400 } }), { marks: true }).html).toContain('class="fig ed"');
     expect(two).not.toContain('class="fig ed"');
@@ -90,30 +150,6 @@ describe('Monthly report 2, the document', () => {
     expect(html).toContain('Molo');
     expect(html).toContain('all of them at Molo');
     expect(html).toContain('Confirmed fuel theft');
-  });
-
-  it('the focus table is built from the figures, worst first, and nothing is invented', () => {
-    const rep = buildExecReport(base({
-      probes: [{ vehicleId: 'v1', fuelProbe: { state: 'WORKING' } }, { vehicleId: 'v2', fuelProbe: { state: 'SILENT' } }],
-      repairs: [{ createdAt: '2026-10-04T08:00:00Z', resolvedAt: null }],
-    }));
-    const areas = focusAreas(rep);
-    expect(areas.length).toBeGreaterThan(0);
-    expect(areas.map((a) => a.rank)).toEqual([...areas.map((a) => a.rank)].sort((x, y) => x - y));
-    expect(areas.some((a) => /Reduced visibility/.test(a.what))).toBe(true);
-    expect(areas.every((a) => a.act && a.what)).toBe(true);
-    const { html } = docOf(rep);
-    expect(html).toContain('Recommended focus areas');
-    expect(html).toMatch(/class="tag t-(high|med|low)"/);
-  });
-
-  it('nothing to flag: the table is not drawn empty', () => {
-    const quiet = buildExecReport(base({ overspeeds: new Map() }));
-    quiet.use.noData = 0;
-    quiet.use.worked = quiet.use.units;
-    quiet.use.reporting = quiet.use.units;
-    expect(focusAreas(quiet)).toEqual([]);
-    expect(docOf(quiet).html).toContain('Nothing this month needs attention beyond the figures above');
   });
 
   it('the week-by-week page counts units that moved, and never guesses a figure', () => {
@@ -151,9 +187,10 @@ describe('Monthly report 2, the document', () => {
     expect(html).toContain('Cargo weighed');
     expect(html).toContain('FACTORY');
     expect(html).toContain('OPAPO');
-    // the load on a vehicle we do not track is named, and reaches the focus table
+    // the load on a vehicle we do not track is named on the page and in the overview
     expect(html).toContain('Not on the platform');
-    expect(focusAreas(rep).some((a) => /do not track/.test(a.what))).toBe(true);
+    expect(html).toContain('not on the platform');
+    expect(html).toContain('across the weighbridges');
   });
 
   it('no tickets: no weighbridge page at all, and nothing claims a tonnage', () => {
