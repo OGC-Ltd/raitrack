@@ -39,9 +39,9 @@ import './OpsPerformanceReport.css';
 
 /** The report's kind for saved reports (fleet-server report-files: kept under reports/operations/). */
 const KIND = 'opsperf';
-/** The kept report's version: 3 from 3 Dec 2026 (full tanks of known size back in requested, as before v3.3.6),
- *  so one kept before is made again. */
-const KEPT_V = 3;
+/** The kept report's version: 4 from 3 Dec 2026 (a full tank of unknown size counts as requested at what it drew;
+ *  3 put full tanks of known size back in requested), so one kept before is made again. */
+const KEPT_V = 4;
 /** The months offered: this one (to date) and the eleven before it. */
 const MONTHS_BACK = 12;
 

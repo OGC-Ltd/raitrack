@@ -305,7 +305,8 @@ export function opsReportHtml(rep, { companyName, orgCode, logos, now = Date.now
   const { fuel, standard: std, points: pts, plans, work, breaches: br, operators: ops, groups, fleet } = rep;
   const req = fuel.requested;
   const issued = fuel.litres;
-  const reqRatio = req.reqL ? req.reqIssuedL / req.reqL : null;
+  // issued against requested, on the whole litres printed (Section 1's opening and its table's total row)
+  const reqRatio = Number(toFixedEven(req.reqL ?? 0, 0)) > 0 ? Number(toFixedEven(issued, 0)) / Number(toFixedEven(req.reqL, 0)) : null;
   const judgedL = std.judgedL ?? 0;
   const excessL = std.excessL ?? 0;
   const shiftRatio = std.shiftStandardL ? std.consumedL / std.shiftStandardL : null;
@@ -501,19 +502,15 @@ ${mapTally}<p class="cm-scope">Scope: ${esc(scope)}</p></div>
   // to 88589"; Irrigation 23,595.1, Roads 10,310.3, Land Dev 6,681.1 and Civil 1,692.4 rounded alone came to 88,588)
   const whole = (x) => Number(toFixedEven(x ?? 0, 0));
   const sm = (k) => small.reduce((t, d) => t + (d[k] ?? 0), 0);
-  const rowsL = [...deps, ...(small.length ? [{ litres: sm('litres'), reqL: sm('reqL'), fullTankL: sm('fullTankL'), noReqL: sm('noReqL') }] : [])];
+  const rowsL = [...deps, ...(small.length ? [{ litres: sm('litres'), reqL: sm('reqL'), fullTankL: sm('fullTankL') }] : [])];
   const foot = (k, total) => footed(rowsL.map((d) => d[k] ?? 0), whole(total));
-  const fIssued = foot('litres', issued); const fReq = foot('reqL', req.reqL);
-  // No litres asked: the fuel on fills whose request gave no litres (full tanks with no known size, and fills with
-  // no request). Its total is the opening's "… L on N that named none".
-  const noneTot = whole(issued) - whole(req.reqIssuedL);
-  const fNone = footed(rowsL.map((d) => (d.fullTankL ?? 0) + (d.noReqL ?? 0)), noneTot);
-  // Issued vs requested is worked from the printed columns, so it can be checked on the page (user, 3 Dec 2026:
-  // "the % does not add up"): issued less no litres asked, over requested. One Issued column only: "Issued on
-  // them" beside Issued made no sense to the reader.
-  const vsOf = (iss, none, rq) => (rq > 0 ? (iss - none) / rq - 1 : null);
-  const vs = rowsL.map((_, i) => vsOf(fIssued[i], fNone[i], fReq[i]));
-  const vsTot = vsOf(whole(issued), noneTot, whole(req.reqL));
+  const fIssued = foot('litres', issued); const fReq = foot('reqL', req.reqL); const fFull = foot('fullTankL', req.fullTankL);
+  // Issued vs requested is Issued ÷ Requested − 1 on the printed columns, so it can be checked on the page (user,
+  // 3 Dec 2026: "the % does not add up"). Every request is in Requested, a full tank of unknown size at what it
+  // drew, and the column after Requested says how much that is; a fill with no request is issued with nothing asked.
+  const vsOf = (iss, rq) => (rq > 0 ? iss / rq - 1 : null);
+  const vs = rowsL.map((_, i) => vsOf(fIssued[i], fReq[i]));
+  const vsTot = vsOf(whole(issued), whole(req.reqL));
   const vsCell = (v) => (v != null ? pct(v, { signed: true }) : '–');
   // The template's three bars (user, 2 Dec 2026): Expected burn, Requested, Issued
   const exp = fuel.expected ?? { litres: 0, lines: 0, noRate: 0 };
@@ -524,34 +521,39 @@ ${mapTally}<p class="cm-scope">Scope: ${esc(scope)}</p></div>
   ], { h: 250, labels: deps.map((_, i) => (vs[i] != null ? vsCell(vs[i]) : '')) });
   const rows1 = deps.map((d, i) => {
     const s = sd[d.label] ?? {};
-    return [`<b>${esc(d.label)}</b>`, n0(d.machines), n0(d.fills), n0(fIssued[i]), fNone[i] > 0 ? n0(fNone[i]) : '–', d.reqL ? n0(fReq[i]) : '–',
+    return [`<b>${esc(d.label)}</b>`, n0(d.machines), n0(d.fills), n0(fIssued[i]), d.reqL ? n0(fReq[i]) : '–', fFull[i] > 0 ? n0(fFull[i]) : '–',
       vsCell(vs[i]), s.judgedL ? n0(s.judgedL) : '–', s.excessL ? n0(s.excessL) : '–'];
   });
   if (small.length) {
     const o = deps.length;
-    rows1.push([`Others (${small.length} departments)`, n0(sm('machines')), n0(sm('fills')), n0(fIssued[o]), fNone[o] > 0 ? n0(fNone[o]) : '–', n0(fReq[o]), vsCell(vs[o]), '–', '–']);
+    rows1.push([`Others (${small.length} departments)`, n0(sm('machines')), n0(sm('fills')), n0(fIssued[o]), n0(fReq[o]), fFull[o] > 0 ? n0(fFull[o]) : '–', vsCell(vs[o]), '–', '–']);
   }
-  const tot1 = ['Total', n0(fuel.machines), n0(fuel.fills), n0(issued), n0(noneTot), n0(req.reqL), vsCell(vsTot), n0(judgedL), n0(excessL)];
-  // The issued litres split so the parts add up to the total (user, 2 Dec 2026: "the numbers here are not
-  // adding up"): only fills whose request named its litres can be set against a request; the rest are said apart
-  const noReqFills = fuel.fills - req.reqFills - req.fullTankFills;
-  const restFills = fuel.fills - req.reqFills;
-  const restKinds = [req.fullTankFills ? `${n0(req.fullTankFills)} full-tank request${s_(req.fullTankFills)} on ${req.fullTankFills === 1 ? 'a machine' : 'machines'} with no known tank size` : '', noReqFills ? `${n0(noReqFills)} with no request` : ''].filter(Boolean);
-  const splitWords = `Of that, ${n0(req.reqIssuedL)} L went on ${n0(req.reqFills)} fill${s_(req.reqFills)} whose request named its litres${req.tankFills ? ` (${req.tankFills === 1 ? 'one of them a full-tank request' : `${n0(req.tankFills)} of them full-tank requests`}, taken at the tank’s size)` : ''}`
-    + (restFills ? ` and ${n0(whole(issued) - whole(req.reqIssuedL))} L on ${n0(restFills)} that named none (${andList(restKinds)}).` : '.');
+  const tot1 = ['Total', n0(fuel.machines), n0(fuel.fills), n0(issued), n0(req.reqL), whole(req.fullTankL) > 0 ? n0(req.fullTankL) : '–', vsCell(vsTot), n0(judgedL), n0(excessL)];
+  // What was requested, in parts that add up to it (user, 2 Dec 2026: "the numbers here are not adding up"):
+  // litres named, full tanks at the tank's size, and full tanks of unknown size at what they drew
+  const namedFills = req.reqFills - req.tankFills - req.fullTankFills;
+  const [namedL, tankL, drawnL] = footed([req.reqL - req.tankL - req.fullTankL, req.tankL, req.fullTankL], whole(req.reqL));
+  const askParts = [
+    namedFills ? `${n0(namedL)} L named on ${n0(namedFills)} request${s_(namedFills)}` : null,
+    req.tankFills ? `${n0(tankL)} L for ${n0(req.tankFills)} full tank${s_(req.tankFills)} at the tank’s size` : null,
+    req.fullTankFills ? `${n0(drawnL)} L for ${n0(req.fullTankFills)} full tank${s_(req.fullTankFills)} of unknown size, counted at what ${req.fullTankFills === 1 ? 'it' : 'they'} drew` : null,
+  ].filter(Boolean);
+  const noReqFills = fuel.fills - req.reqFills;
+  const askWords = `Requests came to ${n0(req.reqL)} L${req.tankFills || req.fullTankFills ? `: ${andList(askParts)}` : ''}.`
+    + (noReqFills ? ` ${noReqFills === 1 ? 'One fill' : `${n0(noReqFills)} fills`}, ${n0(issued - req.reqIssuedL)} L, had no request.` : '');
   let ca = 0; let cb = 0;
   const cumC = []; const cumS = [];
   for (const d of std.shiftDays) { ca += d.consumedL; cb += d.standardL; cumC.push(ca); cumS.push(cb); }
   const under = cumS.length ? cumS[cumS.length - 1] - cumC[cumC.length - 1] : 0;
   intro('s1', 'Section 1', 'Fuel control: requested, issued and judged against standard',
     `The pumps issued ${n0(issued)} L on ${n0(fuel.fills)} fill${s_(fuel.fills)} from ${dm(fuel.from)}${fuel.from && fuel.from > rep.period.firstDay ? ', the first day of pump records in the month' : ''}.`
-    + (reqRatio != null ? ` ${splitWords}`
-      + ` ${reqRatio < 1 ? 'Departments asked for more than they drew' : 'Departments drew more than they asked for'}: those ${n0(req.reqFills)} fill${s_(req.reqFills)} drew ${n0(req.reqIssuedL)} L of the ${n0(req.reqL)} L requested (${pct(reqRatio)}).` : ''), true);
+    + (reqRatio != null ? ` ${askWords}`
+      + ` ${reqRatio < 1 ? 'Departments asked for more than they drew' : 'Departments drew more than they asked for'}: ${n0(issued)} L issued against ${n0(req.reqL)} L requested (${pct(reqRatio)}).` : ''), true);
   tblk('s1', 'Fuel by department', `<h2>Fuel by department: expected, requested and issued</h2>
-<div class="sub">Expected burn: what the approved plans should have used at the machines’ rated consumption${exp.noRate ? ` (${n0(exp.noRate)} planned shift${s_(exp.noRate)} on machines with no rating ${exp.noRate === 1 ? 'is' : 'are'} left out)` : ''}. Requested: what departments asked for. Issued: what the pumps gave out. The % compares issued with requested, leaving out the fuel given where no litres were asked: full tanks with no known size, and fills with no request.</div>
+<div class="sub">Expected burn: what the approved plans should have used at the machines’ rated consumption${exp.noRate ? ` (${n0(exp.noRate)} planned shift${s_(exp.noRate)} on machines with no rating ${exp.noRate === 1 ? 'is' : 'are'} left out)` : ''}. Requested: what departments asked for; a full tank counts at the tank’s size, or at what it drew where the size is unknown. Issued: what the pumps gave out. The % compares issued with requested.</div>
 ${legend([['Expected burn', TINT], ['Requested', STEEL], ['Issued', NAVY]])}
 ${chart1}<div style="height:3mm"></div>`,
-  ['Department', 'Machines', 'Fills', 'Issued (L)', 'No litres asked (L)', 'Requested (L)', 'Issued vs req.', 'Judged (L)', 'Above std (L)'], rows1,
+  ['Department', 'Machines', 'Fills', 'Issued (L)', 'Requested (L)', 'Full tank, size unknown (L)', 'Issued vs req.', 'Judged (L)', 'Above std (L)'], rows1,
   // no note under it (user, 3 Dec 2026: remove the Others list and the judged source)
   { total: tot1 });
   if ((std.shifts?.judged ?? 0) > 0 && std.shiftDays.length > 1) {

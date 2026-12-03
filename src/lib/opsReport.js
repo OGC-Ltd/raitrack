@@ -194,8 +194,12 @@ function fuelFigures(fills, lastDay, tanks = new Map()) {
     else if (f.request && tanks.get(normRef(f.machine)) > 0) {
       const cap = tanks.get(normRef(f.machine));
       x.reqL += cap; x.reqIssuedL += f.litres; x.reqFills += 1; x.tankL += cap; x.tankFills += 1;
-    } else if (f.request) { x.fullTankL += f.litres; x.fullTankFills += 1; }
-    else x.noReqL += f.litres;
+    } else if (f.request) {
+      // A full tank of unknown size was still asked for: it asks for whatever fills the tank, so it counts as
+      // requested at what it drew (user, 3 Dec 2026: "No litres asked" wrongly put these with the fill that had
+      // no request; asked how to count them, the user chose "requested = what they drew")
+      x.reqL += f.litres; x.reqIssuedL += f.litres; x.reqFills += 1; x.fullTankL += f.litres; x.fullTankFills += 1;
+    } else x.noReqL += f.litres;
   }
   out.byDept = sortBy([...dep].map(([k, x]) => ({
     key: k, label: deptName(k), fills: x.fills, litres: r1(x.litres), machines: x.machines.size,
