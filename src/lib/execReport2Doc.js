@@ -498,7 +498,6 @@ function p3(rep) {
   const breaches = breachMix(s).filter((b) => b.value > 0 || b.key === 'overspeed');
   const total = breaches.reduce((x, b) => x + b.value, 0);
   const worst = s.top?.[0] ?? null;
-  const off = s.offenders ?? [];
   const cam = belt && !belt.whole ? dmy(belt.from) : null;
   return `<h1 class="sm">Safety and driver conduct</h1>
 <div class="kpis" style="--n:${ph ? 6 : 5}">
@@ -518,8 +517,6 @@ ${table([['Group'], ['Distance, km', 1], ['Overspeeds', 1], ['Units', 1], ['Time
 ${secTitle('Policy breaches', total ? `${n0(total)} in total` : '')}
 <div class="chart">${total ? bars(breaches.map((b) => ({ ...b, label: b.short, text: pct(b.value / total) })), { max: total }) : '<p class="none">No breach was recorded this month.</p>'}
 ${cam ? `<p class="note">Seatbelt and phone alerts counted from ${esc(cam)}, when the dashcams' alarms begin.</p>` : ''}</div>
-${secTitle('Worst offenders', off.length ? 'most violations first, with the action taken' : '')}
-${offendersTable(off, Boolean(belt), Boolean(ph))}
 ${takeaway('n2.take.safety',
     s.events === 0
       ? `No overspeeding was recorded on any unit during the period.${s.night ? ` Night driving is the only breach the figures show, at ${n0(s.night)} ${plural(s.night, 'trip')}.` : ''}`
@@ -540,6 +537,24 @@ function offendersTable(off, belt, phone) {
     + `${belt ? `<td class="r">${n0(r.seatbelt ?? 0)}</td>` : ''}${phone ? `<td class="r">${n0(r.phone ?? 0)}</td>` : ''}<td class="r"><b>${n0(r.total)}</b></td></tr>`
     + `<tr class="fb"><td colspan="${span}"><b>Action taken:</b> ${W(`safety.off.${i}.action`, '<i>to be recorded</i>')}</td><td class="r"></td></tr>`;
   return `<table><thead><tr>${cols.map((c, i) => `<th${i > 1 ? ' class="r"' : ''}>${esc(c)}</th>`).join('')}</tr></thead><tbody>${off.map(row).join('')}</tbody></table>`;
+}
+
+/** The units with most against them, and what was done about each. */
+function pOff(rep) {
+  const s = rep.safety;
+  const off = s.offenders ?? [];
+  const num = (x) => `<span class="num">${x}</span>`;
+  const theirs = off.reduce((t, r) => t + r.total, 0);
+  const all = s.events + s.night + (s.seatbelt?.total ?? 0) + (s.phone?.total ?? 0);
+  return `<h1 class="sm">Worst offenders</h1>
+<div class="q">The units with most recorded against them over the period, counted across every breach in this report. Each carries the action taken.</div>
+${offendersTable(off, Boolean(s.seatbelt), Boolean(s.phone))}
+${takeaway('n2.take.off', off.length
+    ? `These ${countWords(off.length)} units account for ${num(n0(theirs))} of the ${num(n0(all))} violations recorded in the period`
+      + `${all ? ` (${num(pct(theirs / all))})` : ''}. `
+      + `${off[0] ? `${esc(off[0].plate)} leads the list with ${num(n0(off[0].total))}. ` : ''}`
+      + 'Action recorded against each unit appears beneath it; a line left blank is one where no action has yet been entered.'
+    : 'No unit recorded a policy breach during the period, so there is no list to act on.')}`;
 }
 
 // ── Page 4: Fleet utilization ───────────────────────────────────────────────
@@ -707,6 +722,7 @@ export function execReport2Html(rep, { companyName, orgCode, logos, now = Date.n
     ['Executive summary', p1],
     ['Fuel', p2],
     ['Safety performance', p3],
+    ['Worst offenders', pOff],
     ['Fleet utilization', p4],
     rep.weighbridge && ['Cargo and weighbridge', pW],
     ['System health', pH],

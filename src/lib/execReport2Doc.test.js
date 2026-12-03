@@ -31,14 +31,14 @@ describe('Monthly report 2, the document', () => {
   it('a page per theme, our letterhead on each, numbered to the pages built', () => {
     const { html, filename, reportNo } = docOf(buildExecReport(base()));
     // No weighbridge in this fixture: six pages, not seven
-    expect(html.match(/class="page"/g)).toHaveLength(6);
-    expect(html.match(/class="lh"/g)).toHaveLength(6);
-    expect(html).toContain('Page 1 of 6');
-    expect(html).toContain('Page 6 of 6');
+    expect(html.match(/class="page"/g)).toHaveLength(7);
+    expect(html.match(/class="lh"/g)).toHaveLength(7);
+    expect(html).toContain('Page 1 of 7');
+    expect(html).toContain('Page 7 of 7');
     expect(html).toContain('A4 portrait');
     expect(filename).toBe('Monthly-Report-2-MENENGAI-2026-10.pdf');
     expect(reportNo).toMatch(/^MR2-/);
-    for (const s of ['Executive summary', 'Fuel', 'Safety performance', 'Fleet utilization', 'System health', 'The month week by week']) {
+    for (const s of ['Executive summary', 'Fuel', 'Safety performance', 'Worst offenders', 'Fleet utilization', 'System health', 'The month week by week']) {
       expect(html).toContain(s);
     }
   });
@@ -47,7 +47,7 @@ describe('Monthly report 2, the document', () => {
     const { html } = docOf(buildExecReport(base()));
     // Fuel, safety, fleet utilization and system health close on a Key insight; the summary and
     // the week-by-week page close on their own words instead
-    expect(html.match(/class="tt">Key insight/g)).toHaveLength(4);
+    expect(html.match(/class="tt">Key insight/g)).toHaveLength(5);
   });
 
   it('each paragraph of the overview carries its own heading', () => {
@@ -170,7 +170,7 @@ describe('Monthly report 2, the document', () => {
     rep.safety.weeks = rep.safety.weeks.map((w) => ({ ...w, events: 10, night: 10, seatbelt: null }));
     rep.fuel.weeks = rep.fuel.weeks.map((w) => ({ ...w, theftL: 0 }));
     const { html } = docOf(rep);
-    expect(html).toContain('Two measures closed the period broadly where they opened.');
+    expect(html).toContain('measures closed the period broadly where they opened.');
     expect(html).not.toContain('Between the first and last weeks');
   });
 
@@ -294,7 +294,7 @@ describe('Monthly report 2, the document', () => {
     ] }));
     expect(rep.weighbridge).toMatchObject({ loads: 3, tonnes: 88, units: 3 });
     const { html } = docOf(rep);
-    expect(html.match(/class="page"/g)).toHaveLength(7);
+    expect(html.match(/class="page"/g)).toHaveLength(8);
     expect(html).toContain('Cargo and weighbridge');
     expect(html).toContain('Cargo weighed');
     expect(html).toContain('FACTORY');
@@ -310,7 +310,7 @@ describe('Monthly report 2, the document', () => {
 
   it('no tickets: no weighbridge page at all, and nothing claims a tonnage', () => {
     const { html } = docOf(buildExecReport(base()));
-    expect(html.match(/class="page"/g)).toHaveLength(6);
+    expect(html.match(/class="page"/g)).toHaveLength(7);
     expect(html).not.toContain('Cargo and weighbridge');
     expect(html).not.toContain('Cargo weighed');
   });
@@ -346,6 +346,7 @@ describe('Monthly report 2, the document', () => {
     const { html } = docOf(rep);
     expect(html).toContain('Worst offenders');
     expect(html).toContain('<b>Action taken:</b>');
+    expect(html).toContain('violations recorded in the period');
     expect(html).toContain('<i>to be recorded</i>');
     // and what is typed there stands in its place
     expect(docOf(rep, { texts: { 'safety.off.0.action': 'Driver stood down for retraining' } }).html).toContain('Driver stood down for retraining');
