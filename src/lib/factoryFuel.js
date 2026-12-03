@@ -9,7 +9,7 @@
  * did not ask for a full tank; "issued" is what the pump put in.
  */
 
-import { planStage } from "./workPlanMap";
+import { approvedStatus, planStage } from "./workPlanMap";
 import { vehicleReadings } from "./vehicleReadings";
 import { addDays } from "./dayRange";
 
@@ -131,12 +131,11 @@ export const plannedLitres = (l) => (l.fullTank ? l.requestLitres ?? null : l.li
 
 /* The Fuel page's Requested is the Fuelling plan report's Litres planned
  * (operator 2026-12-03: "match the report"), so the two count alike. These
- * mirror fleet-server planner/fuelling-plan.ts (NOT_APPROVED, dayPlan): change
- * one, change the other. It was the rated need before (planned hours or km at
- * the register's rate), which is not what anyone asked for: a full tank's
- * request fills the tank, far more than one shift burns. */
-const NOT_APPROVED = new Set(["", "DRAFT", "SUBMITTED", "PENDING", "REJECTED", "CANCELLED", "WITHDRAWN"]);
-const approvedStatus = (s) => !NOT_APPROVED.has(String(s ?? "").trim().toUpperCase());
+ * mirror fleet-server planner/fuelling-plan.ts (dayPlan; its NOT_APPROVED is
+ * workPlanMap's approvedStatus, which the map counts by too): change one,
+ * change the other. It was the rated need before (planned hours or km at the
+ * register's rate), which is not what anyone asked for: a full tank's request
+ * fills the tank, far more than one shift burns. */
 
 /**
  * The litres a plan line requested, as the report counts them: only once its
