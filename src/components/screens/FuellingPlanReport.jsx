@@ -5,8 +5,9 @@
  * machine an approved work plan or vehicle request asked fuel for, against what
  * FactorySuite's pumps put in. fleet-server planner/fuelling-plan works it out;
  * this page shows it, and the PDF is the server's, drawn with the logos as the
- * Logbook's is. The status key and the plate search narrow the machine list
- * here; the PDF is always every machine over the days picked.
+ * Logbook's is. What planned a machine (all, work plans, vehicle requests), the
+ * status key and the plate search narrow the machine list here; the PDF is
+ * always every machine over the days picked.
  */
 
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
@@ -14,6 +15,7 @@ import { fuellingPlanPdf, getFuellingPlan } from '../../api/fuellingPlan';
 import { saveFile } from '../../api/tripReport';
 import { savePdfAsJpeg } from '../../api/pdfJpeg';
 import { dayWords, periodWords, plateHas, yesterday } from '../../lib/fuelFilledReport';
+import { OFF_PLAN, fromSource, sourceCounts } from '../../lib/fuellingPlanList';
 import { usePdfPreview } from '../../hooks/usePdfPreview';
 import PdfPreview from '../shared/PdfPreview';
 import { downloadTableCsv } from '../../utils/tableExport';
@@ -30,7 +32,14 @@ const signed = (n) => (n > 0 ? `+${fmtL(n)}` : fmtL(n));
 const pct = (n, of) => (of > 0 ? `${Math.round((n / of) * 100)}%` : '-');
 const plural = (n, one) => `${fmt(n)} ${one}${n === 1 ? '' : 's'}`;
 const DAY_MS = 86_400_000;
-const OFF_PLAN = 'Off plan';
+// What planned the machines the bar, the key and the list cover (operator
+// 2026-12-04: "where can I see the 27 vehicle request"); the figures above, the
+// panels and the PDF stay the whole period.
+const SOURCES = [
+  { key: null, label: 'All', title: 'Every machine: on a work plan, on a vehicle request, or fuelled off plan' },
+  { key: 'plan', label: 'Work plans', title: 'Only machines on an approved work plan' },
+  { key: 'request', label: 'Vehicle requests', title: 'Only vehicle requests no work plan names' },
+];
 // The bar's order, as FactorySuite's: the ones to chase first
 const STATUSES = ['Not fuelled', 'Fuelling now', 'Short', 'Over', 'As planned'];
 const TONE = { 'Not fuelled': 'crit', 'Fuelling now': 'info', Short: 'warn', Over: 'over', 'As planned': 'ok', [OFF_PLAN]: 'idle' };
@@ -85,6 +94,7 @@ export default function FuellingPlanReport({ orgId, companyName, orgCode, active
   const [days, setDays] = useState(() => ({ from: today, to: today }));
   const [run, setRun] = useState({ status: 'idle' });
   const [status, setStatus] = useState(null);
+  const [source, setSource] = useState(null);
   const [find, setFind] = useState('');
   const [file, setFile] = useState({ busy: false, error: null });
   const runId = useRef(0);
@@ -92,7 +102,7 @@ export default function FuellingPlanReport({ orgId, companyName, orgCode, active
 
   // A quick chip passes its own days: they are always a real, past period.
   // `quiet`: a refresh of the days on screen; the report stays up while it reads,
-  // the status filter is kept, and a failed refresh leaves the figures as they were.
+  // the filters are kept, and a failed refresh leaves the figures as they were.
   const execute = async (d = days, quiet = false) => {
     if (!orgId || (problem && d === days)) return;
     const id = ++runId.current;
@@ -101,7 +111,7 @@ export default function FuellingPlanReport({ orgId, companyName, orgCode, active
       const plan = await getFuellingPlan({ orgId, from: d.from, to: d.to });
       if (id !== runId.current) return;
       setRun({ status: 'done', plan });
-      if (!quiet) setStatus(null);
+      if (!quiet) { setStatus(null); setSource(null); }
     } catch (err) {
       if (id === runId.current && !quiet) setRun({ status: 'error', message: err?.message ?? String(err) });
     }
@@ -131,13 +141,23 @@ export default function FuellingPlanReport({ orgId, companyName, orgCode, active
   const several = Boolean(plan) && from !== to;
   const period = plan ? (several ? periodWords(from, to) : dayWords(from)) : '';
   const everyRow = useMemo(() => (plan ? [...plan.machines, ...plan.offPlan.map((m) => ({ ...m, status: OFF_PLAN }))] : []), [plan]);
-  const picked = useMemo(() => (status ? everyRow.filter((m) => m.status === status) : everyRow), [everyRow, status]);
+  // What planned them first, then the status key, then the plate search
+  const scoped = useMemo(() => fromSource(everyRow, source), [everyRow, source]);
+  const picked = useMemo(() => (status ? scoped.filter((m) => m.status === status) : scoped), [scoped, status]);
   const rows = useMemo(() => (find.trim() ? picked.filter((m) => plateHas(m.machine, find)) : picked), [picked, find]);
   const groups = useMemo(() => [...LIST_ORDER, OFF_PLAN]
     .map((s) => ({ status: s, rows: rows.filter((m) => m.status === s) }))
     .filter((g) => g.rows.length), [rows]);
   const typeMax = useMemo(() => Math.max(0, ...(plan?.byType ?? []).map((g) => Math.max(g.plannedL, g.fuelledL))), [plan]);
-  const counts = useMemo(() => Object.fromEntries(STATUSES.map((s) => [s, plan?.machines.filter((m) => m.status === s).length ?? 0])), [plan]);
+  // The bar and the key count the machines the source choice covers
+  const counts = useMemo(() => Object.fromEntries([...STATUSES, OFF_PLAN].map((s) => [s, scoped.filter((m) => m.status === s).length])), [scoped]);
+  const scopedPlanned = scoped.length - counts[OFF_PLAN];
+  const sources = useMemo(() => sourceCounts(plan?.machines ?? []), [plan]);
+  const pickSource = (next) => {
+    setSource(next);
+    // A status with no machine in the new choice would leave the list empty and its key item gone
+    if (status && !fromSource(everyRow, next).some((m) => m.status === status)) setStatus(null);
+  };
 
   const values = t
     // Litres delivered: every litre the pumps issued, full tanks and off plan too (25 Nov: 6,651 L, not 5,960)
@@ -267,18 +287,33 @@ export default function FuellingPlanReport({ orgId, companyName, orgCode, active
                       <span key={s} className={`fpr-bar__part fpr-fill--${TONE[s]}`} style={{ flexGrow: counts[s] }} />
                     ))}
                   </div>
-                  <div className="fpr-key" role="group" aria-label="Show machines by status">
-                    {[...STATUSES.filter((s) => counts[s]), ...(plan.offPlan.length ? [OFF_PLAN] : [])].map((s) => {
-                      const n = s === OFF_PLAN ? plan.offPlan.length : counts[s];
-                      const on = status === s;
-                      return (
-                        <button key={s} type="button" className={`fpr-key__item${on ? ' fpr-key__item--on' : ''}`} aria-pressed={on}
-                                onClick={() => setStatus(on ? null : s)} title={on ? 'Show every machine' : `Show only ${s.toLowerCase()}`}>
-                          <span className={`fpr-key__dot fpr-fill--${TONE[s]}`} aria-hidden="true" />
-                          {s} <strong>{fmt(n)}</strong>{s !== OFF_PLAN && <span className="fpr-key__pct">{pct(n, t.planned)}</span>}
-                        </button>
-                      );
-                    })}
+                  <div className="fpr-keyrow">
+                    <div className="fpr-key" role="group" aria-label="Show machines by status">
+                      {[...STATUSES, OFF_PLAN].filter((s) => counts[s] || status === s).map((s) => {
+                        const n = counts[s];
+                        const on = status === s;
+                        return (
+                          <button key={s} type="button" className={`fpr-key__item${on ? ' fpr-key__item--on' : ''}`} aria-pressed={on}
+                                  onClick={() => setStatus(on ? null : s)} title={on ? 'Show every machine' : `Show only ${s.toLowerCase()}`}>
+                            <span className={`fpr-key__dot fpr-fill--${TONE[s]}`} aria-hidden="true" />
+                            {s} <strong>{fmt(n)}</strong>{s !== OFF_PLAN && <span className="fpr-key__pct">{pct(n, scopedPlanned)}</span>}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {(sources.request > 0 || source) && (
+                      <div className="fpr-source" role="group" aria-label="Show machines by what planned them">
+                        {SOURCES.map((o) => {
+                          const on = source === o.key;
+                          return (
+                            <button key={o.label} type="button" className={`fpr-key__item${on ? ' fpr-key__item--on' : ''}`} aria-pressed={on}
+                                    onClick={() => pickSource(o.key)} title={o.title}>
+                              {o.label}{o.key && <strong>{fmt(sources[o.key])}</strong>}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
