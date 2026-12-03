@@ -141,8 +141,10 @@ export default function FuellingPlanReport({ orgId, companyName, orgCode, active
 
   const values = t
     // Litres delivered: every litre the pumps issued, full tanks and off plan too (25 Nov: 6,651 L, not 5,960)
-    ? [`${fmt(t.fuelled)} of ${fmt(t.planned)}`, fmt(t.deliveredL ?? (t.fuelledL + (t.offPlanL ?? 0))),fmt(t.notFuelled), fmt(t.short), fmt(t.asPlanned)]
-    : [0, 1, 2, 3, 4].map((i) => <span key={i} className="frp-kpi-none">-</span>);
+    ? [`${fmt(t.fuelled)} of ${fmt(t.planned)}`, fmt(t.deliveredL ?? (t.fuelledL + (t.offPlanL ?? 0))),fmt(t.notFuelled), fmt(t.short), fmt(t.asPlanned),
+      // The plan's litres (operator 2026-12-03); full tanks have no figure, so are not in it
+      fmt(t.plannedL)]
+    : [0, 1, 2, 3, 4, 5].map((i) => <span key={i} className="frp-kpi-none">-</span>);
 
   const makePdf = () => {
     refresh.current();
@@ -176,6 +178,7 @@ export default function FuellingPlanReport({ orgId, companyName, orgCode, active
       <div className="sp4-header rpt-header">
         <div className="sp4-header-kpis">
           <Kpi label="Machines fuelled" value={values[0]} />
+          <Kpi label="Litres planned" value={values[5]} />
           <Kpi label="Litres delivered" value={values[1]} />
           <Kpi label="Not fuelled" value={values[2]} tone={t?.notFuelled ? 'crit' : undefined} />
           <Kpi label="Fuelled short" value={values[3]} tone={t?.short ? 'warn' : undefined} />
