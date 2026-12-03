@@ -197,8 +197,12 @@ export function buildExecReport(o) {
     const u = find({ vehicleId: t.vehicleId, plate: t.vehicle?.registrationPlate ?? t.vehicle?.name });
     // The control room's own words on the case, and who confirmed it (FuelTheft.reviewNote, reviewedBy): the case's feedback
     const note = String(t.reviewNote ?? '').trim();
+    // `feedback` is the line the live Monthly report prints, with who confirmed the case in front
+    // of it. `note` is the control room's own words alone, which Monthly report 2 prints instead
+    // (operator, 3 Dec 2026: the grey "Confirmed by ..." is not wanted there).
     const feedback = note ? `${t.reviewedBy?.fullName ? `Confirmed by ${t.reviewedBy.fullName}: ` : ''}${note}` : '';
-    cases.push({ at, plate: u?.unit?.plate ?? u?.plate ?? t.vehicle?.registrationPlate ?? '', group: u ? fleetTypeLabel(kindOf.get(u.key)) : '', where: t.initialLocation ?? null, litres: drainLitres(t), feedback });
+    const driver = t.driver?.fullName ?? t.driverName ?? t.vehicle?.driver?.fullName ?? null;
+    cases.push({ at, plate: u?.unit?.plate ?? u?.plate ?? t.vehicle?.registrationPlate ?? '', group: u ? fleetTypeLabel(kindOf.get(u.key)) : '', where: t.initialLocation ?? null, litres: drainLitres(t), feedback, note, driver });
   }
   cases.sort((a, b) => a.at - b.at);
   const probeRows = rows.filter((r) => r.probe);

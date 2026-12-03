@@ -50,6 +50,15 @@ describe('Monthly report 2, the document', () => {
     expect(html.match(/class="tt">Key insight/g)).toHaveLength(4);
   });
 
+  it('each paragraph of the overview carries its own heading', () => {
+    // no weighbridge here, so the weighbridge heading is not printed and the rest keep their own
+    const { html } = docOf(buildExecReport(base()));
+    expect(html).toContain('<div class="part-h">Overall</div>');
+    expect(html).toContain('<div class="part-h">Incidents</div>');
+    expect(html).toContain('<div class="part-h">Tracking system and hardware</div>');
+    expect(html).not.toContain('Weighbridge activities');
+  });
+
   it('the overview opens on the month, the units that ran and the distance', () => {
     const { html } = docOf(buildExecReport(base()));
     expect(html).toContain('During the month, <span class="num">3</span> of the <span class="num">4</span> units reporting telemetry were in active service');
@@ -140,13 +149,13 @@ describe('Monthly report 2, the document', () => {
     expect(html).toContain('seatbelt non-compliance declined by 75% (4 to 1)');
   });
 
-  it('a week before the dashcams reach is a dash, and the sentence says why', () => {
+  it('a week before the dashcams reach is drawn as a dash, not a zero', () => {
     const conduct = [{ unit: unit('KCH 012A'), accel: 0, brake: 0, corner: 0, seatbelt: 6, phone: 0, covered: 0,
       days: { '2026-10-12': { harsh: 0, dashcam: 4, belt: 4 }, '2026-10-28': { harsh: 0, dashcam: 2, belt: 2 } } }];
     const rep = buildExecReport(base({ conduct, dashcam: { from: at('2026-10-11T00:00:00') } }));
     expect(rep.safety.weeks.map((w) => w.seatbelt)).toEqual([null, 4, 0, 2]);
     const { html } = docOf(rep);
-    expect(html).toContain('Weeks marked with a dash fall outside dashcam coverage and should not be read as incident-free');
+    expect(html).toMatch(/<span>–<\/span><em>1–7<\/em>/);
   });
 
   it('a measure that starts at nil is said so, with its unit', () => {
@@ -201,10 +210,23 @@ describe('Monthly report 2, the document', () => {
     ] }));
     const { html } = docOf(rep);
     expect(html).toContain('Feedback and action taken:');
-    expect(html).toContain('Confirmed by J. Mwangi: Driver suspended pending enquiry');
+    expect(html).toContain('Driver suspended pending enquiry');
+    expect(html).not.toContain('Confirmed by J. Mwangi');
     // 12 L at the standing rate, on the case and in the total
     expect(html).toContain('KSh 2,160');
     expect(html).toContain('value at KSh 180 per litre');
+    // the driver where the record carries one, and said plainly where it does not
+    expect(html).toContain('<th>Driver</th>');
+    expect(html).toContain('Not recorded');
+  });
+
+  it('a case carries its driver when the record has one', () => {
+    const rep = buildExecReport(base({ thefts: [
+      { vehicleId: 'v1', beganAt: '2026-10-02T10:00:00Z', reviewStatus: 'CONFIRMED_THEFT', verdict: 'DRAIN', stolenMl: 12_000, cleanDropMl: 12_000,
+        initialLocation: 'Molo', driver: { fullName: 'S. Otieno' } },
+    ] }));
+    expect(rep.fuel.cases[0].driver).toBe('S. Otieno');
+    expect(docOf(rep).html).toContain('S. Otieno');
   });
 
   it('a case with nothing recorded against it says so, and can be typed on the page', () => {
@@ -279,6 +301,7 @@ describe('Monthly report 2, the document', () => {
     expect(html).toContain('Not on the platform');
     expect(html).toContain('not registered on the tracking platform');
     expect(html).toContain('Weighbridge activity accounted for');
+    expect(html).toContain('<div class="part-h">Weighbridge activities</div>');
     // a group's delivery reads in the plural, with its own unit count
     expect(html).toMatch(/delivered <span class="num">\d+ tonnes<\/span> across <span class="num">\d+<\/span> units/);
   });

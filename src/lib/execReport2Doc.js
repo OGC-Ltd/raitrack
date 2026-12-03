@@ -136,6 +136,8 @@ tr.fb td { padding-top:0; padding-bottom:1.6mm; color:${P.mut}; font-size:7.6pt;
 tr.fb b { color:${P.ink}; font-weight:700 }
 tr.fb i { color:${P.soft} }
 tr.case td, tr.fb td { background:#fff }
+.part-h { font-size:8.6pt; font-weight:700; color:${P.navy}; margin:0 0 1mm; break-after:avoid }
+.narrative + .part-h { margin-top:2.6mm }
 ol.findings { padding-left:5mm; margin-top:1mm }
 ol.findings li { font-size:9pt; line-height:1.55; color:#3a475c; margin-bottom:1.8mm; padding-left:1mm }
 ol.findings li::marker { color:${P.navy}; font-weight:700 }
@@ -319,7 +321,11 @@ function overview(rep) {
         : 'Each of these limits the fleet the report can account for until it is resolved.'}`
     : `Equipment status was sound: ${num(pct(m.reportingAll))} of trackers reported in every week of the period, and every fuel probe fitted is working.`);
 
-  return `<div class="overview">${out.map((html, i) => `<div class="narrative">${W(`n2.over.${i}`, html)}</div>`).join('')}</div>`;
+  // A heading over each paragraph, so the page can be read a part at a time (operator, 3 Dec 2026).
+  // The weighbridge part is only there for the organisations that have scales, so the headings are
+  // paired with the paragraphs as they were built, not by position.
+  const heads = ['Overall', ...(wb ? ['Weighbridge activities'] : []), 'Incidents', 'Tracking system and hardware'];
+  return `<div class="overview">${out.map((html, i) => `<div class="part-h">${esc(heads[i] ?? '')}</div><div class="narrative">${W(`n2.over.${i}`, html)}</div>`).join('')}</div>`;
 }
 
 /**
@@ -365,9 +371,9 @@ function trendAnalysis(rep) {
   // formal term, the chart the short one, as on the Safety page)
   const series = [
     { label: 'No seatbelt', name: 'seatbelt non-compliance', colour: P.amber, values: s.weeks.map((w) => w.seatbelt) },
-    { label: 'Overspeeding', name: 'overspeeding', colour: P.red, values: s.weeks.map((w) => w.events) },
+    { label: 'Overspeeding', name: 'overspeeding', colour: '#7b2d26', values: s.weeks.map((w) => w.events) },
     { label: 'Night driving', name: 'night driving', colour: P.navy, values: s.weeks.map((w) => w.night) },
-    { label: 'Confirmed theft, L', name: 'confirmed fuel theft', unit: 'litres', colour: P.teal, values: f.weeks.map((w) => w.theftL) },
+    { label: 'Confirmed theft, L', name: 'confirmed fuel theft', unit: 'litres', colour: P.red, values: f.weeks.map((w) => w.theftL) },
   ].filter((x) => x.values.some((v) => Number.isFinite(v) && v > 0));
   if (!series.length) return '<p class="none">No policy breach and no confirmed theft was recorded in any week, so there is no trend to report.</p>';
 
@@ -404,9 +410,7 @@ function trendAnalysis(rep) {
     return `<div class="wkcol"><div class="wkt"><i style="background:${x.colour}"></i>${esc(x.label)}</div><div class="wkrow">${cells}</div></div>`;
   }).join('');
   return `<div class="chart"><div class="wkgrid" style="--n:${series.length}">${rows}</div></div>
-<p class="narrative">${W('n2.trend', `${esc(sentence)} `
-    + `${series.some((x) => x.values.some((v) => !Number.isFinite(v))) ? 'Weeks marked with a dash fall outside dashcam coverage and should not be read as incident-free. ' : ''}`
-    + `The same weeks, set against distance and units in service, appear on the final page.`)}</p>`;
+<p class="narrative">${W('n2.trend', esc(sentence))}</p>`;
 }
 
 function p1(rep, ctx) {
@@ -445,24 +449,24 @@ function casesTable(cases, f) {
   if (!cases.length) return '<p class="none">No case was confirmed this month.</p>';
   const row = (c, i) => {
     const value = `KSh ${n0(c.litres * KES_PER_LITRE)}`;
-    return `<tr class="case"><td>${esc(dmy(c.at))}</td><td>${esc(c.plate)}</td><td>${esc(c.group)}</td><td>${c.where ? esc(c.where) : 'Not recorded'}</td><td class="r">${n0(c.litres)}</td></tr>
-<tr class="fb"><td colspan="4"><b>Feedback and action taken:</b> ${W(`fuel.case.${i}.feedback`, c.feedback ? esc(c.feedback) : '<i>to be recorded</i>')}</td><td class="r">${esc(value)}</td></tr>`;
+    return `<tr class="case"><td>${esc(dmy(c.at))}</td><td>${esc(c.plate)}</td><td>${c.driver ? esc(c.driver) : 'Not recorded'}</td><td>${esc(c.group)}</td><td>${c.where ? esc(c.where) : 'Not recorded'}</td><td class="r">${n0(c.litres)}</td></tr>
+<tr class="fb"><td colspan="5"><b>Feedback and action taken:</b> ${W(`fuel.case.${i}.feedback`, c.note ? esc(c.note) : '<i>to be recorded</i>')}</td><td class="r">${esc(value)}</td></tr>`;
   };
-  return `<table><thead><tr><th>Date</th><th>Unit</th><th>Group</th><th>Where</th><th class="r">Litres</th></tr></thead><tbody>
+  return `<table><thead><tr><th>Date</th><th>Unit</th><th>Driver</th><th>Group</th><th>Where</th><th class="r">Litres</th></tr></thead><tbody>
 ${cases.map(row).join('')}
-<tr class="all"><td colspan="4">${f.cases.length > cases.length ? `${n0(cases.length)} of ${n0(f.cases.length)} cases` : 'All cases'} · value at KSh ${n0(KES_PER_LITRE)} per litre</td><td class="r">${F('fuel.theftL', n0(f.theftL))} L · KSh ${n0(f.theftL * KES_PER_LITRE)}</td></tr>
+<tr class="all"><td colspan="5">${f.cases.length > cases.length ? `${n0(cases.length)} of ${n0(f.cases.length)} cases` : 'All cases'} · value at KSh ${n0(KES_PER_LITRE)} per litre</td><td class="r">${F('fuel.theftL', n0(f.theftL))} L · KSh ${n0(f.theftL * KES_PER_LITRE)}</td></tr>
 </tbody></table>`;
 }
 
 // ── Page 2 ─────────────────────────────────────────────────────────────────
 
-function p2(rep, ctx) {
+function p2(rep) {
   const f = rep.fuel; const p = f.probes;
   const cases = f.cases.slice(0, 10);
   const where = [...new Set(f.cases.map((c) => c.where).filter(Boolean))];
   return `<h1 class="sm">Fuel</h1>
 <div class="alert${f.theftL > 0 ? '' : ' ok'}">
-<div><b>${f.theftL > 0 ? 'Confirmed fuel theft' : 'No confirmed fuel theft'}</b><div class="sub">${f.theftL > 0 ? `Every case below was reviewed and confirmed by ${esc(ctx.companyName)}` : 'No drain was confirmed as theft this month'}</div></div>
+<div><b>${f.theftL > 0 ? 'Confirmed fuel theft' : 'No confirmed fuel theft'}</b><div class="sub">${f.theftL > 0 ? 'Every case below was reviewed and confirmed' : 'No drain was confirmed as theft this month'}</div></div>
 <div class="big">${F('fuel.theftL', n0(f.theftL))} L <span>/ ${n0(f.theftUnits)} ${plural(f.theftUnits, 'unit')}</span></div></div>
 ${secTitle('Fuel probe coverage', p.fitted ? `${n0(p.fitted)} probes fitted, ${n0(p.none)} units without one` : '')}
 ${p.fitted
@@ -472,10 +476,9 @@ ${ring(p.notReporting / p.fitted, P.red, 'No data received', `${n0(p.notReportin
 ${ring(p.uncalibrated / p.fitted, P.amber, 'Needs calibration', `${n0(p.uncalibrated)} probes`)}
 </div><p class="note">A probe that is not reporting cannot raise a drain, so theft on those units would not appear in this report at all.</p></div>`
     : '<p class="none">No fuel probes are fitted on this fleet, so no drain can be detected.</p>'}
-<div class="wide2"><div>${secTitle('Confirmed theft cases', f.theftL > 0 ? `${n0(f.theftL)} L in total` : '')}
+${secTitle('Confirmed theft cases', f.theftL > 0 ? `${n0(f.theftL)} L in total` : '')}
 ${casesTable(cases, f)}
-</div>
-<div>${f.theftL > 0 ? `${secTitle('Confirmed theft, week by week')}<div class="chart">${bars(f.weeks.map((w) => ({ label: w.label, value: w.theftL, text: `${n0(w.theftL)} L` })), { colour: P.red })}</div>` : ''}</div></div>
+
 ${takeaway('n2.take.fuel',
     `${f.theftL > 0
       ? `<b>${n0(f.theftL)} L</b> was confirmed stolen this month, over ${n0(f.cases.length)} ${plural(f.cases.length, 'case')}${where.length === 1 ? `, all of them at ${esc(where[0])}` : where.length > 1 ? `, in ${n0(where.length)} different places` : ''}. `
