@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { workPlanView, scopeView, planStage, fitDepartments, byDepartmentThenHere, drawingAreas, drawingAreaFor, lineNow, shiftText } from "./workPlanMap";
+import { workPlanView, withoutHiddenDepartments, scopeView, planStage, fitDepartments, byDepartmentThenHere, drawingAreas, drawingAreaFor, lineNow, shiftText } from "./workPlanMap";
 
 // A 0.01° square around (-4, 30): Zone 4 for these tests
 const zone4 = {
@@ -318,5 +318,29 @@ describe("fitDepartments: tabs that fit, the rest under More", () => {
   });
   it("shows only the picked one when space is tight", () => {
     expect(fitDepartments({ ...base, depts: [80, 80, 80, 80], avail: 220, current: 3 })).toEqual([3]);
+  });
+});
+
+describe("hidden departments (operator 2026-12-03: hide Control room)", () => {
+  const data = {
+    day: "2026-12-03",
+    plans: [
+      { planCode: "P1", department: "Agriculture", status: "APPROVED", lines: [{ machine: "TR-01", workLocation: "Zone 4" }] },
+      { planCode: "P2", department: "Control Room", status: "APPROVED", lines: [{ machine: "LV-09", workLocation: "Control room" }] },
+    ],
+    locations: [{ name: "Zone 4", fenceId: null }, { name: "Control room", fenceId: null }],
+    unplacedMachines: ["LV-09", "TR-01"],
+  };
+  it("drops the department's plans, its own locations and machines", () => {
+    const out = withoutHiddenDepartments(data);
+    expect(out.plans.map((p) => p.planCode)).toEqual(["P1"]);
+    expect(out.locations.map((l) => l.name)).toEqual(["Zone 4"]);
+    expect(out.unplacedMachines).toEqual(["TR-01"]);
+    expect(workPlanView(out, [], []).departments.map((d) => d.name)).toEqual(["Agriculture"]);
+  });
+  it("returns the same object when nothing is hidden", () => {
+    const only = { ...data, plans: [data.plans[0]] };
+    expect(withoutHiddenDepartments(only)).toBe(only);
+    expect(withoutHiddenDepartments(null)).toBe(null);
   });
 });

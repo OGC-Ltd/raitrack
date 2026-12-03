@@ -10,11 +10,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { usePlanSubmissions } from "../../hooks/usePlanSubmissions";
-import { STATES, LEGEND, cellDetail, cellIndex, cellTitle, dayOfMonth, isWeekend, longDay, weekday, planStats, unitRows, filterUnitRows, planStatus, dailySent, daysBetween, shortDay as rowDay, MAX_RANGE_DAYS, addDays } from "../../lib/planSubmissions";
+import { STATES, LEGEND, cellDetail, cellIndex, cellTitle, dayOfMonth, isWeekend, longDay, weekday, planStats, unitRows, filterUnitRows, planStatus, dailySent, daysBetween, shortDay as rowDay, MAX_RANGE_DAYS, addDays, withoutHiddenBoard } from "../../lib/planSubmissions";
 import TrendStat from "../screens/TrendStat";
 import { useWorkPlans } from "../../hooks/useWorkPlans";
 import { fetchWorkPlans, WORK_PLANS_CHANGED } from "../../api/workPlans";
-import { shiftText } from "../../lib/workPlanMap";
+import { shiftText, withoutHiddenDepartments } from "../../lib/workPlanMap";
 import { nameCase } from "../../lib/factorySupervisors";
 import { operatorName } from "../../lib/shiftOperators";
 import LoadError from "../shared/LoadError";
@@ -51,7 +51,9 @@ export default function PlanSubmissions({ orgId }) {
   // undefined = the server's default: tomorrow, the day plans are being sent for.
   const [windowDay, setWindowDay] = useState(undefined);
   const [picked, setPicked] = useState(null);
-  const { data, loading, error, fetching, refetch, updatedAt } = usePlanSubmissions(orgId, windowDay);
+  const { data: rawBoard, loading, error, fetching, refetch, updatedAt } = usePlanSubmissions(orgId, windowDay);
+  // Control room is left off the work plan screens (operator 2026-12-03)
+  const data = useMemo(() => withoutHiddenBoard(rawBoard), [rawBoard]);
 
   const index = useMemo(() => cellIndex(data), [data]);
   const days = data?.days ?? [];
@@ -60,7 +62,9 @@ export default function PlanSubmissions({ orgId }) {
   const selected = picked && days.includes(picked) ? picked : lastDay;
   const sentOnSelected = selected ? data?.sent?.[selected] ?? 0 : 0;
   // The picked day's plans, every status, line by line: the cards and the units table.
-  const dayPlans = useWorkPlans(orgId, Boolean(selected), selected ?? undefined);
+  const dayRead = useWorkPlans(orgId, Boolean(selected), selected ?? undefined);
+  const dayData = useMemo(() => withoutHiddenDepartments(dayRead.data), [dayRead.data]);
+  const dayPlans = { ...dayRead, data: dayData };
 
   if (error && !data) return <div className="psb"><LoadError label="Plan" onRetry={refetch} fullSection /></div>;
   // The Workshop's and the Staffs page's loader: the turning ring (operator, 2026-11-21).
@@ -358,7 +362,7 @@ function useRangePlans(orgId, days, enabled) {
   const done = results.every((r) => r.data);
   return {
     // Each day's plans tagged with their day, in the range's order.
-    perDay: results.map((r, i) => ({ day: days[i], plans: r.data?.plans ?? [] })),
+    perDay: results.map((r, i) => ({ day: days[i], plans: withoutHiddenDepartments(r.data)?.plans ?? [] })),
     loading: results.some((r) => r.isLoading),
     error: results.some((r) => r.isError) && !done,
     failedDays: results.filter((r) => r.isError).length,
