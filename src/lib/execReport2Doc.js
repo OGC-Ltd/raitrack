@@ -120,8 +120,8 @@ tr.all td { font-weight:700; background:#f4f6f9 }
    short enough that stacking them would push the takeaway off the foot */
 .trio { display:grid; grid-template-columns:1fr 1fr; gap:5mm; align-items:start }
 .wide2 { display:grid; grid-template-columns:1fr; align-items:start }
-.take { background:${P.wash}; border:.5pt solid ${P.line}; border-left:1mm solid ${P.teal}; padding:3.2mm 3.6mm; border-radius:0 1.2mm 1.2mm 0; margin-top:auto }
-.take .tt { font-size:7.5pt; letter-spacing:.1em; text-transform:uppercase; color:${P.teal}; font-weight:700; margin-bottom:1mm }
+.take { background:${P.wash}; border:.5pt solid ${P.line}; border-left:1mm solid ${P.teal}; padding:2.6mm 3.2mm; border-radius:0 1.2mm 1.2mm 0; margin-top:auto }
+.take .tt { font-size:7.2pt; letter-spacing:.1em; text-transform:uppercase; color:${P.teal}; font-weight:700; margin-bottom:.6mm }
 .take p { font-size:9pt; line-height:1.6; color:#3a475c } .take b { color:${P.navy}; font-weight:700 }
 .foot { display:flex; justify-content:space-between; gap:6mm; color:${P.soft}; font-size:7.2pt; padding:2mm 11mm 3mm; border-top:.5pt solid ${P.line}; flex:none }
 .none { color:${P.soft}; font-style:italic; padding:1mm 0; font-size:8.4pt }
@@ -461,9 +461,9 @@ ${cases.map(row).join('')}
 // ── Page 2 ─────────────────────────────────────────────────────────────────
 
 function p2(rep) {
+  const num = (x) => `<span class="num">${x}</span>`;
   const f = rep.fuel; const p = f.probes;
   const cases = f.cases.slice(0, 8);
-  const where = [...new Set(f.cases.map((c) => c.where).filter(Boolean))];
   return `<h1 class="sm">Fuel</h1>
 <div class="alert${f.theftL > 0 ? '' : ' ok'}">
 <div><b>${f.theftL > 0 ? 'Confirmed fuel theft' : 'No confirmed fuel theft'}</b><div class="sub">${f.theftL > 0 ? 'Every case below was reviewed and confirmed' : 'No drain was confirmed as theft this month'}</div></div>
@@ -481,11 +481,11 @@ ${casesTable(cases, f)}
 
 ${takeaway('n2.take.fuel',
     `${f.theftL > 0
-      ? `<b>${n0(f.theftL)} L</b> was confirmed stolen this month, over ${n0(f.cases.length)} ${plural(f.cases.length, 'case')}${where.length === 1 ? `, all of them at ${esc(where[0])}` : where.length > 1 ? `, in ${n0(where.length)} different places` : ''}. `
-      : 'No drain was confirmed as theft this month. '}`
+      ? `Confirmed losses totalled ${num(`${n0(f.theftL)} litres`)} across ${countWords(f.cases.length)} ${plural(f.cases.length, 'case')}, valued at ${num(`KSh ${n0(f.theftL * KES_PER_LITRE)}`)}. `
+      : 'No fuel theft was confirmed during the period. '}`
     + `${p.notReporting > 0
-      ? `What limits that figure is coverage: <b>${n0(p.notReporting)} of the ${n0(p.fitted)} probes fitted (${pct(p.notReporting / p.fitted)}) sent no data</b>, and a silent probe cannot raise a drain. Restoring them is what would make next month's figure comparable with this one.`
-      : 'Every probe fitted is reporting, so this figure is as complete as the hardware allows.'}`)}`;
+      ? `Detection remains limited: ${num(`${n0(p.notReporting)} of ${n0(p.fitted)} probes fitted (${pct(p.notReporting / p.fitted)})`)} returned no data, and a probe that is not reporting cannot detect a drain.`
+      : 'Every probe fitted is reporting, so the figure is as complete as the installed hardware allows.'}`)}`;
 }
 
 // ── Page 3: Safety ──────────────────────────────────────────────────────────

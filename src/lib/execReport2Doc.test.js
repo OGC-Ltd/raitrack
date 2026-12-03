@@ -251,15 +251,17 @@ describe('Monthly report 2, the document', () => {
     expect(html).not.toContain('FACTORY was the busiest');
   });
 
-  it('theft cases are listed with the place, and the takeaway counts the places', () => {
+  it('theft cases are listed with the place, and the insight gives the loss and its value', () => {
     const rep = buildExecReport(base({ thefts: [
       { vehicleId: 'v1', beganAt: '2026-10-02T10:00:00Z', reviewStatus: 'CONFIRMED_THEFT', verdict: 'DRAIN', stolenMl: 80_000, cleanDropMl: 60_000, initialLocation: 'Molo' },
       { vehicleId: 'v2', beganAt: '2026-10-20T10:00:00Z', reviewStatus: 'CONFIRMED_THEFT', verdict: 'DRAIN', stolenMl: 20_000, cleanDropMl: 20_000, initialLocation: 'Molo' },
     ] }));
     const { html } = docOf(rep);
     expect(html).toContain('Molo');
-    expect(html).toContain('all of them at Molo');
     expect(html).toContain('Confirmed fuel theft');
+    // the insight gives the loss, its value and what limits detection
+    expect(html).toContain('Confirmed losses totalled');
+    expect(html).toContain('valued at');
   });
 
   it('the week-by-week page counts units that moved, and never guesses a figure', () => {
