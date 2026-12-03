@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildOpsReport, pumpDays, monthDays, fuelPoint, equipmentGroup, unitRef, isTestAccount, deptName } from './opsReport';
+import { buildOpsReport, pumpDays, monthDays, fuelPoint, equipmentGroup, unitRef, isTestAccount, deptName, outputUnit, outputChecks } from './opsReport';
 import { opsReportHtml } from './opsReportDoc';
 import { workPlanMap } from './opsReportMap';
 import { toFixedEven, pct, runBand, n1 } from './opsReportParts';
@@ -524,7 +524,7 @@ describe('Section 3 against FactorySuite (user, 3 Dec 2026: "lets validate this 
   it('says under the type table where the planned hours its columns do not place went', () => {
     const w = rep().work;
     expect([w.plannedH, w.untrackedH, w.trackedH, w.silentH, w.openH, w.sharedH]).toEqual([1036, 650, 368, 8, 8, 2]);
-    expect(html()).toContain('<div class="note">Planned h is 18 h more than No tracker h and Tracked h together: 8 h on 1 shift when the tracker sent nothing,'
+    expect(html()).toContain('<div class="note">Planned h is 18 h more than No tracker h and Tracked h together: 8 h on 1 shift when the tracker sent no engine hours,'
       + ' 8 h on 1 shift with no shift window and 2 h on plan lines that share a window with another line (Tracked h counts each window once).</div>');
   });
 
@@ -547,6 +547,79 @@ describe('Section 3 against FactorySuite (user, 3 Dec 2026: "lets validate this 
     for (const g of r.groups) Object.assign(g, { idle: { machines: 0, plannedH: 0, names: [] }, downPlanned: [], trackerGap: [] });
     expect(printed(opsReportHtml(r, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html))
       .toContain('Low run shares on bulldozers are hire or ownership cost with no output: check breakdown and standby before adding machines.');
+  });
+});
+
+describe('Section 4 against FactorySuite (user, 3 Dec 2026: "Make all five Section 4 fixes")', () => {
+  // A tractor whose engine-hour counter never moves, a generator that drifts, an idle tractor, a loader the register
+  // has down, a crane that drew fuel: each tracked, each with one shift of no counter hours
+  const M = [['MTR-10', 'MTR 10', 'v6', 'Mahindra Tractor'], ['DG-09', 'DG 09', 'v7', 'DIESEL GENERATORS'], ['CTR-08', 'CTR 08', 'v8', 'CASE STEIGER'],
+    ['WL-01', 'WL 01', 'v9', 'Wheel Loader'], ['HYD-01', 'HYD 01', 'v10', 'Hydra Crane']];
+  const V = [...VEHICLES, ...M.map(([, p, vehicleId]) => ({ id: `MUFINDI: ${p}`, name: `MUFINDI: ${p}`, vehicleId, regPlate: p, vehicleType: 'TRUCK' }))];
+  const day = (r) => (r === 'WL-01' ? '2026-11-24' : '2026-11-20');
+  const lines = [FUEL.lines[0], ...M.map(([r]) => ({ ...FUEL.lines[0], lineId: `x-${r}`, machine: r, day: day(r), plannedHours: 8 }))];
+  const km = { 'MTR-10': 56, 'DG-09': 4, 'CTR-08': 0, 'WL-01': 0, 'HYD-01': 0.5 };
+  const kept = { shifts: [KEPT.shifts[0], ...M.map(([r]) => ({ lineId: `x-${r}`, machine: r, day: day(r), windowStart: `${day(r)}T03:00:00Z`, windowEnd: `${day(r)}T11:00:00Z`, hours: 0, km: km[r], consumedL: null }))] };
+  const register = [...OPS.register, ...M.map(([reference, , , category]) => ({ reference, category, basis: 'HOUR', rate: 10,
+    status: reference === 'WL-01' ? 'BROKEN_DOWN' : 'AVAILABLE', downSince: reference === 'WL-01' ? '2026-11-23' : null, downReason: null }))];
+  const rep = (ops = {}) => report({
+    vehicles: V, units: monthUnits(V).units,
+    fuel: { ...FUEL, lines, machines: [...FUEL.machines, ...M.map(([reference, , vehicleId]) => ({ reference, vehicleId }))] },
+    kept, ops: { ...OPS, register, fills: [...OPS.fills, fill({ id: 'h1', machine: 'HYD-01', litres: 25 })], ...ops },
+  });
+  const html = (r) => printed(opsReportHtml(r, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html);
+
+  it('counts a shift as started when a machine that travels to work moved 1 km, whatever its engine-hour counter says', () => {
+    const w = rep().work;
+    expect([w.states.ran, w.states['not-run']]).toEqual([2, 4]);
+    // the generator's 4 km is drift: it works standing still
+    expect(w.neverRan.map((m) => m.machine).sort()).toEqual(['CTR-08', 'DG-09', 'HYD-01', 'WL-01']);
+    expect(html(rep())).toContain('Ran: the tracker logged 15 minutes or more inside the planned window, or the machine moved 1&nbsp;km or more in it (not generators, pumps, drills or mixers, which work standing still).');
+  });
+
+  it('says beside each never-started machine what the register and the pumps record of it', () => {
+    const by = Object.fromEntries(rep().work.neverRan.map((m) => [m.machine, m]));
+    expect(by['WL-01']).toMatchObject({ downSince: '2026-11-23', litres: 0 });
+    expect(by['HYD-01']).toMatchObject({ downSince: null, litres: 25 });
+    const h = html(rep());
+    expect(h).toContain('<th class="">Register and pump</th>');
+    for (const s of ['Down since 23 Nov', 'Drew 25 L', 'No fuel drawn']) expect(h).toContain(s);
+  });
+
+  it('reads square metres apart from cubic metres, and kilometres as km', () => {
+    expect(['m²', 'M²', 'Square Metres', 'm2', 'm³', 'Cubic Meters', 'm3', 'Kilometres', 'Km', 'Mtrs'].map(outputUnit))
+      .toEqual(['m²', 'm²', 'm²', 'm²', 'm³', 'm³', 'm³', 'km', 'km', 'm']);
+  });
+
+  it('prints every unit a department planned output in', () => {
+    const output = [['Km', 2400000], ['m³', 18853], ['Cubic Meters', 7979], ['m²', 4820], ['Square Metres', 200], ['Loads', 1532], ['Mtrs', 600], ['Trips', 171], ['Kilometres', 150]]
+      .map(([unit, quantity]) => ({ department: 'ROADS', unit, quantity }));
+    expect(html(rep({ output }))).toContain('2,400,150&nbsp;km · 26,832&nbsp;m³ · 5,020&nbsp;m² · 1,532&nbsp;loads · 600&nbsp;m · 171&nbsp;trips');
+  });
+
+  it('judges planned quantities line by line: km no machine could cover, a line ten times its activity, a unit used for two things', () => {
+    const ol = (department, machine, activity, unit, quantity, plannedHours) => ({ department, day: '2026-11-20', machine, activity, unit, quantity, plannedHours, plannedKm: null });
+    const outputLines = [
+      ol('ROADS', 'WB-03', 'Spraying Water', 'Km', 80000, 8), ol('ROADS', 'WB-03', 'Spraying Water', 'Km', 80000, 8), ol('ROADS', 'WB-03', 'Spraying Water', 'Km', 800000, 8),
+      ol('ROADS', 'T955ENG', 'Transport', 'Kilometres', 150, 8),
+      ...['WP-01', 'WP-02', 'WP-03', 'DWP-02', 'DWP NO4'].map((m) => ol('IRRIGATION', m, 'Dewatering', 'L', 5280000, 22)),
+      ol('IRRIGATION', 'DWP.No 7', 'Dewatering', 'L', 24000000, 10),
+      ...['CTR-02', 'MTR-15', 'WL-06', 'EX-22'].map((m) => ol('IRRIGATION', m, 'PVC Pipe Hauling', 'L', 4, 22)),
+    ];
+    expect(outputChecks(outputLines)).toEqual([
+      { kind: 'distance', dept: 'Roads', activity: 'Spraying Water', unit: 'km', lines: 3, least: 80000, quantity: 960000 },
+      { kind: 'line', dept: 'Irrigation', activity: 'Dewatering', unit: 'L', machine: 'DWP.No 7', quantity: 24000000, hours: 10, times: 10 },
+      { kind: 'unit', dept: 'Irrigation', unit: 'L', activities: ['PVC Pipe Hauling'], lines: 4, typical: 4, beside: ['Dewatering'] },
+    ]);
+    const h = html(rep({ outputLines }));
+    expect(h).toContain('Some planned quantities need checking at plan entry: 3 Roads “Spraying Water” lines enter 80,000 km or more for one shift (960,000 km in all);'
+      + ' DWP.No 7 (Irrigation) enters 24,000,000 L in 10 h, 10 times the rate of the other “Dewatering” lines;'
+      + ' and Irrigation enters “L” for “Dewatering” and also on 4 “PVC Pipe Hauling” lines, about 4 a shift.');
+    expect(h).not.toContain('not credible as entered');
+  });
+
+  it('keeps the department-total reading for a report made before the server sent the lines', () => {
+    expect(html(rep({ output: [{ department: 'ROADS', unit: 'Km', quantity: 2400000 }] }))).toContain('Some planned quantities are not credible as entered (Roads: 2,400,000 km), so the units need checking at plan entry.');
   });
 });
 
