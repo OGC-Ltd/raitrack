@@ -18,7 +18,7 @@
  */
 
 import { reportNumber } from './reportLetterhead';
-import { isTestAccount, unitRef, IDLE_ENGINE_H } from './opsReport';
+import { isTestAccount, unitRef, deptName, IDLE_ENGINE_H } from './opsReport';
 import { workPlanMap, FUEL } from './opsReportMap';
 import {
   CSS, esc, n0, n1, pct, kL, dm, drange, andList, proper, card, table, fitWidths, legend, toFixedEven, footed,
@@ -45,7 +45,46 @@ const PLURAL = {
 const singular = (g) => SINGULAR[g] ?? String(g).toLowerCase();
 const plural = (g) => PLURAL[g] ?? String(g).toLowerCase();
 const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
+/** A machine type as the kind of machine a supervisor runs: the tractor types read as one, other equipment as none. */
+const kindOf = (g) => (/tractors$/i.test(g) ? 'tractors' : g === 'Other equipment' ? null : plural(g));
 const orList = (xs) => (xs.length <= 1 ? (xs[0] ?? '') : `${xs.slice(0, -1).join(', ')} or ${xs[xs.length - 1]}`);
+
+/**
+ * What supervisors' field records show (user, 3 Dec 2026, on November's "7 field sightings"): the sightings, when,
+ * by how many people and where, and how many put the machine outside its planned area; else whether any record
+ * exists at all. The audits and checks entered as "Test Data" are Section 4's.
+ */
+function fieldWords(field) {
+  const close = 'so supervisors’ inspections and close-outs cannot be scored.';
+  const rows = field?.sightingRows;
+  if (!Array.isArray(rows)) return `No inspection, verification or action record exists for supervisors yet${field?.sightings != null ? ` (there were ${field.sightings} field sightings in the month)` : ''}, ${close}`;
+  const real = (n, t) => Math.max((n ?? 0) - (t ?? 0), 0);
+  const audits = real(field.audits, field.auditsTest);
+  const checks = real(field.checks, field.checksTest);
+  const n = rows.length;
+  if (!n && !audits && !checks) return `No inspection, sighting or close-out record exists for supervisors yet, ${close}`;
+  if (audits || checks) {
+    const kinds = [audits && `${n0(audits)} field audit${s_(audits)}`, checks && `${n0(checks)} field check${s_(checks)}`, n && `${n0(n)} sighting${s_(n)}`].filter(Boolean);
+    return `Supervisors recorded ${andList(kinds)} this month; the scorecard does not score them yet.`;
+  }
+  const days = [...new Set(rows.map((r) => String(r.seenAt).slice(0, 10)))].sort();
+  const times = rows.map((r) => String(r.seenAt).slice(11, 16)).sort();
+  const mins = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+  const when = days.length > 1 ? `made on ${days.length} days between ${dm(days[0])} and ${dm(days.at(-1))}`
+    : n === 1 ? `made on ${dm(days[0])} at ${times[0]}`
+      : `all made on ${dm(days[0])}${mins(times.at(-1)) - mins(times[0]) <= 180 ? ` between ${times[0]} and ${times.at(-1)}` : ''}`;
+  const people = new Set(rows.map((r) => String(r.supervisor ?? '').trim().toLowerCase()).filter(Boolean)).size;
+  const depts = [...new Set(rows.map((r) => deptName(String(r.department ?? '').trim().toUpperCase())))];
+  const out = rows.filter((r) => r.inside === false);
+  const far = out.map((r) => r.metresOutside).filter((m) => m != null).sort((a, b) => a - b);
+  const mid = far.length ? (far.length % 2 ? far[(far.length - 1) / 2] : (far[far.length / 2 - 1] + far[far.length / 2]) / 2) : null;
+  const dist = mid == null ? '' : mid >= 1000 ? ` about ${toFixedEven(mid / 1000, 1)} km` : ` about ${n0(mid)} m`;
+  const tests = (field.auditsTest ?? 0) + (field.checksTest ?? 0);
+  return `${tests ? 'Apart from test entries, supervisors’' : 'Supervisors’'} only field record${n === 1 ? ' is' : 's are'} ${n0(n)} sighting${s_(n)}, ${when}`
+    + `${people ? ` by ${people === 1 ? 'one person' : `${n0(people)} people`}` : ''}${depts.length <= 3 ? ` in ${andList(depts.map(esc))}` : ''}`
+    + `${out.length ? `; ${out.length === n ? (n === 1 ? 'it puts' : 'all put') : `${n0(out.length)} of them put`} the machine${dist} outside its planned area` : ''}`
+    + '. With no inspection or close-out record, supervisors’ field work cannot be scored yet.';
+}
 const s_ = (n) => (n === 1 ? '' : 's');
 const NUMBER_WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
 const count = (n) => NUMBER_WORDS[n] ?? String(n);
@@ -866,19 +905,44 @@ ${gap4}</div></div>
   const supRows = sup.slice(0, 16).map(([name, s, j]) => [`<b>${esc(proper(name) || 'No supervisor')}</b>`, esc(work.supervisorDept[name] ?? ''), n0(s.lines), n0(s.plannedH), n0(j), n0(s.ran), n0(s.notRun),
     s.trackedH ? runPct(s.runH / s.trackedH) : '–']);
   const untrackedSups = Object.entries(work.bySupervisor).filter(([n, s]) => n && s.lines >= 10 && s.ran + s.notRun === 0).sort((a, b) => b[1].plannedH - a[1].plannedH);
+  // …by department, with the kind of machine they run when most of their lines share one (user, 3 Dec 2026: FES's
+  // tractors and the factory's generators)
+  const supsBy = new Map();
+  for (const [n, s] of untrackedSups) {
+    const d = work.supervisorDept[n] ?? '';
+    const g = supsBy.get(d) ?? { dept: d, names: [], lines: 0, kinds: new Map() };
+    g.names.push(esc(proper(n)));
+    g.lines += s.lines;
+    for (const [grp, k] of work.supervisorGroups?.[n] ?? []) { const w = kindOf(grp); if (w) g.kinds.set(w, (g.kinds.get(w) ?? 0) + k); }
+    supsBy.set(d, g);
+  }
+  const supGroupWords = [...supsBy.values()].sort((a, b) => b.names.length - a.names.length || b.lines - a.lines).map((g) => {
+    const [w, k] = [...g.kinds].sort((a, b) => b[1] - a[1])[0] ?? [];
+    const names = g.names.length > 4 ? `${g.names.slice(0, 4).join(', ')} and ${g.names.length - 4} more` : andList(g.names);
+    return `${g.names.length} in ${esc(g.dept || 'no department')}${w && k * 2 > g.lines ? `, on ${w}` : ''} (${names})`;
+  });
   const worstSup = sup[0] ?? null;
   const lowest = [...ot].slice(1).sort((a, b) => a.onTime - b.onTime).slice(0, 3);
   intro('s5', 'Section 5', 'Supervisor activity and planning discipline',
     ot.length ? `Plans were sent by 16:00 the day before on ${plans.onTimeTotal} of ${plans.cells} department-days (${pct(ontime)}). ${esc(ot[0].label)} was on time ${ot[0].onTime} days of ${ot[0].days}`
       + (lowest.length ? `; ${andList(lowest.map((r) => `${esc(r.label)} ${r.onTime}`))}.` : '.') : 'No work plan was made this month.');
+  // Under the 16:00 chart, the late days whose own plan was on time; under the breach chart, the units it leaves
+  // out (user, 3 Dec 2026)
+  const otNote = plans.lateAdded ? `<div class="note">On ${n0(plans.lateAdded)} of the ${n0(plans.lateTotal)} late days the first plan was on time and a plan added later was not.</div>` : '';
+  const nd = br.byDept.find((r) => r.label === deptName(''));
+  const ndTop = br.noDeptGroups?.[0];
+  const ndKind = ndTop && `${n0(ndTop.units)} ${ndTop.units === 1 ? singular(ndTop.group) : plural(ndTop.group)}`;
+  const ndMost = !nd?.total || !ndTop || ndTop.group === 'Other equipment' || ndTop.total * 2 <= nd.total || ndTop.units === nd.units ? ''
+    : ndTop.total === nd.total ? `, all of them on ${ndKind}` : `, ${n0(ndTop.total)} of them on ${ndKind}`;
+  const ndNote = nd?.units ? `<div class="note">${n0(nd.units)} unit${s_(nd.units)} ${nd.units === 1 ? 'has' : 'have'} no department this month (no plan line or pump fill names one) and ${nd.units === 1 ? 'is' : 'are'} not shown${nd.total ? `: ${n0(nd.total)} breach${nd.total === 1 ? '' : 'es'}${ndMost}` : ''}.</div>` : '';
   blk('s5', `<div class="cols">
-<div><h2>Plans sent by the 16:00 cut-off</h2><div class="sub">Days on time, ${dm(plans.from)}–${dm(plans.to)} (${plans.days} days). Gold: on time on fewer than half the days.</div>${ot.length ? otChart : '<p class="none">No plans.</p>'}</div>
-<div><h2>Breaches by department</h2><div class="sub">Breaches per 100 engine hours, each unit under its main department. Gold: the three highest rates.</div>${bd.length ? bdChart : '<p class="none">Too few engine hours for a rate.</p>'}</div>
+<div><h2>Plans sent by the 16:00 cut-off</h2><div class="sub">Days on time, ${dm(plans.from)}–${dm(plans.to)} (${plans.days} days). Gold: on time on fewer than half the days.</div>${ot.length ? otChart : '<p class="none">No plans.</p>'}${otNote}</div>
+<div><h2>Breaches by department</h2><div class="sub">Breaches per 100 engine hours, each unit under its main department. Gold: the three highest rates.</div>${bd.length ? bdChart : '<p class="none">Too few engine hours for a rate.</p>'}${ndNote}</div>
 </div>`);
   const supBox = [
     worstSup ? `${esc(proper(worstSup[0]))} (${esc(work.supervisorDept[worstSup[0]] ?? '')}) has the lowest share on the scorecard below: ${worstSup[1].notRun} of ${worstSup[2]} tracked shifts never started and ${pct(worstSup[1].trackedH ? worstSup[1].runH / worstSup[1].trackedH : null)} of the hours were run.` : null,
-    untrackedSups.length ? `${untrackedSups.length} supervisor${s_(untrackedSups.length)} (${untrackedSups.slice(0, 4).map(([n]) => esc(proper(n))).join(', ')}${untrackedSups.length > 4 ? '…' : ''}) planned only machines with no tracker, so their shifts cannot be checked at all.` : null,
-    `No inspection, verification or action record exists for supervisors yet${field.sightings != null ? ` (there were ${field.sightings} field sightings in the month)` : ''}, so supervisors’ inspections and close-outs cannot be scored.`,
+    untrackedSups.length ? `${untrackedSups.length} supervisor${s_(untrackedSups.length)} planned only machines with no tracker, so their shifts cannot be checked at all: ${supGroupWords.length > 1 ? `${supGroupWords.slice(0, -1).join(', ')}, and ${supGroupWords.at(-1)}` : supGroupWords[0]}.` : null,
+    fieldWords(field),
   ].filter(Boolean);
   blk('s5', `<div class="box alert"><b class="h">Finding: supervision</b>\n${supBox.join('\n')}</div>`);
   tblk('s5', 'Supervisor scorecard', `<h2>Supervisor scorecard</h2>
@@ -950,7 +1014,7 @@ ${table(['Cadence', 'What to review', 'Audience'], [
     ['Requested', 'The litres on the fuel request each fill answered. A full-tank request with no litres counts as the machine’s tank size, from the machine register or else the tracker; with neither known it carries none.'],
     ['Judged, standard, above standard', 'The platform’s Fuel › Performance review: a planned machine is judged on its shifts (probe-measured burn against tracker engine hours × the register’s L/h), otherwise on 5 or more usable refills (meter step × L/h; 3 for CASE tractors). Readings above 5× or below 0.1× standard are left out. Above standard adds only the litres over it.'],
     ['Planned hours run', 'Approved plan lines only. Hours the tracker logged inside each planned window, capped at the window, over the windows’ planned hours. Ran: 15 minutes or more on the tracker’s engine-hour counter, or 1 km or more moved by a machine that travels to work.'],
-    ['Plans sent on time', 'A department-day whose plan was sent (or approved) by 16:00 the day before, as the planning board counts it.'],
+    ['Plans sent on time', 'A department-day whose plans were all sent (or approved) by 16:00 the day before, as the planning board counts it. A plan left undecided past its day still counts as sent; a plan added after the cut-off makes the day late.'],
     ['Fuel exception', 'A fill with a sensor mismatch, a bowser-meter gap, roll-back or disagreement, or more than the planned litres (the SIV’s flags); over tank room from the probe.'],
     ['Policy breach', 'Overspeed (Speed report), harsh acceleration or braking (trackers), and the dashcams’ no-seatbelt, phone, eyes-closing (fatigue) and smoking alarms. High severity: seatbelt, phone, eyes closing.'],
   ];

@@ -39,10 +39,12 @@ import './OpsPerformanceReport.css';
 
 /** The report's kind for saved reports (fleet-server report-files: kept under reports/operations/). */
 const KIND = 'opsperf';
-/** The kept report's version: 5 from 3 Dec 2026 (a shift also ran when its machine moved 1 km; planned output judged
- *  line by line; what the register and pumps record of each never-started machine), so one kept before is made again.
- *  4: a full tank of unknown size counts as requested at what it drew; 3 put full tanks of known size back in requested. */
-const KEPT_V = 5;
+/** The kept report's version: 6 from 3 Dec 2026 (a plan never decided before its day counts as sent; the late days
+ *  whose first plan was on time; what supervisors' sightings show; the units with no department), so one kept before
+ *  is made again. 5: a shift also ran when its machine moved 1 km, planned output judged line by line, what the register
+ *  and pumps record of each never-started machine. 4: a full tank of unknown size counts as requested at what it drew;
+ *  3 put full tanks of known size back in requested. */
+const KEPT_V = 6;
 /** The months offered: this one (to date) and the eleven before it. */
 const MONTHS_BACK = 12;
 

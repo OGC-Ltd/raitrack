@@ -381,7 +381,7 @@ function pointFigures(fills) {
 function planFigures(ops, monthFrom, monthTo) {
   const board = ops?.onTime;
   const onTime = board ? sortBy(sortBy(board.departments, (d) => [dkey(d.department)]).map((d) => ({
-    key: dkey(d.department), label: deptName(dkey(d.department)), onTime: d.onTime, late: d.late, none: d.none, days: board.days,
+    key: dkey(d.department), label: deptName(dkey(d.department)), onTime: d.onTime, late: d.late, lateAdded: d.lateAdded ?? null, none: d.none, days: board.days,
   })), (r) => [-r.onTime]) : [];
   const plans = (ops?.plans ?? []).filter((p) => p.day >= monthFrom && p.day <= monthTo);
   const headers = counter();
@@ -391,6 +391,10 @@ function planFigures(ops, monthFrom, monthTo) {
   return {
     from: board?.from ?? null, to: board?.to ?? null, days: board?.days ?? 0, onTime,
     onTimeTotal: sum(onTime, (r) => r.onTime), cells: onTime.length * (board?.days ?? 0),
+    // The late days, and those whose first plan was on time, so only a plan added after the cut-off was late
+    // (user, 3 Dec 2026: 24 of November's 48); null when the server does not say
+    lateTotal: sum(onTime, (r) => r.late),
+    lateAdded: onTime.length && onTime.every((r) => r.lateAdded != null) ? sum(onTime, (r) => r.lateAdded) : null,
     headers: Object.fromEntries(headers), approvedBy: Object.fromEntries(approvedBy),
   };
 }
@@ -584,6 +588,12 @@ function workFigures(lines, tracked, kept, ops, { standing = null, fills = [] } 
   const supDept = new Map();
   for (const l of lines) counterOf(supDept, String(l.supervisor ?? '').trim()).add(deptName(dkey(l.department)));
   out.supervisorDept = Object.fromEntries([...supDept].map(([k, c]) => [k, c.top()]));
+  // …and what their machines are: lines by the register's machine type, most first (user, 3 Dec 2026: the
+  // supervisors with no tracked machine are FES's tractors and the factory's generators)
+  const catOf = new Map((ops?.register ?? []).map((m) => [normUnit(m.reference), m.category]));
+  const supGroups = new Map();
+  for (const l of lines) counterOf(supGroups, String(l.supervisor ?? '').trim()).add(equipmentGroup(catOf.get(normUnit(l.machine)) ?? null, l.machine));
+  out.supervisorGroups = Object.fromEntries([...supGroups].map(([k, c]) => [k, c.common()]));
   // machines planned and tracked that never started a shift
   const bym = new Map();
   for (const l of lines) {
@@ -723,6 +733,16 @@ function trackerFigures({ period, units, vehicles, usage, overspeeds, harsh, cam
       label, ...a, engineH: r1(a.engineH), per100h: a.engineH >= 50 ? r2((a.total / a.engineH) * 100) : null,
     })), (r) => [-(r.per100h ?? 0)]);
   }
+  // The units under no department (no plan line or pump fill in the month) by type, with their breaches, most
+  // first: the department chart leaves them out and says so (user, 3 Dec 2026: 371 of their 506 on light vehicles)
+  const noDept = new Map();
+  for (const [k, i] of info) {
+    if (i.dept !== deptName('')) continue;
+    const x = noDept.get(i.group) ?? { group: i.group, units: 0, total: 0 };
+    x.units += 1; x.total += per.get(k)?.total() ?? 0;
+    noDept.set(i.group, x);
+  }
+  breaches.noDeptGroups = sortBy([...noDept.values()], (x) => [-x.total, -x.units]);
 
   // ── Operators on the plan: events inside their machine's planned window
   const keptBy = new Map(kept.map((k) => [k.lineId, k]));
