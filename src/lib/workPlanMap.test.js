@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { workPlanView, withoutHiddenDepartments, scopeView, planStage, fitDepartments, byDepartmentThenHere, drawingAreas, drawingAreaFor, lineNow, shiftText } from "./workPlanMap";
+import { workPlanView, withoutHiddenDepartments, withoutWithdrawnPlans, lineApproved, scopeView, planStage, fitDepartments, byDepartmentThenHere, drawingAreas, drawingAreaFor, lineNow, shiftText } from "./workPlanMap";
 
 // A 0.01° square around (-4, 30): Zone 4 for these tests
 const zone4 = {
@@ -301,6 +301,110 @@ describe("pending: a machine whose plan is not approved yet", () => {
   });
   it("counts a pending machine that is not reporting as pending", () => {
     expect(with_("DRAFT", { ...far, online: false }).units[0].tone).toBe("pending");
+  });
+  it("counts a machine on a plan sent back (rejected) as pending, not approved", () => {
+    const v = with_("REJECTED", far);
+    expect(v.units[0].tone).toBe("pending");
+    expect(v.counts).toMatchObject({ approvedUnits: 0, pending: 1, pendingLines: 1 });
+  });
+});
+
+describe("approved as the Fuelling plan report counts it (operator 2026-12-04: the numbers do not match)", () => {
+  const plan = (planCode, status, lines, department = "IRRIGATION") => ({ id: planCode, planCode, department, status, lines });
+  const day = (...plans) => ({
+    day: "2026-11-14", plans,
+    locations: [{ name: "Zone 4", fenceId: "z4", fenceName: "ZONE 4" }, { name: "Intake 3", fenceId: null, fenceName: null }],
+    unplacedMachines: ["T896DSZ"],
+  });
+  const tones = (v) => Object.fromEntries(v.units.map((u) => [u.machine, u.tone]));
+  const pump = (status) => ({ status, issues: [] });
+
+  it("a line counts once its plan and its fuel request are approved, or the request is not released yet", () => {
+    expect(lineApproved({ planStatus: "APPROVED", pump: null })).toBe(true);
+    expect(lineApproved({ planStatus: "APPROVED", pump: pump("APPROVED") })).toBe(true);
+    expect(lineApproved({ planStatus: "approved ", pump: pump("") })).toBe(true);
+    expect(lineApproved({ planStatus: "APPROVED", pump: pump("PENDING") })).toBe(false);
+    expect(lineApproved({ planStatus: "APPROVED", pump: pump("REJECTED") })).toBe(false);
+    for (const s of ["DRAFT", "SUBMITTED", "PENDING", "REJECTED", "CANCELLED", "WITHDRAWN", "", null]) {
+      expect(lineApproved({ planStatus: s, pump: pump("APPROVED") })).toBe(false);
+    }
+  });
+
+  it("leaves out cancelled and withdrawn plans, their machines and the places only they name (4 Dec: WL-07, FTT-10)", () => {
+    const d = day(
+      plan("WP-A", "APPROVED", [line({ id: "a" })]),
+      plan("WP-C", "CANCELLED", [
+        line({ id: "c", machine: "WL-07", vehicleId: "v7", workLocation: "Intake 3", fenceId: null }),
+        line({ id: "e", machine: "EX-01" }),
+      ]),
+      plan("WP-W", "WITHDRAWN", [line({ id: "w", machine: "FTT-10", vehicleId: "v10" }), line({ id: "t", machine: "T896DSZ", vehicleId: null })]),
+    );
+    const v = workPlanView(d, [], [zone4], NOON_EAT);
+    expect(v.units.map((u) => u.machine)).toEqual(["EX-01"]);
+    expect(v.units[0].lines.map((l) => l.id)).toEqual(["a"]);
+    expect(v.counts).toMatchObject({ plans: 1, lines: 1, units: 1, approvedUnits: 1, pending: 0, pendingLines: 0 });
+    expect(v.statuses).toEqual({ APPROVED: 1 });
+    expect(v.departments).toEqual([{ name: "IRRIGATION", lines: 1, pending: 0, units: 1 }]);
+    expect(v.unplacedLocations).toEqual([]);
+    expect(v.noGps).toEqual([]);
+  });
+
+  it("drops withdrawn plans from the day, and gives the same day back when there are none", () => {
+    const d = day(plan("WP-A", "APPROVED", [line({ id: "a" })]), plan("WP-C", "Cancelled", [line({ id: "c", machine: "T896DSZ", workLocation: "Intake 3" })]));
+    const out = withoutWithdrawnPlans(d);
+    expect(out.plans.map((p) => p.planCode)).toEqual(["WP-A"]);
+    expect(out.locations.map((l) => l.name)).toEqual(["Zone 4"]);
+    expect(out.unplacedMachines).toEqual([]);
+    const kept = day(plan("WP-A", "APPROVED", [line({ id: "a" })]), plan("WP-R", "REJECTED", [line({ id: "r" })]));
+    expect(withoutWithdrawnPlans(kept)).toBe(kept);
+    expect(withoutWithdrawnPlans(null)).toBe(null);
+  });
+
+  it("a machine on an approved plan whose fuel request is pending or sent back awaits approval (4 Dec: EX-04, FT-03)", () => {
+    const d = day(plan("WP-A", "APPROVED", [
+      line({ id: "a", pump: pump("APPROVED") }),
+      line({ id: "b", machine: "EX-04", vehicleId: "v4", pump: pump("PENDING") }),
+      line({ id: "c", machine: "FT-03", vehicleId: "v3", pump: pump("REJECTED") }),
+      line({ id: "d", machine: "EX-05", vehicleId: "v5", pump: null }),
+    ]));
+    const near = { lat: -3.995, lng: 30.005, online: true };
+    const vehicles = ["v1", "v3", "v4", "v5"].map((vehicleId) => ({ vehicleId, ...near }));
+    const v = workPlanView(d, vehicles, [zone4], NOON_EAT);
+    expect(tones(v)).toEqual({ "EX-01": "here", "EX-04": "pending", "EX-05": "here", "FT-03": "pending" });
+    expect(v.counts).toMatchObject({ units: 4, lines: 4, approvedUnits: 2, here: 2, pending: 2, pendingLines: 2 });
+    expect(v.departments).toEqual([{ name: "IRRIGATION", lines: 4, pending: 2, units: 4 }]);
+    expect(v.places).toMatchObject([{ fenceId: "z4", planned: 4, here: 2 }]);
+  });
+
+  it("a machine with an approved line is approved, judged by that line, whatever its other plans (4 Dec: CM-04)", () => {
+    // Approved for tonight at Zone 4; also on a submitted plan for the day shift on now at Intake 3
+    const night = { shiftNo: 2, shiftStart: "18:00:00", shiftFrom: "2026-11-14T15:00:00.000Z", shiftTo: "2026-11-15T03:00:00.000Z" };
+    const d = day(
+      plan("WP-A", "APPROVED", [line({ id: "n", machine: "CM-04", vehicleId: "v9", ...night })], "CIVIL"),
+      plan("WP-S", "SUBMITTED", [line({ id: "s", machine: "CM-04", vehicleId: "v9", workLocation: "Intake 3", fenceId: null })], "CIVIL"),
+    );
+    const v = workPlanView(d, [{ vehicleId: "v9", lat: -3.995, lng: 30.005, online: true }], [zone4], NOON_EAT);
+    expect(v.units).toHaveLength(1);
+    expect(v.units[0]).toMatchObject({ machine: "CM-04", tone: "here", onShift: false, fenceId: "z4" });
+    expect(v.units[0].line.id).toBe("n");
+    expect(v.units[0].lines.map((l) => l.id)).toEqual(["n", "s"]);
+    expect(v.counts).toMatchObject({ plans: 2, units: 1, lines: 2, approvedUnits: 1, pending: 0, pendingLines: 1 });
+    expect(v.statuses).toEqual({ APPROVED: 1, PENDING: 1 });
+  });
+
+  it("a department tab counts the lines that are not approved as pending, and its machines as the whole view does", () => {
+    const d = day(
+      plan("WP-A", "APPROVED", [line({ id: "a" }), line({ id: "b", machine: "EX-04", vehicleId: "v4", pump: pump("PENDING") })]),
+      plan("WP-R", "APPROVED", [line({ id: "r", machine: "GR-01", vehicleId: "v5" })], "ROADS"),
+      plan("WP-X", "CANCELLED", [line({ id: "x", machine: "GR-02", vehicleId: "v6" })], "ROADS"),
+    );
+    const v = workPlanView(d, [], [zone4], NOON_EAT);
+    expect(v.departments).toEqual([
+      { name: "IRRIGATION", lines: 2, pending: 1, units: 2 },
+      { name: "ROADS", lines: 1, pending: 0, units: 1 },
+    ]);
+    expect(scopeView(v, "IRRIGATION").counts).toMatchObject({ units: 2, approvedUnits: 1, pending: 1, pendingLines: 1 });
+    expect(scopeView(v, "ROADS").counts).toMatchObject({ plans: 1, units: 1, approvedUnits: 1, pendingLines: 0 });
   });
 });
 
