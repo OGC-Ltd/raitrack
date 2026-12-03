@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { workPlanView, withoutHiddenDepartments, withoutWithdrawnPlans, lineApproved, scopeView, planStage, fitDepartments, byDepartmentThenHere, drawingAreas, drawingAreaFor, lineNow, shiftText } from "./workPlanMap";
+import { workPlanView, withoutHiddenDepartments, withoutWithdrawnPlans, lineApproved, factorySuiteFigures, planLinesText, scopeView, planStage, fitDepartments, byDepartmentThenHere, drawingAreas, drawingAreaFor, lineNow, shiftText } from "./workPlanMap";
 
 // A 0.01° square around (-4, 30): Zone 4 for these tests
 const zone4 = {
@@ -309,15 +309,17 @@ describe("pending: a machine whose plan is not approved yet", () => {
   });
 });
 
+// A day of several plans, for the approval rule and FactorySuite's figures
+const plan = (planCode, status, lines, department = "IRRIGATION") => ({ id: planCode, planCode, department, status, lines });
+const day = (...plans) => ({
+  day: "2026-11-14", plans,
+  locations: [{ name: "Zone 4", fenceId: "z4", fenceName: "ZONE 4" }, { name: "Intake 3", fenceId: null, fenceName: null }],
+  unplacedMachines: ["T896DSZ"],
+});
+const pump = (status) => ({ status, issues: [] });
+
 describe("approved as the Fuelling plan report counts it (operator 2026-12-04: the numbers do not match)", () => {
-  const plan = (planCode, status, lines, department = "IRRIGATION") => ({ id: planCode, planCode, department, status, lines });
-  const day = (...plans) => ({
-    day: "2026-11-14", plans,
-    locations: [{ name: "Zone 4", fenceId: "z4", fenceName: "ZONE 4" }, { name: "Intake 3", fenceId: null, fenceName: null }],
-    unplacedMachines: ["T896DSZ"],
-  });
   const tones = (v) => Object.fromEntries(v.units.map((u) => [u.machine, u.tone]));
-  const pump = (status) => ({ status, issues: [] });
 
   it("a line counts once its plan and its fuel request are approved, or the request is not released yet", () => {
     expect(lineApproved({ planStatus: "APPROVED", pump: null })).toBe(true);
@@ -405,6 +407,59 @@ describe("approved as the Fuelling plan report counts it (operator 2026-12-04: t
     ]);
     expect(scopeView(v, "IRRIGATION").counts).toMatchObject({ units: 2, approvedUnits: 1, pending: 1, pendingLines: 1 });
     expect(scopeView(v, "ROADS").counts).toMatchObject({ plans: 1, units: 1, approvedUnits: 1, pendingLines: 0 });
+  });
+});
+
+describe("FactorySuite's own figures: plan lines, one per machine per shift (operator 2026-12-04: 145, 148)", () => {
+  it("counts the lines on approved plans, those approved for the day and those awaiting a fuel decision (4 Dec: 148, 145, 3)", () => {
+    const d = day(
+      plan("WP-A", "APPROVED", [
+        line({ id: "a", shiftNo: 1, pump: pump("APPROVED") }),
+        line({ id: "b", shiftNo: 2, shiftStart: "18:00:00", pump: pump("APPROVED") }), // EX-01 on both shifts: two lines, one machine
+        line({ id: "c", machine: "EX-04", vehicleId: "v4", pump: pump("PENDING") }),
+        line({ id: "d", machine: "FT-03", vehicleId: "v3", pump: pump("REJECTED") }),
+        line({ id: "e", machine: "EX-05", vehicleId: "v5", pump: null }),
+      ]),
+      plan("WP-S", "SUBMITTED", [line({ id: "s", machine: "GR-01", vehicleId: "v6" })], "ROADS"),
+      plan("WP-C", "CANCELLED", [line({ id: "x", machine: "WL-07", vehicleId: "v7" })], "ROADS"),
+    );
+    const v = workPlanView(d, [], [zone4], NOON_EAT);
+    expect(v.counts).toMatchObject({
+      lines: 6, units: 5, approvedUnits: 2, pendingLines: 3,
+      linesOnApproved: 5, linesForDay: 3, linesAwaiting: 1, linesSentBack: 1, linesNotApproved: 1,
+    });
+    expect(scopeView(v, "ROADS").counts).toMatchObject({ lines: 1, linesOnApproved: 0, linesForDay: 0, linesAwaiting: 0, linesNotApproved: 1 });
+    expect(scopeView(v, "IRRIGATION").counts).toMatchObject({ lines: 5, linesOnApproved: 5, linesForDay: 3, linesAwaiting: 1 });
+  });
+
+  it("says what a line is, the day's lines and machines, and the lines the figures leave out", () => {
+    expect(planLinesText({ lines: 167, units: 155, linesNotApproved: 19, linesSentBack: 0, onShift: 0 }))
+      .toBe("Plan lines, one per machine per shift as FactorySuite counts them: 167 on 155 machines, 19 on plans not approved yet. 0 machines on shift now.");
+    expect(planLinesText({ lines: 2, units: 1, linesNotApproved: 1, linesSentBack: 1, onShift: 1 }))
+      .toBe("Plan lines, one per machine per shift as FactorySuite counts them: 2 on 1 machine, 1 on a plan not approved yet, 1 with the fuel request sent back. 1 machine on shift now.");
+    expect(planLinesText({ lines: 4, units: 3, linesNotApproved: 0, linesSentBack: 0, onShift: 2 }))
+      .toBe("Plan lines, one per machine per shift as FactorySuite counts them: 4 on 3 machines. 2 machines on shift now.");
+  });
+
+  it("says Approved for the day includes the vehicle requests the map cannot show (3 Dec: 32)", () => {
+    const c = { lines: 170, units: 153, linesNotApproved: 1, linesSentBack: 0, onShift: 0 };
+    expect(planLinesText(c, { approvedVehicleRequests: 32 }))
+      .toBe("Plan lines, one per machine per shift as FactorySuite counts them: 170 on 153 machines, 1 on a plan not approved yet. Approved for the day includes 32 vehicle requests no plan names; the map does not show them. 0 machines on shift now.");
+    expect(planLinesText(c, { approvedVehicleRequests: 1 })).toContain("includes 1 vehicle request no plan names; the map does not show it.");
+    expect(planLinesText(c, { approvedVehicleRequests: 0 })).toBe(planLinesText(c));
+  });
+
+  it("takes FactorySuite's figures from the server's read, through the hidden departments, else the view's own lines", () => {
+    const fs = { linesOnApproved: 148, approvedForDay: 145, approvedVehicleRequests: 0, awaitingDecision: 3, vehicleRequests: 8 };
+    const d = { ...day(plan("WP-A", "APPROVED", [line({ id: "a" })]), plan("WP-K", "APPROVED", [line({ id: "k", machine: "LV-09" })], "Control Room")), factorySuite: fs };
+    const v = workPlanView(withoutHiddenDepartments(d), [], [zone4], NOON_EAT);
+    expect(v.factorySuite).toBe(fs);
+    expect(factorySuiteFigures(v)).toBe(fs);
+    expect(factorySuiteFigures(scopeView(v, "IRRIGATION"))).toBe(fs);
+    const own = workPlanView(day(plan("WP-A", "APPROVED", [line({ id: "a" }), line({ id: "b", machine: "EX-04", vehicleId: "v4", pump: pump("PENDING") })])), [], [zone4], NOON_EAT);
+    expect(own.factorySuite).toBeNull();
+    expect(factorySuiteFigures(own)).toEqual({ linesOnApproved: 2, approvedForDay: 1, approvedVehicleRequests: 0, awaitingDecision: 1, vehicleRequests: null });
+    expect(factorySuiteFigures(null)).toBeNull();
   });
 });
 
