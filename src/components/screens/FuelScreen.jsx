@@ -100,7 +100,11 @@ export default function FuelScreen() {
   // A department the new range does not have falls back to all of them.
   const dept = deptPick === ALL || deptOptions.some((o) => o.key === deptPick) ? deptPick : ALL;
   const rows = useMemo(() => (dept === ALL ? roster : roster.filter((r) => (r.department ?? "") === dept)), [roster, dept]);
-  const allDays = useMemo(() => fuelByDay(data, dept === ALL ? null : rows), [data, rows, dept]);
+  const allDays = useMemo(() => fuelByDay(data, dept === ALL ? null : rows, dept === ALL ? null : dept), [data, rows, dept]);
+  // Requested as the Fuelling plan report's Litres planned (operator 2026-12-03:
+  // "match the report"): approved lines at their requests' litres, and the
+  // approved vehicle requests no plan line names (lib/factoryFuel fuelByDay).
+  const askedTotal = useMemo(() => allDays.reduce((n, d) => n + d.asked, 0), [allDays]);
   /* The chart drops the empty days at each end of the window (operator,
    * 2026-12-01: "if there were no shift no need to have the blanck space") —
    * a month picked on the first of it is half future, and those blank days
@@ -109,7 +113,7 @@ export default function FuelScreen() {
    * put two unrelated days shoulder to shoulder. Nothing is lost from the
    * totals — every day removed is a zero in both series. */
   const byDay = useMemo(() => {
-    const worked = (d) => (d.need ?? 0) > 0 || (d.issued ?? 0) > 0;
+    const worked = (d) => d.shifts > 0 || d.asked > 0 || d.issued > 0;
     const first = allDays.findIndex(worked);
     if (first < 0) return allDays;
     let last = allDays.length - 1;
@@ -183,6 +187,9 @@ export default function FuelScreen() {
   const isEmpty = !loading && !noFactory && roster.length === 0;
   const half = Math.max(1, Math.floor(byDay.length / 2));
   const sub = byDay.length > 1 ? `last ${half}d vs previous ${half}d` : "";
+  // The rated need stays in view under its own name: planned hours or km at the
+  // register's rate, which is what Requested showed before 2026-12-03.
+  const needWords = totals.need ? `rated need ${fmt(totals.need)} L` : null;
 
   // On the filter row, as on Staffs › Operators (operator, 19 Nov 2026).
   const rangePicker = <FuelPeriodPicker pick={pick} onPick={setPick} chips />;
@@ -219,13 +226,13 @@ export default function FuelScreen() {
                 <TrendDuo
                   title="Fuel requested vs issued" series={byDay} unit="L" what="fuel"
                   parts={[
-                    { key: "need", label: "Requested", value: loading && !data ? "-" : fmt(totals.need) },
+                    { key: "asked", label: "Requested", value: loading && !data ? "-" : fmt(askedTotal) },
                     { key: "issued", label: "Issued", value: loading && !data ? "-" : fmt(totals.issued) },
                   ]}
                   gap={{ label: "Variance" }}
-                  sub={totals.issues ? sub : "nothing issued at the pump yet"}
+                  sub={[totals.issues ? sub : "nothing issued at the pump yet", needWords].filter(Boolean).join(" · ")}
                   loading={loading && !data}
-                  pointWords={(d) => `${fmtDay(d.day)} · ${fmt(d.shifts)} shift${d.shifts === 1 ? "" : "s"} planned · ${fmt(d.issued)} L issued`} />
+                  pointWords={(d) => `${fmtDay(d.day)} · ${fmt(d.shifts)} shift${d.shifts === 1 ? "" : "s"} planned · ${fmt(d.issued)} L issued${d.need ? ` · rated need ${fmt(d.need)} L` : ""}`} />
                 <PumpSummary totals={totals} loading={loading && !data} />
               </section>
             </div>

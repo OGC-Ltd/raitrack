@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { daysBetween, fuelRoster, odometerUnit, refillMeterUnit, fuelByDay, fuelTotals, departmentOptions, machineState, fuelRange, periodRange, calendarPick, withFuelNow, reconcileFills, pumpTimeMs, varianceFlagged, varianceBand, withConsumed, refillFigures, plannedLitres, withRefillColumns, withConsumedSinceRefill, withFuelBeforeWaiting, withFuelBeforeShift, withWorkConsumption, withProbeUsed, issuedByShift, withFuelAfterSum } from "./factoryFuel";
+import { daysBetween, fuelRoster, odometerUnit, refillMeterUnit, fuelByDay, fuelTotals, departmentOptions, machineState, fuelRange, periodRange, calendarPick, withFuelNow, reconcileFills, pumpTimeMs, varianceFlagged, varianceBand, withConsumed, refillFigures, plannedLitres, withRefillColumns, withConsumedSinceRefill, withFuelBeforeWaiting, withFuelBeforeShift, withWorkConsumption, withProbeUsed, issuedByShift, withFuelAfterSum, requestedLitres, vehicleRequestLitres } from "./factoryFuel";
 
 const line = (o) => ({
   lineId: "l", taskId: "t", planId: "p", planCode: "WP", planStatus: "APPROVED", department: "AGRICULTURE",
@@ -59,9 +59,11 @@ describe("factoryFuel", () => {
 
   it("lays the range out day by day", () => {
     expect(fuelByDay(data)).toEqual([
-      { day: "2026-11-12", shifts: 0, need: 0, requested: 0, issued: 20 },
-      { day: "2026-11-13", shifts: 2, need: 108, requested: 120, issued: 100 },
-      { day: "2026-11-14", shifts: 1, need: 50, requested: 0, issued: 0 },
+      { day: "2026-11-12", shifts: 0, need: 0, requested: 0, asked: 0, issued: 20 },
+      // asked: FT-06's 40 L only; EX-01's plan is a draft
+      { day: "2026-11-13", shifts: 2, need: 108, requested: 120, asked: 40, issued: 100 },
+      // a full tank whose request has no litres asks none
+      { day: "2026-11-14", shifts: 1, need: 50, requested: 0, asked: 0, issued: 0 },
     ]);
     const only = fuelRoster(data).filter((r) => r.department === "ROADS");
     expect(fuelByDay(data, only).map((d) => d.issued)).toEqual([20, 0, 0]);
@@ -88,6 +90,29 @@ describe("factoryFuel", () => {
 
   it("ends the range on tomorrow, the day being planned today", () => {
     expect(fuelRange(7, Date.parse("2026-11-14T10:00:00Z"))).toEqual({ from: "2026-11-09", to: "2026-11-15" });
+  });
+});
+
+describe("Requested as the Fuelling plan report counts it (operator 2026-12-03)", () => {
+  it("counts a line once its plan and request are approved, at the request's litres", () => {
+    expect(requestedLitres(line({ litresRequested: 100, requestStatus: "APPROVED", requestLitres: 110 }))).toBe(110);
+    expect(requestedLitres(line({ litresRequested: 100 }))).toBe(100); // request not released yet: on its plan
+    expect(requestedLitres(line({ fullTank: true, requestStatus: "APPROVED", requestLitres: 382 }))).toBe(382);
+    expect(requestedLitres(line({ fullTank: true, requestStatus: "APPROVED", requestLitres: null }))).toBeNull();
+    expect(requestedLitres(line({ litresRequested: 100, requestStatus: "PENDING", requestLitres: 100 }))).toBeNull();
+    expect(requestedLitres(line({ litresRequested: 100, requestStatus: "CANCELLED" }))).toBeNull();
+    expect(requestedLitres(line({ litresRequested: 100, planStatus: "DRAFT" }))).toBeNull();
+    expect(requestedLitres(line({ litresRequested: 100, planStatus: "SUBMITTED" }))).toBeNull();
+  });
+
+  it("adds the approved vehicle requests, by their own department under a department", () => {
+    const vr = (o) => ({ requestId: "v", day: "2026-11-13", machine: "KSPBUS-01", department: "TRANSPORT", shiftNo: 1, status: "APPROVED", fullTank: false, litresRequested: 90, issuedLitres: 0, ...o });
+    expect([vehicleRequestLitres(vr()), vehicleRequestLitres(vr({ status: "PENDING" })), vehicleRequestLitres(vr({ fullTank: true }))]).toEqual([90, null, null]);
+    const d = { ...data, vehicleRequests: [vr(), vr({ machine: "T388EDT", department: "Security", litresRequested: 60 }), vr({ status: "REJECTED", litresRequested: 500 })] };
+    expect(fuelByDay(d).map((x) => x.asked)).toEqual([0, 40 + 90 + 60, 0]);
+    const roads = fuelRoster(d).filter((r) => r.department === "ROADS");
+    expect(fuelByDay(d, roads, "ROADS").map((x) => x.asked)).toEqual([0, 0, 0]);
+    expect(fuelByDay(d, [], "Security").map((x) => x.asked)).toEqual([0, 60, 0]);
   });
 });
 
