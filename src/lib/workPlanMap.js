@@ -38,6 +38,8 @@ const DRAWING_RANK = { zone: 0 };
 /** Lower case, letters and digits only; the server's fold (work-plan-match.ts). */
 const fold = (s) => String(s ?? "").toLowerCase()
   .replace(/centre/g, "center").replace(/resevoir/g, "reservoir").replace(/[^a-z0-9]/g, "");
+/** A location's name folded as the layer matches names (lib/workPlanFuel matches fills by it). */
+export const foldPlaceName = fold;
 
 /** Departments the layer leaves out (operator 2026-12-03: hide "Control room"). */
 const HIDDEN_DEPARTMENTS = new Set(["controlroom"]);
@@ -199,7 +201,7 @@ export function workPlanView(read, vehicles, features, now = Date.now(), drawing
 
   // Every line, carrying its plan's department and status, and its own
   // location's key as the card lists it ("f:" a shape, "n:" a name with none),
-  // for the fuel each location used (lib/workPlanFuel)
+  // so each fill's litres reach the place its location names (lib/workPlanFuel)
   const placeKeyOf = (l) => {
     const shape = shapeOf(l.fenceId, l.workLocation);
     return shape ? `f:${shape.id}` : l.workLocation ? `n:${l.workLocation}` : null;
