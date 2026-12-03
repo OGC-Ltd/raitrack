@@ -46,8 +46,10 @@ const FUEL = {
     { lineId: 'l2', day: '2026-11-16', planStatus: 'SUBMITTED', machine: 'EX-18', department: 'LAND DEV', plannedHours: 8, supervisor: 'Jane Roe', operator: 'Op One', workLocation: 'Zone 4' },
   ],
   machines: [{ reference: 'EX-18', vehicleId: 'v1' }],
+  // each fill's location, as the Fuel page's read carries it
+  issues: [{ id: 's1', pump: 'Zone 4' }, { id: 's2', pump: 'Logistics Centre 2' }],
 };
-const KEPT = { shifts: [{ lineId: 'l1', machine: 'EX-18', day: '2026-11-15', windowStart: '2026-11-15T05:00:00Z', windowEnd: '2026-11-15T13:00:00Z', hours: 6, consumedL: 110 }] };
+const KEPT ={ shifts: [{ lineId: 'l1', machine: 'EX-18', day: '2026-11-15', windowStart: '2026-11-15T05:00:00Z', windowEnd: '2026-11-15T13:00:00Z', hours: 6, consumedL: 110 }] };
 
 const report = (o = {}) => buildOpsReport({
   month: '2026-11', now: NOW, vehicles: VEHICLES, units: monthUnits(VEHICLES).units,
@@ -146,36 +148,65 @@ describe('the report’s figures', () => {
 /** The document's text and drawings, without the page packer's own script. */
 const printed = (html) => html.split('<script>')[0];
 
-describe('fuel consumed by work location', () => {
-  const line = (id, machine, place) => ({ ...FUEL.lines[0], lineId: id, machine, workLocation: place });
-  const shift = (id, machine, at, consumedL) => ({ lineId: id, machine, day: '2026-11-15', windowStart: `2026-11-15T0${at}:00:00Z`, windowEnd: `2026-11-15T1${at}:00:00Z`, hours: 6, consumedL });
-  it('counts a shared shift once, keeps a two-location shift apart, and leaves unmeasured places at nought', () => {
-    const rep = report({
-      fuel: { ...FUEL, lines: [line('a', 'EX-18', 'Zone 4'), line('b', 'EX-18', 'Zone 4'), line('c', 'EX-20', 'Nursery A'), line('d', 'EX-20', 'Reservoir'), line('e', 'EX-18', 'Reservoir'), line('f', 'EX-18', 'Camp')] },
-      kept: { shifts: [shift('a', 'EX-18', 5, 100), shift('b', 'EX-18', 5, 100), shift('c', 'EX-20', 5, 40), shift('d', 'EX-20', 5, 40), shift('e', 'EX-18', 6, 25.5), shift('f', 'EX-18', 7, null)] },
-    });
-    const at = (p) => [rep.work.byLocation[p].fuelL, rep.work.byLocation[p].fuelShifts];
-    expect([at('Zone 4'), at('Reservoir'), at('Nursery A'), at('Camp')]).toEqual([[100, 1], [25.5, 1], [0, 0], [0, 0]]);
-    expect(rep.work.fuelByLocation).toEqual({ litres: 165.5, shifts: 3, across: { litres: 40, shifts: 1 } });
+describe('fuel consumed by location (user, 4 Dec 2026, showing FactorySuite’s Consumption by location: "these are the actual consumption by location")', () => {
+  // The month's fills, each with the location the Fuel page's read gives it (the issue's `pump`), matched on its id
+  const located = (fills, where) => report({ ops: { ...OPS, fills }, fuel: { ...FUEL, issues: Object.entries(where).map(([id, pump]) => ({ id, pump })) } });
+  const cover = (rep) => printed(opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html);
+  const heading = (html) => /<div class="cm-h"><b>Fuel consumed by location<\/b><span>([^<]*)<\/span>/.exec(html)?.[1];
+  const tallyOf = (html) => /<p class="cm-tally">([^<]*)<\/p>/.exec(html)?.[1];
+
+  it('puts each fill’s litres on the location it records, and counts a fill with none apart', () => {
+    const rep = located([
+      fill({ id: 'a', litres: 100.4 }), fill({ id: 'b', litres: 50 }), fill({ id: 'c', machine: 'DB 02', litres: 300 }),
+      fill({ id: 'd', litres: 25.2 }),
+      // a location on the fill itself wins over the Fuel page's
+      fill({ id: 'e', litres: 60, location: 'Nursery A' }),
+    ], { a: 'Zone 4', b: 'Zone 4', c: 'Logistics Centre 1', d: '', e: 'Zone 4' });
+    expect(rep.fuel.byLocation).toEqual({ 'Zone 4': { litres: 150.4, fills: 2 }, 'Logistics Centre 1': { litres: 300, fills: 1 }, 'Nursery A': { litres: 60, fills: 1 } });
+    expect(rep.fuel.noLocation).toEqual({ litres: 25.2, fills: 1 });
+    // together they are the litres issued
+    expect(rep.fuel.litres).toBe(535.6);
   });
 
-  it('gives the cover map’s total, and a line whose parts add up to it (user, 3 Dec 2026: "the fuel consumed should match and tally correct")', () => {
+  it('draws the litres issued at each location, and a line whose parts add up to the summary’s litres issued', () => {
     // Zone 4 is on the drawing's labels; the Workshop yard is nowhere, so the map has no outline for it
-    const rep = report({
-      fuel: { ...FUEL, lines: [line('a', 'EX-18', 'Zone 4'), line('c', 'EX-20', 'Nursery A'), line('d', 'EX-20', 'Reservoir'), line('e', 'EX-18', 'Workshop yard')] },
-      kept: { shifts: [shift('a', 'EX-18', 5, 100.4), shift('c', 'EX-20', 5, 40.4), shift('d', 'EX-20', 5, 40.4), shift('e', 'EX-18', 6, 25.4)] },
-    });
-    const html = printed(opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html);
-    expect(/<div class="cm-h"><b>Fuel consumed by work location<\/b><span>([^<]*)<\/span>/.exec(html)?.[1]).toBe('166 L on 3 approved planned shifts, 15–15 Nov');
-    const tally = /<p class="cm-tally">([^<]*)<\/p>/.exec(html)?.[1];
-    // 100.4 + 25.4 + 40.4 = 166.2: rounded alone they come to 165, rounded together to 166
-    expect(tally).toBe('Of the 166 L: 101 L at the place named on the map, 25 L at a place the map has no outline for (Workshop yard 25 L) and 40 L on 1 shift across two places.');
-    const [total, ...parts] = [...tally.matchAll(/(\d[\d,]*) L(?! \()/g)].map((m) => Number(m[1].replace(/,/g, '')));
-    expect(parts.filter((_, i) => i !== 2).reduce((s, v) => s + v, 0)).toBe(total);
-    // the figure on the map is the one in the tally
+    const rep = located([fill({ id: 'a', litres: 100.4 }), fill({ id: 'b', litres: 25.4 }), fill({ id: 'c', litres: 40.4 })], { a: 'Zone 4', b: 'Workshop yard', c: null });
+    const html = cover(rep);
+    expect(heading(html)).toBe('166 L issued at the pumps on 3 fills, 15–15 Nov');
+    const tally = tallyOf(html);
+    // every location by its own name, largest first, the fill with none as "Not recorded" (user, 4 Dec 2026:
+    // "don't use the text smaller places or other places use the exact names"). 100.4 + 40.4 + 25.4 = 166.2:
+    // rounded alone they come to 165, rounded together to 166
+    expect(tally).toBe('Of the 166 L: Zone 4 101 L, Not recorded 40 L and Workshop yard 25 L.');
+    expect(tally).not.toMatch(/smaller place|unnamed|no outline|other place/);
+    const [total, ...parts] = [...tally.matchAll(/(\d[\d,]*) L/g)].map((m) => Number(m[1].replace(/,/g, '')));
+    expect(parts.reduce((s, v) => s + v, 0)).toBe(total);
+    // the same total the summary opens with
+    expect(html).toContain('In November the pumps issued 166 L over');
+    // the figure on the map is the one in the tally, under its own key
     expect(html).toContain('>101 L</text>');
+    expect(html).toContain('>Litres issued</text>');
     // the tally line closes the cover map
     expect(html).toMatch(/<p class="cm-tally">[^<]*<\/p><\/div>/);
+  });
+
+  it('adds up to the summary’s figure even where rounding the parts afresh would miss it by one', () => {
+    // 50.25 + 51.24 = 101.49 L: the summary prints 101.5 → 102 L; the parts, 50.2 and 51.2, would sum to 101
+    const rep = located([fill({ id: 'a', litres: 50.25 }), fill({ id: 'b', litres: 51.24 })], { a: 'Zone 4', b: '' });
+    const html = cover(rep);
+    expect(html).toContain('In November the pumps issued 102 L over');
+    expect(heading(html)).toBe('102 L issued at the pumps on 2 fills, 15–15 Nov');
+    const [total, ...parts] = [...tallyOf(html).matchAll(/(\d[\d,]*) L/g)].map((m) => Number(m[1].replace(/,/g, '')));
+    expect([total, parts.length, parts.reduce((s, v) => s + v, 0)]).toEqual([102, 2, 102]);
+  });
+
+  it('names every bubble on the map, the least too, where its name fits', () => {
+    // 5 L beside 1,000 L: well under the 1.5% the map once left unnamed
+    const rep = located([fill({ id: 'a', litres: 1000 }), fill({ id: 'b', litres: 5 })], { a: 'Zone 4', b: 'Intake 1' });
+    const html = cover(rep);
+    expect(html).toContain('>Intake 1</text>');
+    expect(html).toContain('>5 L</text>');
+    expect(tallyOf(html)).toBe('Of the 1,005 L: Zone 4 1,000 L and Intake 1 5 L.');
   });
 });
 
@@ -193,10 +224,11 @@ describe('the document', () => {
     const { svg, facts } = workPlanMap(rep.work.byLocation, { places: rep.places, roads: rep.roads, drawing: null });
     expect(svg).toContain('<svg');
     expect([facts.placed, facts.total]).toEqual([8, 8]);
-    // the cover's map is the fuel consumed there: the kept shift's 110 L, in its own key
-    expect(doc.html).toContain('Fuel consumed by work location');
-    expect(doc.html).toContain('>110 L</text>');
-    expect(doc.html).toContain('>Fuel consumed</text>');
+    // the cover's map is the litres the pumps issued at each location, as the fills record it: s1's 200 L at
+    // Zone 4, in its own key (s2's Logistics Centre 2 has no outline here)
+    expect(doc.html).toContain('Fuel consumed by location');
+    expect(doc.html).toContain('>200 L</text>');
+    expect(doc.html).toContain('>Litres issued</text>');
     expect(doc.html).not.toContain('>Planned hours</text>');
     // the scope in a line: the cards' counts, the machines' kinds as the template names them. It closes the executive
     // summary, pinned to the foot of its page, and is no longer on the cover (user, 3 Dec 2026)
@@ -218,9 +250,9 @@ describe('the document', () => {
     expect(doc.html).not.toContain('Not measurable yet');
     expect(doc.html).toContain('<b>Fuel issued</b>');
     // a place nothing knows stays off the map, and the cover says so
-    const nowhere = report({ fuel: { ...FUEL, lines: FUEL.lines.map((l) => ({ ...l, workLocation: 'Workshop yard' })) } });
+    const nowhere = report({ fuel: { ...FUEL, lines: FUEL.lines.map((l) => ({ ...l, workLocation: 'Workshop yard' })), issues: FUEL.issues.map((i) => ({ ...i, pump: 'Workshop yard' })) } });
     const nowhereHtml = opsReportHtml(nowhere, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html;
-    expect(nowhereHtml).toContain('<p class="cm-empty">No approved work-plan location could be placed on the map this month.</p>');
+    expect(nowhereHtml).toContain('<p class="cm-empty">No location of this month’s plans or fills could be placed on the map.</p>');
     expect(scope(nowhereHtml)).toMatch(/^Scope: 1 department · 1 asset /);
   });
   it('names the kinds of machine on the plans as the template did', () => {
