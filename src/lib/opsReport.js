@@ -303,14 +303,26 @@ function pointFigures(fills) {
   for (const f of fills) operatorConfirmed.add(f.operatorConfirmed ?? 'None');
   const sensor = counter();
   for (const f of fills) sensor.add(f.sensorCheck ?? 'NONE');
-  // A machine filled again within 6 hours of its last fill (FactorySuite's start times)
+  // A machine filled again within 6 hours of its last fill (FactorySuite's start times), and the closest two fills
+  // of any one machine, so the note can say how near the month came
   const byMachine = new Map();
-  for (const f of fills) { if (!f.startedAt) continue; if (!byMachine.has(f.machine)) byMachine.set(f.machine, []); byMachine.get(f.machine).push(f); }
-  let refill6h = 0;
+  for (const f of fills) { if (!f.startedAt) continue; const k = normRef(f.machine); if (!byMachine.has(k)) byMachine.set(k, []); byMachine.get(k).push(f); }
+  const quick = [];
+  let closest = null;
   for (const list of byMachine.values()) {
     list.sort((a, b) => a.startedAt.localeCompare(b.startedAt));
-    for (let i = 1; i < list.length; i++) if (isoMs(list[i].startedAt.slice(0, 19)) - isoMs(list[i - 1].startedAt.slice(0, 19)) < 6 * 3_600_000) refill6h += 1;
+    for (let i = 1; i < list.length; i++) {
+      const h = (isoMs(list[i].startedAt.slice(0, 19)) - isoMs(list[i - 1].startedAt.slice(0, 19))) / 3_600_000;
+      if (h < 6) quick.push({ machine: list[i].machine, hours: r1(h) });
+      if (!closest || h < closest.hours) closest = { machine: list[i].machine, hours: h };
+    }
   }
+  // A machine can draw from several points: the table's All row counts it once
+  const pointsOf = new Map();
+  for (const f of fills) { const k = normRef(f.machine); if (!pointsOf.has(k)) pointsOf.set(k, new Set()); pointsOf.get(k).add(fuelPoint(f.dispenser)); }
+  // Over the tank's room with no rise on the probe: a dead probe, or fuel that did not go into the tank
+  const noRise = sortBy(ro.filter((f) => f.sensorRiseL != null && f.sensorRiseL <= Math.max(2, 0.02 * f.litres)), (f) => [-f.litres])
+    .map((f) => ({ machine: f.machine, litres: r1(f.litres), roomL: r1(f.sensorRoomL), riseL: r1(f.sensorRiseL) }));
   return {
     rows,
     total: pointRow('All', fills),
@@ -319,7 +331,7 @@ function pointFigures(fills) {
     flags: flagCount.common().map(([flag, n]) => ({ flag, fills: n, litres: r1(sum(fills.filter((f) => f.flags.includes(flag)), (f) => f.litres)) })),
     sensor: Object.fromEntries(sensor),
     mismatch: { fills: mm.length, issuedL: r1(sum(mm, (f) => f.litres)), riseL: r1(sum(mm, (f) => f.sensorRiseL ?? 0)) },
-    overRoom: { fills: ro.length, of: fills.filter((f) => f.sensorRoomL != null).length, excessL: r1(sum(ro, (f) => f.litres - f.sensorRoomL)) },
+    overRoom: { fills: ro.length, of: fills.filter((f) => f.sensorRoomL != null).length, excessL: r1(sum(ro, (f) => f.litres - f.sensorRoomL)), noRise },
     photos: {
       meter: fills.filter((f) => f.photos.includes('Meter')).length,
       bowserBoth: fills.filter((f) => f.photos.includes('Bowser meter before') && f.photos.includes('Bowser meter after')).length,
@@ -327,7 +339,10 @@ function pointFigures(fills) {
     guards: sortBy([...gd].map(([k, v]) => ({ guard: k, fills: v.length, litres: r1(sum(v, (f) => f.litres)), notPosted: v.filter((f) => f.flags.includes('Guard not posted here')).length })), (r) => [-r.fills]),
     confirmedBy: Object.fromEntries(confirmedBy),
     operatorConfirmed: Object.fromEntries(operatorConfirmed),
-    refill6h,
+    refill6h: quick.length,
+    refills6h: sortBy(quick, (q) => [q.hours]),
+    closestRefill: closest && { machine: closest.machine, hours: r1(closest.hours) },
+    multiPoint: [...pointsOf.values()].filter((s) => s.size > 1).length,
   };
 }
 

@@ -611,13 +611,16 @@ Confirm ${esc(top.ref)}’s rating with a dip test${loose ? ', and re-rate the c
 
   // ── Section 2: fuel points ───────────────────────────────────────────────────
   const T = pts.total;
+  // The points' litres are rounded together, so they add to All (3 Dec 2026: DB-02's 17,666.5 rounded alone left
+  // the rows at 88,588 against 88,589)
+  const ptL = footed(pts.rows.map((r) => r.litres), whole(T.litres));
   // "Logistics 1 pump" may wrap in this 11-column table: after the number, never inside "Logistics 1"
-  const pointRows = pts.rows.map((r) => [`<b>${esc(r.label).replace(/Logistics /g, 'Logistics&nbsp;')}</b>`, n0(r.fills), n0(r.machines), n0(r.litres), n0(r.avg), n0(r.night), n0(r.noMeter), n0(r.overRoom),
+  const pointRows = pts.rows.map((r, i) => [`<b>${esc(r.label).replace(/Logistics /g, 'Logistics&nbsp;')}</b>`, n0(r.fills), n0(r.machines), n0(ptL[i]), n0(r.avg), n0(r.night), n0(r.noMeter), n0(r.overRoom),
     n0(r.sensorMismatch), n0(r.meterFlags), `<b>${pct(r.qtyShare)}</b>`]);
-  const pointTotal = ['All points', n0(T.fills), n0(T.machines), n0(T.litres), n0(T.avg), n0(T.night), n0(T.noMeter), n0(T.overRoom), n0(T.sensorMismatch), n0(T.meterFlags), pct(T.qtyShare)];
+  const pointTotal = ['All points', n0(T.fills), n0(T.machines), n0(whole(T.litres)), n0(T.avg), n0(T.night), n0(T.noMeter), n0(T.overRoom), n0(T.sensorMismatch), n0(T.meterFlags), pct(T.qtyShare)];
   const isPump = (r) => r.label.toLowerCase().includes('pump');
   const pumps = pts.rows.filter(isPump);
-  const pchart = hbars(pts.rows.map((r) => ({ label: r.label, value: r.litres, note: `${n0(r.litres)} L · ${r.fills} fills · ${r.machines} machines`, fill: isPump(r) ? STEEL : NAVY })),
+  const pchart = hbars(pts.rows.map((r, i) => ({ label: r.label, value: r.litres, note: `${n0(ptL[i])} L · ${n0(r.fills)} fill${s_(r.fills)} · ${n0(r.machines)} machine${s_(r.machines)}`, fill: isPump(r) ? STEEL : NAVY })),
     { row: 24, labelW: 130, right: 215, unit: ' L', fmt: (v) => (v ? `${String(Number((v / 1000).toPrecision(12)))}K L` : '0') });
   const bowserShare = issued ? pts.bowserL / issued : 0;
   const pumpWords = `${count(pumps.length)} ${pumps.length && pumps.every((r) => r.label.startsWith('Logistics')) ? 'Logistics ' : ''}pump${s_(pumps.length)}`;
@@ -627,10 +630,44 @@ Confirm ${esc(top.ref)}’s rating with a dip test${loose ? ', and re-rate the c
   blk('s2', `<h2>Litres dispensed by fuel point</h2>
 ${legend([['Bowsers and tanker (DB, DT)', NAVY], [`Logistics pumps`, STEEL]])}
 ${pchart}`);
+  // Under the table: first what it shows, then what its harder columns mean (user, 3 Dec 2026, of the old note: "it
+  // does not make sense or give insight")
+  const sized = pts.rows.filter((r) => r.fills >= 10);
+  const worst = sized.reduce((a, b) => (!a || b.qtyShare > a.qtyShare ? b : a), null);
+  const best = sized.reduce((a, b) => (!a || b.qtyShare < a.qtyShare ? b : a), null);
+  const mostly = (n, of, what) => (n === of ? (of > 1 ? `, all ${what}` : `, ${what}`) : n >= 0.6 * of ? `, ${n0(n)} of them ${what}` : '');
+  const flagWhy = (r) => mostly(r.sensorMismatch, r.qtyFlagged, 'for a sensor mismatch') || mostly(r.meterFlags, r.qtyFlagged, 'on the bowser meter');
+  const flagWords = worst && best && worst !== best && worst.qtyShare > best.qtyShare
+    ? `${esc(worst.label)} had a quantity flag on ${n0(worst.qtyFlagged)} of its ${n0(worst.fills)} fills (${pct(worst.qtyShare)})${flagWhy(worst)}; ${esc(best.label)}${best === pts.rows[0] ? ', which gave out the most fuel,' : ''} had the lowest rate, ${pct(best.qtyShare)}.`
+    : '';
+  const ro = pts.overRoom;
+  const nr = ro.noRise ?? [];
+  const noRiseWords = !nr.length ? ''
+    : nr.length === ro.fills ? (ro.fills === 1 ? ' Its probe did not rise: either the probe is faulty or the fuel went somewhere else.' : ' None of their probes rose: either those probes are faulty or the fuel went somewhere else.')
+      : ` ${nr.length === 1 ? 'One' : cap(count(nr.length))} of them, ${andList(nr.map((f) => `${n0(f.litres)} L into ${esc(f.machine)}`))}, showed no rise on the probe: either ${nr.length === 1 ? 'that probe is' : 'those probes are'} faulty or the fuel went somewhere else.`;
+  const roomWords = ro.fills
+    ? ` ${n0(ro.fills)} fill${s_(ro.fills)} put in more than the probe showed room for in the tank, ${n0(ro.excessL)} L past the room in all.${noRiseWords}`
+    : ro.of ? ' No fill put in more than the probe showed room for in the tank.' : '';
+  const topNight = pts.rows.reduce((a, b) => (!a || b.night > a.night ? b : a), null);
+  const nightWords = T.night ? ` ${n0(T.night)} fill${s_(T.night)} (${pct(T.night / T.fills)}) ${T.night === 1 ? 'was' : 'were'} made between 18:00 and 06:00${T.night > 1 && topNight ? (topNight.night === T.night ? `, all from ${esc(topNight.label)}` : topNight.night >= 0.3 * T.night ? `, ${n0(topNight.night)} of them from ${esc(topNight.label)}` : '') : ''}.` : '';
+  const quick = (pts.refills6h ?? []).map((q) => `${esc(q.machine)} (${n1(q.hours)} h)`);
+  const cr = pts.closestRefill;
+  const refillWords = quick.length
+    ? ` ${n0(quick.length)} fill${s_(quick.length)} came within 6 hours of the same machine’s last: ${quick.length > 3 ? `${quick.slice(0, 3).join(', ')} and ${quick.length - 3} more` : andList(quick)}.`
+    : ` No machine was filled twice within 6 hours${cr ? `; the closest two fills of one machine were ${n1(cr.hours)} hours apart (${esc(cr.machine)})` : ''}.`;
+  const rowMachines = pts.rows.reduce((t, r) => t + r.machines, 0);
+  const keyWords = [
+    pts.multiPoint && rowMachines !== T.machines ? `Machines: the rows add to ${n0(rowMachines)} because ${count(pts.multiPoint)} machine${s_(pts.multiPoint)} drew from more than one point; All counts each machine once.` : '',
+    'No meter: no reading of the machine’s hour or km meter.',
+    `Over tank room: the fill was bigger than the room the probe showed in the tank, by more than 5% + 5 L; ${n0(ro.of)} fill${s_(ro.of)} had a probe reading to check.`,
+    'Sensor mismatch: the probe’s rise did not match the litres issued.',
+    'Bowser meter: the pump’s checks found a gap in the bowser’s or pump’s meter readings, a reading that went back, or readings that disagree.',
+    'Qty flag rate: the share of fills with a sensor mismatch, a bowser meter flag or more than the planned litres.',
+  ].filter(Boolean).join(' ');
   tblk('s2', 'Fills, litres and the pump’s flags by fuel point', '<h2>Fills, litres and the pump’s flags by fuel point</h2>',
     ['Fuel point', 'Fills', 'Machines', 'Litres', 'Avg fill (L)', '18:00–06:00', 'No meter', 'Over tank room', 'Sensor mismatch', 'Bowser meter', 'Qty flag rate'], pointRows,
-    { total: pointTotal, post: `<div class="note">Over tank room: the fill was larger than the room the probe showed in the tank (more than 5% + 5 L), on the ${pts.overRoom.of} fills where the probe gave it; ${pts.overRoom.fills} fills, ${n0(pts.overRoom.excessL)} L beyond it.
-Bowser meter: the dispenser’s own meter had a gap, went back, or disagreed. Quantity flag rate: fills with a sensor mismatch, a bowser-meter flag or more than the planned litres. ${pts.refill6h ? `${pts.refill6h} fill${s_(pts.refill6h)} came within 6 hours of the machine’s last.` : 'No machine was refilled within 6 hours.'}</div>` });
+    { total: pointTotal, post: `<div class="note pt-says">${`${flagWords}${roomWords}${nightWords}${refillWords}`.trim()}</div>
+<div class="note">${keyWords}</div>` });
   tblk('s2', 'The pump’s own checks', '<h2>The pump’s own checks (SIV flags)</h2>',
     ['Flag', 'Fills', 'Share of fills', 'Litres'], pts.flags.map((f) => [esc(f.flag), n0(f.fills), pct(fuel.fills ? f.fills / fuel.fills : null), n0(f.litres)]),
     { widths: ['52%', '16%', '16%', '16%'], post: `<div class="note">A fill can carry several flags. ${pts.photos.meter} of ${fuel.fills} fills have a photo of the machine’s meter and ${pts.photos.bowserBoth} the bowser meter before and after${fuel.fills && pts.photos.meter / fuel.fills >= 0.95 ? ', so meter photo capture is already in place' : ''}.</div>` });
