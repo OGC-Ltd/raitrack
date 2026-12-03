@@ -52,10 +52,10 @@ describe('Monthly report 2, the document', () => {
 
   it('the overview opens on the month, the units that ran and the distance', () => {
     const { html } = docOf(buildExecReport(base()));
-    expect(html).toContain('In October, <span class="num">3</span> of the <span class="num">4</span> units whose trackers sent data ran');
+    expect(html).toContain('During the month, <span class="num">3</span> of the <span class="num">4</span> units reporting telemetry were in active service');
     expect(html).toContain('3,500 km');
     // no fills read: the page says so rather than printing a cost from nothing
-    expect(html).toContain('no fuel filling read for the month');
+    expect(html).toContain('Fuel dispensing was not recorded for the period');
     expect(html).not.toContain('KSh');
   });
 
@@ -70,8 +70,9 @@ describe('Monthly report 2, the document', () => {
     expect(litres).toBeGreaterThan(0);
     expect(html).toContain(`${litres.toLocaleString('en-GB')} litres`);
     expect(html).toContain(`KSh ${(litres * 180).toLocaleString('en-GB')}`);
-    expect(html).toContain('KSh 180 a litre');
-    expect(html).toContain('fuel put into the tanks, not fuel burnt');
+    expect(html).toContain('a standard rate of KSh 180 per litre');
+    expect(html).toContain('figures estimated as per the fuel probes');
+    expect(html).toContain('fuel dispensed into tanks rather than fuel consumed');
   });
 
   it('the breaches are ranked by share, and theft is counted as the critical case', () => {
@@ -79,8 +80,8 @@ describe('Monthly report 2, the document', () => {
     const rep = buildExecReport(base({ conduct, dashcam: { from: at('2026-10-01T00:00:00') } }));
     const { html } = docOf(rep);
     expect(html).toContain('policy');
-    expect(html).toContain('accounted for the largest share at');
-    expect(html).toContain('No case of fuel theft was confirmed in the month');
+    expect(html).toContain('represented the largest share of policy breaches at');
+    expect(html).toContain('No confirmed case of fuel theft was recorded during the period');
   });
 
   it('the hardware paragraph ranks the faults and makes the probe point', () => {
@@ -90,9 +91,9 @@ describe('Monthly report 2, the document', () => {
       probes: [{ vehicleId: 'v1', fuelSensor: { fitted: true } }, { vehicleId: 'v3', fuelSensor: { fitted: true } }],
     }));
     const { html } = docOf(rep);
-    expect(html).toContain('took the largest share');
-    expect(html).toContain('fuel probe sending no data');
-    expect(html).toContain('cannot raise a drain');
+    expect(html).toContain('On equipment status,');
+    expect(html).toContain('fuel probe returned no data');
+    expect(html).toContain('a probe that is not reporting cannot detect a drain');
   });
 
   it('there is no recommended-focus table any more', () => {
@@ -108,8 +109,8 @@ describe('Monthly report 2, the document', () => {
     expect(rep.safety.weeks.map((w) => w.seatbelt)).toEqual([4, 0, 0, 1]);
     const { html } = docOf(rep);
     expect(html).toContain('Trend analysis');
-    expect(html).toContain('Through the month,');
-    expect(html).toContain('no seatbelt fell 75% between the first week read and the last');
+    expect(html).toContain('Measured from the first week to the last,');
+    expect(html).toContain('no seatbelt declined 75%');
   });
 
   it('no dashcam at all: the seatbelt week is blank, not a clean week', () => {
@@ -121,8 +122,8 @@ describe('Monthly report 2, the document', () => {
     const rep = buildExecReport(base());
     const one = docOf(applyEdits(rep, {})).html;
     const two = docOf(applyEdits(rep, { figures: { 'safety.events': 400 } })).html;
-    expect(one).toContain('<span class="num">1</span> policy breach');
-    expect(two).toContain('<span class="num">400</span> policy breaches');
+    expect(one).toContain('alongside <span class="num">1</span> policy breach');
+    expect(two).toContain('alongside <span class="num">400</span> policy breaches');
     // and the correction is marked in the preview, never in the PDF
     expect(docOf(applyEdits(rep, { figures: { 'safety.events': 400 } }), { marks: true }).html).toContain('class="fig ed"');
     expect(two).not.toContain('class="fig ed"');
@@ -189,8 +190,10 @@ describe('Monthly report 2, the document', () => {
     expect(html).toContain('OPAPO');
     // the load on a vehicle we do not track is named on the page and in the overview
     expect(html).toContain('Not on the platform');
-    expect(html).toContain('not on the platform');
-    expect(html).toContain('across the weighbridges');
+    expect(html).toContain('not registered on the tracking platform');
+    expect(html).toContain('Weighbridge activity accounted for');
+    // a group's delivery reads in the plural, with its own unit count
+    expect(html).toMatch(/delivered <span class="num">\d+ tonnes<\/span> across <span class="num">\d+<\/span> units/);
   });
 
   it('no tickets: no weighbridge page at all, and nothing claims a tonnage', () => {

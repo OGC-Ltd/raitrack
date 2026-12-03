@@ -36,7 +36,6 @@ const P = {
 
 const dmy = (ms) => { if (!Number.isFinite(ms)) return '–'; const s = new Date(ms + 3 * 3_600_000).toISOString(); return `${s.slice(8, 10)}/${s.slice(5, 7)}`; };
 const dayWords = (key) => (key ? `${key.slice(8, 10)}/${key.slice(5, 7)}` : 'Before the month');
-const monthName = (label) => String(label ?? '').split(' ')[0];
 const plural = (n, one, many = `${one}s`) => (n === 1 ? one : many);
 /**
  * How many of a group's units did not work, counted only over the units that sent data — the
@@ -229,58 +228,67 @@ function overview(rep) {
   const num = (x) => `<span class="num">${x}</span>`;
   const out = [];
 
-  // 1 ── the fleet, its distance and its fuel
+  // 1 ── the fleet in service, the distance it covered and the fuel it drew
   const litres = f.filled?.total ?? null;
-  out.push(`In ${esc(monthName(rep.period.label))}, ${num(n0(u.worked))} of the ${num(n0(reporting))} ${plural(reporting, 'unit')} whose trackers sent data ran, `
+  out.push(`During the month, ${num(n0(u.worked))} of the ${num(n0(reporting))} units reporting telemetry were in active service, `
     + `covering ${num(`${n0(u.km)} km`)}`
-    + `${litres != null ? ` and taking on ${num(`${n0(litres)} litres`)} of fuel, about ${num(`KSh ${n0(litres * KES_PER_LITRE)}`)} at KSh ${n0(KES_PER_LITRE)} a litre` : ', with no fuel filling read for the month'}. `
-    + `${litres != null ? 'That is fuel put into the tanks, not fuel burnt: it is what can be read for a whole month. ' : ''}`
-    + `${u.noData ? `A further ${num(n0(u.noData))} ${plural(u.noData, 'unit')} sent nothing at all.` : 'Every unit sent some data.'}`);
+    + `${litres != null
+      ? ` and drawing ${num(`${n0(litres)} litres`)} of fuel, estimated to be ${num(`KSh ${n0(litres * KES_PER_LITRE)}`)} at a standard rate of KSh ${n0(KES_PER_LITRE)} per litre (figures estimated as per the fuel probes). `
+        + 'This represents fuel dispensed into tanks rather than fuel consumed.'
+      : '. Fuel dispensing was not recorded for the period.'}`);
 
-  // 2 ── the weighbridges, for the organisations that have them
+  // 2 ── the weighbridges, for the organisations that run them
   if (wb) {
     const named = wb.byGroup.filter((g) => g.key && g.tonnes > 0).slice(0, 3);
     const off = wb.byGroup.find((g) => !g.key);
-    const words = named.map((g) => `${num(n0(g.units))} ${esc(String(g.label).toLowerCase())} carried ${num(`${n0(g.tonnes)} t`)}`);
-    out.push(`Those movements took ${num(n0(wb.loads))} loads across the weighbridges, ${num(`${n0(wb.tonnes)} t`)} in all, `
-      + `an average of ${n1(wb.avgTonnes)} t a load over ${n0(wb.days)} ${plural(wb.days, 'day')}. `
-      + `${words.length ? `${words.join(', ')}. ` : ''}`
-      + `${wb.toMill ? `${num(n0(wb.toMill))} of the loads (${pct(wb.toMill / wb.loads)}) were weighed at the factory itself. ` : ''}`
-      + `${off && off.tonnes > 0 ? `${num(`${n0(off.tonnes)} t`)} (${pct(off.tonnes / wb.tonnes)}) rode on vehicles that are not on the platform, so nothing else in this report covers them.` : ''}`);
+    // "Tractors delivered 32,837 tonnes across 276 units and trucks 22,711 tonnes across 35 units"
+    const delivered = named.map((g, i) => `${i === 0 ? esc(g.label) : esc(String(g.label).toLowerCase())}${i === 0 ? ' delivered' : ''} ${num(`${n0(g.tonnes)} tonnes`)} across ${num(n0(g.units))} units`);
+    out.push(`Weighbridge activity accounted for ${num(n0(wb.loads))} loads totalling ${num(`${n0(wb.tonnes)} tonnes`)}, `
+      + `an average of ${num(`${n1(wb.avgTonnes)} tonnes`)} per load over ${num(n0(wb.days))} operating days. `
+      + `${delivered.length ? `${listWords(delivered)}. ` : ''}`
+      + `${off && off.tonnes > 0 ? `A further ${num(`${n0(off.tonnes)} tonnes`)} were carried by vehicles not registered on the tracking platform.` : ''}`);
   }
 
-  // 3 ── what was reported: the critical cases, then the breaches by share
+  // 3 ── confirmed cases and policy breaches, by share
   const breaches = breachMix(s);
   const total = breaches.reduce((t, b) => t + b.value, 0);
   const ranked = [...breaches].filter((b) => b.value > 0).sort((a, b) => b.value - a.value);
   const upper = (w) => w.charAt(0).toUpperCase() + w.slice(1);
   const share = (b) => `${esc(b.words)} at ${num(pct(b.value / total))}`;
   out.push(`${f.cases.length
-    ? `${num(n0(f.cases.length))} critical ${plural(f.cases.length, 'case')} of fuel theft ${f.cases.length === 1 ? 'was' : 'were'} confirmed in the month, ${num(`${n0(f.theftL)} L`)} on ${n0(f.theftUnits)} ${plural(f.theftUnits, 'unit')}`
-    : 'No case of fuel theft was confirmed in the month'}`
+    ? `${upper(countWords(f.cases.length))} confirmed ${plural(f.cases.length, 'case')} of fuel theft ${f.cases.length === 1 ? 'was' : 'were'} recorded during the period, `
+      + `totalling ${num(`${n0(f.theftL)} litres`)} across ${countWords(f.theftUnits)} ${plural(f.theftUnits, 'unit')}`
+    : 'No confirmed case of fuel theft was recorded during the period'}`
     + `${total
-      ? `, against ${num(n0(total))} policy ${plural(total, 'breach', 'breaches')}. `
-        + `${upper(esc(ranked[0].words))} accounted for the largest share at ${num(pct(ranked[0].value / total))}`
+      ? `, alongside ${num(n0(total))} policy ${plural(total, 'breach', 'breaches')}. `
+        + `${upper(esc(ranked[0].words))} represented the largest share of policy breaches at ${num(pct(ranked[0].value / total))}`
         + `${ranked.length > 1 ? `, followed by ${listWords(ranked.slice(1).map(share))}` : ''}.`
-      : ', and no policy breach was recorded.'}`
-    + `${s.seatbelt && !s.seatbelt.whole ? ` No-seatbelt alarms are counted from ${esc(dmy(s.seatbelt.from))}, when the dashcams reach, so their share covers part of the month only.` : ''}`);
+      : ', and no policy breach was recorded.'}`);
 
-  // 4 ── what broke, worst first
+  // 4 ── equipment status, worst first, closing on the probes
   const faults = [
-    { n: f.probes.notReporting, words: (n) => `fuel ${plural(n, 'probe')} sending no data`, probe: true },
-    { n: m.silent.length, words: (n) => `${plural(n, 'tracker')} silent at the month end` },
-    { n: m.repairs ? Math.max(0, m.repairs.raised - m.repairs.closed) : 0, words: (n) => `repair ${plural(n, 'request')} raised and still open` },
-    { n: f.probes.uncalibrated, words: (n) => `fuel ${plural(n, 'probe')} needing calibration`, probe: true },
+    { n: f.probes.notReporting, probe: true, words: (n) => `fuel ${plural(n, 'probe')} returned no data` },
+    { n: m.silent.length, words: (n) => `${plural(n, 'tracker')} ${n === 1 ? 'was' : 'were'} silent at month end` },
+    { n: m.repairs ? Math.max(0, m.repairs.raised - m.repairs.closed) : 0, words: (n) => `repair ${plural(n, 'request')} remained open` },
+    // Named in full unless the probes were already named earlier in the sentence ("107 fuel probes
+    // returned no data and 35 required calibration")
+    { n: f.probes.uncalibrated, probe: true, words: (n, named) => (named ? 'required calibration' : `fuel ${plural(n, 'probe')} required calibration`) },
   ].filter((x) => x.n > 0).sort((a, b) => b.n - a.n);
-  const faultWords = faults.map((x) => `${num(n0(x.n))} ${esc(x.words(x.n))}`);
+  const faultWords = faults.map((x, i) => `${num(n0(x.n))} ${esc(x.words(x.n, x.probe && faults.slice(0, i).some((y) => y.probe)))}`);
   out.push(faults.length
-    ? `In hardware, ${faultWords[0]} took the largest share${faultWords.length > 1 ? `, followed by ${listWords(faultWords.slice(1))}` : ''}. `
+    ? `On equipment status, ${listWords(faultWords)}. `
       + `${f.probes.notReporting > 0
-        ? `A probe that sends nothing cannot raise a drain, so fixing those ${num(n0(f.probes.notReporting))} is what keeps the fuel in the tanks watched at all.`
-        : 'Each of these leaves part of the fleet unwatched for as long as it stays unfixed.'}`
-    : `No hardware fault stood out: ${num(pct(m.reportingAll))} of trackers reported in every week of the month, and every fuel probe fitted is working.`);
+        ? `Fuel probes are the primary control against fuel loss: a probe that is not reporting cannot detect a drain, so restoring the ${num(n0(f.probes.notReporting))} affected ${plural(f.probes.notReporting, 'unit')} is the most material step toward reliable fuel monitoring.`
+        : 'Each of these limits the fleet the report can account for until it is resolved.'}`
+    : `Equipment status was sound: ${num(pct(m.reportingAll))} of trackers reported in every week of the period, and every fuel probe fitted is working.`);
 
   return out.map((html, i) => `<div class="narrative">${W(`n2.over.${i}`, html)}</div>`).join('');
+}
+
+/** One to nine in words, as the narrative writes a small count; ten and over stay in figures. */
+function countWords(n) {
+  const words = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
+  return Number.isInteger(n) && n >= 0 && n < words.length ? words[n] : n0(n);
 }
 
 /** "a", "a and b", "a, b and c". */
@@ -292,7 +300,7 @@ function listWords(list) {
 /** The three policy breaches, with the words the overview uses for each. */
 function breachMix(s) {
   return [
-    { key: 'seatbelt', words: 'no seatbelt', value: s.seatbelt?.total ?? 0, colour: P.amber },
+    { key: 'seatbelt', words: 'seatbelt non-compliance', value: s.seatbelt?.total ?? 0, colour: P.amber },
     { key: 'overspeed', words: 'overspeeding', value: s.events, colour: P.red },
     { key: 'night', words: 'night driving', value: s.night, colour: P.navy },
   ];
@@ -334,15 +342,21 @@ function trendAnalysis(rep) {
     { label: 'Confirmed theft, L', colour: P.teal, values: f.weeks.map((w) => w.theftL) },
   ].filter((x) => x.values.some((v) => Number.isFinite(v) && v > 0));
   if (!series.length) return '<p class="none">No breach and no confirmed theft was recorded in any week, so there is no trend to read.</p>';
-  const words = series.map((x) => {
+  // Grouped by what each did, so the sentence does not repeat itself four times
+  const moved = { steady: [], rose: [], fell: [], from0: [] };
+  for (const x of series) {
     const read = x.values.filter(Number.isFinite);
     const first = read[0]; const last = read[read.length - 1];
-    const d = direction(first, last);
     const name = x.label.replace(/, L$/, '').toLowerCase();
-    if (d && d.word.startsWith('about the same')) return `${name} ended the month about where it began`;
-    if (d) return `${name} ${d.down ? 'fell' : 'rose'} ${pct(Math.abs((last - first) / first))} between the first week read and the last`;
-    return `${name} began at none and ended at ${n0(last)}`;
-  });
+    const d = direction(first, last);
+    if (!d) { moved.from0.push(`${name} rose from none to ${n0(last)}`); continue; }
+    if (d.word.startsWith('about the same')) moved.steady.push(name);
+    else (d.down ? moved.fell : moved.rose).push(`${name} ${d.down ? 'declined' : 'increased'} ${pct(Math.abs((last - first) / first))}`);
+  }
+  const words = [
+    moved.steady.length ? `${listWords(moved.steady)} closed the period close to where ${moved.steady.length === 1 ? 'it' : 'they'} opened` : '',
+    ...moved.fell, ...moved.rose, ...moved.from0,
+  ].filter(Boolean);
   const rows = series.map((x) => {
     const top = Math.max(...x.values.filter(Number.isFinite), 0) || 1;
     const cells = x.values.map((v, i) => {
@@ -351,10 +365,10 @@ function trendAnalysis(rep) {
     }).join('');
     return `<div class="wkcol"><div class="wkt"><i style="background:${x.colour}"></i>${esc(x.label)}</div><div class="wkrow">${cells}</div></div>`;
   }).join('');
-  return `<div class="chart"><div class="wkgrid">${rows}</div></div>
-<p class="narrative">${W('n2.trend', `Through the month, ${esc(words.join('; '))}. `
-    + `${series.some((x) => x.values.some((v) => !Number.isFinite(v))) ? 'A week with no figure is one no dashcam alarm could be read for, not a clean week. ' : ''}`
-    + `The same weeks, with distance and the units that moved beside them, are on the last page.`)}</p>`;
+  return `<div class="chart" style="--n:${series.length}"><div class="wkgrid" style="--n:${series.length}">${rows}</div></div>
+<p class="narrative">${W('n2.trend', `Measured from the first week to the last, ${esc(words.join('; '))}. `
+    + `${series.some((x) => x.values.some((v) => !Number.isFinite(v))) ? 'A week shown as a dash is one with no dashcam coverage, not a week without incident. ' : ''}`
+    + `The same weeks, with distance and units in service alongside them, appear on the final page.`)}</p>`;
 }
 
 function p1(rep, ctx) {
