@@ -191,6 +191,7 @@ table.t tr.grp td { font-weight: 700; font-size: 8.4pt; letter-spacing: .08em; t
 .box.alert { border-left-color: ${GOLD} }
 .box b.h { display: block; font-size: 10.5pt; margin-bottom: .8mm; color: ${NAVY} }
 .note { font-size: 8.8pt; color: ${MUT}; margin-top: 1.6mm; line-height: 1.38 }
+.note.pt-says { font-size: 9.4pt; color: ${INK}; margin-top: 2mm }
 ul.says { list-style: none; margin: 0 } ul.says li { position: relative; padding-left: 4.4mm; margin-bottom: 1.4mm; font-size: 10.5pt; line-height: 1.42 }
 ul.says li:last-child { margin-bottom: 0 }
 ul.says li:before { content: ''; position: absolute; left: .4mm; top: 1.75mm; width: 1.7mm; height: 1.7mm; background: ${NAVY} }

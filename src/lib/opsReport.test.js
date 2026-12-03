@@ -426,6 +426,63 @@ describe('full-tank requests at the tank’s size (user, 3 Dec 2026: "we can pic
   });
 });
 
+describe('Section 2’s fuel point table', () => {
+  const docOf = (fills) => printed(opsReportHtml(report({ ops: { ...OPS, fills } }), { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html);
+  const pointRows = (html) => {
+    const at = html.indexOf('<h2>Fills, litres and the pump’s flags by fuel point');
+    const t = html.slice(html.indexOf('<table', at), html.indexOf('</table>', at));
+    return [...t.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)].map((m) => [...m[1].matchAll(/<t[hd][^>]*>([\s\S]*?)<\/t[hd]>/g)].map((c) => c[1].replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').trim()));
+  };
+  const says = (html) => /<div class="note pt-says">([^<]*)<\/div>/.exec(html)?.[1];
+  const pt = (id, dispenser, x = {}) => fill({ id, dispenser, machine: `M-${id}`, ...x });
+  // DT-03 flags 9 fills of 10; DB-03 gives out the most and flags 1 of 13; two fills go past the tank's room, one with
+  // no rise on its probe; EX-07 draws at two points, 9 hours apart
+  const month = [
+    ...Array.from({ length: 10 }, (_, i) => pt(`t${i}`, 'DT03', i < 9 ? { flags: ['Sensor mismatch'], sensorCheck: 'MISMATCH' } : {})),
+    ...Array.from({ length: 12 }, (_, i) => pt(`b${i}`, 'DB-03', { litres: 150, ...(i === 0 ? { flags: ['Bowser meter gap'] } : {}), ...(i < 4 ? { startedAt: '2026-11-16T19:30:00' } : {}) })),
+    pt('r1', 'Logisitics 1 pump', { machine: 'MTR-10', litres: 300, sensorRoomL: 7.8, sensorRiseL: -1.7 }),
+    pt('r2', 'Logisitics 1 pump', { machine: 'WL-07', litres: 120, sensorRoomL: 100, sensorRiseL: 118 }),
+    pt('e1', 'DB-03', { machine: 'EX-07', startedAt: '2026-11-17T07:00:00' }),
+    pt('e2', 'Logisitics 1 pump', { machine: 'EX 07', startedAt: '2026-11-17T16:00:00' }),
+  ];
+
+  it('rounds the points’ litres together, so the rows and the chart add up to All (3 Dec 2026: DB-02’s 17,666.5 left the rows 1 L short)', () => {
+    const html = docOf([pt('a', 'DB-02', { litres: 100.5 }), pt('b', 'DB-03', { litres: 200.4 })]);
+    // 100.5 and 200.4 round alone to 100 and 200, but the total is 301: the largest remainder takes the litre
+    expect(pointRows(html).map((r) => [r[0], r[3]])).toEqual([['Fuel point', 'Litres'], ['DB-03', '200'], ['DB-02', '101'], ['All points', '301']]);
+    expect(html).toContain('101 L · 1 fill · 1 machine');
+  });
+
+  it('works the figures the note needs: the closest refill, machines at more than one point, fills past the room with no rise', () => {
+    const rep = report({ ops: { ...OPS, fills: month } });
+    expect(rep.points.refill6h).toBe(0);
+    expect(rep.points.closestRefill).toEqual({ machine: 'EX 07', hours: 9 });
+    expect(rep.points.multiPoint).toBe(1);
+    expect(rep.points.overRoom).toMatchObject({ fills: 2, of: 26, excessL: 312.2, noRise: [{ machine: 'MTR-10', litres: 300, roomL: 7.8, riseL: -1.7 }] });
+    // "EX-07" and "EX 07" are one machine: 3 hours apart is a refill within 6 hours
+    const twice = [pt('q1', 'DB-03', { machine: 'EX-07', startedAt: '2026-11-17T07:00:00' }), pt('q2', 'DB-03', { machine: 'EX 07', startedAt: '2026-11-17T10:00:00' })];
+    expect(report({ ops: { ...OPS, fills: twice } }).points.refills6h).toEqual([{ machine: 'EX 07', hours: 3 }]);
+    expect(says(docOf(twice))).toContain('1 fill came within 6 hours of the same machine’s last: EX 07 (3.0 h).');
+  });
+
+  it('says what the table shows, then what its harder columns mean (user, 3 Dec 2026, of the old note: "it does not make sense or give insight")', () => {
+    const html = docOf(month);
+    expect(says(html)).toBe('DT-03 had a quantity flag on 9 of its 10 fills (90%), all for a sensor mismatch; DB-03, which gave out the most fuel, had the lowest rate, 8%.'
+      + ' 2 fills put in more than the probe showed room for in the tank, 312 L past the room in all.'
+      + ' One of them, 300 L into MTR-10, showed no rise on the probe: either that probe is faulty or the fuel went somewhere else.'
+      + ' 4 fills (15%) were made between 18:00 and 06:00, all from DB-03.'
+      + ' No machine was filled twice within 6 hours; the closest two fills of one machine were 9.0 hours apart (EX 07).');
+    expect(html).toContain('<div class="note">Machines: the rows add to 26 because one machine drew from more than one point; All counts each machine once.'
+      + ' No meter: no reading of the machine’s hour or km meter.'
+      + ' Over tank room: the fill was bigger than the room the probe showed in the tank, by more than 5% + 5 L; 26 fills had a probe reading to check.'
+      + ' Sensor mismatch: the probe’s rise did not match the litres issued.'
+      + ' Bowser meter: the pump’s checks found a gap in the bowser’s or pump’s meter readings, a reading that went back, or readings that disagree.'
+      + ' Qty flag rate: the share of fills with a sensor mismatch, a bowser meter flag or more than the planned litres.</div>');
+    expect(html).not.toContain('the dispenser’s own meter');
+    expect(html).not.toContain('where the probe gave it');
+  });
+});
+
 describe('the Reports entry', () => {
   const all = () => true;
   const without = (right) => (r) => r !== right;
