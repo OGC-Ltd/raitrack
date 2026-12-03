@@ -71,7 +71,8 @@ export function cellDetail(cell) {
   }
 }
 
-const STATUS_WORDS = { APPROVED: "approved", SUBMITTED: "waiting for approval", DRAFT: "draft", REJECTED: "rejected", WITHDRAWN: "withdrawn" };
+// MISSED: FactorySuite's word for a plan nobody decided before its day; the board counts it as sent (3 Dec 2026)
+const STATUS_WORDS = { APPROVED: "approved", SUBMITTED: "waiting for approval", MISSED: "not decided before its day", DRAFT: "draft", REJECTED: "rejected", WITHDRAWN: "withdrawn" };
 
 /** The hover text for a square: the state, then each plan behind it. */
 export function cellTitle(cell, department) {

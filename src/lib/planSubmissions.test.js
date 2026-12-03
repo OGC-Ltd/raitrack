@@ -24,6 +24,12 @@ describe("plan submissions words", () => {
     ] };
     expect(cellTitle(cell, "CIVIL")).toBe("CIVIL, Friday 20 Nov: Approved\nWP-261120-CIV, approved, sent 15:44 by Asha, approved 16:12");
   });
+  it("names a plan nobody decided before its day, which the board counts as sent", () => {
+    const cell = { day: "2026-11-13", state: "sent", submittedAt: "2026-11-12T14:33:28", plans: [
+      { planCode: "WP-261113-AGR", status: "MISSED", submittedAt: "2026-11-12T14:33:28", submittedBy: "Hashim", reviewedAt: null, reviewedBy: null, note: "Missed: its day passed before a decision" },
+    ] };
+    expect(cellTitle(cell, "AGRICULTURE")).toBe('AGRICULTURE, Friday 13 Nov: Sent\nWP-261113-AGR, not decided before its day, sent 14:33 by Hashim, "Missed: its day passed before a decision"');
+  });
   it("indexes cells by department and day", () => {
     const idx = cellIndex({ cells: [{ department: "ROADS", day: "2026-11-20", state: "sent" }] });
     expect(idx.get("ROADS").get("2026-11-20").state).toBe("sent");

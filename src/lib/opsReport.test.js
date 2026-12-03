@@ -623,6 +623,69 @@ describe('Section 4 against FactorySuite (user, 3 Dec 2026: "Make all five Secti
   });
 });
 
+describe('Section 5 against FactorySuite (user, 3 Dec 2026: "Make all four")', () => {
+  const html = (r) => printed(opsReportHtml(r, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html);
+
+  it('reads the late days whose first plan was on time, and says so under the 16:00 chart', () => {
+    const onTime = { from: '2026-11-11', to: '2026-11-30', days: 20, departments: [
+      { department: 'FACTORY', onTime: 2, late: 13, lateAdded: 8, none: 5 },
+      { department: 'LAND DEV', onTime: 5, late: 7, lateAdded: 4, none: 8 },
+    ] };
+    const r = report({ ops: { ...OPS, onTime } });
+    expect([r.plans.lateTotal, r.plans.lateAdded]).toEqual([20, 12]);
+    expect(html(r)).toContain('<div class="note">On 12 of the 20 late days the first plan was on time and a plan added later was not.</div>');
+    // a server that does not say has no line
+    expect(report().plans.lateAdded).toBeNull();
+    expect(html(report())).not.toContain('a plan added later was not');
+    expect(html(report())).toContain('A plan left undecided past its day still counts as sent; a plan added after the cut-off makes the day late.');
+  });
+
+  it('groups the supervisors with no tracked machine by department, with the kind of machine they run', () => {
+    const many = (sup, department, machine, plannedHours) => Array.from({ length: 10 }, (_, i) => ({
+      ...FUEL.lines[0], lineId: `${machine}-${i}`, day: `2026-11-${String(11 + i).padStart(2, '0')}`, supervisor: sup, department, machine, plannedHours,
+    }));
+    const lines = [...FUEL.lines, ...many('ALEC KENT', 'FES', 'FES282', 12), ...many('THOKO', 'FES', 'FES727', 8), ...many('ISSA AMANI', 'FACTORY', 'DG-03', 10)];
+    const register = [...OPS.register, { reference: 'FES282', category: 'FES - Massey Ferguson' }, { reference: 'FES727', category: 'FES - Challenger' },
+      { reference: 'DG-03', category: 'DIESEL GENERATORS' }];
+    const r = report({ fuel: { ...FUEL, lines }, ops: { ...OPS, register } });
+    expect(r.work.supervisorGroups['ALEC KENT']).toEqual([['Other tractors', 10]]);
+    expect(r.work.supervisorGroups['ISSA AMANI']).toEqual([['Diesel generators', 10]]);
+    expect(html(r)).toContain('3 supervisors planned only machines with no tracker, so their shifts cannot be checked at all: 2 in FES, on tractors (Alec Kent and Thoko), and 1 in Factory, on generators (Issa Amani).');
+  });
+
+  it('says what supervisors’ sightings show: when, by how many people, where, and how far outside the planned area', () => {
+    const sightingRows = [
+      { seenAt: '2026-11-17T10:59:19.739', department: 'IRRIGATION', supervisor: 'Sarah Mbago', machine: 'CTR-02', inside: false, metresOutside: 5872 },
+      { seenAt: '2026-11-17T11:01:16.035', department: 'IRRIGATION', supervisor: 'Almachius Delisdedith', machine: 'EX-03', inside: null, metresOutside: null },
+      { seenAt: '2026-11-17T11:26:26.042', department: 'IRRIGATION', supervisor: 'Jacob Marco', machine: 'EX-30', inside: false, metresOutside: 5875 },
+      { seenAt: '2026-11-17T11:29:08.926', department: 'IRRIGATION', supervisor: 'sarah mbago', machine: 'EX-21', inside: false, metresOutside: 5881 },
+    ];
+    const field = { audits: 127, auditsTest: 127, checks: 50, checksTest: 50, sightings: 4, sightingRows };
+    expect(html(report({ ops: { ...OPS, field } }))).toContain('Apart from test entries, supervisors’ only field records are 4 sightings, all made on 17 Nov between 10:59 and 11:29'
+      + ' by 3 people in Irrigation; 3 of them put the machine about 5.9 km outside its planned area. With no inspection or close-out record, supervisors’ field work cannot be scored yet.');
+    // no record of any kind
+    expect(html(report({ ops: { ...OPS, field: { audits: 0, auditsTest: 0, checks: 0, checksTest: 0, sightings: 0, sightingRows: [] } } })))
+      .toContain('No inspection, sighting or close-out record exists for supervisors yet, so supervisors’ inspections and close-outs cannot be scored.');
+    // a server that sends only the count keeps the old sentence
+    expect(html(report())).toContain('No inspection, verification or action record exists for supervisors yet (there were 0 field sightings in the month), so supervisors’ inspections and close-outs cannot be scored.');
+  });
+
+  it('says under the breach chart which units it leaves out for having no department', () => {
+    const V = [...VEHICLES, { id: 'MUFINDI: LMV 10', name: 'MUFINDI: LMV 10', vehicleId: 'v3', regPlate: 'LMV 10', vehicleType: 'CAR' },
+      { id: 'MUFINDI: DZ 13', name: 'MUFINDI: DZ 13', vehicleId: 'v4', regPlate: 'DZ 13', vehicleType: 'TRUCK' }];
+    const usage = new Map([
+      ['v1', { days: { '2026-11-15': { km: 3, engineOnMin: 400, idleMin: 30, readings: 50 } } }],
+      ['v3', { days: { '2026-11-15': { km: 80, engineOnMin: 600, idleMin: 30, readings: 50 } } }],
+      ['v4', { days: { '2026-11-15': { km: 1, engineOnMin: 300, idleMin: 30, readings: 50 } } }],
+    ]);
+    const overspeeds = new Map([['v3', ['08', '09', '10'].map((h) => ({ startedAt: `2026-11-15T${h}:00:00Z` }))]]);
+    const r = report({ vehicles: V, units: monthUnits(V).units, usage, overspeeds });
+    expect(r.breaches.noDeptGroups).toEqual([{ group: 'Light vehicles', units: 1, total: 3 }, { group: 'Bulldozers', units: 1, total: 0 }]);
+    expect(html(r)).toContain('<div class="note">2 units have no department this month (no plan line or pump fill names one) and are not shown: 3 breaches, all of them on 1 light vehicle.</div>');
+    expect(html(report())).not.toContain('have no department this month');
+  });
+});
+
 describe('the Reports entry', () => {
   const all = () => true;
   const without = (right) => (r) => r !== right;
