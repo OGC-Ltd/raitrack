@@ -10,7 +10,7 @@
  * different claims, and a missing figure is left out rather than guessed.
  */
 
-import { lineNow, planStage } from "./workPlanMap";
+import { isWithdrawnPlan, lineApproved, lineNow } from "./workPlanMap";
 import { nameCase } from "./factorySupervisors";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -43,16 +43,23 @@ const sentence = (s) => {
 
 const num = (n) => (Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100));
 
+/** Whether a plan's line counts as approved, as the map's Work plans card counts it. */
+const approvedEntry = ({ plan, line }) => lineApproved({ planStatus: plan.status, pump: line.pump });
+
 /** The plan and the line a unit is on today, or null. A machine on two shifts
- *  shows the shift on now, else the next, else the last. */
+ *  shows the shift on now, else the next, else the last; one with an approved
+ *  line shows its approved lines only, as the Work plans card judges it, and a
+ *  cancelled or withdrawn plan is not the day's (operator 2026-12-04). */
 export function planEntryFor(data, vehicleId, now = Date.now()) {
   if (!data?.plans || !vehicleId) return null;
   const mine = [];
   for (const plan of data.plans) {
+    if (isWithdrawnPlan(plan)) continue;
     for (const line of plan.lines ?? []) if (line.vehicleId === vehicleId) mine.push({ plan, line });
   }
   if (mine.length === 0) return null;
-  const { line } = lineNow(mine.map((e) => e.line), now);
+  const approved = mine.filter(approvedEntry);
+  const { line } = lineNow((approved.length ? approved : mine).map((e) => e.line), now);
   const { plan } = mine.find((e) => e.line === line);
   return { plan, line, shifts: mine.length };
 }
@@ -62,7 +69,8 @@ export function planEntryFor(data, vehicleId, now = Date.now()) {
  * left out; the parts themselves always show, so the card keeps its shape.
  */
 export function planCard({ plan, line, shifts = 1 }) {
-  const pending = planStage(plan.status) === "PENDING";
+  // Pending until its plan and its fuel request are both approved, as the Work plans card tags the machine
+  const pending = !approvedEntry({ plan, line });
 
   const fuel = [
     line.fullTank ? "Full" : line.litresRequested != null ? `${num(line.litresRequested)} L` : null,

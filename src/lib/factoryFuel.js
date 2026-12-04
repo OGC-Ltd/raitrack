@@ -9,7 +9,7 @@
  * did not ask for a full tank; "issued" is what the pump put in.
  */
 
-import { planStage } from "./workPlanMap";
+import { approvedStatus, planStage } from "./workPlanMap";
 import { vehicleReadings } from "./vehicleReadings";
 import { addDays } from "./dayRange";
 
@@ -129,6 +129,34 @@ const add = (a, b) => (b == null ? a : (a ?? 0) + b);
  */
 export const plannedLitres = (l) => (l.fullTank ? l.requestLitres ?? null : l.litresRequested ?? l.requestLitres ?? null);
 
+/* The Fuel page's Requested is the Fuelling plan report's Litres planned
+ * (operator 2026-12-03: "match the report"), so the two count alike. These
+ * mirror fleet-server planner/fuelling-plan.ts (dayPlan; its isApprovedStatus
+ * is workPlanMap's approvedStatus, which the map counts by too): change one,
+ * change the other. It was the rated need before (planned hours or km at the
+ * register's rate), which is not what anyone asked for: a full tank's request
+ * fills the tank, far more than one shift burns. */
+
+/**
+ * The litres a plan line requested, as the report counts them: by its own fuel
+ * request once it has one, approved (FactorySuite's "Litres on the plan" adds
+ * every approved request; 2 Dec: 201 requests, 32,176 L), and on its plan while
+ * the request is not released yet; the request's litres, else the line's own; a
+ * full tank whose request has no litres counts none. Null when the line does not
+ * count.
+ */
+export function requestedLitres(l) {
+  if (!approvedStatus(String(l.requestStatus ?? "").trim() || l.planStatus)) return null;
+  return l.requestLitres ?? (l.fullTank ? null : l.litresRequested ?? null);
+}
+
+/**
+ * An approved request no plan line took: a vehicle request (buses, Security), or
+ * one more on a planned machine-shift (2 Dec: MTR-13's 50 L from Fuel operations).
+ * A full tank's request carries litres too, and FactorySuite counts them.
+ */
+export const vehicleRequestLitres = (v) => (approvedStatus(v.status) ? v.litresRequested ?? null : null);
+
 /** An issue the pump flagged: one of its three checks failed, or it wrote a note. */
 export const issueFlagged = (i) => (i.flags?.length ?? 0) > 0 || Boolean(i.note);
 
@@ -210,18 +238,29 @@ export function fuelRoster(data) {
       || a.reference.localeCompare(b.reference, undefined, { numeric: true }));
 }
 
-/** The range day by day: shifts planned, litres needed and requested, litres issued. */
-export function fuelByDay(data, rows = null) {
+/**
+ * The range day by day: shifts planned, litres needed (the rated need) and
+ * requested (`asked`, the report's Litres planned: requestedLitres plus the
+ * approved vehicle requests), litres issued. `rows` and `dept` narrow it to one
+ * department; a vehicle request goes by its own department.
+ */
+export function fuelByDay(data, rows = null, dept = null) {
   if (!data?.from || !data?.to) return [];
   const lines = rows ? rows.flatMap((r) => r.lines) : data.lines ?? [];
   const issues = rows ? rows.flatMap((r) => r.pumpIssues) : data.issues ?? [];
-  const days = new Map(daysBetween(data.from, data.to).map((day) => [day, { day, shifts: 0, need: 0, requested: 0, issued: 0 }]));
+  const days = new Map(daysBetween(data.from, data.to).map((day) => [day, { day, shifts: 0, need: 0, requested: 0, asked: 0, issued: 0 }]));
   for (const l of lines) {
     const d = days.get(l.day);
     if (!d) continue;
     d.shifts += 1;
     d.need += l.needLitres ?? 0;
     d.requested += l.fullTank ? 0 : l.litresRequested ?? 0;
+    d.asked += requestedLitres(l) ?? 0;
+  }
+  for (const v of data.vehicleRequests ?? []) {
+    if (rows && (v.department ?? "") !== (dept ?? "")) continue;
+    const d = days.get(v.day);
+    if (d) d.asked += vehicleRequestLitres(v) ?? 0;
   }
   for (const i of issues) {
     const d = days.get(i.day);

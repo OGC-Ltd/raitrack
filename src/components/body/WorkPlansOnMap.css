@@ -233,6 +233,14 @@
 
 .wpm-plans { margin: 0; color: var(--wpm-ink-2); }
 
+/* FactorySuite's own figures for the day, under the names its Control Room
+   gives them (operator 2026-12-04): plan lines, one per machine per shift,
+   so the operator can tick them off against its screen */
+.wpm-figs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 0 0 10px; }
+.wpm-fig { min-width: 0; padding: 7px 9px 6px; border: 1px solid var(--wpm-hair); border-radius: 8px; }
+.wpm-fig dt { color: var(--wpm-ink-3); font-size: 12px; line-height: 1.3; }
+.wpm-fig dd { margin: 2px 0 0; color: var(--wpm-ink); font-size: 17px; font-weight: 600; line-height: 1.25; font-variant-numeric: tabular-nums; }
+
 /* Every machine, split by state, and the key that filters map and list */
 .wpm-bar { display: flex; gap: 2px; height: 6px; margin-top: 12px; border-radius: 3px; overflow: hidden; background: var(--wpm-hair); }
 .wpm-bar > span { flex-basis: 0; min-width: 4px; }

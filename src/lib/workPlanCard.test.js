@@ -41,6 +41,21 @@ describe("planEntryFor", () => {
     expect(e.line.taskId).toBe("T-261114-AGR-02");
     expect(e.shifts).toBe(2);
   });
+  it("leaves out cancelled and withdrawn plans (operator 2026-12-04)", () => {
+    expect(planEntryFor({ plans: [{ ...plan, status: "CANCELLED" }] }, "v6", NOON)).toBeNull();
+    const withdrawn = { ...plan, planCode: "WP-W", status: "WITHDRAWN", lines: [{ ...line, id: "w", taskId: "T-W" }] };
+    const e = planEntryFor({ plans: [withdrawn, plan] }, "v6", NOON);
+    expect(e.plan.planCode).toBe("WP-261114-AGR");
+    expect(e.shifts).toBe(1);
+  });
+  it("shows an approved line before one still waiting, as the Work plans card judges the machine (4 Dec: CM-04)", () => {
+    const night = { ...line, id: "l2", taskId: "T-N", shiftNo: 2, shiftFrom: "2026-11-14T15:00:00.000Z", shiftTo: "2026-11-14T23:00:00.000Z" };
+    const submitted = { ...plan, planCode: "WP-S", status: "SUBMITTED", lines: [line] };
+    const e = planEntryFor({ plans: [submitted, { ...plan, lines: [night] }] }, "v6", NOON);
+    expect(e.line.taskId).toBe("T-N");
+    expect(e.plan.planCode).toBe("WP-261114-AGR");
+    expect(e.shifts).toBe(2);
+  });
 });
 
 describe("planCard", () => {
@@ -65,6 +80,15 @@ describe("planCard", () => {
     expect(c.status).toBe("Pending");
     expect(c.pump).toEqual(["Not approved for the pump"]);
     expect(c.plan.decided).toBeNull();
+  });
+
+  it("is pending while the fuel request waits or was sent back, on an approved plan too (4 Dec: EX-04, FT-03)", () => {
+    const waiting = planCard({ plan, line: { ...line, pump: { status: "PENDING", issues: [] } } });
+    expect(waiting.status).toBe("Pending");
+    expect(waiting.pump).toEqual(["Request pending"]);
+    expect(planCard({ plan, line: { ...line, pump: { status: "REJECTED", issues: [] } } }).status).toBe("Pending");
+    expect(planCard({ plan: { ...plan, status: "REJECTED" }, line }).pump).toEqual(["Not approved for the pump"]);
+    expect(planCard({ plan, line: { ...line, pump: { status: "APPROVED", issues: [] } } }).status).toBe("Approved");
   });
 
   it("lists what the pump issued", () => {

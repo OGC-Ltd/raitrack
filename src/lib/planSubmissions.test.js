@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { cellDetail, cellTitle, wallClock, weekday, isWeekend, cellIndex, planStats, unitRows, filterUnitRows, planStatus, dailySent, daysBetween, shortDay } from "./planSubmissions";
+import { cellDetail, cellTitle, wallClock, weekday, isWeekend, cellIndex, planStats, unitRows, filterUnitRows, planStatus, dailySent, daysBetween, shortDay, withoutHiddenBoard } from "./planSubmissions";
 
 describe("plan submissions words", () => {
   it("reads FactorySuite's wall clock as text", () => {
@@ -87,5 +87,31 @@ describe("units table date range", () => {
   });
   it("names a row's day short", () => {
     expect(shortDay("2026-11-21")).toBe("Sa 21 Nov");
+  });
+});
+
+describe("withoutHiddenBoard (operator 2026-12-03: hide Control room)", () => {
+  const board = {
+    days: ["2026-12-02", "2026-12-03"],
+    departments: ["Agriculture", "CONTROL ROOM"],
+    cells: [
+      { department: "Agriculture", day: "2026-12-02", state: "approved" },
+      { department: "CONTROL ROOM", day: "2026-12-02", state: "sent_late" },
+      { department: "CONTROL ROOM", day: "2026-12-03", state: "none" },
+    ],
+    onTime: { Agriculture: 1, "CONTROL ROOM": 0 },
+    sent: { "2026-12-02": 2, "2026-12-03": 0 },
+  };
+  it("drops the department's row, cells and sent count", () => {
+    const out = withoutHiddenBoard(board);
+    expect(out.departments).toEqual(["Agriculture"]);
+    expect(out.cells.every((c) => c.department === "Agriculture")).toBe(true);
+    expect(out.onTime).toEqual({ Agriculture: 1 });
+    expect(out.sent).toEqual({ "2026-12-02": 1, "2026-12-03": 0 });
+  });
+  it("returns the same board when nothing is hidden", () => {
+    const only = { ...board, departments: ["Agriculture"] };
+    expect(withoutHiddenBoard(only)).toBe(only);
+    expect(withoutHiddenBoard(null)).toBe(null);
   });
 });

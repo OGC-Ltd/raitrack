@@ -1,11 +1,13 @@
 /**
  * The Operations performance report's cover map (operator, 2 Dec 2026: "the map for the workplan
- * area", then "we need the map now to show the fuel consumption per zone"): the fuel the month's
- * planned shifts consumed, by the work location their plan lines name (lib/opsReport
- * byLocation[].fuelL). It can draw any one figure per location (`measure`); planned hours was its first.
+ * area", then "we need the map now to show the fuel consumption per zone"): the litres the pumps issued
+ * at each location, as each fill records its location (lib/opsReport fuel.byLocation), the figures of
+ * FactorySuite's Consumption by location (operator, 4 Dec 2026: "these are the actual consumption by
+ * location"). It can draw any one figure per location (`measure`): planned hours was its first, then the
+ * probe's burn on planned shifts (2–4 Dec 2026), which left out the fuel no probe measured.
  *
- * A plan line names its ground ("Zone 4", "Logistics Centre 2"). Each name is placed as the Live
- * Map's Work plans places it:
+ * A plan line and a fill name their ground ("Zone 4", "Logistics Centre 2"). Each name is placed as the
+ * Live Map's Work plans places it:
  *   1. its geofence (fleet-server planner/work-plan-match fenceForLocation, read with factory-ops);
  *   2. else the estate drawing's area of that name (lib/workPlanMap drawingAreaFor);
  *   3. else, as a point, the estate drawing's text label of that name (lib/estatePlanLabels).
@@ -19,15 +21,13 @@ import { drawingAreas, drawingAreaFor } from './workPlanMap';
 import { PLAN_LABELS } from './estatePlanLabels';
 import { esc, n0, textWidth, footed, toFixedEven, INK, MUT, NAVY, STEEL, TINT, FONT } from './opsReportParts';
 
-/** Locations below this share of the total get a bubble but no name. */
-const LABEL_MIN_SHARE = 0.015;
 /** Round figures the bubble key may show. */
 const KEY_STEPS = [1, 1.5, 2, 3, 5].flatMap((m) => [10, 100, 1000, 10000, 100000].map((p) => m * p)).sort((a, b) => a - b);
 /** The least gap (px) between two key labels: each sits at its circle's top. */
 const KEY_GAP = 13;
-/** The figure drawn: planned hours, as the map first was, or litres consumed. */
+/** The figure drawn: planned hours, as the map first was, or the litres the pumps issued there. */
 export const HOURS = { of: (x) => x.plannedH ?? 0, unit: 'h', title: 'Planned hours' };
-export const FUEL = { of: (x) => x.fuelL ?? 0, unit: 'L', title: 'Fuel consumed' };
+export const ISSUED = { of: (x) => x.issuedL ?? 0, unit: 'L', title: 'Litres issued' };
 /** Bubble radius (px) of the largest location, and the least. */
 const R_MAX = 23;
 const R_MIN = 2.6;
@@ -73,42 +73,44 @@ const f1 = (x) => Number(x).toFixed(1);
 
 /**
  * The figures printed for the map, in whole units, rounded together so they add up to its whole total (user,
- * 3 Dec 2026: "the fuel consumed should match and tally correct"): each place named on the map, the smaller
- * places together (the unnamed dots), each place the map has no outline for, and what was counted apart
- * (`across`: shifts whose lines name two places).
+ * 3 Dec 2026: "the fuel consumed should match and tally correct"): every location with a figure under its own
+ * name, on the map or not (user, 4 Dec 2026: "don't use the text smaller places or other places use the exact
+ * names"), and what belongs to no location (`apart`, under its own name), largest first. `whole`, when given,
+ * is the total they must add up to: the figure printed elsewhere for the same litres, which rounding their sum
+ * afresh could miss by one. { total, rows: [{ name, value, printed, how, apart }] }
  */
-function tallyOf(named, smaller, off, across) {
-  const parts = [...named.map((l) => l.value), smaller.reduce((s, l) => s + l.value, 0), ...off.map((l) => l.value), across?.value ?? 0];
-  const total = Number(toFixedEven(parts.reduce((s, v) => s + v, 0), 0));
-  const f = footed(parts, total);
-  return {
-    total,
-    named: named.map((l, i) => [l.name, f[i]]),
-    smaller: { places: smaller.length, value: f[named.length] },
-    unplaced: off.map((l, i) => [l.name, f[named.length + 1 + i]]).filter(([, v]) => v > 0),
-    across: { value: f[f.length - 1], shifts: across?.shifts ?? 0 },
-  };
+function tallyOf(locs, apart, whole = null) {
+  const rows = [
+    ...locs.filter((l) => l.value > 0).map((l) => ({ name: l.name, value: l.value, how: l.how, apart: false })),
+    ...(apart?.value > 0 ? [{ name: apart.name ?? 'Not recorded', value: apart.value, how: null, apart: true }] : []),
+  ].sort((a, b) => b.value - a.value);
+  const total = whole ?? Number(toFixedEven(rows.reduce((s, r) => s + r.value, 0), 0));
+  const f = footed(rows.map((r) => r.value), total);
+  return { total, rows: rows.map((r, i) => ({ ...r, printed: f[i] })) };
 }
 
 /**
  * The map, and what it leaves out: { svg, facts: { total, placed, unplaced, unnamed, byHow, tally } }, in
- * the measure's unit. svg is null when no location could be placed. `across` ({ value, shifts }) is
- * what belongs to no one location; it is not drawn but it is in the tally.
+ * the measure's unit. svg is null when no location could be placed. `apart` ({ value, name }) is what
+ * belongs to no location; it is not drawn but it is in the tally. `whole` is the whole number the tally
+ * must add up to, where the same total is printed elsewhere. Every bubble is named where its name fits.
  */
-export function workPlanMap(byLocation, { places = [], roads = [], drawing = null, measure = HOURS, across = null, w = 673, h = 318 } = {}) {
+export function workPlanMap(byLocation, { places = [], roads = [], drawing = null, measure = HOURS, apart = null, whole = null, w = 673, h = 318 } = {}) {
   const locs = placeLocations(byLocation, { places, drawing, measure });
   const placed = locs.filter((l) => l.how);
   const total = locs.reduce((s, l) => s + l.value, 0);
-  const off = locs.filter((l) => !l.how && l.value > 0);
   const U = (v) => `${n0(v)} ${measure.unit}`;
-  const factsOf = (unnamed, tally) => ({
+  // the figures, rounded together once: the map prints each place's own
+  const tally = tallyOf(locs, apart, whole);
+  const printed = new Map(tally.rows.filter((r) => !r.apart).map((r) => [r.name, r.printed]));
+  const factsOf = (unnamed) => ({
     total, placed: placed.reduce((s, l) => s + l.value, 0),
     unplaced: locs.filter((l) => !l.how).map((l) => [l.name, l.value]),
     unnamed: unnamed.map((l) => [l.name, l.value]).sort((a, b) => b[1] - a[1]),
     byHow: Object.fromEntries(['fence', 'drawing', 'label'].map((k) => [k, locs.filter((l) => l.how === k).map((l) => l.name)])),
     tally,
   });
-  if (!placed.length) return { svg: null, facts: factsOf([], tallyOf([], [], off, across)) };
+  if (!placed.length) return { svg: null, facts: factsOf([]) };
 
   // Frame: every placed location, padded, widened to the drawing's aspect
   const pts = placed.flatMap((l) => l.ring ?? [l.point]);
@@ -167,9 +169,8 @@ export function workPlanMap(byLocation, { places = [], roads = [], drawing = nul
   const R = (v) => Math.max(R_MIN, R_MAX * Math.sqrt(v / topV));
   const dots = placed.filter((l) => l.value > 0);
   for (const l of placed) { l.xy = P(...(l.ring ? centroid(l.ring) : l.point)); l.r = l.value > 0 ? R(l.value) : 0; }
-  const labelMin = Math.max(Number.MIN_VALUE, total * LABEL_MIN_SHARE);
-  // the small, unnamed ones first, so one under a large bubble hides rather than punching a hole in it
-  const drawOrder = dots.map((l, i) => [l, i]).sort((a, b) => (Number(a[0].value >= labelMin) - Number(b[0].value >= labelMin)) || (b[0].value - a[0].value) || (a[1] - b[1])).map(([l]) => l);
+  // the largest first, so a small one beside a large one is drawn over it, ringed in white, and named
+  const drawOrder = dots.map((l, i) => [l, i]).sort((a, b) => (b[0].value - a[0].value) || (a[1] - b[1])).map(([l]) => l);
   for (const l of drawOrder) out.push(`<circle cx="${f1(l.xy[0])}" cy="${f1(l.xy[1])}" r="${f1(l.r)}" fill="${NAVY}" stroke="#fff" stroke-width="1.2"/>`);
 
   // The key (top right) and the scale bar (bottom left) are laid out first, so no name lands under them
@@ -200,17 +201,15 @@ export function workPlanMap(byLocation, { places = [], roads = [], drawing = nul
     }
     return true;
   };
-  const named = dots.filter((l) => l.value >= labelMin);
-  const unnamed = dots.filter((l) => l.value < labelMin);
+  // Every bubble is named, largest first, wherever its name fits (user, 4 Dec 2026: "use the exact names");
+  // one whose name fits nowhere stays unnamed on the map, and is named in the line under it
+  const unnamed = [];
   const halo = 'stroke="#fff" stroke-width="3.6" stroke-linejoin="round" paint-order="stroke"';
-  // Where each name goes is settled first; its figure is printed once the figures are rounded together,
-  // so the box holds the figure however it rounds
   const spots = [];
-  for (const l of [...named].sort((a, b) => b.value - a.value)) {
+  for (const l of [...dots].sort((a, b) => b.value - a.value)) {
     const [cx, cy] = l.xy;
     const r = l.r;
-    const t2w = Math.max(textWidth(U(Math.floor(l.value)), 12), textWidth(U(Math.ceil(l.value)), 12));
-    const tw = Math.max(textWidth(l.name, 12.5, true), t2w) + 5;   // + the white halo
+    const tw = Math.max(textWidth(l.name, 12.5, true), textWidth(U(printed.get(l.name)), 12)) + 5;   // + the white halo
     const th = 28;
     let done = false;
     for (const gap of [4, 12, 24, 40, 60, 85]) {
@@ -239,11 +238,14 @@ export function workPlanMap(byLocation, { places = [], roads = [], drawing = nul
     }
     if (!done) unnamed.push(l);
   }
-  const tally = tallyOf(spots.map((p) => p.l), unnamed, off, across);
-  spots.forEach(({ l, tx, by, anchor, leader }, i) => {
-    if (leader) out.push(`<line x1="${f1(leader[0])}" y1="${f1(leader[1])}" x2="${f1(leader[2])}" y2="${f1(leader[3])}" stroke="${INK}" stroke-width=".8"/>`);
+  spots.forEach(({ l, tx, by, anchor, leader }) => {
+    // a white edge under the leader, so it still shows where it crosses another place's bubble
+    if (leader) {
+      const xy = `x1="${f1(leader[0])}" y1="${f1(leader[1])}" x2="${f1(leader[2])}" y2="${f1(leader[3])}"`;
+      out.push(`<line ${xy} stroke="#fff" stroke-width="2.6" stroke-linecap="round"/>`, `<line ${xy} stroke="${INK}" stroke-width=".8"/>`);
+    }
     out.push(`<text x="${f1(tx)}" y="${f1(by + 11.5)}" text-anchor="${anchor}" font-size="12.5" font-weight="700" fill="${INK}" ${halo}>${esc(l.name)}</text>`);
-    out.push(`<text x="${f1(tx)}" y="${f1(by + 25)}" text-anchor="${anchor}" font-size="12" fill="#333" ${halo}>${esc(U(tally.named[i][1]))}</text>`);
+    out.push(`<text x="${f1(tx)}" y="${f1(by + 25)}" text-anchor="${anchor}" font-size="12" fill="#333" ${halo}>${esc(U(printed.get(l.name)))}</text>`);
   });
   // Scale bar and north, bottom left
   out.push(`<rect x="${sbox[0]}" y="${sbox[1]}" width="${f1(sbox[2] - sbox[0])}" height="${sbox[3] - sbox[1]}" fill="#fff" fill-opacity=".88"/>`);
@@ -268,5 +270,5 @@ export function workPlanMap(byLocation, { places = [], roads = [], drawing = nul
   }
   out.push(`<rect x=".5" y=".5" width="${w - 1}" height="${h - 1}" fill="none" stroke="#c8c8c8" stroke-width="1"/>`);
   const svg = `<svg viewBox="0 0 ${w} ${h}" width="100%" xmlns="http://www.w3.org/2000/svg" font-family="${FONT}" font-size="12.5" style="display:block">${out.join('')}</svg>`;
-  return { svg, facts: factsOf(unnamed, tally) };
+  return { svg, facts: factsOf(unnamed) };
 }

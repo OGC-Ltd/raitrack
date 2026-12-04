@@ -39,6 +39,16 @@
 .fpr-bar { display: flex; gap: 2px; height: 14px; border-radius: 4px; overflow: hidden; }
 .fpr-bar__part { flex-basis: 0; min-width: 3px; }
 
+/* The status key on the left; on the right, what planned the machines the bar,
+   the key and the list cover: all, work plans or vehicle requests (2026-12-04),
+   one choice of three, so drawn as a segmented group of the key's own items */
+.fpr-keyrow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; }
+.fpr-source {
+  display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 2px;
+  border: 1px solid var(--sp4-line-hi); border-radius: 8px;
+}
+.fpr-source .fpr-key__item { min-height: 26px; padding: 0 9px; }
+
 .fpr-key { display: flex; flex-wrap: wrap; gap: 4px 6px; }
 .fpr-key__item {
   display: inline-flex; align-items: center; gap: 6px;
