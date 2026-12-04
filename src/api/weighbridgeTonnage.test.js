@@ -47,9 +47,16 @@ describe('loadWeighbridgeCredit', () => {
     const c = await loadWeighbridgeCredit({ orgId: 'o', drivers, days: 15 });
     expect(getWeighmentDay).toHaveBeenCalledTimes(4);           // today and the 3 days before it
     expect(c.byDriver.get('d1').kg).toBe(21500);               // read back from the cache
-    expect(store.get('ft-wb-day2:o:2026-10-20')).toContain('KDL715E');
+    expect(store.get('ft-wb-day3:o:2026-10-20')).toContain('KDL715E');
   });
   it('lists the days oldest first, ending today', () => {
     expect(fleetDays(3, '2026-10-31')).toEqual(['2026-10-29', '2026-10-30', '2026-10-31']);
+  });
+  it('preserves gross and tare weights through the settled-day cache', async () => {
+    getWeighmentDay.mockResolvedValueOnce({
+      rows: [{ id: 'cccccccccccccccc', token: '13', grossWeightKg: 43000, tareWeightKg: 18000, vehiclePlate: 'KDL123A', grossAt: null, tareAt: null, tokenAt: null }],
+    });
+    const rows = await import('./weighbridgeTonnage').then((m) => m.loadTickets('derived-org', ['2026-11-18']));
+    expect(rows[0]).toMatchObject({ grossWeightKg: 43000, tareWeightKg: 18000, _fleetDay: '2026-11-18' });
   });
 });

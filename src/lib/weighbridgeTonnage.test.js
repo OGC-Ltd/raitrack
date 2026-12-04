@@ -31,6 +31,13 @@ describe('ticketLoad', () => {
     expect(ticketLoad(ticket({ id: 'c', at: T0, plate: 'X' }))).toBeNull();
     expect(ticketLoad(ticket({ id: 'd', at: T0, plate: 'X', net: 250000 }))).toBeNull();
   });
+  it('derives net weight from gross and tare and uses the fetched fleet day when stamps are missing', () => {
+    expect(ticketLoad({
+      id: 'derived', grossWeightKg: 43000, tareWeightKg: 18000,
+      grossAt: null, tareAt: null, tokenAt: null, factoryGrossAt: null, factoryTareAt: null,
+      vehiclePlate: 'KDL123A', _fleetDay: '2026-11-18',
+    })).toMatchObject({ kg: 25000, at: Date.parse('2026-11-18T12:00:00+03:00') });
+  });
 });
 
 describe('nameWords', () => {

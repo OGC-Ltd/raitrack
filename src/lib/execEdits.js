@@ -73,6 +73,23 @@ export function applyEdits(base, edits = {}) {
   u.km = v('use.km', sum(u.byGroup, (g) => g.km));
   u.workedShare = u.units ? u.worked / u.units : null;
   u.kmPerWorkingDay = v('use.kmPerWorkingDay', u.workDays ? u.km / u.workDays : u.kmPerWorkingDay);
+  const applyDayBandEdits = (bands, prefix) => {
+    if (!bands) return;
+    for (const key of ['twentyFivePlus', 'twentyOnePlus', 'fifteenPlus']) bands[key] = v(`${prefix}.${key}`, bands[key]);
+  };
+  applyDayBandEdits(u.dayBands, 'use.bands');
+  applyDayBandEdits(u.split?.dayBands?.machinery, 'use.split.dayBands.machinery');
+  applyDayBandEdits(u.split?.dayBands?.vehicles, 'use.split.dayBands.vehicles');
+  for (const g of u.dayGroups ?? []) {
+    const key = `use.dayGroups.${g.kind}`;
+    g.units = u.byGroup.find((x) => x.kind === g.kind)?.units ?? g.units;
+    g.units25Plus = v(`${key}.units25Plus`, g.units25Plus);
+    g.share25Plus = v(`${key}.share25Plus`, g.units ? g.units25Plus / g.units : null);
+    if (g.topUnit) {
+      g.topUnit.days = v(`${key}.topUnit.days`, g.topUnit.days);
+      g.topUnit.share = v(`${key}.topUnit.share`, g.topUnit.daysInPeriod ? g.topUnit.days / g.topUnit.daysInPeriod : null);
+    }
+  }
   u.silent = v('use.silent', u.silent);
   u.glance.worked = u.worked;
   u.glance.idleReporting = v('use.glance.idleReporting', u.glance.idleReporting);
@@ -118,7 +135,8 @@ export function applyEdits(base, edits = {}) {
     g.value = v(`fuel.g.${g.kind}.theft`, sum(fu.cases.filter((c) => c.group === g.label && !c.hidden), (c) => c.litres));
   }
   fu.theftL = v('fuel.theftL', sum(fu.theftByGroup, (g) => g.value));
-  fu.theftUnits = v('fuel.theftUnits', fu.theftUnits);
+  const theftUnitKeys = fu.cases.flatMap((c, i) => c.hidden ? [] : [c.vehicleId || c.plate || `case:${i}`]);
+  fu.theftUnits = v('fuel.theftUnits', new Set(theftUnitKeys).size);
   fu.weeks.forEach((w, i) => {
     w.theftL = v(`fuel.w.${i}.theftL`, sum(fu.cases.filter((c) => weekOf(c.at) === i && !c.hidden), (c) => c.litres));
     if (w.filledL != null) w.filledL = v(`fuel.w.${i}.filledL`, w.filledL);
@@ -138,6 +156,18 @@ export function applyEdits(base, edits = {}) {
   m.silentCount = v('mon.silentCount', m.silent.length);
   m.probeFaults = v('mon.probeFaults', m.probeFaults);
   if (m.repairs) { m.repairs.raised = v('mon.repairs.raised', m.repairs.raised); m.repairs.closed = v('mon.repairs.closed', m.repairs.closed); }
+  if (rep.wialon) {
+    const w = rep.wialon;
+    w.insights.units = v('wialon.insights.units', w.insights.units);
+    w.insights.episodes = v('wialon.insights.episodes', w.insights.episodes);
+    w.insights.openNow = v('wialon.insights.openNow', w.insights.openNow);
+    w.gnssEpisodes = v('wialon.gnssEpisodes', w.gnssEpisodes);
+    w.gnssHours = v('wialon.gnssHours', w.gnssHours);
+    w.probeEpisodes = v('wialon.probeEpisodes', w.probeEpisodes);
+    w.probeUnits = v('wialon.probeUnits', w.probeUnits);
+    w.resolvedEpisodes = v('wialon.resolvedEpisodes', w.resolvedEpisodes);
+    w.unresolvedEpisodes = v('wialon.unresolvedEpisodes', w.unresolvedEpisodes);
+  }
   if (rep.ops) {
     const o = rep.ops;
     o.byWeek.forEach((w, i) => { w.trips = v(`ops.w.${i}.trips`, w.trips); w.avgHours = v(`ops.w.${i}.avgHours`, w.avgHours); });

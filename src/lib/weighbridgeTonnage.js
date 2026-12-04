@@ -37,13 +37,31 @@ export function nameWords(s) {
 }
 const nameKey = (s) => [...new Set(nameWords(s))].sort().join(' ');
 
+const ticketTimes = (w) => [w.tokenAt, w.tareAt, w.grossAt, w.factoryGrossAt, w.factoryTareAt].map(ms).filter(Number.isFinite);
+const ticketPlate = (w) => plateKey(w.vehiclePlate ?? w.vehicleNo);
+
 /** A weighbridge row as one load, or null when it carries no usable weight. */
 export function ticketLoad(w) {
-  const factory = Number(w.factoryNetWeightKg);
-  const centre = Number(w.netWeightKg);
-  const kg = factory > 0 ? factory : centre > 0 ? centre : null;
+  const positive = (value) => {
+    const n = Number(value);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  };
+  const factoryNet = positive(w.factoryNetWeightKg);
+  const centreNet = positive(w.netWeightKg);
+  const factoryGross = positive(w.factoryGrossWeightKg);
+  const factoryTare = positive(w.factoryTareWeightKg);
+  const gross = positive(w.grossWeightKg);
+  const tare = positive(w.tareWeightKg);
+  const factory = factoryNet ?? (
+    factoryGross != null && factoryTare != null ? factoryGross - factoryTare : null
+  );
+  const centre = centreNet ?? (
+    gross != null && tare != null ? gross - tare : null
+  );
+  const kg = positive(factory) ?? positive(centre);
   if (kg == null || kg > MAX_LOAD_KG) return null;
-  const times = [w.tokenAt, w.tareAt, w.grossAt, w.factoryGrossAt, w.factoryTareAt].map(ms).filter(Number.isFinite);
+  const fallback = w._fleetDay ? ms(`${w._fleetDay}T12:00:00+03:00`) : null;
+  const times = [...ticketTimes(w), fallback].filter(Number.isFinite);
   if (!times.length) return null;
   return {
     id: String(w.id ?? `${w.centerCode}-${w.token}`),
@@ -52,11 +70,32 @@ export function ticketLoad(w) {
     first: Math.min(...times),
     last: Math.max(...times),
     vehicleId: w.vehicleId ?? null,
-    plate: plateKey(w.vehiclePlate ?? w.vehicleNo),
+    plate: ticketPlate(w),
     driver: w.driverName ?? '',
     kg,
     where: w.centerName ?? null,
     toMill: factory > 0,
+  };
+}
+
+/** A monthly-report ticket using the Weighbridges page's date and weight rules. */
+export function ticketLoadForMonthReport(w) {
+  const at = ms(w.tokenAt);
+  if (!Number.isFinite(at)) return null;
+  const weight = Number(w.netWeightKg);
+  const times = [...ticketTimes(w), at];
+  return {
+    id: String(w.id ?? `${w.centerCode}-${w.token}`),
+    token: w.token ?? null,
+    at,
+    first: Math.min(...times),
+    last: Math.max(...times),
+    vehicleId: w.vehicleId ?? null,
+    plate: ticketPlate(w),
+    driver: w.driverName ?? '',
+    kg: Number.isFinite(weight) ? weight : 0,
+    where: w.centerName ?? null,
+    toMill: Number(w.factoryNetWeightKg) > 0,
   };
 }
 

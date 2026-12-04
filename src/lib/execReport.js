@@ -17,7 +17,7 @@ import { fleetTypeLabel } from './vehicleMap';
 import { overspeedRows, fleetDay } from './fleetReports';
 import { sectionOf } from './offlineReport';
 import { tripsOf } from './tankerTrips';
-import { ticketLoad } from './weighbridgeTonnage';
+import { ticketLoadForMonthReport } from './weighbridgeTonnage';
 import { monthPeriod, monthWeeks, weekOf, monthUnits, unitFinder, unitFigures, per1000, drainKind, drainLitres, MOVED_KM } from './monthlyReport';
 
 const sum = (list, f) => list.reduce((s, x) => s + (Number(f(x)) || 0), 0);
@@ -89,6 +89,7 @@ const lastMovedDay = (r) => Object.entries(r.kmDays).filter(([, km]) => km >= MO
  * @param {object[]} o.thefts  GET /fuel/thefts rows
  * @param {object[]|null} o.fills  GET /fuel/fillings rows, null where not read
  * @param {object[]} o.probes  probe-health rows (as they stand now)
+ * @param {object|null} [o.wialon]  Wialon fault summaries and currently open error types
  * @param {object[]|null} o.repairs  repair jobs, null where not read
  * @param {{ cards: object[] }|null} [o.jobCards]  FactorySuite's job cards over the month (Mufindi), null where not kept or read
  * @param {string|null} [o.tankerGroup]  the group whose trips depot → MORL count (Menengai's Tankers), from the usage's visits
@@ -122,6 +123,21 @@ export function buildExecReport(o) {
   const worked = rows.filter(didWork);
   const moved = rows.filter((r) => r.moved);
   const unitDays = total((r) => r.movedDays);
+  const activeDaysOf = (r) => (byHours(r)
+    ? Object.values(r.engineDays ?? {}).filter((min) => min >= NOT_RUN_HOURS * 60).length
+    : r.movedDays);
+  const dayGroups = groups.map((g) => {
+    const mine = inGroup(g.kind);
+    const units25Plus = mine.filter((r) => activeDaysOf(r) >= 25).length;
+    const top = mine.map((r) => ({ row: r, days: activeDaysOf(r) }))
+      .filter((r) => r.days > 0)
+      .sort((a, b) => b.days - a.days || b.row.km - a.row.km || a.row.unit.plate.localeCompare(b.row.unit.plate, 'en', { numeric: true }))[0];
+    return {
+      kind: g.kind, label: g.label, units: mine.length, units25Plus,
+      share25Plus: mine.length ? units25Plus / mine.length : null,
+      topUnit: top ? { plate: top.row.unit.plate, days: top.days, share: top.days / period.days, daysInPeriod: period.days } : null,
+    };
+  }).filter((g) => g.units > 0);
   const asAt = period.to - 1;
   const silentRows = rows.filter((r) => r.lastAt == null || sectionOf(r.lastAt, asAt));
   const silentKeys = new Set(silentRows.map((r) => r.unit.key));
@@ -132,6 +148,8 @@ export function buildExecReport(o) {
   const use = {
     units: rows.length, worked: worked.length, workedShare: rows.length ? worked.length / rows.length : null,
     noData, reporting: rows.length - noData,
+    dayBands: movedDayBands(rows),
+    dayGroups,
     km, kmPerWorkingDay: unitDays ? km / unitDays : null, workDays: unitDays, silent: silentRows.length,
     byGroup: groups.map((g) => {
       const mine = inGroup(g.kind);
@@ -199,7 +217,7 @@ export function buildExecReport(o) {
       }))
       .filter((r) => r.total > 0)
       .sort((a, b) => b.total - a.total || b.overspeed - a.overspeed || a.plate.localeCompare(b.plate, 'en', { numeric: true }))
-      .slice(0, 5),
+      .slice(0, 10),
     weeks: weeks.map((w, i) => {
       const e = total((r) => r.overWeek[i]);
       // `seatbelt` is null where no dashcam alarm could be read at all, so a week with none is not
@@ -228,7 +246,7 @@ export function buildExecReport(o) {
     // (operator, 3 Dec 2026: the grey "Confirmed by ..." is not wanted there).
     const feedback = note ? `${t.reviewedBy?.fullName ? `Confirmed by ${t.reviewedBy.fullName}: ` : ''}${note}` : '';
     const driver = t.driver?.fullName ?? t.driverName ?? t.vehicle?.driver?.fullName ?? null;
-    cases.push({ at, plate: u?.unit?.plate ?? u?.plate ?? t.vehicle?.registrationPlate ?? '', group: u ? fleetTypeLabel(kindOf.get(u.key)) : '', where: t.initialLocation ?? null, litres: drainLitres(t), feedback, note, driver });
+    cases.push({ at, vehicleId: t.vehicleId, plate: u?.unit?.plate ?? u?.plate ?? t.vehicle?.registrationPlate ?? '', group: u ? fleetTypeLabel(kindOf.get(u.key)) : '', where: t.initialLocation ?? null, litres: drainLitres(t), feedback, note, driver });
   }
   cases.sort((a, b) => a.at - b.at);
   const probeRows = rows.filter((r) => r.probe);
@@ -268,7 +286,18 @@ export function buildExecReport(o) {
   const list = [...rows].sort((a, b) => order.get(a.kind) - order.get(b.kind) || a.unit.plate.localeCompare(b.unit.plate, 'en', { numeric: true }))
     .map((r) => ({ plate: r.unit.plate, group: fleetTypeLabel(r.kind), km: r.noDistance ? null : r.km, overspeed: r.overspeed, night: r.noDistance ? null : r.night, theftL: r.confirmedL, silent: silentKeys.has(r.unit.key) }));
 
-  const rep = { period, weeks, groups, use, safety, fuel, monitoring, units: list, fillsRead: Boolean(filled) };
+  const faultKinds = o.wialon?.insights?.byKind ?? [];
+  const gnss = faultKinds.find((row) => row.kind === 'gnss_fault');
+  const probeKinds = faultKinds.filter((row) => row.kind.startsWith('fuel_probe'));
+  const wialon = o.wialon ? {
+    ...o.wialon,
+    gnssEpisodes: gnss?.episodes ?? 0,
+    gnssHours: Math.round((gnss?.seconds ?? 0) / 3600),
+    probeEpisodes: probeKinds.reduce((total, row) => total + row.episodes, 0),
+    resolvedEpisodes: (o.wialon.resolvedDetails ?? []).reduce((total, row) => total + row.episodes, 0),
+    unresolvedEpisodes: (o.wialon.openDetails ?? []).reduce((total, row) => total + row.episodes, 0),
+  } : null;
+  const rep = { period, weeks, groups, use, safety, fuel, monitoring, wialon, units: list, fillsRead: Boolean(filled) };
   rep.ops = o.tankerGroup ? tankerOps(units, o.usage, o.tankerGroup, period, weeks) : null;
   rep.weighbridge = weighbridgeMonth(o.weighbridge, find, groups, period, weeks);
   rep.machinery = o.plans ? machineryPlan(o.plans, rows, period, weeks) : null;
@@ -325,10 +354,9 @@ export function trendMonths(current, saved) {
  * add weighbridge data for the organizations that do have"). Null where there are none, or where the
  * reader has no weighbridge right, so the report simply carries no tonnage rather than carrying nil.
  *
- * The tickets are the ones the Drivers page already reads (api/weighbridgeTonnage loadTickets), and
- * each load's weight and instant are lib/weighbridgeTonnage's own `ticketLoad`: the mill's weight
- * where it took one, the outstation's otherwise, so a load is never counted twice. A load belongs to
- * the fleet day of its weighing, and to the week that day falls in.
+ * The tickets are the ones the Weighbridges page reads (api/weighbridgeTonnage loadTickets).
+ * Match its figures exactly: every ticket is counted, netWeightKg is summed when present, and
+ * tokenAt decides which fleet day and report week the ticket belongs to.
  *
  * Tonnage is credited to a fleet group through the same unit finder the rest of this report uses, so
  * a ticket's plate lines up with the unit on the map. Loads weighed for a lorry that is not on the
@@ -338,7 +366,7 @@ export function trendMonths(current, saved) {
 export function weighbridgeMonth(tickets, find, groups, period, weeks) {
   const loads = [];
   for (const t of tickets ?? []) {
-    const l = ticketLoad(t);
+    const l = ticketLoadForMonthReport(t);
     if (!l) continue;
     if (!(l.at >= period.from && l.at < period.to)) continue;
     const unit = find({ vehicleId: l.vehicleId, plate: l.plate });
@@ -627,6 +655,21 @@ function withoutDistance(r) {
 }
 /** The engine ran NOT_RUN_HOURS or more on at least one day of the month. */
 const engineRan = (r) => Object.values(r.engineDays ?? {}).some((min) => min >= NOT_RUN_HOURS * 60);
+const dayBands = (list, daysFor) => {
+  const bands = { twentyFivePlus: 0, twentyOnePlus: 0, fifteenPlus: 0 };
+  for (const row of list) {
+    const days = Math.max(0, Number(daysFor(row)) || 0);
+    if (days >= 25) bands.twentyFivePlus += 1;
+    if (days >= 21) bands.twentyOnePlus += 1;
+    if (days >= 15) bands.fifteenPlus += 1;
+  }
+  return bands;
+};
+const movedDayBands = (list) => dayBands(list, (r) => r.movedDays);
+const engineDayBands = (list) => dayBands(list, (r) => Object.values(r.engineDays ?? {}).filter((min) => min >= NOT_RUN_HOURS * 60).length);
+const addDayBands = (...bands) => Object.fromEntries(
+  ['twentyFivePlus', 'twentyOnePlus', 'fifteenPlus'].map((key) => [key, bands.reduce((total, item) => total + item[key], 0)]),
+);
 /** The last day of the month the engine was on at all, or null. */
 const lastEngineDay = (r) => Object.entries(r.engineDays ?? {}).filter(([, min]) => min > 0).map(([d]) => d).sort().pop() ?? null;
 
@@ -682,20 +725,29 @@ export function utilizationSplit(fuel, rows, period, weeks, groups, silentKeys =
     .map((r) => ({ plate: r.unit.plate, group: fleetTypeLabel(r.kind), last: lastDay(r), silent: silentKeys.has(r.unit.key) }))
     .sort((a, b) => (a.last ?? '').localeCompare(b.last ?? '') || a.plate.localeCompare(b.plate, 'en', { numeric: true }));
   const movedOthers = others.filter((r) => r.moved);
+  const machineryBands = engineDayBands(machines);
+  const offRegisterBands = engineDayBands(offRegister);
+  const othersBands = movedDayBands(others);
   return {
     machinery: {
       ...mach(machines, planFrom ?? first), byGroup: byGroup(machines, (list) => mach(list, planFrom ?? first)),
       planFrom, whole: planFrom == null || planFrom <= first, engineMonthH: sum(machines, (r) => hoursFrom(r, first)),
+      dayBands: machineryBands,
       weeks: weeks.map((w) => ({ label: w.label, engineH: sum(machines, (r) => sum(Object.entries(r.engineDays ?? {}).filter(([d]) => weekOf(d) === w.index), ([, min]) => min)) / 60 })),
       idle: idleOf(machines, engineRan, lastEngineDay),
       most: [...machines].sort((a, b) => engineH(b) - engineH(a)).slice(0, 5).map((r) => ({ plate: r.unit.plate, hours: engineH(r) })),
     },
-    offRegister: { ...mach(offRegister), byGroup: byGroup(offRegister, mach), idle: idleOf(offRegister, engineRan, lastEngineDay) },
+    offRegister: { ...mach(offRegister), byGroup: byGroup(offRegister, mach), idle: idleOf(offRegister, engineRan, lastEngineDay), dayBands: offRegisterBands },
     others: {
       ...dist(others), byGroup: byGroup(others, dist),
+      dayBands: othersBands,
       weeks: weeks.map((w, i) => ({ label: w.label, km: sum(others, (r) => r.kmWeek[i]) })),
       idle: idleOf(others, (r) => r.moved, lastMovedDay),
       most: [...movedOthers].sort((a, b) => b.km - a.km).slice(0, 5).map((r) => ({ plate: r.unit.plate, km: r.km })),
+    },
+    dayBands: {
+      machinery: addDayBands(machineryBands, offRegisterBands),
+      vehicles: othersBands,
     },
   };
 }
@@ -783,7 +835,7 @@ export function attentionPoints(rep) {
   }
   const byTheft = [...rep.fuel.theftByGroup].sort((a, b) => b.value - a.value)[0];
   if (byTheft?.value > 0) {
-    const units = [...new Set(rep.fuel.cases.filter((c) => c.group === byTheft.label).map((c) => c.plate))];
+    const units = [...new Set(rep.fuel.cases.filter((c) => c.group === byTheft.label && !c.hidden).map((c) => c.plate))];
     const measured = pump?.litres ?? rep.fuel.filled?.total ?? null;
     const small = measured > 0 && rep.fuel.theftL / measured < 0.01;
     add(small ? 70 : 15, `${byTheft.label} lost ${n0(byTheft.value)} L to confirmed theft on ${plural(units.length, 'unit')} (${units.slice(0, 3).join(', ')}${units.length > 3 ? ', …' : ''}). p.2`);
