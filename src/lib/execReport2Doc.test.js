@@ -38,7 +38,7 @@ describe('Monthly report 2, the document', () => {
     expect(html).toContain('A4 portrait');
     expect(filename).toBe('Monthly-Report-2-MENENGAI-2026-10.pdf');
     expect(reportNo).toMatch(/^MR2-/);
-    for (const s of ['Executive summary', 'Fuel', 'Safety performance', 'Worst offenders', 'Units with most recorded policy breaches', 'Fleet utilization', 'System health', 'The month week by week']) {
+    for (const s of ['Executive summary', 'Fuel', 'Safety performance', 'Worst offenders', 'Units with most recorded policy breaches', 'Fleet utilization', 'System health', 'The month in detail']) {
       expect(html).toContain(s);
     }
   });

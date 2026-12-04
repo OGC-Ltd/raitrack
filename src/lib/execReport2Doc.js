@@ -421,7 +421,7 @@ function p1(rep, ctx) {
   return `<div class="tight"><div class="kick">Monthly fleet report</div><h1>${esc(rep.period.label)}</h1>
 <div class="meta"><div><strong>${esc(ctx.companyName)}</strong></div><div><strong>1 – ${days} ${esc(rep.period.label)}${rep.period.complete ? '' : ' (to date)'}</strong>Reporting period</div><div><strong>${esc(ctx.reportNo)}</strong>Reference</div></div>
 <div class="kpis" style="--n:5">
-${kpi('Units in service', `${F('use.worked', n0(u.worked))} <span>/ ${n0(reporting)}</span>`, `${pct(reporting ? u.worked / reporting : null)} of units reporting telemetry`, 'truck')}
+${kpi('Units in platform', F('use.units', n0(u.units)), `${n0(u.worked)} active · ${n0(rep.groups.length)} fleet ${plural(rep.groups.length, 'group')}`, 'truck')}
 ${kpi('Distance covered', `${F('use.km', n0(u.km))} <span>km</span>`, u.kmPerWorkingDay != null ? `${n0(u.kmPerWorkingDay)} km per unit per working day` : 'No unit moved', 'road')}
 ${kpi('Overspeed events', F('safety.events', n0(s.events)), `${F('safety.units', n0(s.units))} ${plural(s.units, 'unit')} · ${F('safety.hours', timeWords(s.hours))} above limit`, 'gauge')}
 ${kpi('Confirmed fuel theft', `${F('fuel.theftL', n0(f.theftL))} <span>L</span>`, `${n0(f.cases.length)} ${plural(f.cases.length, 'case')} across ${F('fuel.theftUnits', n0(f.theftUnits))} ${plural(f.theftUnits, 'unit')}`, 'warning')}
@@ -601,7 +601,7 @@ ${kpi('Vehicles weighed', n0(w.units), 'at least one load', 'wheel')}
 </div>
 ${secTitle('Tonnage by group', `${n0(w.tonnes)} t in total`)}
 <div class="chart">${splitBar(parts)}${off ? `<p class="note">${n0(off.tonnes)} t (${pct(off.tonnes / w.tonnes)}) was weighed on vehicles that are not on the platform, so nothing else in this report covers them.</p>` : ''}</div>
-<div class="wide2"><div>${secTitle('Tonnage, week by week')}
+<div class="wide2"><div>${secTitle('Tonnage by week')}
 <div class="chart">${bars(w.byWeek.map((x) => ({ label: x.label, value: x.tonnes, text: `${n0(x.tonnes)} t` })), { colour: P.navy })}</div></div>
 <div>${secTitle('Tonnage by weighing point', 'busiest first')}
 ${table([['Weighing point'], ['Loads', 1], ['Tonnage, t', 1], ['Average load, t', 1]],
@@ -628,7 +628,7 @@ ${r
     ? kpi('Repairs outstanding', n0(open), `${F('mon.repairs.raised', n0(r.raised))} raised, ${F('mon.repairs.closed', n0(r.closed))} closed in the period`, 'pump')
     : kpi('Repairs', '–', 'no repair records could be read', 'pump')}
 </div>
-<div class="wide2"><div>${secTitle('Trackers reporting, week by week')}
+<div class="wide2"><div>${secTitle('Trackers reporting by week')}
 <div class="chart">${bars(m.reportingWeeks.map((w) => ({ label: w.label, value: w.share, colour: w.share != null && w.share < 0.85 ? P.red : w.share != null && w.share < 0.95 ? P.amber : P.teal, text: pct(w.share) })), { max: 1 })}
 <p class="note">Red below 85%, amber below 95%: in a week like that, every figure in this report covers fewer units.</p></div></div>
 <div>${r
@@ -672,8 +672,8 @@ function p7(rep, ctx) {
   const wb = rep.weighbridge;
   const r = m.repairs;
   const intro = ctx.history?.length
-    ? 'This month against the ones before it is on page 1. Here it is on its own, week by week, so a change inside the month is not lost in its total.'
-    : `No earlier month is saved for ${esc(ctx.companyName)} yet, so there is nothing to set this one against. These charts are this month week by week, and they become the baseline the next report is read against.`;
+    ? 'This month against the ones before it is on page 1. The charts below break it down by week, so a change inside the month is not lost in its total.'
+    : `No earlier month is saved for ${esc(ctx.companyName)} yet, so there is nothing to set this one against. These charts break this month down by week, and they become the baseline the next report is read against.`;
   const charts = [
     wb
       ? weekChart('Tonnage weighed', wb.byWeek.map((w) => ({ label: w.label, value: w.tonnes, text: `${n0(w.tonnes)} t` })), P.navy, 'up')
@@ -685,7 +685,7 @@ function p7(rep, ctx) {
       : weekChart('Confirmed theft, litres', f.weeks.map((w) => ({ label: w.label, value: w.theftL, text: `${n0(w.theftL)} L` })), P.amber, 'down'),
   ];
   const notes = (ctx.notes ?? []).map((x) => String(x).trim()).filter(Boolean);
-  return `<h1 class="sm">The month week by week</h1>
+  return `<h1 class="sm">The month in detail</h1>
 <div class="narrative">${W('n2.weeks.intro', intro)}</div>
 <div class="two">${charts[0]}${charts[1]}</div>
 <div class="two">${charts[2]}${charts[3]}</div>
@@ -716,7 +716,7 @@ export function execReport2Html(rep, { companyName, orgCode, logos, now = Date.n
     ['Fleet utilization', p4],
     rep.weighbridge && ['Cargo and weighbridge', pW],
     ['System health', pH],
-    ['The month week by week', p7],
+    ['The month in detail', p7],
   ].filter(Boolean);
   const total = main.length;
   const pages = main.map(([section, build], i) => pageHtml({ n: i + 1, total, section, body: build(rep, ctx), ctx }));
