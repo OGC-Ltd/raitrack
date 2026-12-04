@@ -164,10 +164,13 @@ const METER_FLAGS = ['Bowser meter gap', 'Bowser meter went back', 'Bowser meter
 export const overRoom = (f) => f.sensorRoomL != null && f.litres > f.sensorRoomL * 1.05 + 5;
 /** Fuelling began 18:00–06:00 (FactorySuite's local wall clock). */
 const night = (f) => { const h = /T(\d\d):/.exec(f.startedAt ?? ''); return h ? Number(h[1]) >= 18 || Number(h[1]) < 6 : false; };
-/** High severity: no seatbelt, phone use, eyes closing. */
-export const HIGH = new Set(['No seat belt', 'Phone use', 'Fatigue (eyes closing)']);
+/** High severity: no seatbelt, phone use. */
+export const HIGH = new Set(['No seat belt', 'Phone use']);
 /** The dashcam alarms counted, by code; every other alarm is an ADAS warning and is not. */
-const CAM_TYPE = { 125: 'No seat belt', 51: 'No seat belt', 116: 'Phone use', 264: 'Phone use', 121: 'Fatigue (eyes closing)', 117: 'Smoking', 123: 'Camera covered', 3: 'Camera covered' };
+const CAM_TYPE = { 125: 'No seat belt', 51: 'No seat belt', 116: 'Phone use', 264: 'Phone use', 117: 'Smoking', 123: 'Camera covered', 3: 'Camera covered' };
+/** Eyes closing (fatigue) is not a policy breach (user, 4 Dec 2026: "remove the policy breach for eye closing"); its
+ *  alarms are counted apart, so the note on what is not counted can name them, not as ADAS warnings. */
+const CAM_EYES_CLOSING = 121;
 const HARSH_TYPE = { HARSH_ACCELERATION: 'Harsh acceleration', HARSH_BRAKING: 'Harsh braking', HARSH_CORNERING: 'Harsh cornering' };
 const MANUAL_TYPE = { seatbelt: 'No seat belt', phone: 'Phone use', covered: 'Camera covered' };
 /** A test or development account on a live record ("Dev Admin", "Test Guard"). */
@@ -272,6 +275,11 @@ function standardFigures(review, fills, kept, days, trackedRefs) {
   // so its parts add up to the litres issued and the machines fuelled (user, 4 Dec 2026: "no vague data")
   out.judgedFuelled = U.filter((u) => u.judgedOn && (u.litres ?? 0) > 0).length;
   out.notJudgedFuelled = U.filter((u) => !u.judgedOn && (u.litres ?? 0) > 0).length;
+  // The machines judged on their refills, not on probe-measured shifts: the judged-shifts point adds their litres to
+  // the shifts' burn, so its litres add up to those on the Fuel above standard card (user, 4 Dec 2026: "the burn
+  // 44.3kl wont match the Judged shifts burned … machines burned 35,323 L")
+  const onRefills = U.filter((u) => u.judgedOn === 'refills');
+  out.refills = { units: onRefills.length, judgedL: r1(sum(onRefills, (u) => u.judgedL ?? 0)), groups: [...new Set(onRefills.map((u) => u.group))] };
   // each machine's department: where most of its pump litres went
   const litBy = new Map();
   for (const f of fills) counterOf(litBy, normRef(f.machine)).add(dkey(f.department), f.litres);
@@ -667,9 +675,11 @@ function trackerFigures({ period, units, vehicles, usage, overspeeds, harsh, cam
     if (typ && inMonth(t) && unitOf.has(e.vehicleId)) ev.push([unitOf.get(e.vehicleId), typ, t]);
   }
   const adas = counter();
+  let eyesClosing = 0;
   for (const a of cam?.alarms ?? []) {
     const t = a.occurredMs;
     if (!inMonth(t) || !unitOf.has(a.vehicleId)) continue;
+    if (Number(a.code) === CAM_EYES_CLOSING) { eyesClosing += 1; continue; }
     const typ = CAM_TYPE[a.code];
     if (typ) ev.push([unitOf.get(a.vehicleId), typ, t]);
     else adas.add(a.label);
@@ -695,14 +705,14 @@ function trackerFigures({ period, units, vehicles, usage, overspeeds, harsh, cam
     return {
       plate: i.plate, ref: i.ref, group: i.group, dept: i.dept, engineH: r1(i.engineH), km: Math.round(i.km),
       speed: c.get('Speeding') ?? 0, harsh: (c.get('Harsh acceleration') ?? 0) + (c.get('Harsh braking') ?? 0) + (c.get('Harsh cornering') ?? 0),
-      belt: c.get('No seat belt') ?? 0, phone: c.get('Phone use') ?? 0, fatigue: c.get('Fatigue (eyes closing)') ?? 0, smoking: c.get('Smoking') ?? 0,
+      belt: c.get('No seat belt') ?? 0, phone: c.get('Phone use') ?? 0, smoking: c.get('Smoking') ?? 0,
       total, high: sum([...c].filter(([t]) => HIGH.has(t)), ([, n]) => n), per100h: i.engineH >= 20 ? r1((total / i.engineH) * 100) : null,
     };
   });
   const breaches = {
     total: ev.length, high: ev.filter((e) => HIGH.has(e[1])).length, byType: byType.common(), units: new Set(ev.map((e) => e[0])).size,
     camFrom: cam && Number.isFinite(cam.reach) ? fleetDay(Math.max(cam.reach, period.from)) : null, cameras: cam?.cameras ?? 0, camUnits: camUnits.size,
-    notCounted: adas.common(), logged,
+    notCounted: adas.common(), eyesClosing, logged,
     harshMTR: ev.filter(([k, typ]) => typ.startsWith('Harsh') && /^MTR/.test(String(info.get(k).ref).toUpperCase())).length,
     top: sortBy(rows, (r) => [-r.high, -r.total]).slice(0, 10),
     topTotal: sortBy(rows, (r) => [-r.total]).slice(0, 10),
@@ -776,7 +786,7 @@ function trackerFigures({ period, units, vehicles, usage, overspeeds, harsh, cam
     return {
       name, hours: r1(h), machine: opMach.get(name).top(), dept: opDept.get(name).top(),
       speed: c.get('Speeding') ?? 0, harsh: (c.get('Harsh acceleration') ?? 0) + (c.get('Harsh braking') ?? 0), belt: c.get('No seat belt') ?? 0,
-      phone: c.get('Phone use') ?? 0, fatigue: c.get('Fatigue (eyes closing)') ?? 0, total, per100h: h > 0 ? r1((total / h) * 100) : null,
+      phone: c.get('Phone use') ?? 0, total, per100h: h > 0 ? r1((total / h) * 100) : null,
     };
   });
   const elig = ops.filter((o) => o.hours >= 50);
@@ -929,23 +939,31 @@ export function buildOpsReport(o) {
   const lines = (o.fuel?.lines ?? []).filter((l) => l.day >= firstDay && l.day <= lastDay && String(l.planStatus ?? '').toUpperCase() === 'APPROVED');
   const kept = o.kept?.shifts ?? [];
   const fuel = fuelFigures(fills, lastDay, tankSizes(o.fuel, o.vehicles));
-  // Expected burn by department (user, 2 Dec 2026, the template's "Expected burn / Requested / Issued"):
-  // each approved plan line's need at the register rate (planned hours × L/h, or planned km ÷ km/L, the
-  // plan line's needLitres), over the pump days only so it sits beside the litres issued. A line whose
-  // machine has no rate adds nothing and is counted.
-  const expAt = new Map();
-  const expected = { litres: 0, lines: 0, noRate: 0, from: fuel.from };
-  for (const l of lines) {
-    if (fuel.from && l.day < fuel.from) continue;
-    if (l.needLitres == null) { expected.noRate += 1; continue; }
-    expected.lines += 1;
-    expected.litres += l.needLitres;
-    const k = dkey(l.department);
-    expAt.set(k, (expAt.get(k) ?? 0) + l.needLitres);
+  // Actual burn by department, in place of the planned hours at register rates (user, 4 Dec 2026: "on the fuel by
+  // department remove the Expected burn and add the actual burn computed"; picked the probe-measured burn): on each
+  // approved planned shift from the first pump day, so it sits beside the litres issued, the fuel at its start − the
+  // fuel at its end + the litres issued during it, as the Work Plans board's Consumed (fleet-server shift-fuel, kept
+  // once the shift settles). A machine's window counts once however many lines share it, under the first line's
+  // department; a shift with no probe reading at both ends adds nothing and is counted.
+  const lineById = new Map(lines.map((l) => [l.lineId, l]));
+  const burnAt = new Map();
+  const burned = { litres: 0, shifts: 0, unmeasured: 0, from: fuel.from };
+  const windowsSeen = new Set();
+  for (const k of kept) {
+    const l = lineById.get(k.lineId);
+    if (!l || (fuel.from && l.day < fuel.from)) continue;
+    const win = `${normRef(k.machine)}|${k.windowStart}`;
+    if (windowsSeen.has(win)) continue;
+    windowsSeen.add(win);
+    if (k.consumedL == null) { burned.unmeasured += 1; continue; }
+    burned.shifts += 1;
+    burned.litres += k.consumedL;
+    const dk = dkey(l.department);
+    burnAt.set(dk, (burnAt.get(dk) ?? 0) + k.consumedL);
   }
-  expected.litres = r1(expected.litres);
-  for (const d of fuel.byDept) d.expectedL = r1(expAt.get(d.key) ?? 0);
-  fuel.expected = expected;
+  burned.litres = r1(burned.litres);
+  for (const d of fuel.byDept) d.burnedL = r1(burnAt.get(d.key) ?? 0);
+  fuel.burned = burned;
   const trackedRefs = trackedRefsOf(o.fuel, o.units);
   const standard = standardFigures(o.review, fills, kept, fuel.days, trackedRefs);
   const points = pointFigures(fills);

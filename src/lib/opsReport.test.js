@@ -244,7 +244,7 @@ describe('the document', () => {
     const lines = [...doc.html.matchAll(/<div class="card-s">([^<]*)<\/div>/g)].map((m) => m[1]).slice(4);
     expect(lines).toEqual([
       '2 machines, 15–20 Nov', 'no fuel could be judged', '6 of 8 tracked h', 'of 1 tracked shift',
-      '0 of 8 h · 0 h with no tracker', '10 of 30 department-days by 16:00 the day before', 'of 2 fills · 1&nbsp;over&nbsp;tank&nbsp;room', '0 high-severity · 0 units',
+      '0 of 8 h · 0 h with no tracker', '10 of 30 department-days by 16:00 the day before', 'of 2 fills · probe, meter or plan disagreed', '0 high-severity · 0 units',
     ]);
     // the opening says where each record starts inside the period, those starting the same day together
     const sum = doc.html.slice(doc.html.indexOf('data-sec="sum"'));
@@ -255,7 +255,10 @@ describe('the document', () => {
     expect(doc.html).toContain('<b>Fuel issued</b>');
     // the definitions say what the summary's unverifiable hours and fuel exceptions count
     expect(doc.html).toContain('<b>Planned hours unverifiable</b>');
-    expect(doc.html).toContain('Over tank room is counted beside it, not in it');
+    // the fills card says what its flags are (user, 4 Dec 2026), and over tank room is Section 2's
+    expect(doc.html).toContain('<div class="card-l">Fills flagged on litres</div>');
+    expect(doc.html).not.toContain('Fuel exceptions');
+    expect(doc.html).toContain('Fills over the tank’s room are in Section 2, not here');
     // a place nothing knows stays off the map, and the cover says so
     const nowhere = report({ fuel: { ...FUEL, lines: FUEL.lines.map((l) => ({ ...l, workLocation: 'Workshop yard' })), issues: FUEL.issues.map((i) => ({ ...i, pump: 'Workshop yard' })) } });
     const nowhereHtml = opsReportHtml(nowhere, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html;
@@ -290,20 +293,36 @@ describe('the document', () => {
     // the machine furthest above its standard, as November's review found it
     const top = { ref: 'DG-21', group: 'Diesel generators', dept: 'Factory', judgedOn: 'refills', rate: 5, basis: 'HOURS', work: 95, judgedL: 2030, standardL: null,
       excessL: 1555, ratio: 4.31, litres: 2133, shifts: 0, refills: 7, fills: 8, tracked: false };
-    const judged = (consumedL) => {
-      const rep = { ...base, standard: { ...base.standard, judgedL: 44271, excessL: 5185, consumedL, shiftStandardL: 54837, shifts: { ...base.standard.shifts, judged: 655 }, top: [top] } };
+    const judged = (consumedL, refills = { units: 6, judgedL: 8948, groups: ['Diesel generators'] }) => {
+      const rep = { ...base, standard: { ...base.standard, judgedL: 44271, excessL: 5185, consumedL, shiftStandardL: 54837, shifts: { ...base.standard.shifts, judged: 655 }, top: [top], refills } };
       return opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html;
     };
     const loose = judged(35323);
     // the summary point gives the fleet's figures and no type's average rating, which read as one machine's burn
-    // (user, 4 Dec 2026: "where did you get the burn rate of 43L/H?", "WE CAN JUST REMOVE THAT FROM REPORT")
-    expect(loose).toContain('<li><b>Judged shifts burned 64% of the register standard.</b> On 655 probe-measured shifts, machines burned 35,323 L against 54,837 L at register rates.</li>');
+    // (user, 4 Dec 2026: "where did you get the burn rate of 43L/H?", "WE CAN JUST REMOVE THAT FROM REPORT"), and adds
+    // the refills' litres to the shifts' burn so its litres add up to the Fuel above standard card's: 35,323 + 8,948 =
+    // 44,271 (user, 4 Dec 2026: "the burn 44.3kl wont match the Judged shifts burned … machines burned 35,323 L")
+    expect(loose).toContain('<li><b>Judged shifts burned 64% of the register standard.</b> On 655 probe-measured shifts, machines burned 35,323 L against 54,837 L at register rates. Together with the 8,948 L refilled into 6 generators, 44,271 L was judged.</li>');
+    expect(judged(35323, { units: 1, judgedL: 8948, groups: ['Diesel generators'] })).toContain('Together with the 8,948 L refilled into 1 generator, 44,271 L was judged.</li>');
+    expect(judged(35323, { units: 2, judgedL: 8948, groups: ['Diesel generators', 'Other equipment'] })).toContain('Together with the 8,948 L refilled into 2 machines, 44,271 L was judged.</li>');
+    // every litre judged on shifts: nothing to add
+    expect(judged(44271, { units: 0, judgedL: 0, groups: [] })).toContain('machines burned 44,271 L against 54,837 L at register rates.</li>');
     // the finding and the fleet note give the figures too
     expect(loose).toContain('Elsewhere machines burned well under their standard: 64% of it across 655 judged shifts, so a loss of a third would still read as “within standard”.');
     expect(loose).toContain('Judged shifts burned 64% of the register standard: confirm the rates with dip tests before using them to judge losses.');
     expect(printed(loose)).not.toMatch(/too loose|generous|too high|frugal|rated about/);
     // near the standard, the point says so in its figure
     expect(judged(52095)).toContain('<li><b>Judged shifts burned 95% of the register standard.</b>');
+  });
+  it('counts the machines judged on their refills and their litres, which the judged-shifts point adds to the burn', () => {
+    const review = { totals: { judgedL: 120, consumedL: 70 }, units: [
+      { id: 'u1', ref: 'DG-21', group: 'Diesel generators', judgedOn: 'refills', judgedL: 30, litres: 33 },
+      { id: 'u2', ref: 'DG-22', group: 'Diesel generators', judgedOn: 'refills', judgedL: 20.04, litres: 25 },
+      { id: 'u3', ref: 'EX-18', group: 'Excavators', judgedOn: 'shifts', judgedL: 70, consumedL: 70, litres: 80 },
+      { id: 'u4', ref: 'KCX 100A', group: 'Trucks', judgedOn: null, litres: 50 },
+    ] };
+    expect(report({ review }).standard.refills).toEqual({ units: 2, judgedL: 50, groups: ['Diesel generators'] });
+    expect(report().standard.refills).toEqual({ units: 0, judgedL: 0, groups: [] });
   });
   it('opens with the fuel issued split into machines that can and cannot be judged, adding up to the litres and machines', () => {
     // November: 47,817.8 L to 76 machines that can be judged and 40,771 L to 116 that cannot, of 88,588.85 L issued to 192
@@ -318,6 +337,12 @@ describe('the document', () => {
     // 47,818 + 40,771 = 88,589, the litres issued; 76 + 116 = 192, the machines on the Fuel issued card
     expect(lede).toContain('Of the fuel issued, 47,818 L went to 76 machines that can be judged against their register rate and 40,771 L to 116 that cannot.');
     expect(html).toContain('<div class="card-l">Fuel issued</div><div class="card-v">88.6K L</div><div class="card-s">192 machines, 15–20 Nov</div>');
+    // the share above standard is out of the litres judged against register rates, not the litres issued to those
+    // machines, and says so in one short line (user, 4 Dec 2026: the line naming both parts "looks vague and hard to
+    // intepreate"). November: 5,185.4 of 44,271.15 L
+    const card2 = /<div class="card-l">Fuel above standard<\/div><div class="card-v">[^<]*<\/div><div class="card-s">([^<]*)<\/div>/
+      .exec(opening({ ...rep, standard: { ...rep.standard, judgedL: 44271.15, excessL: 5185.4, excessShare: 5185.4 / 44271.15, consumedL: 35323.15 } }).html)?.[1];
+    expect(card2).toBe('11.7% of 44,271 L judged against register rates');
     // the machines not adding up to those fuelled: the litres alone
     expect(opening({ ...rep, fuel: { ...rep.fuel, machines: 190 } }).lede).toContain('went to machines that can be judged against their register rate and 40,771 L to machines that cannot.');
     // the review's litres not the litres issued: no split
@@ -384,23 +409,36 @@ describe('the document', () => {
 });
 
 describe('Section 1’s department chart', () => {
-  it('sets each department’s expected burn beside its requested and issued litres, over the pump days', () => {
-    const line = (id, day, dept, needLitres) => ({ ...FUEL.lines[0], lineId: id, day, department: dept, needLitres });
-    const rep = report({ fuel: { ...FUEL, lines: [
-      line('e1', '2026-11-15', 'LAND DEV', 160), line('e2', '2026-11-16', 'Land Dev', 40.5),
-      line('e3', '2026-11-14', 'LAND DEV', 999), // before the first pump record: not beside the issued litres
-      line('e4', '2026-11-16', 'LAND DEV', null), // no register rate
-      line('e5', '2026-11-17', 'LOGISTICS', 75),
-    ] } });
-    const at = (k) => rep.fuel.byDept.find((d) => d.key === k)?.expectedL;
+  it('sets each department’s actual burn, as the probes measured it on the planned shifts, beside its requested and issued litres', () => {
+    // user, 4 Dec 2026: "on the fuel by department remove the Expected burn and add the actual burn computed"
+    const line = (id, day, dept, machine = 'EX-18') => ({ ...FUEL.lines[0], lineId: id, day, department: dept, machine, needLitres: 999 });
+    const shift = (lineId, day, machine, start, consumedL) => ({ lineId, machine, day, windowStart: `${day}T${start}:00Z`, windowEnd: `${day}T23:00:00Z`, hours: 6, consumedL });
+    const rep = report({
+      fuel: { ...FUEL, lines: [
+        line('e1', '2026-11-15', 'LAND DEV'), line('e2', '2026-11-16', 'Land Dev'),
+        line('e2b', '2026-11-16', 'LAND DEV'), // a second line on the same machine and window: counted once
+        line('e3', '2026-11-14', 'LAND DEV'), // before the first pump record: not beside the issued litres
+        line('e4', '2026-11-17', 'LAND DEV', 'DZ-02'), // no probe reading
+        line('e5', '2026-11-17', 'LOGISTICS', 'DZ-02'),
+        { ...line('e6', '2026-11-18', 'LOGISTICS'), planStatus: 'SUBMITTED' }, // not approved
+      ] },
+      kept: { shifts: [
+        shift('e1', '2026-11-15', 'EX-18', '05:00', 160), shift('e2', '2026-11-16', 'EX-18', '05:00', 40.5), shift('e2b', '2026-11-16', 'EX 18', '05:00', 40.5),
+        shift('e3', '2026-11-14', 'EX-18', '05:00', 999), shift('e4', '2026-11-17', 'DZ-02', '05:00', null),
+        shift('e5', '2026-11-17', 'DZ-02', '14:00', 75), shift('e6', '2026-11-18', 'EX-18', '05:00', 999),
+      ] },
+    });
+    const at = (k) => rep.fuel.byDept.find((d) => d.key === k)?.burnedL;
     expect([at('LAND DEV'), at('LOGISTICS')]).toEqual([200.5, 75]);
-    expect(rep.fuel.expected).toEqual({ litres: 275.5, lines: 3, noRate: 1, from: '2026-11-15' });
+    expect(rep.fuel.burned).toEqual({ litres: 275.5, shifts: 3, unmeasured: 1, from: '2026-11-15' });
+    expect(rep.fuel.byDept.some((d) => 'expectedL' in d)).toBe(false);
     const html = printed(opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html);
-    expect(html).toContain('Fuel by department: expected, requested and issued');
-    for (const t of ['Expected burn', 'Requested', 'Issued']) expect(html).toMatch(new RegExp(`>${t}</`));
+    expect(html).toContain('Fuel by department: actual burn, requested and issued');
+    for (const t of ['Actual burn', 'Requested', 'Issued']) expect(html).toMatch(new RegExp(`>${t}</`));
+    expect(html).not.toMatch(/Expected burn|rated consumption/);
     expect(html).not.toMatch(/Issued, all fills|Issued against those requests|litres on the request\)/);
     // the note in plain words (user, 3 Dec 2026: the first one was "very confusing")
-    expect(html).toContain('<div class="sub">Expected burn: what the approved plans should have used at the machines’ rated consumption (1 planned shift on machines with no rating is left out). Requested: what departments asked for; a full tank counts at the tank’s size, or at what it drew where the size is unknown. Issued: what the pumps gave out. The % compares issued with requested.</div>');
+    expect(html).toContain('<div class="sub">Actual burn: what the tank probes measured on the approved planned shifts from 15 Nov, fuel at the start − fuel at the end + litres issued during the shift (3 shifts; the 1 with no probe reading adds nothing). Requested: what departments asked for; a full tank counts at the tank’s size, or at what it drew where the size is unknown. Issued: what the pumps gave out. The % compares issued with requested.</div>');
     // and no note under the table (user, 3 Dec 2026: the Others list and the judged source taken out)
     expect(html).not.toMatch(/Others: |Judged and above standard:/);
   });
@@ -409,7 +447,7 @@ describe('Section 1’s department chart', () => {
 describe('Section 1’s opening', () => {
   /** The department table's cells, header and total row included, as printed. */
   const deptRows = (html) => {
-    const at = html.indexOf('<h2>Fuel by department: expected');
+    const at = html.indexOf('<h2>Fuel by department: actual burn');
     const t = html.slice(html.indexOf('<table', at), html.indexOf('</table>', at));
     return [...t.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)].map((m) => [...m[1].matchAll(/<t[hd][^>]*>([\s\S]*?)<\/t[hd]>/g)].map((c) => c[1].replace(/<[^>]+>/g, '').trim()));
   };
@@ -769,6 +807,23 @@ describe('Section 5 against FactorySuite (user, 3 Dec 2026: "Make all four")', (
     expect(r.breaches.noDeptGroups).toEqual([{ group: 'Light vehicles', units: 1, total: 3 }, { group: 'Bulldozers', units: 1, total: 0 }]);
     expect(html(r)).toContain('<div class="note">2 units have no department this month (no plan line or pump fill names one) and are not shown: 3 breaches, all of them on 1 light vehicle.</div>');
     expect(html(report())).not.toContain('have no department this month');
+  });
+});
+
+describe('policy breaches', () => {
+  it('does not count eyes-closing alarms as breaches, and names them among the alarms not counted (user, 4 Dec 2026)', () => {
+    const t = at('2026-11-20T10:00:00');
+    const alarm = (code, label) => ({ vehicleId: 'v2', code, label, occurredMs: t });
+    const rep = report({ cam: { cameras: 1, reach: at('2026-11-18T00:00:00'),
+      alarms: [alarm(125, 'No seat belt'), alarm(116, 'Phone call'), alarm(121, 'Eyes closing'), alarm(121, 'Eyes closing'), alarm(4, 'Lane departure')] } });
+    expect([rep.breaches.total, rep.breaches.high, rep.breaches.eyesClosing]).toEqual([2, 2, 2]);
+    expect(rep.breaches.byType.map(([typ]) => typ).sort()).toEqual(['No seat belt', 'Phone use']);
+    expect(rep.breaches.notCounted).toEqual([['Lane departure', 1]]);
+    const html = opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html;
+    expect(html).toContain('lane-departure and collision warnings (1) and eyes-closing alarms (2) are not counted.');
+    expect(html).toContain('2 were high-severity (no seatbelt, phone use)');
+    expect(html).toContain('High severity: seatbelt, phone.');
+    expect(html).not.toMatch(/>Eyes closing<|eyes closing [0-9]/);
   });
 });
 

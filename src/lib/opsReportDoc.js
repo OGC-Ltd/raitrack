@@ -529,15 +529,30 @@ ${mapTally}</div>
       : null,
   ].filter(Boolean).join(' ');
   // One short line under each figure, as the template's cards put it (user, 2 Dec 2026): what the figure is out of
+  // The share above standard is out of the litres judged against register rates, not the litres the pumps issued to the
+  // machines that can be judged, which the opening gives (user, 4 Dec 2026: "of the fuel issued 47,818L went to 76
+  // machines that can be judged … why on the stat card fuel above standard it say 11.7% of 44.3K L judged"). The card
+  // says so in one short line, and the judged-shifts point adds the refills' litres to the shifts' burn, in whole litres
+  // that add up to the card's (user, 4 Dec 2026: "the burn 44.3kl wont match the Judged shifts burned … machines burned
+  // 35,323 L"; the card naming both parts "looks vague and hard to intepreate")
+  const judgedWholeL = whole(judgedL);
+  const shiftPartL = whole(std.consumedL ?? 0);
+  const refillPartL = Math.max(judgedWholeL - shiftPartL, 0);
+  const rf = std.refills ?? null;
+  const rfGroup = rf?.groups?.length === 1 && rf.groups[0] !== 'Other equipment' ? rf.groups[0] : null;
+  const refilledInto = rf?.units ? `${n0(rf.units)} ${rfGroup ? (rf.units === 1 ? singular(rfGroup) : plural(rfGroup)) : `machine${s_(rf.units)}`}`
+    : 'machines judged on their refills';
   const cards8 = [
-    // The fills are under Fuel exceptions and in the Scope line: this card gives the machines the litres went to
+    // The fills are under Fills flagged on litres and in the Scope line: this card gives the machines the litres went to
     card('Fuel issued', kL(issued), fuel.fills ? `${n0(fuel.machines)} machine${s_(fuel.machines)}, ${span(fuel.from, fuel.to)}` : 'no fills', 'pump'),
-    card('Fuel above standard', kL(excessL), judgedL > 0 ? `${pct(std.excessShare, { dp: 1 })} of ${kL(judgedL)} judged` : 'no fuel could be judged', 'drop'),
+    card('Fuel above standard', kL(excessL), judgedL > 0 ? `${pct(std.excessShare, { dp: 1 })} of ${n0(judgedWholeL)} L judged against register rates` : 'no fuel could be judged', 'drop'),
     card('Planned hours run', pct(runShare), work.trackedH ? `${n0(work.runH)} of ${n0(work.trackedH)} tracked h` : 'no tracked hours', 'gauge'),
     card('Shifts not started', n0(st['not-run']), `of ${n0(judgedShifts)} tracked shift${s_(judgedShifts)}`, 'warning'),
     card('Planned hours unverifiable', pct(unverShare), work.plannedH ? `${n0(unverH)} of ${n0(work.plannedH)} h · ${n0(work.untrackedH)} h with no tracker` : 'no planned hours', 'nosignal'),
     card('Plans sent on time', pct(ontime), plans.cells ? `${n0(plans.onTimeTotal)} of ${n0(plans.cells)} department-days by 16:00 the day before` : 'no plans this month', 'clock'),
-    card('Fuel exceptions', n0(qty), `of ${n0(fuel.fills)} fill${s_(fuel.fills)} · ${pts.overRoom.fills}&nbsp;over&nbsp;tank&nbsp;room`, 'bell'),
+    // What the flags say, not a count beside them (user, 4 Dec 2026: "change the wording for fuel exceptions"; over
+    // tank room is in Section 2)
+    card('Fills flagged on litres', n0(qty), fuel.fills ? `of ${n0(fuel.fills)} fill${s_(fuel.fills)} · probe, meter or plan disagreed` : 'no fills', 'bell'),
     card('Policy breaches', n0(br.total), `${n0(high)} high-severity · ${br.units} unit${s_(br.units)}`, 'shield'),
   ].join('');
   const says = [];
@@ -554,7 +569,8 @@ ${mapTally}</div>
     // The fleet's figures only: a type's rate here, its ratings averaged over its machines' hours, read as one
     // machine's burn (user, 4 Dec 2026: "where did you get the burn rate of 43L/H?", "WHICH CASE TRACTOR IS THAT?",
     // "WE CAN JUST REMOVE THAT FROM REPORT")
-    says.push(`<b>Judged shifts burned ${pct(shiftRatio)} of the register standard.</b> On ${n0(std.shifts.judged)} probe-measured shifts, machines burned ${n0(std.consumedL)} L against ${n0(std.shiftStandardL)} L at register rates.`);
+    says.push(`<b>Judged shifts burned ${pct(shiftRatio)} of the register standard.</b> On ${n0(std.shifts.judged)} probe-measured shifts, machines burned ${n0(shiftPartL)} L against ${n0(std.shiftStandardL)} L at register rates.`
+      + (refillPartL > 0 && (rf == null || rf.units > 0) ? ` Together with the ${n0(refillPartL)} L refilled into ${refilledInto}, ${n0(judgedWholeL)} L was judged.` : ''));
   }
   if (top && excessL > 0 && top.excessL >= 0.15 * excessL) {
     const unit = topHours ? 'L/h' : 'km/L';
@@ -580,8 +596,9 @@ ${mapTally}</div>
   if (testClauses.length) says.push(`<b>Test accounts are signing live records.</b> ${cap(andList(testClauses))}.`);
   if (high > 0) {
     const onGroup = topAlarmGroup && topAlarmGroup.high >= high / 2 ? topAlarmGroup : null;
-    // The three kinds add up to the card's high-severity count, so they are said for the whole fleet
-    const kinds = [['no seatbelt', 'No seat belt'], ['eyes closing', 'Fatigue (eyes closing)'], ['phone use', 'Phone use']]
+    // The two kinds add up to the card's high-severity count, so they are said for the whole fleet (eyes closing is no
+    // longer a breach: user, 4 Dec 2026)
+    const kinds = [['no seatbelt', 'No seat belt'], ['phone use', 'Phone use']]
       .map(([w, k]) => [w, bytype[k] ?? 0]).filter(([, n]) => n > 0);
     says.push(`<b>${onGroup ? `${cap(plural(onGroup.label))} account for ${pct(onGroup.high / high)} of high-severity alarms (${n0(onGroup.high)}).` : 'High-severity alarms are spread across the fleet.'}</b> `
       + `Across the fleet: ${andList(kinds.map(([w, n]) => `${w} ${n0(n)}`))}`
@@ -625,10 +642,12 @@ ${mapTally}</div>
   const vs = rowsL.map((_, i) => vsOf(fIssued[i], fReq[i]));
   const vsTot = vsOf(whole(issued), whole(req.reqL));
   const vsCell = (v) => (v != null ? pct(v, { signed: true }) : '–');
-  // The template's three bars (user, 2 Dec 2026): Expected burn, Requested, Issued
-  const exp = fuel.expected ?? { litres: 0, lines: 0, noRate: 0 };
+  // Three bars (user, 2 Dec 2026, the template's): Actual burn, Requested, Issued. Actual burn, what the probes
+  // measured on the planned shifts, replaced Expected burn, the planned hours at register rates (user, 4 Dec 2026:
+  // "remove the Expected burn and add the actual burn computed")
+  const burn = fuel.burned ?? { litres: 0, shifts: 0, unmeasured: 0, from: fuel.from };
   const chart1 = groupedBars(deps.map((d) => d.label), [
-    { name: 'Expected burn', values: deps.map((d) => d.expectedL ?? 0), fill: TINT },
+    { name: 'Actual burn', values: deps.map((d) => d.burnedL ?? 0), fill: TINT },
     { name: 'Requested', values: deps.map((d) => d.reqL), fill: STEEL },
     { name: 'Issued', values: deps.map((d) => d.litres), fill: NAVY },
   ], { h: 250, labels: deps.map((_, i) => (vs[i] != null ? vsCell(vs[i]) : '')) });
@@ -662,9 +681,9 @@ ${mapTally}</div>
     `The pumps issued ${n0(issued)} L on ${n0(fuel.fills)} fill${s_(fuel.fills)} from ${dm(fuel.from)}${fuel.from && fuel.from > rep.period.firstDay ? ', the first day of pump records in the month' : ''}.`
     + (reqRatio != null ? ` ${askWords}`
       + ` ${reqRatio < 1 ? 'Departments asked for more than they drew' : 'Departments drew more than they asked for'}: ${n0(issued)} L issued against ${n0(req.reqL)} L requested (${pct(reqRatio)}).` : ''), true);
-  tblk('s1', 'Fuel by department', `<h2>Fuel by department: expected, requested and issued</h2>
-<div class="sub">Expected burn: what the approved plans should have used at the machines’ rated consumption${exp.noRate ? ` (${n0(exp.noRate)} planned shift${s_(exp.noRate)} on machines with no rating ${exp.noRate === 1 ? 'is' : 'are'} left out)` : ''}. Requested: what departments asked for; a full tank counts at the tank’s size, or at what it drew where the size is unknown. Issued: what the pumps gave out. The % compares issued with requested.</div>
-${legend([['Expected burn', TINT], ['Requested', STEEL], ['Issued', NAVY]])}
+  tblk('s1', 'Fuel by department', `<h2>Fuel by department: actual burn, requested and issued</h2>
+<div class="sub">Actual burn: what the tank probes measured on the approved planned shifts${burn.from ? ` from ${dm(burn.from)}` : ''}, fuel at the start − fuel at the end + litres issued during the shift (${n0(burn.shifts)} shift${s_(burn.shifts)}${burn.unmeasured ? `; the ${n0(burn.unmeasured)} with no probe reading ${burn.unmeasured === 1 ? 'adds' : 'add'} nothing` : ''}). Requested: what departments asked for; a full tank counts at the tank’s size, or at what it drew where the size is unknown. Issued: what the pumps gave out. The % compares issued with requested.</div>
+${legend([['Actual burn', TINT], ['Requested', STEEL], ['Issued', NAVY]])}
 ${chart1}<div style="height:3mm"></div>`,
   ['Department', 'Machines', 'Fills', 'Issued (L)', 'Requested (L)', 'Full tank, size unknown (L)', 'Issued vs req.', 'Judged (L)', 'Above std (L)'], rows1,
   // no note under it (user, 3 Dec 2026: remove the Others list and the judged source)
@@ -1008,17 +1027,17 @@ ${gap4}</div></div>
   { align: ['l', 'l', 'r', 'r', 'r', 'r', 'r', 'r'], widths: ['22%', '14%', '9%', '11%', '12%', '9%', '11%', '12%'] });
 
   // ── Section 6: driver and operator behaviour ──────────────────────────────────────
-  const HIGHSET = new Set(['No seat belt', 'Phone use', 'Fatigue (eyes closing)']);
+  const HIGHSET = new Set(['No seat belt', 'Phone use']);
   const typeChart = hbars(br.byType.map(([t, n]) => ({ label: t, value: n, note: n0(n), alt: HIGHSET.has(t) })), { row: 23, labelW: 160, right: 70, fmt: (v) => String(v) });
-  const highUnits = br.top.filter((r) => r.high > 0).slice(0, 6).map((r) => [`<b>${esc(unitRef(r.plate))}</b>`, esc(r.group), esc(r.dept), n0(r.engineH), n0(r.belt), n0(r.phone), n0(r.fatigue), n0(r.speed), n0(r.harsh), `<b>${n0(r.total)}</b>`]);
+  const highUnits = br.top.filter((r) => r.high > 0).slice(0, 6).map((r) => [`<b>${esc(unitRef(r.plate))}</b>`, esc(r.group), esc(r.dept), n0(r.engineH), n0(r.belt), n0(r.phone), n0(r.speed), n0(r.harsh), `<b>${n0(r.total)}</b>`]);
   const opName = (o) => esc(proper(String(o.name).split(' - ')[0]));
-  const worstOps = ops.worst.map((o, i) => [String(i + 1), `<b>${opName(o)}</b>`, esc(o.machine), esc(o.dept), n0(o.hours), n0(o.harsh), n0(o.belt + o.phone + o.fatigue), n0(o.total), toFixedEven(o.per100h, 0)]);
+  const worstOps = ops.worst.map((o, i) => [String(i + 1), `<b>${opName(o)}</b>`, esc(o.machine), esc(o.dept), n0(o.hours), n0(o.harsh), n0(o.belt + o.phone), n0(o.total), toFixedEven(o.per100h, 0)]);
   const bestOps = ops.best.map((o, i) => [String(i + 1), `<b>${opName(o)}</b>`, esc(o.machine), esc(o.dept), n0(o.hours), '0', '0', '0', '0']);
   const harshAll = (bytype['Harsh acceleration'] ?? 0) + (bytype['Harsh braking'] ?? 0);
   const onGroup = topAlarmGroup && topAlarmGroup.high > 0 ? topAlarmGroup : null;
   intro('s6', 'Section 6', 'Driver and operator behaviour',
     `${n0(br.total)} breaches on ${br.units} units.`
-    + (high ? ` ${n0(high)} were high-severity (no seatbelt, phone use, eyes closing), raised by the ${br.cameras} dashcams${br.camFrom ? ` since ${dm(br.camFrom)}` : ''} or logged by the control room${onGroup ? `, and ${n0(onGroup.high)} of them were on ${plural(onGroup.label)}` : ''}.` : ''));
+    + (high ? ` ${n0(high)} were high-severity (no seatbelt, phone use), raised by the ${br.cameras} dashcams${br.camFrom ? ` since ${dm(br.camFrom)}` : ''} or logged by the control room${onGroup ? `, and ${n0(onGroup.high)} of them were on ${plural(onGroup.label)}` : ''}.` : ''));
   if (br.byType.length) {
     blk('s6', `<h2>Breaches by type</h2>
 <div class="sub">Overspeeds and harsh driving for the whole month${br.camFrom ? `; dashcam alarms from ${dm(br.camFrom)}` : ''}.</div>
@@ -1026,8 +1045,8 @@ ${legend([['High severity', GOLD], ['Other breaches', NAVY]])}
 ${typeChart}`);
   }
   tblk('s6', 'Units with the most high-severity alarms', '<h2>Units with the most high-severity alarms</h2>',
-    ['Unit', 'Type', 'Department', 'Engine h', 'No seatbelt', 'Phone', 'Eyes closing', 'Speeding', 'Harsh', 'All'], highUnits,
-    { align: ['l', 'l', 'l', 'r', 'r', 'r', 'r', 'r', 'r', 'r'],
+    ['Unit', 'Type', 'Department', 'Engine h', 'No seatbelt', 'Phone', 'Speeding', 'Harsh', 'All'], highUnits,
+    { align: ['l', 'l', 'l', 'r', 'r', 'r', 'r', 'r', 'r'],
       post: kasulu ? '<div class="note">Trucks and light vehicles have no driver recorded at Kasulu, so their alarms can be traced to a unit and a time but not yet to a person.</div>' : '' });
   tblk('s6', 'Operators on the work plan', `<h2>Operators on the work plan</h2>
 <div class="sub">Operators with 50 hours or more inside their planned windows. Hours: tracker engine hours in those windows.</div>`,
@@ -1036,7 +1055,7 @@ ${typeChart}`);
   { align: ['l', 'l', 'l', 'l', 'r', 'r', 'r', 'r', 'r'], widths: ['4%', '28%', '10%', '14%', '8%', '7%', '12%', '6%', '11%'] });
   const notCounted = br.notCounted.reduce((t, [, n]) => t + n, 0);
   blk('s6', `<div class="box"><b class="h">How breaches are counted${harshAll && br.harshMTR / harshAll > 0.5 ? ', and a caution' : ''}</b>
-Breaches: overspeeds, harsh acceleration or braking (trackers), and the dashcams’ no-seatbelt, phone, eyes-closing, smoking and camera-covered alarms; lane-departure and collision warnings (${n0(notCounted)}) are not counted.
+Breaches: overspeeds, harsh acceleration or braking (trackers), and the dashcams’ no-seatbelt, phone, smoking and camera-covered alarms; lane-departure and collision warnings (${n0(notCounted)})${br.eyesClosing ? ` and eyes-closing alarms (${n0(br.eyesClosing)})` : ''} are not counted.
 An operator is the one on the machine’s plan line when the event fell inside the planned window (${n0(ops.attributed)} of ${n0(br.total)} events); ${ops.withNone} of the ${ops.eligible} operators with 50 h or more had none.
 ${harshAll && br.harshMTR / harshAll > 0.5 ? `${n0(br.harshMTR)} of the ${n0(harshAll)} harsh events are on the Mahindra tractors (MTR) working fields: rough ground can trip the sensor, so check the threshold before treating them as driving.` : ''}
 </div>`);
@@ -1073,8 +1092,8 @@ ${table(['Cadence', 'What to review', 'Audience'], [
     ['Planned hours run', 'Approved plan lines only. Hours the tracker logged inside each planned window, capped at the window, over the windows’ planned hours. Ran: 15 minutes or more on the tracker’s engine-hour counter, or 1 km or more moved by a machine that travels to work.'],
     ['Plans sent on time', 'A department-day whose plans were all sent (or approved) by 16:00 the day before, as the planning board counts it. A plan left undecided past its day still counts as sent; a plan added after the cut-off makes the day late.'],
     ['Planned hours unverifiable', 'Planned hours outside the tracked shift windows: machines with no monitored tracker, trackers that sent no engine hours, shifts with no window, and plan lines that share a window with another. With the tracked hours they make up the planned hours.'],
-    ['Fuel exception', 'A fill whose SIV carries a quantity flag: a sensor mismatch, a bowser-meter gap, roll-back or disagreement, or more than the planned litres. Over tank room is counted beside it, not in it: a fill larger than the probe’s free room before it by more than 5% and 5 L.'],
-    ['Policy breach', 'Overspeed (Speed report), harsh acceleration or braking (trackers), and the dashcams’ no-seatbelt, phone, eyes-closing (fatigue) and smoking alarms. High severity: seatbelt, phone, eyes closing.'],
+    ['Fill flagged on litres', 'A fill whose SIV carries a quantity flag: the probe disagreed with the litres (a sensor mismatch), the bowser meter had a gap, went back or disagreed, or the fill was more than the planned litres. Fills over the tank’s room are in Section 2, not here: a fill larger than the probe’s free room before it by more than 5% and 5 L.'],
+    ['Policy breach', 'Overspeed (Speed report), harsh acceleration or braking (trackers), and the dashcams’ no-seatbelt, phone, smoking and camera-covered alarms. Eyes-closing (fatigue) alarms are not counted. High severity: seatbelt, phone.'],
   ];
   intro('app', 'Appendix', 'Definitions', null, true);
   tblk('app', 'Definitions', '', ['Term', 'Meaning'], defs.map(([a, b]) => [`<b>${a}</b>`, b]), { align: ['l', 'l'], widths: ['22%', '78%'] });
