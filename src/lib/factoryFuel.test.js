@@ -105,9 +105,16 @@ describe("Requested as the Fuelling plan report counts it (operator 2026-12-03)"
     expect(requestedLitres(line({ litresRequested: 100, planStatus: "SUBMITTED" }))).toBeNull();
   });
 
+  // User 2026-12-04: FactorySuite's Litres on the plan for 2 Dec is every approved request's litres, 32,176 L
+  it("counts a line by its own request once it has one, as FactorySuite counts the plan (LMV-17, 27 Nov: a cancelled plan, an approved 60 L)", () => {
+    expect(requestedLitres(line({ litresRequested: 15, planStatus: "CANCELLED", requestStatus: "APPROVED", requestLitres: 60 }))).toBe(60);
+    expect(requestedLitres(line({ litresRequested: 15, planStatus: "CANCELLED" }))).toBeNull();
+  });
+
   it("adds the approved vehicle requests, by their own department under a department", () => {
     const vr = (o) => ({ requestId: "v", day: "2026-11-13", machine: "KSPBUS-01", department: "TRANSPORT", shiftNo: 1, status: "APPROVED", fullTank: false, litresRequested: 90, issuedLitres: 0, ...o });
-    expect([vehicleRequestLitres(vr()), vehicleRequestLitres(vr({ status: "PENDING" })), vehicleRequestLitres(vr({ fullTank: true }))]).toEqual([90, null, null]);
+    // A full tank's request carries litres too (2 Dec: 60 of the 115 approved full tank requests), and FactorySuite counts them
+    expect([vehicleRequestLitres(vr()), vehicleRequestLitres(vr({ status: "PENDING" })), vehicleRequestLitres(vr({ fullTank: true })), vehicleRequestLitres(vr({ fullTank: true, litresRequested: null }))]).toEqual([90, null, 90, null]);
     const d = { ...data, vehicleRequests: [vr(), vr({ machine: "T388EDT", department: "Security", litresRequested: 60 }), vr({ status: "REJECTED", litresRequested: 500 })] };
     expect(fuelByDay(d).map((x) => x.asked)).toEqual([0, 40 + 90 + 60, 0]);
     const roads = fuelRoster(d).filter((r) => r.department === "ROADS");
