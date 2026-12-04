@@ -134,7 +134,7 @@ const RANGE_DAYS = { Today: 1, Week: 7, Month: 30 };
  * dashboard, exported so the monthly report prices its litres the same way and can say the rate
  * on the page: it is a standing price, not a measured cost.
  */
-export const KES_PER_LITRE = 180;
+export const KES_PER_LITRE = 226;
 
 function seedFor(str) {
   let h = 0;
