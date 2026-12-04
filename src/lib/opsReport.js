@@ -268,6 +268,10 @@ function standardFigures(review, fills, kept, days, trackedRefs) {
   const judgedUnitsL = sum(U.filter((u) => u.judgedOn), (u) => u.litres);
   out.notJudgedL = r1((t.litres ?? 0) - judgedUnitsL);
   out.judgedUnitsL = r1(judgedUnitsL);
+  // The machines that drew those litres, judged or not: the summary's opening splits the fuel issued between them,
+  // so its parts add up to the litres issued and the machines fuelled (user, 4 Dec 2026: "no vague data")
+  out.judgedFuelled = U.filter((u) => u.judgedOn && (u.litres ?? 0) > 0).length;
+  out.notJudgedFuelled = U.filter((u) => !u.judgedOn && (u.litres ?? 0) > 0).length;
   // each machine's department: where most of its pump litres went
   const litBy = new Map();
   for (const f of fills) counterOf(litBy, normRef(f.machine)).add(dkey(f.department), f.litres);
@@ -275,7 +279,9 @@ function standardFigures(review, fills, kept, days, trackedRefs) {
   out.top = sortBy(U.filter((u) => (u.excessL ?? 0) > 0), (u) => [-(u.excessL ?? 0)]).map((u) => ({
     ref: u.ref, group: u.group, dept: deptName(unitDept.get(u.id)), judgedOn: u.judgedOn, rate: u.rate, basis: u.basis ?? null,
     work: r1(u.work ?? 0), judgedL: r1(u.judgedL ?? 0), standardL: u.judgedOn === 'shifts' ? r1(u.shiftStandardL ?? 0) : null,
-    excessL: r1(u.excessL ?? 0), ratio: u.ratio, litres: r1(u.litres ?? 0), shifts: u.judgedShifts, refills: u.usableRefills,
+    // refills: the fills after the first that its meter can measure; fills: all its fills, as FactorySuite lists them
+    // (user, 4 Dec 2026: "dg-21 has 8 refills, why do you have 7?")
+    excessL: r1(u.excessL ?? 0), ratio: u.ratio, litres: r1(u.litres ?? 0), shifts: u.judgedShifts, refills: u.usableRefills, fills: u.refills ?? null,
     tracked: trackedRefs.has(normRef(u.ref)),
   }));
   const bd = new Map();
