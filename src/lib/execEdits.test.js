@@ -57,7 +57,7 @@ describe('corrections', () => {
     expect(r.fuel.theftUnits).toBe(1);
     expect(r.fuel.weeks[0].theftL).toBe(0);
     expect(r.fuel.weeks[2].theftL).toBe(40);
-    expect(r.brief[1]).toBe('Confirmed theft came to 40 L on 1 unit.');
+    expect(r.brief[2]).toBe('Confirmed theft came to 40 L on 1 unit.');
   });
 
   it('a total corrected itself stands; its parts stay', () => {

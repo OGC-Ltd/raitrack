@@ -96,7 +96,7 @@ describe('Monthly report 2, the document', () => {
     expect(html).toContain('25+ days');
     expect(html).toContain('21+ days');
     expect(html).toContain('15+ days');
-    expect(html).not.toContain('1+ days');
+    expect(html).not.toMatch(/<th[^>]*>1\+ days/);
     expect(html).not.toContain('0 days');
     expect(html).not.toContain('Cumulative thresholds overlap');
     expect(html).toContain('data-fig="use.bands.twentyFivePlus">0</span>');
@@ -629,3 +629,6 @@ describe('Monthly report 2, the document', () => {
     expect(withBelt).toContain('No seatbelt');
   });
 });
+
+
+
