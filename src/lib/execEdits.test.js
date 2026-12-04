@@ -146,3 +146,4 @@ describe('corrections', () => {
     expect(parseTyped('use.km', 'abc')).toBeNull();
   });
 });
+

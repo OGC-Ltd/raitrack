@@ -522,3 +522,4 @@ describe('the weighbridge, where the organisation has scales', () => {
 });
 
 
+
