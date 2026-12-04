@@ -443,6 +443,7 @@ function coverageNote(rep) {
 
 function p1(rep, ctx) {
   const u = rep.use; const s = rep.safety; const f = rep.fuel; const m = rep.monitoring; const col = ctx.colours;
+  const theftCases = f.cases.filter((c) => !c.hidden);
   const days = Math.round((rep.period.to - rep.period.from) / 86_400_000);
   // Overspeeds by group takes the place of the month in brief, which only repeated the cards
   // (operator, 1 Dec 2026); distance by group only when there are groups to compare
@@ -461,7 +462,7 @@ function p1(rep, ctx) {
 ${card('Units that worked', `${F('use.worked', n0(u.worked))} <small>of ${n0(reporting)}</small>`, `${pct(reporting ? u.worked / reporting : null)} of the units with data${noData ? ` · ${n0(noData)} sent none` : ''}`, 'truck')}
 ${card(vehiclesOnly ? 'Vehicle distance' : 'Distance', `${F('use.km', n0(u.km))} km`, u.kmPerWorkingDay != null ? `${F('use.kmPerWorkingDay', n0(u.kmPerWorkingDay))} km per working ${vehiclesOnly ? 'vehicle' : 'unit'} a day` : 'No unit moved', 'road')}
 ${card('Overspeeds', F('safety.events', n0(s.events)), `on ${F('safety.units', n0(s.units))} unit${s.units === 1 ? '' : 's'} · ${F('safety.hours', timeWords(s.hours))} over the limit`, 'gauge')}
-${card('Confirmed theft', `${F('fuel.theftL', n0(f.theftL))} L`, `${n0(f.cases.length)} case${f.cases.length === 1 ? '' : 's'} on ${F('fuel.theftUnits', n0(f.theftUnits))} unit${f.theftUnits === 1 ? '' : 's'}`, 'warning')}
+${card('Confirmed theft', `${F('fuel.theftL', n0(f.theftL))} L`, `${n0(theftCases.length)} case${theftCases.length === 1 ? '' : 's'} on ${F('fuel.theftUnits', n0(f.theftUnits))} unit${f.theftUnits === 1 ? '' : 's'}`, 'warning')}
 ${rep.ops ? card('Tanker trips', F('ops.trips', n0(rep.ops.trips)), rep.ops.avgHours != null ? `${F('ops.avgHours', n1(rep.ops.avgHours))} h average, depot to MORL` : 'Depot to MORL', 'drop') : ''}
 ${rep.weighbridge ? card('Tonnage weighed', `${F('wb.tonnes', n0(rep.weighbridge.tonnes))} t`, `${F('wb.loads', n0(rep.weighbridge.loads))} loads · ${n1(rep.weighbridge.avgTonnes)} t average`, 'scale') : ''}
 ${mach ? card('Planned hours run', F('mach.runShare', pct(mach.runShare)), mach.hoursTracked != null ? `${F('mach.hoursRun', n0(mach.hoursRun))} of ${n0(mach.hoursTracked)} h tracked · ${F('mach.hoursPlanned', n0(mach.hoursPlanned))} h planned` : `${F('mach.hoursRun', n0(mach.hoursRun))} h run · ${F('mach.hoursPlanned', n0(mach.hoursPlanned))} h planned`, 'clock') : ''}
@@ -635,18 +636,20 @@ function p4Split(rep, ctx) {
   const f = rep.fuel; const col = ctx.colours;
   const { machinery: m, others: o } = f.split;
   const p = o.probes;
+  const visibleCaseCount = f.cases.filter((c) => !c.hidden).length;
+  const hasCasesToRestore = MARK.marks && f.cases.some((c) => c.hidden);
   // Theft goes in at the foot of the two columns, where they end unevenly, rather than in a row of its
   // own below them that the page has no room left for (operator, 1 Dec 2026: "move this section up to
   // cover the white space"): the groups under machinery's shorter list, each case under the other units
   const theftGroups = f.theftL > 0
     ? `<div class="blk">${head('Confirmed theft by group, L', 'probes, all units', 'warning')}${bars(f.theftByGroup.filter((g) => g.value > 0).sort((a, b) => b.value - a.value).map((g) => ({ label: g.label, value: g.value, colour: col.get(g.kind), key: `fuel.g.${g.kind}.theft` })), { width: 400, row: 16, emph: true })}</div>`
     : '';
-  const theftCases = f.theftL > 0 || f.cases.length
+  const theftCases = f.theftL > 0 || visibleCaseCount > 0 || hasCasesToRestore
     ? `<div class="blk">${head('Confirmed theft, each case', 'with the feedback given', f.theftL > 0 ? '' : 'warning')}${casesTable(f, rep, col)}</div>`
     : `<div class="blk">${head('Confirmed theft', '', 'warning')}<p class="none">No theft was confirmed this month.</p></div>`;
   return `
 <div class="ph">Fuel</div>
-${strip([[`${n1(m.litres)} L`, `machinery, issued at the pump (FactorySuite)`], [n0(m.fuellings), `fuellings, ${n0(m.flagged)} flagged`], [o.filled != null ? `${n0(o.filled)} L` : '–', `other units, filled (probes)`], [`${F('fuel.theftL', n0(f.theftL))} L`, `confirmed theft, ${n0(f.cases.length)} case${f.cases.length === 1 ? '' : 's'}`], [pct(p.workingShare), 'of other units’ probes working']])}
+${strip([[`${n1(m.litres)} L`, `machinery, issued at the pump (FactorySuite)`], [n0(m.fuellings), `fuellings, ${n0(m.flagged)} flagged`], [o.filled != null ? `${n0(o.filled)} L` : '–', `other units, filled (probes)`], [`${F('fuel.theftL', n0(f.theftL))} L`, `confirmed theft, ${n0(visibleCaseCount)} case${visibleCaseCount === 1 ? '' : 's'}`], [pct(p.workingShare), 'of other units’ probes working']])}
 <div class="cols">
   <div>
     <div class="blk">${head('Machinery: litres issued by department', `FactorySuite, ${n0(m.machines)} machines`, 'pump')}${bars(m.byDept.map((d) => ({ label: d.label, value: d.value, text: `${n0(d.value)}${d.flagged ? ` · ${n0(d.flagged)} flagged` : ''}` })), { width: 400, row: 15, labelW: 96, size: 8.5 })}</div>
@@ -671,6 +674,8 @@ function p4(rep, ctx) {
   if (rep.fuel.split) return p4Split(rep, ctx);
   const f = rep.fuel; const col = ctx.colours;
   const p = f.probes;
+  const visibleCaseCount = f.cases.filter((c) => !c.hidden).length;
+  const hasCasesToRestore = MARK.marks && f.cases.some((c) => c.hidden);
   // Over the probes fitted, as the share of probes working is (units with none said in the heading)
   const measurement = `<div class="blk">${head('Fuel probes', `${n0(p.fitted ?? p.working + p.notReporting + p.uncalibrated)} fitted on ${n0(rep.use.units)} units, as they stand at the time of the report`, 'drop')}${split([
       { label: 'Working', value: p.working, colour: STATUS.good, key: 'fuel.p.working' },
@@ -683,9 +688,9 @@ function p4(rep, ctx) {
     ? hold('Fuel filled by group', 'Not read: your account cannot see the fuelling records.', 'pump')
     : fillGroups.length > 1 ? `<div class="blk">${head('Fuel filled by group, L', '', 'pump')}${bars(fillGroups.map((g) => ({ label: g.label, value: g.value, colour: col.get(g.kind), key: `fuel.fill.${g.kind}` })), { width: 400, row: 16 })}</div>` : '';
   const filledByWeek = f.filled ? `<div class="blk">${head('Fuel filled by week, L', `last week ${rep.weeks[3].days} days`)}${stackCols(f.weeks.map((w, i) => ({ label: w.label, parts: { v: w.filledL ?? 0 }, key: `fuel.w.${i}.filledL` })), [{ key: 'v', label: 'Filled', colour: ONE }], { width: 400, height: 100 })}</div>` : '';
-  const strip_ = strip([[`${F('fuel.theftL', n0(f.theftL))} L`, 'confirmed theft'], [n0(f.cases.length), 'cases, confirmed by the control room'], [F('fuel.theftUnits', n0(f.theftUnits)), 'units'], [f.filled ? `${F('fuel.filled', n0(f.filled.total))} L` : '–', 'fuel filled'], [F('fuel.p.workingShare', pct(p.workingShare)), 'of fuel probes working']]);
+  const strip_ = strip([[`${F('fuel.theftL', n0(f.theftL))} L`, 'confirmed theft'], [n0(visibleCaseCount), 'cases, confirmed by the control room'], [F('fuel.theftUnits', n0(f.theftUnits)), 'units'], [f.filled ? `${F('fuel.filled', n0(f.filled.total))} L` : '–', 'fuel filled'], [F('fuel.p.workingShare', pct(p.workingShare)), 'of fuel probes working']]);
   // No theft and no case to restore: one line, not two empty blocks and an empty table
-  if (!(f.theftL > 0) && !f.cases.length) {
+  if (!(f.theftL > 0) && !visibleCaseCount && !hasCasesToRestore) {
     return `
 <div class="ph">Fuel</div>
 ${strip_}
@@ -723,18 +728,21 @@ ${strip_}
 const CASES_SHOWN = 8;
 function casesTable(f, rep, col) {
   const editing = MARK.marks;
-  const visible = f.cases.filter((c) => !c.hidden);
+  const entries = f.cases.map((c, i) => ({ c, i }));
+  const visible = entries.filter(({ c }) => !c.hidden);
+  const shown = visible.slice(0, CASES_SHOWN);
+  const removed = editing ? entries.filter(({ c }) => c.hidden) : [];
   if (!visible.length && !editing) return '<p class="none">No theft was confirmed this month.</p>';
-  const rows = f.cases.slice(0, CASES_SHOWN).map((c, i) => {
-    if (c.hidden) {
-      if (!editing) return '';
-      return `<tr class="case case-hidden"><td colspan="4"><em>${esc(c.plate)} – removed from report</em></td><td class="r"><button class="del-case" data-restore-case="${i}" title="Restore case">Restore</button></td></tr>`;
-    }
+  const rows = shown.map(({ c, i }) => {
     const delBtn = editing ? `<button class="del-case" data-del-case="${i}" title="Remove from report">×</button> ` : '';
     return `<tr class="case"><td>${delBtn}${dmy(c.at)}</td><td>${esc(c.plate)}</td><td>${named(c.group, colourOfLabel(rep, col, c.group))}</td><td>${esc(c.where ?? '–')}</td><td class="r">${F(`fuel.case.${i}.litres`, n0(c.litres))}</td></tr>`
       + `<tr class="fb"><td></td><td colspan="4">Feedback: ${TS(`fuel.case.${i}.feedback`, c.feedback)}</td></tr>`;
-  }).join('');
-  const total = `<tr class="all"><td></td><td></td><td></td><td>${f.cases.length > CASES_SHOWN ? `Total, all ${n0(visible.length)} cases` : 'Total'}</td><td class="r">${F('fuel.theftL', n0(f.theftL))}</td></tr>`;
+  });
+  rows.push(...removed.map(({ c, i }) => `<tr class="case case-hidden"><td colspan="4"><em>${esc(c.plate)} – removed from report</em></td><td class="r"><button class="del-case" data-restore-case="${i}" title="Restore case">Restore</button></td></tr>`));
+  const totalLabel = visible.length > shown.length
+    ? `Total, all ${n0(visible.length)} included cases`
+    : removed.length ? `Total, ${n0(visible.length)} included cases` : 'Total';
+  const total = `<tr class="all"><td></td><td></td><td></td><td>${totalLabel}</td><td class="r">${F('fuel.theftL', n0(f.theftL))}</td></tr>`;
   return `<table class="t"><thead><tr><th>Date</th><th>Unit</th><th>Group</th><th>Where</th><th class="r">Litres</th></tr></thead><tbody>${rows}${total}</tbody></table>`;
 }
 

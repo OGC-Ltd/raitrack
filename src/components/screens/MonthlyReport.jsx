@@ -24,6 +24,7 @@ import { loadUsage, loadActiveTrackers, loadOverspeeds, loadConductPeriod, loadF
 import { loadFuelFillings } from '../../api/reports';
 import { loadTickets } from '../../api/weighbridgeTonnage';
 import { getProbeHealth } from '../../api/probeHealth';
+import { getFaultDetails, getFaultEpisodes, getFaultSummary } from '../../api/incidents';
 import { listAllRepairItems } from '../../api/repairs';
 import { fetchJobCardsBetween } from '../../api/repairWorkflow';
 import * as conductApi from '../../api/driverConduct';
@@ -69,6 +70,110 @@ import './MonthlyReport.css';
 
 /** The months offered: this one (to date) and the eleven before it. */
 const MONTHS_BACK = 12;
+const WIALON_FAULT_KINDS = ['fuel_probe_status', 'fuel_probe_battery', 'gnss_fault', 'fuel_probe_fault'];
+
+async function faultSummaryRows({ orgId, from, to, kind, signal }) {
+  const rows = [];
+  let cursor;
+  for (;;) {
+    if (signal.aborted) throw signal.reason ?? new Error('Report cancelled');
+    const page = await getFaultSummary({ orgId, from, to, kind, cursor, limit: 200 });
+    rows.push(...page.rows);
+    if (!page.hasNextPage) return rows;
+    if (page.cursor == null || page.cursor === cursor) throw new Error('Wialon fault summary paging did not advance');
+    cursor = page.cursor;
+  }
+}
+
+async function faultEpisodeRows({ orgId, vehicleId, from, to, signal }) {
+  const rows = [];
+  let cursor;
+  for (;;) {
+    if (signal.aborted) throw signal.reason ?? new Error('Report cancelled');
+    const page = await getFaultEpisodes({
+      orgId,
+      vehicleId,
+      from,
+      to,
+      kind: WIALON_FAULT_KINDS.join(','),
+      state: 'open',
+      cursor,
+      limit: 200,
+    });
+    rows.push(...page.rows);
+    if (!page.hasNextPage) return rows;
+    if (page.cursor == null || page.cursor === cursor) throw new Error('Open Wialon fault paging did not advance');
+    cursor = page.cursor;
+  }
+}
+
+async function loadWialonFaultData({ orgId, from, to, signal }) {
+  // The insights endpoint excludes the Wialon-only kinds; query each kind through the Wialon summary API.
+  if (signal.aborted) throw signal.reason ?? new Error('Report cancelled');
+  const [byKindRows, openDetails, resolvedDetails] = await Promise.all([
+    Promise.all(WIALON_FAULT_KINDS.map(async (kind) => ({
+      kind,
+      rows: await faultSummaryRows({ orgId, from, to, kind, signal }),
+    }))),
+    getFaultDetails({
+      orgId,
+      from,
+      to,
+      kind: WIALON_FAULT_KINDS.join(','),
+      state: 'open',
+    }),
+    getFaultDetails({
+      orgId,
+      from,
+      to,
+      kind: WIALON_FAULT_KINDS.join(','),
+      state: 'resolved',
+    }),
+  ]);
+  if (signal.aborted) throw signal.reason ?? new Error('Report cancelled');
+
+  const allRows = byKindRows.flatMap(({ rows }) => rows);
+  const uniqueUnits = new Set(allRows.map((row) => row.vehicleId));
+  const openUnits = [...new Map(allRows
+    .filter((row) => row.openNow > 0)
+    .map((row) => [row.vehicleId, { vehicleId: row.vehicleId, plate: row.plate }])).values()];
+  const probeUnits = new Set(byKindRows
+    .filter(({ kind }) => kind.startsWith('fuel_probe'))
+    .flatMap(({ rows }) => rows.map((row) => row.vehicleId)));
+  const byKind = byKindRows.map(({ kind, rows }) => ({
+    kind,
+    episodes: rows.reduce((sum, row) => sum + row.episodes, 0),
+    seconds: rows.reduce((sum, row) => sum + row.totalSeconds, 0),
+  })).filter((row) => row.episodes > 0)
+    .sort((a, b) => b.episodes - a.episodes || a.kind.localeCompare(b.kind));
+
+  return {
+    insights: {
+      episodes: allRows.reduce((sum, row) => sum + row.episodes, 0),
+      units: uniqueUnits.size,
+      totalSeconds: allRows.reduce((sum, row) => sum + row.totalSeconds, 0),
+      longestSeconds: allRows.reduce((longest, row) => Math.max(longest, row.longestSeconds), 0),
+      openNow: allRows.reduce((sum, row) => sum + row.openNow, 0),
+      byKind,
+    },
+    openDetails,
+    resolvedDetails,
+    openUnits,
+    probeUnits: probeUnits.size,
+  };
+}
+
+async function loadOpenFaultCases({ orgId, from, to, signal, units }) {
+  const cases = [];
+  for (let i = 0; i < units.length; i += 8) {
+    if (signal.aborted) throw signal.reason ?? new Error('Report cancelled');
+    const batch = await Promise.all(units.slice(i, i + 8).map(async (unit) => (
+      await faultEpisodeRows({ orgId, vehicleId: unit.vehicleId, from, to, signal })
+    ).map((fault) => ({ ...fault, plate: unit.plate }))));
+    cases.push(...batch.flat());
+  }
+  return cases.sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt) || a.plate.localeCompare(b.plate, 'en', { numeric: true }));
+}
 
 /** What the viewer may read, for the steps. */
 function blocksFor(can, orgCode) {
@@ -92,6 +197,8 @@ function stepsFor(blocks) {
     blocks.thefts && { key: 'thefts', words: 'Reading fuel drains' },
     blocks.fills && { key: 'fills', words: 'Reading fuel filled' },
     blocks.probes && { key: 'probes', words: 'Reading fuel probes' },
+    blocks.probes && { key: 'wialon', words: 'Reading Wialon faults' },
+    blocks.probes && { key: 'openCases', words: 'Reading open fault cases' },
     blocks.repairs && { key: 'repairs', words: 'Reading repairs' },
     blocks.plans && { key: 'plans', words: 'Reading work plans and fuel plans' },
     blocks.weighbridge && { key: 'weighbridge', words: 'Reading weighbridge tickets, day' },
@@ -174,7 +281,7 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
   const [confirm, setConfirm] = useState(null);    // { words, go }
   const editCount = Object.keys(edits.figures).length + Object.keys(edits.texts).length;
   const edited = editCount > 0;
-  // Key notes, typed here and printed numbered at the end of the report (operator, 30 Nov 2026)
+  // Notes are retained for the legacy report variant; Monthly report 2 no longer prints them.
   const [notes, setNotes] = useState('');
 
   // Saved drafts (operator, 30 Nov 2026: "people should be able to access a saved draft so that they
@@ -283,6 +390,8 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
     const live = () => ctl.current === ac;
     const period = monthPeriod(month, Date.now());
     const { from, to } = period;
+    const fromISO = new Date(from).toISOString();
+    const toISO = new Date(to).toISOString();
     const firstDay = fleetDay(from);
     const lastDay = fleetDay(to - 1);
     const { units } = monthUnits(vehicles);
@@ -365,7 +474,27 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
         if (r.capped) missed.push('fuel filled: more fills than one read takes, so the total is short');
         return r.fills;
       }, null);
-      const probes = await attempt('probes', async () => (await getProbeHealth({ orgId }))?.rows ?? [], []);
+      const probesRead = attempt('probes', async () => (await getProbeHealth({ orgId }))?.rows ?? [], []);
+      const wialonRead = blocks.probes
+        ? attempt('wialon', () => loadWialonFaultData({
+          orgId, from: fromISO, to: toISO, signal,
+        }), null)
+        : Promise.resolve(null);
+      const wialonDataRead = wialonRead.then(async (wialon) => {
+        if (!wialon) return null;
+        const openCases = await attempt('openCases', () => loadOpenFaultCases({
+          orgId, from: fromISO, to: toISO, signal, units: wialon.openUnits,
+        }), null);
+        return {
+          insights: wialon.insights,
+          openDetails: wialon.openDetails,
+          resolvedDetails: wialon.resolvedDetails,
+          probeUnits: wialon.probeUnits,
+          openCases,
+        };
+      });
+      wialonDataRead.catch(() => {});
+      const probes = await probesRead;
       const repairs = await attempt('repairs', () => listAllRepairItems({ orgId, signal }), null);
       // Where FactorySuite keeps the workshop (Mufindi), repairs are its job cards; our own jobs
       // stand in while the server has no range read of them
@@ -379,9 +508,10 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
         : null;
       const usage = await usageRead;
       const plans = await plansRead;
+      const wialon = await wialonDataRead;
       if (!live()) return;
 
-      const report = buildExecReport({ month, now: Date.now(), vehicles, usage, overspeeds, conduct, dashcam, thefts, fills, probes, repairs, jobCards, plans, weighbridge, tankerGroup: watch?.group ?? null });
+      const report = buildExecReport({ month, now: Date.now(), vehicles, usage, overspeeds, conduct, dashcam, thefts, fills, probes, repairs, jobCards, plans, weighbridge, wialon, tankerGroup: watch?.group ?? null });
       over = true;
       setRun({ status: 'done', report, missed, made: Date.now() });
     } catch (err) {
@@ -418,10 +548,12 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
     return () => { live = false; };
   }, [orgId, period]);
   const pagesOf = (marks) => {
-    const o = { companyName: companyName ?? orgCode ?? 'Fleet', orgCode, logos: letterheadLogos(), now: run.made, notes: notes.split('\n'), marks, history };
+    const o = { companyName: companyName ?? orgCode ?? 'Fleet', orgCode, logos: letterheadLogos(), now: run.made, marks, history };
     // Monthly report 2 writes sentences from the figures; a sentence rewritten in Edit is kept
     // with the draft like any correction, so the document is given what was typed.
-    return v2 ? execReport2Html(shown, { ...o, texts: edits.texts, landscape: wide }) : execReportHtml(shown, o);
+    return v2
+      ? execReport2Html(shown, { ...o, texts: edits.texts, landscape: wide })
+      : execReportHtml(shown, { ...o, notes: notes.split('\n') });
   };
   const doc = useMemo(() => (shown ? pagesOf(true) : null), [shown, companyName, orgCode, notes, history, v2, edits]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -762,7 +894,7 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
               {draftMsg && <p className="rpt-sub mr2-draftmsg" role="status">{draftMsg}</p>}
               {restored && done && (
                 <p className="rpt-sub mr2-draftmsg mr2-restored" role="status">
-                  Picked up where you left off: the {run.report.period.label} report made {new Date(run.made).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}, with your corrections and notes
+                  Picked up where you left off: the {run.report.period.label} report made {new Date(run.made).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}, with your corrections{v2 ? '' : ' and notes'}
                   {restored.savedAt ? ` as at ${new Date(restored.savedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}` : ''}.
                   {' '}<button type="button" className="sp4-ghost-btn mr2-restored__clear" onClick={clearKept}>Clear it</button>
                 </p>
@@ -773,7 +905,7 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
                   <ul>{run.missed.map((m) => <li key={m}>{m}</li>)}</ul>
                 </div>
               )}
-              {done && (
+              {done && !v2 && (
                 <label className="mr2-notes">
                   <span className="mr2-notes__l">Key notes</span>
                   <textarea className="rpt-select mr2-notes__t" rows={3} value={notes}
