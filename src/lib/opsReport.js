@@ -21,6 +21,7 @@
 
 import { monthPeriod } from './monthlyReport';
 import { fleetDay } from './fleetReports';
+import { ticketLoad } from './weighbridgeTonnage';
 
 // ── Small helpers ────────────────────────────────────────────────────────────
 
@@ -636,6 +637,10 @@ function trackerFigures({ period, units, vehicles, usage, overspeeds, harsh, cam
 
   // Each unit: its register machine, department (where it was planned most, else fuelled most) and type
   const info = new Map();
+  // The month day by day, over every unit's chosen tracker: how many ran, and the hours and km they
+  // covered. The executive summary's activity chart reads it, so every organisation has one figure
+  // that is purely the trackers' (operator, 3 Dec 2026).
+  const dayAgg = new Map();
   for (const u of units) {
     const ids = u.vehicles.map((v) => (typeof v === 'string' ? v : v.vehicleId));
     const v = vById.get(ids[0]) ?? (typeof u.vehicles[0] === 'object' ? u.vehicles[0] : {});
@@ -654,6 +659,13 @@ function trackerFigures({ period, units, vehicles, usage, overspeeds, harsh, cam
       if (best == null || km > best[0]) best = [km, rec];
     }
     const days = entries(best?.[1]?.days);
+    for (const [day, d] of days) {
+      let a = dayAgg.get(day);
+      if (!a) dayAgg.set(day, a = { units: 0, engineH: 0, km: 0 });
+      if ((d.engineOnMin ?? 0) > 0) a.units += 1;
+      a.engineH += (d.engineOnMin ?? 0) / 60;
+      a.km += d.km ?? 0;
+    }
     info.set(u.key, {
       plate: u.plate, vehicles: ids, ref: ref ?? own, dept: deptName(dep), group: equipmentGroup(category, v.name ?? u.plate),
       engineH: sum(days, ([, d]) => d.engineOnMin) / 60, idleH: sum(days, ([, d]) => d.idleMin) / 60,
@@ -879,8 +891,73 @@ function trackerFigures({ period, units, vehicles, usage, overspeeds, harsh, cam
     };
   }), (r) => [-(r.plannedH ?? 0)]);
   const all = [...info.values()];
-  const fleet = { units: all.length, engineH: r1(sum(all, (i) => i.engineH)), idleH: r1(sum(all, (i) => i.idleH)), km: Math.round(sum(all, (i) => i.km)), noData: all.filter((i) => i.readings === 0).length };
+  const byDay = sortBy([...dayAgg].filter(([day]) => day >= fleetDay(period.from) && day <= fleetDay(period.to - 1)), ([day]) => [day])
+    .map(([day, a]) => ({ day, units: a.units, engineH: r1(a.engineH), km: Math.round(a.km) }));
+  const worked = all.filter((i) => i.engineH >= 1);
+  const fleet = {
+    units: all.length, engineH: r1(sum(all, (i) => i.engineH)), idleH: r1(sum(all, (i) => i.idleH)),
+    km: Math.round(sum(all, (i) => i.km)), noData: all.filter((i) => i.readings === 0).length,
+    // Worked at all this month: an hour or more on its own tracker. Units that only idled, or that
+    // logged minutes, are not "active" — the figure is meant to answer "how much of the fleet earned".
+    active: worked.length,
+    activeShare: all.length ? worked.length / all.length : null,
+    // Hours a day across the units that ran, and the busiest day: the summary's one-line shape of the month
+    byDay,
+    peakDay: byDay.length ? byDay.reduce((b, d) => (d.units > b.units ? d : b), byDay[0]) : null,
+    // What share of the hours the engines ran was spent idling (idle is counted inside engine-on)
+    idleShare: sum(all, (i) => i.engineH) > 0 ? sum(all, (i) => i.idleH) / sum(all, (i) => i.engineH) : null,
+  };
   return { breaches, operators, groups, fleet };
+}
+
+// ── Weighbridge: what the scales actually weighed (the organisations that have them) ──────────
+
+/**
+ * The month's weighed loads, from the weighbridge tickets the Drivers page already reads
+ * (api/weighbridgeTonnage loadTickets → lib/weighbridgeTonnage ticketLoad). Only some
+ * organisations have scales, and only some users the right to read them, so this is null
+ * whenever there is nothing to show and the summary simply leaves the tonnage out.
+ *
+ * A load is credited to the fleet day of its gross weighing, the same instant ticketLoad
+ * picks, so a ticket opened before midnight and weighed after it counts once, on one day.
+ */
+export function weighbridgeFigures(tickets, firstDay, lastDay) {
+  const loads = [];
+  for (const t of tickets ?? []) {
+    const l = ticketLoad(t);
+    if (!l) continue;
+    const day = fleetDay(l.at);
+    if (day < firstDay || day > lastDay) continue;
+    loads.push({ ...l, day });
+  }
+  if (!loads.length) return null;
+  const byDayMap = new Map();
+  const centres = new Map();
+  for (const l of loads) {
+    let d = byDayMap.get(l.day);
+    if (!d) byDayMap.set(l.day, d = { loads: 0, kg: 0 });
+    d.loads += 1; d.kg += l.kg;
+    const where = l.where ?? 'Not recorded';
+    let c = centres.get(where);
+    if (!c) centres.set(where, c = { loads: 0, kg: 0 });
+    c.loads += 1; c.kg += l.kg;
+  }
+  const byDay = sortBy([...byDayMap], ([day]) => [day]).map(([day, d]) => ({ day, loads: d.loads, tonnes: r1(d.kg / 1000) }));
+  const kg = sum(loads, (l) => l.kg);
+  return {
+    loads: loads.length,
+    tonnes: r1(kg / 1000),
+    // The average load, in tonnes: a scale reading that tells management whether trucks run full
+    avgTonnes: r1(kg / 1000 / loads.length),
+    units: new Set(loads.map((l) => l.plate).filter(Boolean)).size,
+    toMill: loads.filter((l) => l.toMill).length,
+    days: byDay.length,
+    byDay,
+    peakDay: byDay.reduce((b, d) => (d.tonnes > b.tonnes ? d : b), byDay[0]),
+    centres: sortBy([...centres].map(([label, c]) => ({ label, loads: c.loads, tonnes: r1(c.kg / 1000) })), (r) => [-r.tonnes]),
+    from: byDay[0].day,
+    to: byDay[byDay.length - 1].day,
+  };
 }
 
 /** The units with the most no-seatbelt alerts (the dashcams' and the control room's), as the monthly report ranks them. */
@@ -928,6 +1005,7 @@ export function pumpDays(ops, month, now = Date.now()) {
  * @param {{ shifts: object[] }} o.kept  planner/factory-fuel/kept: each past line's window and hours run
  * @param {object|null} o.review  Fuel › Performance review over the month's pump days
  * @param {object} o.ops  planner/factory-ops: the vouchers, plan headers, output, field records, places
+ * @param {object[]|null} [o.weighbridge]  the month's weighbridge tickets (api/weighbridgeTonnage loadTickets); null without scales or rights
  */
 export function buildOpsReport(o) {
   const { period, firstDay, lastDay } = monthDays(o.month, o.now ?? Date.now());
@@ -974,6 +1052,23 @@ export function buildOpsReport(o) {
   return {
     v: 1,
     period: { key: period.key, label: period.label, complete: period.complete, firstDay, lastDay },
+    /**
+     * Whether this organisation fuels and plans in FactorySuite (operator,
+     * 3 Dec 2026). Only Mufindi does. False means the pump vouchers, the work
+     * plans and the kept shifts were never read, so the document LEAVES OUT
+     * the sections built on them rather than printing empty headings — see
+     * opsReportDoc, which renumbers the remaining sections.
+     *
+     * Taken from whether FactorySuite answered, not from the organisation's
+     * code: a second factory would start working on its own.
+     */
+    factory: Boolean(o.ops),
+    /**
+     * The month's weighed loads, or null where the organisation has no scales or the user no
+     * right to read them (operator, 3 Dec 2026: "for those that have weighbridges their data
+     * should be included too"). The executive summary adds a tonnage figure when it is here.
+     */
+    weighbridge: weighbridgeFigures(o.weighbridge, firstDay, lastDay),
     fuel, standard, points, plans, work,
     breaches: tm.breaches, operators: tm.operators, groups: tm.groups, fleet: tm.fleet,
     seatbeltTop: seatbeltTop(o.conduct),

@@ -18,6 +18,8 @@ export const REPORT_NODES = [
   { key: 'movements', label: 'Movements' },
   // Every report of the month in one document, by fleet group (Monthly Fleet Report brief, 27 Nov 2026)
   { key: 'monthly', label: 'Monthly report' },
+  // The same month's figures in the layout being tried out, beside the live one (operator, 3 Dec 2026)
+  { key: 'monthly2', label: 'Monthly report 2' },
   // Fuel, fuel points, machines and plans, supervision and conduct for the month: Mufindi alone (2 Dec 2026)
   { key: 'opsperf', label: 'Operations performance' },
   ...REPORT_ORDER.map((k) => ({ key: k, label: REPORTS[k].label })),
@@ -114,6 +116,9 @@ export const hasShiftHoursTab = hasMachineryTab;
  * The Operations performance report (operator, 2 Dec 2026): FactorySuite's pump vouchers, work plans
  * and field records against the trackers, for the month. Mufindi (KASULU) alone fuels and plans in
  * FactorySuite. It reads both the fuel records and the trackers, so both rights.
+ *
+ * Opening this to every organisation is in hand but not finished (the branch it belongs to meets
+ * #216 on main), so it stays Mufindi's here: this branch is Monthly report 2.
  */
 export const hasOpsReport = (can, orgCode) => can('fuel_filling:read') && can('telemetry:read') && MACHINERY_ORGS.has(String(orgCode ?? '').toUpperCase());
 
@@ -171,7 +176,7 @@ export function reportKeysFor(can, orgCode = null) {
   return REPORT_NODES.map((n) => n.key).filter((k) =>
     k === 'shift' ? can('analytics:read') && can('weighbridge:read')
       : k === 'opsperf' ? hasOpsReport(can, orgCode)
-      : k === 'movements' || k === 'monthly' ? can('telemetry:read')
+      : k === 'movements' || k === 'monthly' || k === 'monthly2' ? can('telemetry:read')
         : isTemplated(k) ? can('telemetry:read') && templateFor(k, orgCode) != null
           : true);
 }

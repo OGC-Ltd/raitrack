@@ -457,12 +457,13 @@ function p1(rep, ctx) {
   return `
 <div class="top"><div><div class="kick">Monthly fleet report</div><h1>${esc(rep.period.label)}</h1></div>
 <div class="facts"><div><span>Organisation</span>${esc(ctx.companyName)}</div><div><span>Period</span>1 – ${days} ${esc(rep.period.label)}${rep.period.complete ? '' : ' (to date)'}</div><div><span>Reference</span>${esc(ctx.reportNo)}</div></div></div>
-<div class="cards" style="--n:${rep.ops || rep.machinery ? 5 : 4}">
+<div class="cards" style="--n:${4 + (rep.ops || rep.machinery ? 1 : 0) + (rep.weighbridge ? 1 : 0)}">
 ${card('Units that worked', `${F('use.worked', n0(u.worked))} <small>of ${n0(reporting)}</small>`, `${pct(reporting ? u.worked / reporting : null)} of the units with data${noData ? ` · ${n0(noData)} sent none` : ''}`, 'truck')}
 ${card(vehiclesOnly ? 'Vehicle distance' : 'Distance', `${F('use.km', n0(u.km))} km`, u.kmPerWorkingDay != null ? `${F('use.kmPerWorkingDay', n0(u.kmPerWorkingDay))} km per working ${vehiclesOnly ? 'vehicle' : 'unit'} a day` : 'No unit moved', 'road')}
 ${card('Overspeeds', F('safety.events', n0(s.events)), `on ${F('safety.units', n0(s.units))} unit${s.units === 1 ? '' : 's'} · ${F('safety.hours', timeWords(s.hours))} over the limit`, 'gauge')}
 ${card('Confirmed theft', `${F('fuel.theftL', n0(f.theftL))} L`, `${n0(f.cases.length)} case${f.cases.length === 1 ? '' : 's'} on ${F('fuel.theftUnits', n0(f.theftUnits))} unit${f.theftUnits === 1 ? '' : 's'}`, 'warning')}
 ${rep.ops ? card('Tanker trips', F('ops.trips', n0(rep.ops.trips)), rep.ops.avgHours != null ? `${F('ops.avgHours', n1(rep.ops.avgHours))} h average, depot to MORL` : 'Depot to MORL', 'drop') : ''}
+${rep.weighbridge ? card('Tonnage weighed', `${F('wb.tonnes', n0(rep.weighbridge.tonnes))} t`, `${F('wb.loads', n0(rep.weighbridge.loads))} loads · ${n1(rep.weighbridge.avgTonnes)} t average`, 'scale') : ''}
 ${mach ? card('Planned hours run', F('mach.runShare', pct(mach.runShare)), mach.hoursTracked != null ? `${F('mach.hoursRun', n0(mach.hoursRun))} of ${n0(mach.hoursTracked)} h tracked · ${F('mach.hoursPlanned', n0(mach.hoursPlanned))} h planned` : `${F('mach.hoursRun', n0(mach.hoursRun))} h run · ${F('mach.hoursPlanned', n0(mach.hoursPlanned))} h planned`, 'clock') : ''}
 </div>
 <div class="cols w">
@@ -804,6 +805,57 @@ function keyNotes(notes) {
   return `<div class="blk" style="margin-top:2mm">${head('Key notes')}${body}</div>`;
 }
 
+// ── Weighbridge ─────────────────────────────────────────────────────────────
+
+/**
+ * What the scales weighed this month, for the organisations that have them (operator, 3 Dec 2026).
+ *
+ * A page of its own rather than a block squeezed onto another: the operations and utilisation pages
+ * are already full, and an organisation without scales gets no page at all, so the report every
+ * other fleet already receives is left exactly as it was.
+ *
+ * Tonnage is the net weight the scale recorded — the mill's own where it took one, the outstation's
+ * otherwise (lib/weighbridgeTonnage ticketLoad), so no load is counted twice.
+ */
+function pW(rep, ctx) {
+  const w = rep.weighbridge; const col = ctx.colours;
+  const onPlatform = w.byGroup.filter((g) => g.key);
+  const offPlatform = w.byGroup.find((g) => !g.key) ?? null;
+  const perDay = w.days ? w.tonnes / w.days : null;
+  return `
+<div class="ph">Weighbridge</div>
+${strip([
+    [`${F('wb.tonnes', n0(w.tonnes))} t`, 'net weight weighed this month'],
+    [F('wb.loads', n0(w.loads)), `loads weighed over ${n0(w.days)} day${w.days === 1 ? '' : 's'}`],
+    [`${n1(w.avgTonnes)} t`, 'average load'],
+    [n0(w.units), 'units weighed at least one load'],
+    [perDay != null ? `${n0(perDay)} t` : '–', 'a day, over the days the scales ran'],
+  ])}
+<div class="cols">
+  <div>
+    <div class="blk">${head('Tonnage by week', `the whole month; busiest week ${esc(w.busiestWeek.label)}`, 'bars')}${stackCols(
+    w.byWeek.map((x) => ({ label: x.label, parts: { v: x.tonnes } })), [{ key: 'v', label: 'Tonnes weighed', colour: ONE }], { width: 400, height: 92 })}</div>
+    <div class="blk">${head('Tonnage by fleet group', 'each load credited to the unit the scale weighed', 'truck')}${table(
+    [['Group'], ['Loads', 1], ['Tonnes', 1], ['Share', 1]],
+    onPlatform.map((g) => [named(g.label, colourOfLabel(rep, col, g.label)), n0(g.loads), n0(g.tonnes), pct(w.tonnes ? g.tonnes / w.tonnes : null)]),
+    ['All weighed loads', n0(w.loads), n0(w.tonnes), pct(1)],
+  )}
+    ${offPlatform ? `<p class="note">${n0(offPlatform.loads)} load${offPlatform.loads === 1 ? '' : 's'} (${n0(offPlatform.tonnes)} t, ${pct(w.tonnes ? offPlatform.tonnes / w.tonnes : null)}) were weighed for lorries that are not on the platform — a contractor's or a farmer's — and are counted in the totals above but not under a group.</p>` : ''}</div>
+  </div>
+  <div>
+    <div class="blk">${head('Tonnage by weighing point', w.byCentre.length > 8 ? `8 of ${n0(w.byCentre.length)}, heaviest first` : 'heaviest first', 'sitemap')}${table(
+    [['Weighing point'], ['Loads', 1], ['Tonnes', 1], ['Avg load', 1]],
+    w.byCentre.slice(0, 8).map((c) => [esc(c.label), n0(c.loads), n0(c.tonnes), c.loads ? n1(c.tonnes / c.loads) : '–']),
+  )}</div>
+    <div class="blk">${head('Units carrying the most', w.top.length > 8 ? `8 of ${n0(w.units)}, heaviest first` : 'heaviest first', 'road')}${table(
+    [['Unit'], ['Loads', 1], ['Tonnes', 1], ['Avg load', 1]],
+    w.top.slice(0, 8).map((u) => [esc(u.label), n0(u.loads), n0(u.tonnes), u.loads ? n1(u.tonnes / u.loads) : '–']),
+  )}</div>
+    <p class="note">Tonnage is the net weight the scale recorded: the mill's own weight where it took one, the outstation's otherwise, so a load weighed twice is counted once. ${n0(w.toMill)} of ${n0(w.loads)} load${w.loads === 1 ? '' : 's'} were weighed at the mill. Scale records run ${esc(dayMonthOf(w.firstDay))} to ${esc(dayMonthOf(w.lastDay))}.</p>
+  </div>
+</div>`;
+}
+
 // ── Page 5: Operations and monitoring health ────────────────────────────────
 
 /** A week's share of trackers reporting: under 95% picked out in gold. */
@@ -900,7 +952,7 @@ export function execReportHtml(rep, { companyName, orgCode, logos, now = Date.no
   const ops = opsFor(orgCode);
   const ctx = { companyName, logos, reportNo: reportNumber('MR', orgCode, now), opsLabel: ops.label, opsIcon: ops.icon, opsWords: ops.words, colours: groupColours(rep.groups), notes, history };
   // Fuel up front, after the summary (operator, 30 Nov 2026: "important information like fuel should go up")
-  const main = [['Executive summary', p1], ['Fuel', p4], ['Safety', p3], ['Fleet utilization', p2], rep.machinery && ['Machinery', pM], ['Operations', p5]].filter(Boolean);
+  const main = [['Executive summary', p1], ['Fuel', p4], ['Safety', p3], ['Fleet utilization', p2], rep.machinery && ['Machinery', pM], rep.weighbridge && ['Weighbridge', pW], ['Operations', p5]].filter(Boolean);
   const appendixCount = appendix ? Math.max(1, Math.ceil(rep.units.length / 68)) : 0;
   const total = main.length + appendixCount;
   const pages = main.map(([section, build], i) => page({ n: i + 1, total, section, body: build(rep, ctx), ctx, pack: i > 0 }));
@@ -908,6 +960,6 @@ export function execReportHtml(rep, { companyName, orgCode, logos, now = Date.no
   return {
     reportNo: ctx.reportNo,
     filename: `Monthly-Report-${String(orgCode ?? 'fleet').toUpperCase()}-${rep.period.key}.pdf`,
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Monthly Fleet Report ${esc(companyName)} ${esc(rep.period.label)}</title><style>${CSS}${marks ? MARK_CSS : ''}</style></head><body data-max-pages="${rep.machinery ? 6 : 5}"><div id="flow">${pages.join('\n')}</div><script>(${packPages.toString()})(document);</script></body></html>`,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Monthly Fleet Report ${esc(companyName)} ${esc(rep.period.label)}</title><style>${CSS}${marks ? MARK_CSS : ''}</style></head><body data-max-pages="${5 + (rep.machinery ? 1 : 0) + (rep.weighbridge ? 1 : 0)}"><div id="flow">${pages.join('\n')}</div><script>(${packPages.toString()})(document);</script></body></html>`,
   };
 }

@@ -22,6 +22,7 @@ import TableToolbar from '../body/TableToolbar';
 import ReportIcon from '../shared/ReportIcon';
 import { loadUsage, loadActiveTrackers, loadOverspeeds, loadConductPeriod, loadFuelDrains } from '../../api/fleetReports';
 import { loadFuelFillings } from '../../api/reports';
+import { loadTickets } from '../../api/weighbridgeTonnage';
 import { getProbeHealth } from '../../api/probeHealth';
 import { listAllRepairItems } from '../../api/repairs';
 import { fetchJobCardsBetween } from '../../api/repairWorkflow';
@@ -57,6 +58,7 @@ async function tankerWatch(orgId, orgCode, units) {
   return { group, ids, placeOf: (p) => storageAt(p, places)?.key ?? null };
 }
 import { execReportHtml } from '../../lib/execReportDoc';
+import { execReport2Html } from '../../lib/execReport2Doc';
 import { applyEdits, parseTyped } from '../../lib/execEdits';
 import { listDrafts, openDraft, saveDraft, deleteDraft } from '../../api/reportDrafts';
 import { listReportFiles, fileReport, reportFileLink } from '../../api/reportFiles';
@@ -74,6 +76,10 @@ function blocksFor(can, orgCode) {
     thefts: can('fuel_theft:read'), fills: can('fuel_filling:read'), probes: can('sensor:read'), repairs: can('repair:read'),
     // Machinery against the work plan: FactorySuite's plans and fuel, where the organisation keeps them (Mufindi)
     plans: MACHINERY_ORGS.has(String(orgCode ?? '').toUpperCase()) && can('fuel_filling:read'),
+    // The scales, for the organisations that have them (operator, 3 Dec 2026). Gated on the right
+    // alone: whether there are any scales is only known once the tickets come back, and an
+    // organisation with none simply gets no weighbridge page.
+    weighbridge: can('weighbridge:read'),
   };
 }
 
@@ -88,6 +94,7 @@ function stepsFor(blocks) {
     blocks.probes && { key: 'probes', words: 'Reading fuel probes' },
     blocks.repairs && { key: 'repairs', words: 'Reading repairs' },
     blocks.plans && { key: 'plans', words: 'Reading work plans and fuel plans' },
+    blocks.weighbridge && { key: 'weighbridge', words: 'Reading weighbridge tickets, day' },
   ].filter(Boolean);
 }
 
@@ -110,7 +117,18 @@ function monthOptions(now) {
   return out;
 }
 
-export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, can }) {
+/**
+ * `variant`: which document the same figures are laid out as. 'v1' (the default) is the live
+ * Monthly report, A4 landscape (lib/execReportDoc). 'v2' is the layout being tried out on
+ * Reports › Monthly report 2, A4 portrait with the sentences and the week-by-week page
+ * (lib/execReport2Doc, operator 3 Dec 2026). Everything above this line — every loader, every
+ * figure, the drafts and the corrections — is shared, so the two cannot drift apart on data.
+ */
+export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, can, variant = 'v1' }) {
+  const v2 = variant === 'v2';
+  // Monthly report 2 prints portrait or landscape, the operator's choice (3 Dec 2026). It lasts
+  // while the page is open; the PDF follows whatever is on screen.
+  const [wide, setWide] = useState(false);
   const [now] = useState(() => Date.now());
   const options = useMemo(() => monthOptions(now), [now]);
   const [month, setMonth] = useState(() => lastCompleteMonth(now));
@@ -126,7 +144,7 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
     if (r.status === 'loading') {
       const parts = Object.values(r.prog ?? {});
       const share = parts.length ? parts.reduce((t, x) => t + (x.state === 'read' ? 1 : x.total > 0 ? Math.min(1, x.done / x.total) : 0), 0) / parts.length : 0;
-      taskUpdate(taskId, { label: `Monthly report, ${monthPeriod(month, now).label}`, tab: 'reports', report: 'monthly', done: Math.round(share * 100), total: 100 });
+      taskUpdate(taskId, { label: `${v2 ? 'Monthly report 2' : 'Monthly report'}, ${monthPeriod(month, now).label}`, tab: 'reports', report: v2 ? 'monthly2' : 'monthly', done: Math.round(share * 100), total: 100 });
     } else if (r.status === 'done') taskEnd(taskId, 'ready');
     else if (r.status === 'error') taskEnd(taskId, 'failed');
     else taskClear(taskId);
@@ -354,11 +372,16 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
       const jobCards = blocks.plans && blocks.repairs
         ? await attempt('repairs', () => fetchJobCardsBetween(orgId, firstDay, lastDay).catch(() => null), null)
         : null;
+      // The scales. A fallback of null, like every other optional read: an organisation with no
+      // weighbridge, or a day that could not be read, costs the report its tonnage page and nothing else.
+      const weighbridge = blocks.weighbridge
+        ? await attempt('weighbridge', () => loadTickets(orgId, daysCovering(from, to), progress('weighbridge')), null)
+        : null;
       const usage = await usageRead;
       const plans = await plansRead;
       if (!live()) return;
 
-      const report = buildExecReport({ month, now: Date.now(), vehicles, usage, overspeeds, conduct, dashcam, thefts, fills, probes, repairs, jobCards, plans, tankerGroup: watch?.group ?? null });
+      const report = buildExecReport({ month, now: Date.now(), vehicles, usage, overspeeds, conduct, dashcam, thefts, fills, probes, repairs, jobCards, plans, weighbridge, tankerGroup: watch?.group ?? null });
       over = true;
       setRun({ status: 'done', report, missed, made: Date.now() });
     } catch (err) {
@@ -394,15 +417,20 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
     })();
     return () => { live = false; };
   }, [orgId, period]);
-  const pagesOf = (marks) => execReportHtml(shown, { companyName: companyName ?? orgCode ?? 'Fleet', orgCode, logos: letterheadLogos(), now: run.made, notes: notes.split('\n'), marks, history });
-  const doc = useMemo(() => (shown ? pagesOf(true) : null), [shown, companyName, orgCode, notes, history]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pagesOf = (marks) => {
+    const o = { companyName: companyName ?? orgCode ?? 'Fleet', orgCode, logos: letterheadLogos(), now: run.made, notes: notes.split('\n'), marks, history };
+    // Monthly report 2 writes sentences from the figures; a sentence rewritten in Edit is kept
+    // with the draft like any correction, so the document is given what was typed.
+    return v2 ? execReport2Html(shown, { ...o, texts: edits.texts, landscape: wide }) : execReportHtml(shown, o);
+  };
+  const doc = useMemo(() => (shown ? pagesOf(true) : null), [shown, companyName, orgCode, notes, history, v2, edits]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The PDF: the pages as shown, edits and all (the frame's document once edited), drawn
   // A4 landscape on the letterhead path the other reports use (api/letterheadPdf)
   const [pdf, setPdf] = useState({ busy: false, words: '', error: null });
   useEffect(() => { setPdf({ busy: false, words: '', error: null }); }, [run]);
   const makePdf = (keep) => saveLetterheadPdf(pagesOf(false).html, {
-    filename: doc.filename, landscape: true, keep,
+    filename: doc.filename, landscape: !v2 || wide, keep,
     onProgress: (words) => setPdf((p) => (p.busy ? { ...p, words } : p)),
   });
   const downloadPdf = async () => {
@@ -680,6 +708,12 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
                       <i className="ti ti-trash" aria-hidden="true" /> Delete draft
                     </button>
                   )}
+                  {v2 && (
+                    <button type="button" className="sp4-ghost-btn" onClick={() => setWide((x) => !x)}
+                            title={wide ? 'Print the report upright' : 'Print the report on its side, A4 landscape'}>
+                      <i className={`ti ti-${wide ? 'layout-align-middle' : 'layout-align-center'}`} aria-hidden="true" /> {wide ? 'Portrait' : 'Landscape'}
+                    </button>
+                  )}
                   <button type="button" className="sp4-ghost-btn" onClick={downloadPdf} disabled={pdf.busy}
                           title={edited ? 'The report as a PDF, with your corrections' : 'The report as a PDF'}>
                     <i className="ti ti-file-type-pdf" aria-hidden="true" /> PDF
@@ -749,7 +783,7 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
               )}
               {done ? (
                 <div ref={wrapRef} className="mr-frame-wrap mr2-wrap" tabIndex={0} role="region" aria-label="Report pages, scroll sideways">
-                  <iframe ref={frameRef} onLoad={armFrame} className="mr-frame" title="Monthly report: click a figure to correct it" srcDoc={doc.html} />
+                  <iframe ref={frameRef} onLoad={armFrame} className={`mr-frame${v2 && !wide ? ' mr-frame--portrait' : ''}`} title="Monthly report: click a figure to correct it" srcDoc={doc.html} />
                   {box && (
                     <form className="mr2-box" style={{ top: box.top, left: box.left }} role="dialog" aria-label="Correct this figure"
                           onSubmit={(e) => { e.preventDefault(); saveBox(e.currentTarget.elements.v.value); }}

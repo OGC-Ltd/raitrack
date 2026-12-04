@@ -425,11 +425,13 @@ export function behaviourRows(units, harsh, alarms, { from, to, dashcams = true,
       r.logged += m[k] ?? 0;
     }
     r.total = r.accel + r.brake + r.corner + r.seatbelt + r.phone + r.covered;
-    // The same counts by fleet day, { day: { harsh, dashcam } }: they add up to the row's own
+    // The same counts by fleet day, { day: { harsh, dashcam, belt } }: they add up to the row's own.
+    // `belt` is no-seatbelt alone, a part of `dashcam` and never added to it — the monthly report
+    // follows that one breach week by week (operator, 3 Dec 2026).
     r.days = {};
     const addDays = (days, group) => {
       for (const [d, k] of days ?? []) {
-        const at = (r.days[d] ??= { harsh: 0, dashcam: 0 });
+        const at = (r.days[d] ??= { harsh: 0, dashcam: 0, belt: 0 });
         at[group] += k;
       }
     };
@@ -437,6 +439,10 @@ export function behaviourRows(units, harsh, alarms, { from, to, dashcams = true,
       const group = SEEN_KINDS.includes(k) ? 'dashcam' : 'harsh';
       if (group === 'harsh' || dashcam) addDays(perVehicleDay.get(autoFrom[k])?.get(k), group);
       if (group === 'dashcam') addDays(manualDays.get(u.key)?.get(k), group);
+      if (k === 'seatbelt') {
+        if (dashcam) addDays(perVehicleDay.get(autoFrom[k])?.get(k), 'belt');
+        addDays(manualDays.get(u.key)?.get(k), 'belt');
+      }
     }
     r.suspect = r.accel / days > HARSH_SUSPECT_PER_DAY || r.brake / days > HARSH_SUSPECT_PER_DAY;
     // The driver AT THE TIME of its incidents, not the one on the unit now

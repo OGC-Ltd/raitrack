@@ -129,7 +129,12 @@ export async function getOperationsToday({ companyId, categories, vehicles } = {
 
 const RANGE_DAYS = { Today: 1, Week: 7, Month: 30 };
 
-const KES_PER_LITRE = 180;
+/**
+ * What a litre of diesel is reckoned at when a volume is put in money. One figure for the whole
+ * dashboard, exported so the monthly report prices its litres the same way and can say the rate
+ * on the page: it is a standing price, not a measured cost.
+ */
+export const KES_PER_LITRE = 180;
 
 function seedFor(str) {
   let h = 0;

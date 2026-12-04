@@ -26,6 +26,7 @@ import * as conductApi from '../../api/driverConduct';
 import { getFactoryFuel, getKeptShifts } from '../../api/factoryFuel';
 import { getFactoryOps } from '../../api/factoryOps';
 import { getPerformanceReview } from '../../api/fuelReview';
+import { loadTickets } from '../../api/weighbridgeTonnage';
 import { letterheadLogos, saveLetterheadPdf } from '../../api/letterheadPdf';
 import { listReportFiles, fileReport, reportFileLink } from '../../api/reportFiles';
 import { dropWork, readWork, saveWork } from '../../api/workState';
@@ -59,6 +60,7 @@ const STEPS = [
   { key: 'review', words: 'Reading fuel performance review' },
   { key: 'overspeed', words: 'Reading overspeeds, unit' },
   { key: 'conduct', words: 'Reading driver conduct, day' },
+  { key: 'weighbridge', words: 'Reading weighbridge tickets, day' },
 ];
 
 /** "Reading overspeeds, unit" → "Overspeeds": a step as the run sheet names it. */
@@ -67,7 +69,7 @@ const stepName = (words) => {
   return w.charAt(0).toUpperCase() + w.slice(1);
 };
 const n0 = (n) => n.toLocaleString('en-GB');
-const STATE_WORDS = { waiting: 'Waiting', reading: 'Reading', read: 'Read' };
+const STATE_WORDS = { waiting: 'Waiting', reading: 'Reading', read: 'Read', skipped: 'Not available' };
 const s_ = (n) => (n === 1 ? '' : 's');
 
 function monthOptions(now) {
@@ -191,24 +193,48 @@ export default function OpsPerformanceReport({ orgId, orgCode, companyName, vehi
         if (r.failed) missed.push(`${r.failed} tracker${s_(r.failed)} could not be read for every day, so engine hours are short`);
         return r.usage;
       });
+      // FactorySuite's three reads are OPTIONAL (operator, 2026-12-03: run this
+      // report for every organisation, "for where we could not get the data we
+      // can leave the page with the titles and leave them blank").
+      //
+      // Only Mufindi (KASULU) has a FactorySuite factory, which is where the
+      // pump vouchers, the work plans and the kept shifts come from. Until now
+      // their absence THREW and the whole run died — so the sections that need
+      // nothing but trackers, which is most of the report, were unreachable for
+      // everyone else. An organisation without a factory now simply has those
+      // steps marked "Not available" and the sections they feed come out empty.
+      //
+      // Whether a factory exists is asked of the data, not hard-coded to an
+      // organisation code: a second factory would start working on its own.
       const opsRead = step('ops', async () => {
         const ops = await getFactoryOps({ orgId, from: firstDay, to: lastDay, signal });
-        if (!ops?.factory) throw new Error('this organisation has no FactorySuite factory');
+        if (!ops?.factory) {
+          missed.push('This organisation has no FactorySuite factory, so the fuel-voucher, work-plan and supervisor sections are blank');
+          return null;
+        }
         for (const c of ops.capped ?? []) missed.push(`FactorySuite’s ${c}: more rows than one read takes, so those days may be short`);
         return ops;
       });
-      const plansRead = step('plans', async () => {
-        const [fuel, kept] = await Promise.all([
-          getFactoryFuel({ companyId: orgCode, from: firstDay, to: lastDay }),
-          getKeptShifts({ companyId: orgCode, from: firstDay, to: lastDay }),
-        ]);
-        return { fuel, kept };
+      // Plans and review both depend on there being a factory at all, so they
+      // wait on that one answer rather than each asking again and failing.
+      const plansRead = opsRead.then((ops) => {
+        if (!ops) { mark('plans', { state: 'skipped' }); return { fuel: null, kept: null }; }
+        return step('plans', async () => {
+          const [fuel, kept] = await Promise.all([
+            getFactoryFuel({ companyId: orgCode, from: firstDay, to: lastDay }),
+            getKeptShifts({ companyId: orgCode, from: firstDay, to: lastDay }),
+          ]);
+          return { fuel, kept };
+        });
       });
       // The review over the month's pump days, once FactorySuite says which they are
-      const reviewRead = opsRead.then((ops) => step('review', async () => {
-        const days = pumpDays(ops, month, at);
-        return days ? getPerformanceReview({ orgId, from: days.from, to: days.to }) : null;
-      }));
+      const reviewRead = opsRead.then((ops) => {
+        if (!ops) { mark('review', { state: 'skipped' }); return null; }
+        return step('review', async () => {
+          const days = pumpDays(ops, month, at);
+          return days ? getPerformanceReview({ orgId, from: days.from, to: days.to }) : null;
+        });
+      });
       const drawingWait = kasulu ? estateDrawing() : Promise.resolve(null);
       // A failure in these must not go unheard before it is awaited, nor wait for the steps below:
       // the first to fail stops the run there
@@ -236,12 +262,28 @@ export default function OpsPerformanceReport({ orgId, orgCode, companyName, vehi
         const rows = behaviourRows(units, harsh.events, cam.alarms, { from, to, dashcams: cam.cameras > 0, logged, runs: null });
         return { harsh, cam, rows };
       }));
+      // The scales, where there are any. Unlike every other read this one NEVER stops the report:
+      // most organisations have no weighbridge, and a user may lack weighbridge:read, and in both
+      // cases the right answer is a report without a tonnage figure rather than no report at all
+      // (operator, 3 Dec 2026). loadTickets throws on the first refusal, so a refusal lands here.
+      const weighbridge = await step('weighbridge', async () => {
+        try {
+          return await loadTickets(orgId, daysCovering(from, to), progress('weighbridge'));
+        } catch {
+          return null;
+        }
+      }).catch(() => null);
       const [usage, ops, plans, review, drawing] = await Promise.all([...alongside, drawingWait]);
       if (!live()) return;
+      // Shown as "Not available" rather than a tick: the step did run, it just
+      // found no factory to read.
+      if (!ops) mark('ops', { state: 'skipped' });
+      // Same for the scales: no weighbridge, or no right to read one, is not a failure
+      if (!weighbridge?.length) mark('weighbridge', { state: 'skipped' });
 
       const report = buildOpsReport({
         month, now: at, vehicles, units, usage, overspeeds, harsh: conduct.harsh, cam: conduct.cam, conduct: conduct.rows,
-        fuel: plans.fuel, kept: plans.kept, review, ops,
+        fuel: plans.fuel, kept: plans.kept, review, ops, weighbridge,
       });
       over = true;
       setRun({ status: 'done', report, missed, made: Date.now(), drawing });

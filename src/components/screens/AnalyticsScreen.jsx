@@ -78,7 +78,7 @@ import { AnalyticsIcon } from "../footer/NavIcons";
 import { monthLabelOf } from "../header/MonthPicker";
 import AnalyticsFilterBar from "./AnalyticsFilterBar";
 import {
-  sectionState, showSection,
+  sectionState, showSection, showsFuelCard,
   hasRateDays, hasHaulDays, hasHaulUnits, hasFleetUnits, hasFuelPerHour,
   hasActiveDays, hasAreaDays,
 } from "../../lib/analyticsSections";
@@ -225,6 +225,15 @@ export default function AnalyticsScreen() {
       ));
 
   const isPlantFleet = isPlant(activeCompanyId);
+
+  /* Fuel Consumption & Cost: only the fleets whose figures have been checked
+     against their own paperwork (lib/analyticsSections FUEL_CARD_FLEETS).
+
+     The feed is still READ for every fleet. Four of these orgs raise no
+     dispatches, and `hasData` below counts fuel among the things that make
+     the page worth drawing at all — dropping the request would empty their
+     whole Analytics page, not just this card. */
+  const showFuelCard = showsFuelCard(activeCompanyId);
 
   // Fleet-state donut. A list of orgs it is hidden for, by request — empty
   // since 2026-10-08, when SUKARI asked for its Fleet coverage ring back.
@@ -1146,19 +1155,24 @@ export default function AnalyticsScreen() {
           loading, error, hasRows: anyActiveDay,
         }),
     },
-    fuelCost: {
-      label: "Fuel Consumption & Cost",
-      state: sectionState({
-        loading: fuelLoading || factoryFuelLoading, error: null, hasRows: hasFuel && !fuelLoading && !factoryFuelLoading,
-      }),
-    },
+    // Only for the fleets that draw it: a section absent from this map is
+    // absent from the withheld note too, and "no records in this window"
+    // would be the wrong reason — the records are there, unchecked.
+    ...(showFuelCard ? {
+      fuelCost: {
+        label: "Fuel Consumption & Cost",
+        state: sectionState({
+          loading: fuelLoading || factoryFuelLoading, error: null, hasRows: hasFuel && !fuelLoading && !factoryFuelLoading,
+        }),
+      },
+    } : {}),
   }), [
     ratesLoading, ratesError, fuelRates,
     fleetLoading, fleetError, fleetState,
     haulsLoading, haulsError, sugarHauls,
     weighs, wbLoading, wbAnalytics,
     areaLoading, areaError, areaDays,
-    isPlantFleet, loading, error, anyActiveDay, fuelLoading, factoryFuelLoading, hasFuel,
+    isPlantFleet, showFuelCard, loading, error, anyActiveDay, fuelLoading, factoryFuelLoading, hasFuel,
   ]);
 
   const show = useCallback((key) => showSection(sections[key]?.state), [sections]);
@@ -1461,6 +1475,7 @@ export default function AnalyticsScreen() {
           fuelPrice,
           fuelByDay,
           fuelDrains,
+          showFuelSection: showFuelCard,
         });
       } catch (err) {
         console.error(
@@ -2380,7 +2395,7 @@ export default function AnalyticsScreen() {
 
               {/* GRID: FUEL + DAILY ACTIVITY */}
               <div className="an-grid">
-                {show("fuelCost") && (
+                {showFuelCard && show("fuelCost") && (
                   // `hasFuel` as it was, read through the same gate as
                   // everything else so the withheld note can name it.
                   
