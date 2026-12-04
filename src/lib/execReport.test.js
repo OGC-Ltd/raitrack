@@ -90,7 +90,7 @@ describe('Monthly report 2', () => {
     expect(report.use.split.offRegister.dayBands).toEqual({ twentyFivePlus: 0, twentyOnePlus: 1, fifteenPlus: 2 });
     expect(report.use.split.others.dayBands).toEqual({ twentyFivePlus: 0, twentyOnePlus: 1, fifteenPlus: 1 });
     expect(report.use.split.dayBands.machinery).toEqual({ twentyFivePlus: 1, twentyOnePlus: 2, fifteenPlus: 3 });
-    expect(report.use.dayGroups.find((g) => g.topUnit?.plate === 'WL 01').topUnit.days).toBe(25);
+    expect(report.use.dayGroups.find((g) => g.topUnit?.plate === 'SITE - WL 01').topUnit.days).toBe(25);
   });
 
   it('idle units, longest idle first, with their tracker', () => {
@@ -520,3 +520,6 @@ describe('the weighbridge, where the organisation has scales', () => {
     }
   });
 });
+
+
+
