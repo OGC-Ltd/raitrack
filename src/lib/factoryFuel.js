@@ -138,19 +138,24 @@ export const plannedLitres = (l) => (l.fullTank ? l.requestLitres ?? null : l.li
  * fills the tank, far more than one shift burns. */
 
 /**
- * The litres a plan line requested, as the report counts them: only once its
- * plan and its fuel request are approved (a request not released yet counts on
- * its plan); the request's litres, else the line's own; a full tank whose
- * request has no litres counts none. Null when the line does not count.
+ * The litres a plan line requested, as the report counts them: by its own fuel
+ * request once it has one, approved (FactorySuite's "Litres on the plan" adds
+ * every approved request; 2 Dec: 201 requests, 32,176 L), and on its plan while
+ * the request is not released yet; the request's litres, else the line's own; a
+ * full tank whose request has no litres counts none. Null when the line does not
+ * count.
  */
 export function requestedLitres(l) {
-  const req = String(l.requestStatus ?? "").trim();
-  if (!approvedStatus(l.planStatus) || (req && !approvedStatus(req))) return null;
+  if (!approvedStatus(String(l.requestStatus ?? "").trim() || l.planStatus)) return null;
   return l.requestLitres ?? (l.fullTank ? null : l.litresRequested ?? null);
 }
 
-/** An approved vehicle request's litres (one no plan line names: buses, Security); none for a full tank. */
-export const vehicleRequestLitres = (v) => (approvedStatus(v.status) && !v.fullTank ? v.litresRequested ?? null : null);
+/**
+ * An approved request no plan line took: a vehicle request (buses, Security), or
+ * one more on a planned machine-shift (2 Dec: MTR-13's 50 L from Fuel operations).
+ * A full tank's request carries litres too, and FactorySuite counts them.
+ */
+export const vehicleRequestLitres = (v) => (approvedStatus(v.status) ? v.litresRequested ?? null : null);
 
 /** An issue the pump flagged: one of its three checks failed, or it wrote a note. */
 export const issueFlagged = (i) => (i.flags?.length ?? 0) > 0 || Boolean(i.note);
