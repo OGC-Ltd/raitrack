@@ -78,8 +78,8 @@ describe('Monthly report 2, the document', () => {
     const litres = rep.fuel.filled.total;
     expect(litres).toBeGreaterThan(0);
     expect(html).toContain(`${litres.toLocaleString('en-GB')} litres`);
-    expect(html).toContain(`KSh ${(litres * 180).toLocaleString('en-GB')}`);
-    expect(html).toContain('a standard rate of KSh 180 per litre');
+    expect(html).toContain(`KSh ${(litres * 226).toLocaleString('en-GB')}`);
+    expect(html).toContain('a standard rate of KSh 226 per litre');
     expect(html).toContain('figures estimated as per the fuel probes');
     expect(html).toContain('fuel dispensed into tanks rather than fuel consumed');
   });
@@ -250,8 +250,8 @@ describe('Monthly report 2, the document', () => {
     expect(html).toContain('Driver suspended pending enquiry');
     expect(html).not.toContain('Confirmed by J. Mwangi');
     // 12 L at the standing rate, on the case and in the total
-    expect(html).toContain('KSh 2,160');
-    expect(html).toContain('value at KSh 180 per litre');
+    expect(html).toContain('KSh 2,712');
+    expect(html).toContain('value at KSh 226 per litre');
     // the driver where the record carries one, and said plainly where it does not
     expect(html).toContain('<th>Driver</th>');
     expect(html).toContain('Not recorded');
