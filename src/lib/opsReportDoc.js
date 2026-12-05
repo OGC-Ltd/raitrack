@@ -474,7 +474,7 @@ export function opsReportHtml(rep, { companyName, orgCode, logos, now = Date.now
   const cover = `<section class="page cover">
 <div class="cover-top"><img class="rai" src="${logos.rai}" alt="Rai Group">
 <div class="k">Operations performance report · Executive management</div>
-<h1>Fleet, Fuel &amp; Work-Plan<br>Performance Review</h1>
+<h1>MONTHLY FLEET REPORT</h1>
 <div class="org">${esc(ORG)}</div>
 <div class="per">Reporting period: ${esc(PERIOD)}${rep.period.complete ? '' : ' (to date)'}</div>
 <div class="gen">Generated ${generated}</div></div>
