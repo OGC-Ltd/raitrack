@@ -266,8 +266,15 @@ describe('the document', () => {
     const doc = opsReportHtml(report(), { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW });
     expect(doc.filename).toBe('Operations-Performance-Report-KASULU-2026-11.pdf');
     expect(doc.html).toContain('Test and improve the accuracy of the GPS sensors and accelerometers.');
-    expect(doc.html).toContain('For DT-3, we have an existing calibration issue that has already been reported.');
-    expect(doc.html).toContain('we have obtained a cost estimate for calibrating all bowsers and tanks.');
+    expect(doc.html).toContain('Caution: fuel point data');
+    expect(doc.html).toContain('The fueling data may not accurately represent the dispensing points because of the tests conducted in November.');
+    expect(doc.html).not.toContain('calibrating all bowsers and tanks');
+    expect(doc.html).toContain('<th class="">By</th>');
+    expect(doc.html).not.toContain('<th class="">Owner</th>');
+    expect(doc.html).not.toContain('<th class="">Why</th><th class="">By</th>');
+    expect(doc.html).toContain('Fleet Monitoring (OGC)');
+    expect(doc.html).not.toContain('Owners and dates are proposed');
+    expect(doc.html).not.toContain('Proposed owners are for confirmation');
     expect(doc.html).toContain('<section class="page cover">');
     // the period by its first and last day (user, 4 Dec 2026: "1st November to 30th November")
     expect(doc.html).toContain('Reporting period: 1–30 November 2026');
@@ -643,8 +650,9 @@ describe('Section 2’s fuel point table', () => {
       + ' One of them, 300 L into MTR-10, showed no rise on the probe: either that probe is faulty or the fuel went somewhere else.'
       + ' 4 fills (15%) were made between 18:00 and 06:00, all from DB-03.'
       + ' No machine was filled twice within 6 hours; the closest two fills of one machine were 9.0 hours apart (EX 07).');
-    expect(html).toContain('For DT-3, we have an existing calibration issue that has already been reported.');
-    expect(html).toContain('we have obtained a cost estimate for calibrating all bowsers and tanks.');
+    expect(html).toContain('Caution: fuel point data');
+    expect(html).toContain('The fueling data may not accurately represent the dispensing points because of the tests conducted in November.');
+    expect(html).not.toContain('All counts each machine once.');
     expect(html).not.toContain('the dispenser’s own meter');
     expect(html).not.toContain('where the probe gave it');
   });
@@ -807,6 +815,7 @@ describe('Section 5 against FactorySuite (user, 3 Dec 2026: "Make all four")', (
     ] };
     const r = report({ ops: { ...OPS, onTime } });
     expect([r.plans.lateTotal, r.plans.lateAdded]).toEqual([20, 12]);
+    expect((html(r).match(/<h2>Plans sent by the 16:00 cut-off<\/h2>/g) ?? []).length).toBe(1);
     expect(html(r)).toContain('<div class="note">On 12 of the 20 late days the first plan was on time and a plan added later was not.</div>');
     // a server that does not say has no line
     expect(report().plans.lateAdded).toBeNull();

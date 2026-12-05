@@ -769,19 +769,11 @@ ${pchart}`);
   const refillWords = quick.length
     ? ` ${n0(quick.length)} fill${s_(quick.length)} came within 6 hours of the same machine’s last: ${quick.length > 3 ? `${quick.slice(0, 3).join(', ')} and ${quick.length - 3} more` : andList(quick)}.`
     : ` No machine was filled twice within 6 hours${cr ? `; the closest two fills of one machine were ${n1(cr.hours)} hours apart (${esc(cr.machine)})` : ''}.`;
-  const rowMachines = pts.rows.reduce((t, r) => t + r.machines, 0);
-  const keyWords = [
-    pts.multiPoint && rowMachines !== T.machines ? `Machines: the rows add to ${n0(rowMachines)} because ${count(pts.multiPoint)} machine${s_(pts.multiPoint)} drew from more than one point; All counts each machine once.` : '',
-    'No meter: no reading of the machine’s hour or km meter.',
-    `Over tank room: the fill was bigger than the room the probe showed in the tank, by more than 5% + 5 L; ${n0(ro.of)} fill${s_(ro.of)} had a probe reading to check.`,
-    'Sensor mismatch: the probe’s rise did not match the litres issued.',
-    'Bowser meter: the pump’s checks found a gap in the bowser’s or pump’s meter readings, a reading that went back, or readings that disagree.',
-    'Qty flag rate: the share of fills with a sensor mismatch, a bowser meter flag or more than the planned litres.',
-  ].filter(Boolean).join(' ');
   tblk('s2', 'Fills, litres and the pump’s flags by fuel point', '<h2>Fills, litres and the pump’s flags by fuel point</h2>',
     ['Fuel point', 'Fills', 'Machines', 'Litres', 'Avg fill (L)', '18:00–06:00', 'No meter', 'Over tank room', 'Sensor mismatch', 'Bowser meter', 'Qty flag rate'], pointRows,
     { total: pointTotal, post: `<div class="note pt-says">${`${flagWords}${roomWords}${nightWords}${refillWords}`.trim()}</div>
-<div class="note">${keyWords}<br><b>Disclaimer:</b> For DT-3, we have an existing calibration issue that has already been reported. Additionally, we have obtained a cost estimate for calibrating all bowsers and tanks.</div>` });
+<div class="box alert"><b class="h">Caution: fuel point data</b>
+The fueling data may not accurately represent the dispensing points because of the tests conducted in November.</div>` });
   tblk('s2', 'The pump’s own checks', '<h2>The pump’s own checks (SIV flags)</h2>',
     ['Flag', 'Fills', 'Share of fills', 'Litres'], pts.flags.map((f) => [esc(f.flag), n0(f.fills), pct(fuel.fills ? f.fills / fuel.fills : null), n0(f.litres)]),
     { widths: ['52%', '16%', '16%', '16%'], post: `<div class="note">A fill can carry several flags. ${pts.photos.meter} of ${fuel.fills} fills have a photo of the machine’s meter and ${pts.photos.bowserBoth} the bowser meter before and after${fuel.fills && pts.photos.meter / fuel.fills >= 0.95 ? ', so meter photo capture is already in place' : ''}.</div>` });
@@ -974,7 +966,6 @@ ${gap4}</div></div>
   intro('s5', 'Section 5', 'Planned Activities',
     ot.length ? `Plans were sent by 16:00 the day before on ${plans.onTimeTotal} of ${plans.cells} department-days (${pct(ontime)}). ${esc(ot[0].label)} was on time ${ot[0].onTime} days of ${ot[0].days}`
       + (lowest.length ? `; ${andList(lowest.map((r) => `${esc(r.label)} ${r.onTime}`))}.` : '.') : 'No work plan was made this month.');
-  blk('s5', `<h2>Plans sent by the 16:00 cut-off</h2><div class="sub">Days on time, ${dm(plans.from)}–${dm(plans.to)} (${plans.days} days). Gold: on time on fewer than half the days.</div>${ot.length ? otChart : '<p class="none">No plans.</p>'}`);
   // Under the 16:00 chart, the late days whose own plan was on time; under the breach chart, the units it leaves
   // out (user, 3 Dec 2026)
   const otNote = plans.lateAdded ? `<div class="note">On ${n0(plans.lateAdded)} of the ${n0(plans.lateTotal)} late days the first plan was on time and a plan added later was not.</div>` : '';
@@ -1031,9 +1022,9 @@ ${harshAll && br.harshMTR / harshAll > 0.5 ? `${n0(br.harshMTR)} of the ${n0(har
     high && onGroup ? ['Safety', `Seatbelt and phone use on the ${plural(onGroup.label)}: brief drivers, then name drivers per shift so alarms reach a person.`, 'HSE Manager', by14, `${n0(high)} high-severity alarms`] : null,
     ['Data', 'Record actual output per plan line and a verification record, so delivery can be measured in output as well as hours.', 'Project Controls', byEnd, 'output unmeasured'],
   ].filter(Boolean);
-  intro('s7', 'Section 7', 'Recommendations and 30-day action plan', 'Ranked by what each action protects. Owners and dates are proposed, for confirmation at the management meeting.');
-  tblk('s7', '30-day action plan', '', ['#', 'Area', 'Action', 'Owner', 'By', 'Why'], acts.map(([a, b, c, d, e], i) => [String(i + 1), `<b>${a}</b>`, b, c, d, e]),
-    { align: ['l', 'l', 'l', 'l', 'l', 'l'], widths: ['4%', '10%', '44%', '17%', '9%', '16%'] });
+  intro('s7', 'Section 7', 'Recommendations and 30-day action plan');
+  tblk('s7', '30-day action plan', '', ['#', 'Area', 'Action', 'By', 'Why'], acts.map(([a, b, c, , e], i) => [String(i + 1), `<b>${a}</b>`, b, c, e]),
+    { align: ['l', 'l', 'l', 'l', 'l'], widths: ['4%', '10%', '48%', '22%', '16%'] });
   blk('s7', `<h2>Using this report as a daily, weekly and monthly pack</h2>
 ${table(['Cadence', 'What to review', 'Audience'], [
     ['<b>Daily</b>', 'Plans sent by 16:00 · fills with a quantity flag, by bowser · shifts that did not start · high-severity dashcam alarms', 'Department heads, fuel controller'],
