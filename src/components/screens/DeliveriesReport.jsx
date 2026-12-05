@@ -540,6 +540,13 @@ export default function DeliveriesReport({ orgId, vehicles, orgCode, companyName
       && (u.plate.replace(/\s+/g, '').toUpperCase().includes(q) || String(u.name).replace(/\s+/g, '').toUpperCase().includes(q))).slice(0, 12);
   }, [find, units, plan.vehicles]);
 
+  const findAlreadyAdded = useMemo(() => {
+    const q = find.replace(/\s+/g, '').toUpperCase();
+    if (!q || findHits.length) return false;
+    return units.some((u) => plan.vehicles.some((v) => v.key === u.key)
+      && (u.plate.replace(/\s+/g, '').toUpperCase().includes(q) || String(u.name).replace(/\s+/g, '').toUpperCase().includes(q)));
+  }, [find, findHits, units, plan.vehicles]);
+
   // The geofences: storages and customers
   const [zones, setZones] = useState({ status: 'idle' });
   useEffect(() => {
@@ -1121,7 +1128,11 @@ export default function DeliveriesReport({ orgId, vehicles, orgCode, companyName
                       </button>
                     </li>
                   ))}
-                  {!findHits.length && <li className="rpt-sub dlv-find__none">No Menengai vehicle matches.</li>}
+                  {!findHits.length && (
+                    <li className="rpt-sub dlv-find__none">
+                      {findAlreadyAdded ? 'Already in the list.' : 'No vehicle matches.'}
+                    </li>
+                  )}
                 </ul>
               )}
             </div>

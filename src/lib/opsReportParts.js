@@ -70,6 +70,20 @@ function fixed(x, dp) {
 }
 export const n0 = (x) => (x == null || !Number.isFinite(Number(x)) ? '–' : fixed(x, 0));
 export const n1 = (x) => (x == null || !Number.isFinite(Number(x)) ? '–' : fixed(x, 1));
+/**
+ * Whole numbers for a table's rows (or any parts) that add up to the whole number its total prints (user, 3 Dec 2026:
+ * "not adding up to 88589"): each row is rounded down, then the units still to give go one each to the rows
+ * with the largest remainders. A row of nothing gets none.
+ */
+export function footed(values, total) {
+  const out = values.map((v) => Math.floor(v + 1e-6));
+  let left = total - out.reduce((t, x) => t + x, 0);
+  const order = values.map((_, i) => i).filter((i) => values[i] > 0).sort((a, b) => (values[b] - out[b]) - (values[a] - out[a]));
+  for (const i of order) { if (left <= 0) break; out[i] += 1; left -= 1; }
+  // only float noise gets here: it goes on the largest row
+  if (left !== 0 && out.length) out[out.indexOf(Math.max(...out))] += left;
+  return out;
+}
 /** A share as a whole per cent (the figure the run bands colour). */
 export const pctNum = (x) => Number(toFixedEven(Number(x) * 100, 0));
 export function pct(x, { signed = false, dp = 0 } = {}) {
@@ -121,6 +135,9 @@ const ICONS = {
     + '<path d="M9 5a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2v2a2 2 0 0 1 -2 2h-2a2 2 0 0 1 -2 -2z"/><path d="M6 15v-1a2 2 0 0 1 2 -2h8a2 2 0 0 1 2 2v1"/><path d="M12 9l0 3"/>',
   tractor: '<path d="M3 15a4 4 0 1 0 8 0a4 4 0 1 0 -8 0"/><path d="M7 15l0 .01"/><path d="M17 17a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"/><path d="M10.5 17l6.5 0"/>'
     + '<path d="M20 15.2v-4.2a1 1 0 0 0 -1 -1h-6l-2 -5h-6v6.5"/><path d="M18 5h-1a1 1 0 0 0 -1 1v4"/>',
+  // The weighbridge's tonnage and the fleet's distance, for the executive summary's cards
+  scale: '<path d="M7 20l10 0"/><path d="M12 3l0 17"/><path d="M9 3l6 0"/><path d="M6 9l-3 7h6z"/><path d="M18 9l-3 7h6z"/><path d="M6 9l12 0"/>',
+  road: '<path d="M4 19l4 -14"/><path d="M20 19l-4 -14"/><path d="M12 5l0 2"/><path d="M12 11l0 2"/><path d="M12 17l0 2"/>',
   users: '<path d="M5 7a4 4 0 1 0 8 0a4 4 0 1 0 -8 0"/><path d="M3 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>'
     + '<path d="M21 21v-2a4 4 0 0 0 -3 -3.85"/>',
 };
@@ -177,6 +194,7 @@ table.t tr.grp td { font-weight: 700; font-size: 8.4pt; letter-spacing: .08em; t
 .box.alert { border-left-color: ${GOLD} }
 .box b.h { display: block; font-size: 10.5pt; margin-bottom: .8mm; color: ${NAVY} }
 .note { font-size: 8.8pt; color: ${MUT}; margin-top: 1.6mm; line-height: 1.38 }
+.note.pt-says { font-size: 9.4pt; color: ${INK}; margin-top: 2mm }
 ul.says { list-style: none; margin: 0 } ul.says li { position: relative; padding-left: 4.4mm; margin-bottom: 1.4mm; font-size: 10.5pt; line-height: 1.42 }
 ul.says li:last-child { margin-bottom: 0 }
 ul.says li:before { content: ''; position: absolute; left: .4mm; top: 1.75mm; width: 1.7mm; height: 1.7mm; background: ${NAVY} }
@@ -202,7 +220,11 @@ ol.dec { padding-left: 5mm } ol.dec li { margin-bottom: 1.1mm } ol.dec li:last-c
 .cm-h { display: flex; justify-content: space-between; align-items: baseline; gap: 4mm; margin-bottom: 1.8mm }
 .cm-h b { letter-spacing: .1em; text-transform: uppercase; font-size: 8.6pt; color: ${NAVY} }
 .cm-h span { font-size: 9pt; color: ${MUT} }
-.cm-scope { font-size: 10.5pt; color: ${INK}; margin-top: 2.6mm; line-height: 1.42 }
+.cm-tally { font-size: 9.4pt; color: ${INK}; margin-top: 2mm; line-height: 1.38 }
+/* the Scope line at the foot of the executive summary: a page with a pinned block lays out as a column */
+.body.pinned { display: flex; flex-direction: column }
+.body.pinned > .blk.pin { margin-top: auto }
+.scope-line { font-size: 10.5pt; color: ${INK}; line-height: 1.42; margin: 0 }
 .cm-empty { font-size: 10pt; color: ${MUT}; margin: 1mm 0 0 }
 .muted { color: ${MUT} }
 .none { color: ${MUT}; font-style: italic }

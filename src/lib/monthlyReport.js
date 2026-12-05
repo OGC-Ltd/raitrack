@@ -211,6 +211,8 @@ export function unitFigures(period, units, input) {
     const c = conduct.get(u.key);
     const harshWeek = weeks.map((w) => sum(Object.entries(c?.days ?? {}).filter(([d]) => weekOf(d) === w.index), ([, x]) => x.harsh));
     const camWeek = weeks.map((w) => sum(Object.entries(c?.days ?? {}).filter(([d]) => weekOf(d) === w.index), ([, x]) => x.dashcam));
+    // No seatbelt alone, week by week: the monthly report's trend follows this breach by itself
+    const beltWeek = weeks.map((w) => sum(Object.entries(c?.days ?? {}).filter(([d]) => weekOf(d) === w.index), ([, x]) => x.belt ?? 0));
     const o = overRows.get(u.key);
     const overWeek = overWeeks.map((m) => m.get(u.key) ?? 0);
     const harsh = (c?.accel ?? 0) + (c?.brake ?? 0) + (c?.corner ?? 0);
@@ -239,7 +241,7 @@ export function unitFigures(period, units, input) {
       overspeed: o?.count ?? 0, overSeconds: o?.seconds ?? 0, overWeek,
       accel: c?.accel ?? 0, brake: c?.brake ?? 0, corner: c?.corner ?? 0,
       seatbelt: c?.seatbelt ?? 0, phone: c?.phone ?? 0, covered: c?.covered ?? 0,
-      harsh, dashcam, harshWeek, camWeek,
+      harsh, dashcam, harshWeek, camWeek, beltWeek,
       night, nightKm: nightUnit ? nightKm : 0, nightWeek: nightUnit ? nightWeek : [0, 0, 0, 0],
       passengers: pass,
       breaches: (o?.count ?? 0) + harsh + dashcam + night + pass,

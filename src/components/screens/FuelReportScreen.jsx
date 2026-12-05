@@ -12,12 +12,12 @@
  * opinion about a drop: drains carry the adjudicator's verdict as given.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useDispatch, useSelector, useStore } from "react-redux";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ComposedChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
-  ReferenceArea, ReferenceDot, ReferenceLine,
+  ReferenceArea, ReferenceDot, ReferenceLine, ZIndexLayer, DefaultZIndexes, useXAxisScale, useYAxisScale, usePlotArea,
 } from "recharts";
 import "../body/SensorPanel.css";
 import "./FuelReportScreen.css";
@@ -34,7 +34,7 @@ import { installOsmBase, OSM_TYPE_ID, OSM_ATTRIBUTION } from "../../lib/osmBase"
 import MapStatusBar from "../body/MapStatusBar";
 import { spriteIcon, bearingDeg } from "../../lib/fleetSprite";
 import { spriteKind } from "../../lib/vehicleMap";
-import { zoomView, panView, isWholeDay, wheelPixels, zoomFactor } from "../../lib/chartView";
+import { zoomView, panView, isWholeDay, wheelPixels, zoomFactor, timeTicks } from "../../lib/chartView";
 import { rangeStats, pointDetail, levelOf, TREND_MS } from "../../lib/chartCapture";
 import { pumpSvg, stopSvg, svgUrl, FILL_COLOR, DRAIN_COLOR } from "../../lib/fuelIcons";
 import { downloadTableCsv } from "../../utils/tableExport";
@@ -145,16 +145,6 @@ const MARKS = {
   fill:  { label: "Fillings", icon: ICON.fill },
   drain: { label: "Drains",   icon: ICON.drain },
   stop:  { label: "Stop signs", icon: ICON.stop },
-};
-
-/** A ReferenceDot shape that draws one of the icons centred on the point. */
-const iconShape = (href, title, size = 18) => function IconShape({ cx, cy }) {
-  if (!Number.isFinite(cx) || !Number.isFinite(cy)) return null;
-  return (
-    <image href={href} x={cx - size / 2} y={cy - size / 2} width={size} height={size} style={{ cursor: "default" }}>
-      <title>{title}</title>
-    </image>
-  );
 };
 
 const VERDICT_WORD = {
@@ -402,6 +392,114 @@ function LineList({ lines, onToggle, onAll }) {
     </fieldset>
   );
 }
+
+/** A band is never drawn narrower than this, so a short stop still shows. */
+const BAND_MIN_MS = 60_000;
+
+/**
+ * The trips, parkings and stops behind the graph: one path for each kind.
+ * A month holds thousands of them, and drawn as one ReferenceArea each the
+ * graph took most of a minute to appear and every move of the pointer drew
+ * them all again (2026-12-05). Bands of a kind closer than half a pixel are
+ * joined, so a path never holds more pieces than the plot is wide. They sit
+ * on the reference areas' own layer: over the grid, under the lines.
+ */
+const BandsLayer = memo(function BandsLayer({ segments, bg, view }) {
+  const x = useXAxisScale();
+  const plot = usePlotArea();
+  const { x: px, y: py, width: pw, height: ph } = plot ?? {};
+  const paths = useMemo(() => {
+    if (!x || !(pw > 0) || !(ph > 0)) return [];
+    const left = px, right = px + pw, top = py, bottom = py + ph;
+    const r1 = (n) => Math.round(n * 10) / 10;
+    return Object.entries(BACKGROUNDS).filter(([kind]) => bg[kind]).map(([kind, b]) => {
+      let d = "";
+      let a = null;
+      let z = null;
+      const flush = () => { if (a != null && z > a) d += `M${r1(a)} ${top}H${r1(z)}V${bottom}H${r1(a)}Z`; };
+      for (const s of segments) {
+        if (s.kind !== kind || s.end < view[0] || s.start > view[1]) continue;
+        const x0 = Math.max(left, x(Math.max(s.start, view[0])));
+        const x1 = Math.min(right, x(Math.min(Math.max(s.end, s.start + BAND_MIN_MS), view[1])));
+        if (!(x1 > x0)) continue;
+        if (z != null && x0 - z < 0.5) { z = Math.max(z, x1); continue; }
+        flush();
+        a = x0;
+        z = x1;
+      }
+      flush();
+      return { kind, d, color: b.color };
+    });
+  }, [segments, bg, view, x, px, py, pw, ph]);
+  return (
+    <ZIndexLayer zIndex={DefaultZIndexes.area}>
+      <g className="frp-bands" pointerEvents="none">
+        {paths.map((p) => p.d && <path key={p.kind} className={`frp-bands__${p.kind}`} d={p.d} fill={p.color} />)}
+      </g>
+    </ZIndexLayer>
+  );
+});
+
+/**
+ * The grid's upright lines, for CartesianGrid: at the axis ticks and along
+ * both ends of the plot, as Recharts draws them, without measuring a label.
+ * Recharts' own generator sizes the label of every candidate tick in the
+ * page, and on a first draw, before the axis is set up, every reading is a
+ * candidate: two thousand measurements for a month's graph (2026-12-05).
+ */
+const gridXAt = (ticks) => ({ xAxis, offset }) => {
+  const s = xAxis?.type === "number" ? xAxis.scale : null;
+  const x = typeof s?.map === "function" ? (t) => s.map(t) : typeof s === "function" ? s : null;
+  const left = offset.left;
+  const right = offset.left + offset.width;
+  const at = x ? ticks.map((t) => x(t)).filter((v) => Number.isFinite(v) && v > left + 0.5 && v < right - 0.5) : [];
+  return [left, ...at, right];
+};
+
+const MARK_PX = 18;
+
+/**
+ * The fillings, drains and stop signs on the graph, as plain images on the
+ * reference dots' layer, clipped to the plot as the dots were. A month holds
+ * hundreds of stops, and as one ReferenceDot each every move of the pointer
+ * redrew all of them, well over a second a move (2026-12-05).
+ */
+const MarksLayer = memo(function MarksLayer({ report, marks, view, stopRow, eventRow }) {
+  const x = useXAxisScale();
+  const y = useYAxisScale("fuel");
+  const plot = usePlotArea();
+  const clipId = `frp-marks-${useId().replace(/:/g, "")}`;
+  const icons = useMemo(() => {
+    if (!x || !y) return [];
+    const out = [];
+    const add = (key, t, row, href, title) => {
+      if (t < view[0] || t > view[1]) return;
+      const cx = x(t);
+      const cy = y(row);
+      if (Number.isFinite(cx) && Number.isFinite(cy)) out.push({ key, cx, cy, href, title });
+    };
+    if (marks.stop) report.stops.forEach((st) => add(`s-${st.start}`, st.start, stopRow, ICON.stop, `Stop ${at(st.start)} · ${durationLabel(st.durationMs)}`));
+    if (marks.fill) report.fillings.forEach((f) => add(`f-${f.id}`, f.at, eventRow, ICON.fill, `Filling ${at(f.at)} · ${L(f.volumeL)}`));
+    if (marks.drain) report.drains.forEach((d) => add(`d-${d.id}`, d.at, eventRow, ICON.drain, `${dropWord(d)} ${at(d.at)} · ${L(d.volumeL)}`));
+    return out;
+  }, [report, marks, view, stopRow, eventRow, x, y]);
+  if (!plot || !(plot.width > 0) || !(plot.height > 0)) return null;
+  return (
+    <ZIndexLayer zIndex={DefaultZIndexes.scatter}>
+      <defs>
+        <clipPath id={clipId}><rect x={plot.x} y={plot.y} width={plot.width} height={plot.height} /></clipPath>
+      </defs>
+      <g className="frp-marks" clipPath={`url(#${clipId})`}>
+        {icons.map((m) => (
+          <image key={m.key} href={m.href} x={m.cx - MARK_PX / 2} y={m.cy - MARK_PX / 2} width={MARK_PX} height={MARK_PX}
+                 style={{ cursor: "default" }}>
+            <title>{m.title}</title>
+          </image>
+        ))}
+      </g>
+    </ZIndexLayer>
+  );
+});
 
 /** The crosshair's litres, in a tag over the Litres axis at the line's height. */
 function CrossLabel({ viewBox, text }) {
@@ -677,7 +775,7 @@ function PointCard({ detail, onClose }) {
  *
  * View arithmetic as the vehicle panel's chart (lib/chartView).
  */
-function FuelGraph({ series, report, bg, lines, marks, onCursor, spanMs }) {
+const FuelGraph = memo(function FuelGraph({ series, report, bg, lines, marks, onCursor, spanMs }) {
   const right = lines.speedKmh || lines.mileageKm;
   const full = useMemo(() => [series[0]?.t ?? 0, series[series.length - 1]?.t ?? 0], [series]);
   const [zoom, setZoom] = useState(null);           // [from, to] ms, or null = whole period
@@ -709,15 +807,34 @@ function FuelGraph({ series, report, bg, lines, marks, onCursor, spanMs }) {
   const crossKey = lines.fuelL || !lines.fuelSmoothL ? "fuelL" : "fuelSmoothL";
   const crossL = hover && (lines.fuelL || lines.fuelSmoothL) && Number.isFinite(hover[crossKey]) ? hover[crossKey] : null;
 
-  const tick = (t) => ((zoom ? view[1] - view[0] : spanMs) > 1.5 * DAY
-    ? `${dayMon.format(t)} ${clock.format(t)}` : clock.format(t));
+  // The same formatter from one render to the next: a new one each time made
+  // the axis register itself with the chart again, and the chart then worked
+  // its scales out afresh and redrew every line at each move of the pointer.
+  // Over a long view a midnight is its date alone, as the Trips timeline
+  // writes it.
+  const longView = (zoom ? zoom[1] - zoom[0] : spanMs) > 1.5 * DAY;
+  const tick = useCallback((t) => {
+    if (!longView) return clock.format(t);
+    return (t + 3 * H) % DAY === 0 ? dayMon.format(t) : `${dayMon.format(t)} ${clock.format(t)}`;
+  }, [longView]);
+  // Round times for the axis (lib/chartView timeTicks); left to Recharts, a
+  // time axis measures a label for every reading.
+  const ticks = useMemo(() => timeTicks(view), [view]);
+  const gridX = useMemo(() => gridXAt(ticks), [ticks]);
   // The level's range is taken from what is in view, so a zoom on a small
-  // fall makes it big enough to read.
-  const fuelVals = shown.filter((p) => !zoom || inView(p.t))
-    .flatMap((p) => [lines.fuelL || !lines.fuelSmoothL ? p.fuelL : null, lines.fuelSmoothL ? p.fuelSmoothL : null])
-    .filter((v) => v != null);
-  const fuelMax = fuelVals.length ? Math.max(...fuelVals) : 100;
-  const fuelMin = fuelVals.length ? Math.min(...fuelVals) : 0;
+  // fall makes it big enough to read. A loop, not Math.max(...values), which
+  // runs out of stack on a long enough series.
+  let fuelMax = -Infinity;
+  let fuelMin = Infinity;
+  for (const p of shown) {
+    if (zoom && !inView(p.t)) continue;
+    for (const v of [lines.fuelL || !lines.fuelSmoothL ? p.fuelL : null, lines.fuelSmoothL ? p.fuelSmoothL : null]) {
+      if (v == null) continue;
+      if (v > fuelMax) fuelMax = v;
+      if (v < fuelMin) fuelMin = v;
+    }
+  }
+  if (fuelMax === -Infinity) { fuelMax = 100; fuelMin = 0; }
   // Zoomed to the range the level covered, as ControlTech draws it: from 0 a
   // 5 L fall on a 400 L tank is a flat line.
   const pad = Math.max(1, (fuelMax - fuelMin) * 0.08);
@@ -957,9 +1074,9 @@ function FuelGraph({ series, report, bg, lines, marks, onCursor, spanMs }) {
               }}
               onMouseLeave={() => { onCursor(null); setHover(null); }}
             >
-              <CartesianGrid strokeDasharray="3 3" stroke="var(--sp4-line, #e2e8f0)" />
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--sp4-line, #e2e8f0)" verticalCoordinatesGenerator={gridX} />
               <XAxis dataKey="t" type="number" scale="time" domain={zoom ?? ["dataMin", "dataMax"]} allowDataOverflow
-                     tickFormatter={tick} tick={{ fontSize: 10 }} minTickGap={40} />
+                     ticks={ticks} tickFormatter={tick} tick={{ fontSize: 10 }} minTickGap={40} />
               <YAxis yAxisId="fuel" domain={[yLo, yHi]} tick={{ fontSize: 10 }} width={42} allowDataOverflow
                      label={{ value: "Litres", angle: -90, position: "insideLeft", fontSize: 10, offset: 10 }} />
               <YAxis yAxisId="right" orientation="right" hide={!right} tick={{ fontSize: 10 }} width={right ? 40 : 0} />
@@ -968,13 +1085,7 @@ function FuelGraph({ series, report, bg, lines, marks, onCursor, spanMs }) {
               {/* On is 1 on a 0–10 scale: the step stays in the bottom tenth,
                   clear of the fuel line. */}
               <YAxis yAxisId="eng" orientation="right" hide domain={[-0.15, 10]} allowDataOverflow />
-              {Object.entries(BACKGROUNDS).flatMap(([kind, b]) => (bg[kind]
-                ? report.segments.filter((s) => s.kind === kind && s.end >= view[0] && s.start <= view[1]).map((s) => (
-                  <ReferenceArea key={`${kind}-${s.start}`} yAxisId="fuel"
-                                 x1={Math.max(s.start, view[0])} x2={Math.min(Math.max(s.end, s.start + 60_000), view[1])}
-                                 fill={b.color} fillOpacity={1} strokeOpacity={0} ifOverflow="hidden" />
-                ))
-                : []))}
+              <BandsLayer segments={report.segments} bg={bg} view={view} />
               {captures.filter((c) => c.to >= view[0] && c.from <= view[1]).map((c) => (
                 <ReferenceArea key={c.id} yAxisId="fuel" x1={Math.max(c.from, view[0])} x2={Math.min(c.to, view[1])}
                                fill={c.color} fillOpacity={0.12} stroke={c.color} strokeOpacity={0.7} strokeDasharray="4 3"
@@ -985,18 +1096,7 @@ function FuelGraph({ series, report, bg, lines, marks, onCursor, spanMs }) {
                 <Line key={key} yAxisId={l.axis} dataKey={key} stroke={l.color} dot={false} strokeWidth={l.axis === "fuel" || l.step ? 1.6 : 1.2}
                       type={l.step ? "stepAfter" : "linear"} isAnimationActive={false} connectNulls={false} />
               ))}
-              {marks.stop && report.stops.filter((st) => inView(st.start)).map((st) => (
-                <ReferenceDot key={`s-${st.start}`} yAxisId="fuel" x={st.start} y={stopRow} ifOverflow="hidden"
-                              shape={iconShape(ICON.stop, `Stop ${at(st.start)} · ${durationLabel(st.durationMs)}`)} />
-              ))}
-              {marks.fill && report.fillings.filter((f) => inView(f.at)).map((f) => (
-                <ReferenceDot key={`f-${f.id}`} yAxisId="fuel" x={f.at} y={eventRow} ifOverflow="hidden"
-                              shape={iconShape(ICON.fill, `Filling ${at(f.at)} · ${L(f.volumeL)}`)} />
-              ))}
-              {marks.drain && report.drains.filter((d) => inView(d.at)).map((d) => (
-                <ReferenceDot key={`d-${d.id}`} yAxisId="fuel" x={d.at} y={eventRow} ifOverflow="hidden"
-                              shape={iconShape(ICON.drain, `${dropWord(d)} ${at(d.at)} · ${L(d.volumeL)}`)} />
-              ))}
+              <MarksLayer report={report} marks={marks} view={view} stopRow={stopRow} eventRow={eventRow} />
               {/* The crosshair's level: across at the fuel under the pointer,
                   its litres on the Litres axis. The upright is the tooltip's
                   cursor below. */}
@@ -1037,7 +1137,7 @@ function FuelGraph({ series, report, bg, lines, marks, onCursor, spanMs }) {
       </div>
     </div>
   );
-}
+});
 
 /**
  * The fuel summary under the graph: the period in one row, ControlTech's

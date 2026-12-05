@@ -9,7 +9,7 @@
 
 import { describe, it, expect } from "vitest";
 import {
-  sectionState, showSection, withheldFrom, withheldNote,
+  sectionState, showSection, showsFuelCard, withheldFrom, withheldNote,
   hasRateDays, hasHaulDays, hasHaulUnits, hasFleetUnits, hasFuelPerHour,
   hasActiveDays, hasAreaDays, hasArea,
 } from "./analyticsSections";
@@ -169,5 +169,29 @@ describe("the note at the foot", () => {
   it("is nothing at all when nothing was withheld", () => {
     expect(withheldNote([])).toBeNull();
     expect(withheldNote(undefined)).toBeNull();
+  });
+});
+
+describe('the fuel card’s fleets', () => {
+  it('draws for the two whose figures have been checked, and no one else', () => {
+    expect(showsFuelCard('kasulu')).toBe(true);     // Mufindi Paper Mills
+    expect(showsFuelCard('aquamist')).toBe(true);
+    expect(showsFuelCard('menengai')).toBe(false);
+    expect(showsFuelCard('sukari')).toBe(false);
+    expect(showsFuelCard('westsugar')).toBe(false);
+  });
+
+  it('does not care how the id is cased, and holds nothing for no org at all', () => {
+    expect(showsFuelCard('KASULU')).toBe(true);
+    expect(showsFuelCard(null)).toBe(false);
+    expect(showsFuelCard(undefined)).toBe(false);
+    expect(showsFuelCard('')).toBe(false);
+  });
+
+  it('leaves a withheld section to mean "nothing in this window", not "not for this fleet"', () => {
+    // the page keeps the card out of its sections map entirely, so a fleet
+    // that does not draw it never appears in the foot note
+    expect(withheldFrom([{ label: 'Daily Activity', state: 'empty' }])).toEqual(['Daily Activity']);
+    expect(withheldNote(['Daily Activity'])).toContain('no records');
   });
 });

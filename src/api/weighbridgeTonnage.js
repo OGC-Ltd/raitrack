@@ -17,7 +17,7 @@ import { creditTonnage } from "../lib/weighbridgeTonnage";
 
 const DAY_MS = 86_400_000;
 const AT_ONCE = 6;
-const CACHE = "ft-wb-day2:";
+const CACHE = "ft-wb-day3:";
 const held = new Map();
 
 /** `YYYY-MM-DD` fleet days, oldest first, ending today. */
@@ -31,14 +31,17 @@ export function fleetDays(count, today = fleetToday()) {
 const sec = (iso) => (iso ? Math.round(Date.parse(iso) / 1000) : 0);
 const iso = (s) => (s ? new Date(s * 1000).toISOString() : null);
 const pack = (w) => [String(w.id ?? w.token).slice(0, 12), sec(w.tokenAt), sec(w.tareAt), sec(w.grossAt), sec(w.factoryGrossAt), sec(w.factoryTareAt),
-  w.vehicleId ?? 0, w.vehiclePlate ?? "", w.driverName ?? "", w.netWeightKg ?? 0, w.factoryNetWeightKg ?? 0, w.centerName ?? ""];
-const unpack = (a) => ({
+  w.vehicleId ?? 0, w.vehiclePlate ?? "", w.driverName ?? "", w.netWeightKg ?? 0, w.factoryNetWeightKg ?? 0, w.centerName ?? "",
+  w.grossWeightKg ?? 0, w.tareWeightKg ?? 0, w.factoryGrossWeightKg ?? 0, w.factoryTareWeightKg ?? 0];
+const unpack = (a, fleetDay) => ({
   id: a[0], tokenAt: iso(a[1]), tareAt: iso(a[2]), grossAt: iso(a[3]), factoryGrossAt: iso(a[4]), factoryTareAt: iso(a[5]),
   vehicleId: a[6] || null, vehiclePlate: a[7], driverName: a[8], netWeightKg: a[9] || null, factoryNetWeightKg: a[10] || null, centerName: a[11] || null,
+  grossWeightKg: a[12] || null, tareWeightKg: a[13] || null, factoryGrossWeightKg: a[14] || null, factoryTareWeightKg: a[15] || null,
+  _fleetDay: fleetDay ?? null,
 });
 
 function readCache(orgId, day) {
-  try { const raw = localStorage.getItem(`${CACHE}${orgId}:${day}`); return raw ? JSON.parse(raw).map(unpack) : null; } catch { return null; }
+  try { const raw = localStorage.getItem(`${CACHE}${orgId}:${day}`); return raw ? JSON.parse(raw).map((a) => unpack(a, day)) : null; } catch { return null; }
 }
 function writeCache(orgId, day, rows) {
   try { localStorage.setItem(`${CACHE}${orgId}:${day}`, JSON.stringify(rows.map(pack))); } catch { /* full or off: asked again next time */ }
@@ -61,7 +64,7 @@ async function ticketsOfDay(orgId, day, today) {
     if (c) { held.set(key, c); return c; }
   }
   const res = await getWeighmentDay({ orgId, day });
-  const rows = (res?.rows ?? []).map(pack).map(unpack);
+  const rows = (res?.rows ?? []).map((w) => unpack(pack(w), day));
   if (keep) { held.set(key, rows); writeCache(orgId, day, rows); }
   return rows;
 }

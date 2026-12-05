@@ -49,3 +49,32 @@ export function wheelPixels({ deltaX = 0, deltaY = 0, deltaMode = 0, shiftKey = 
 
 /** One notch of a mouse wheel (~100 px) zooms by about a quarter. */
 export const zoomFactor = (px) => Math.exp(Math.max(-300, Math.min(300, px)) * 0.0028);
+
+const MIN_MS = 60_000;
+const HOUR_MS = 60 * MIN_MS;
+const DAY_MS = 24 * HOUR_MS;
+/** The steps a time axis ticks at, finest first. */
+const TICK_STEPS = [
+  ...[1, 2, 5, 10, 15, 30].map((m) => m * MIN_MS),
+  ...[1, 2, 3, 6, 12].map((h) => h * HOUR_MS),
+  ...[1, 2, 3, 4, 7, 14].map((d) => d * DAY_MS),
+];
+
+/**
+ * Round times to tick a time axis at over [from, to]: the finest step that
+ * gives no more than `max`, on the clock of the zone `offsetMs` ahead of UTC
+ * (Nairobi, three hours), so they fall on whole hours and on midnights.
+ *
+ * For Recharts' `ticks`. Left to itself, an axis on a time scale offers every
+ * reading as a tick and measures each label in the page to see which fit:
+ * two thousand forced layouts for a month's graph, seconds of frozen page
+ * (2026-12-05).
+ */
+export function timeTicks([from, to], max = 8, offsetMs = 3 * HOUR_MS) {
+  if (!(to > from) || !(max >= 1)) return [];
+  const span = to - from;
+  const step = TICK_STEPS.find((s) => span / s <= max) ?? Math.ceil(span / max / DAY_MS) * DAY_MS;
+  const out = [];
+  for (let t = Math.ceil((from + offsetMs) / step) * step - offsetMs; t <= to; t += step) out.push(t);
+  return out;
+}

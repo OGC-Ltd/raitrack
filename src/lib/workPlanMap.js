@@ -38,6 +38,87 @@ const DRAWING_RANK = { zone: 0 };
 /** Lower case, letters and digits only; the server's fold (work-plan-match.ts). */
 const fold = (s) => String(s ?? "").toLowerCase()
   .replace(/centre/g, "center").replace(/resevoir/g, "reservoir").replace(/[^a-z0-9]/g, "");
+/** A location's name folded as the layer matches names (lib/workPlanFuel matches fills by it). */
+export const foldPlaceName = fold;
+
+/** Departments the layer leaves out (operator 2026-12-03: hide "Control room"). */
+const HIDDEN_DEPARTMENTS = new Set(["controlroom"]);
+/** Whether a department is one the work plan screens leave out. */
+export const isHiddenDepartment = (name) => HIDDEN_DEPARTMENTS.has(fold(name));
+
+/**
+ * The statuses at which a plan, or a line's fuel request, is not approved:
+ * waiting, sent back or withdrawn. They mirror fleet-server planner/
+ * work-plan-match.ts (isApprovedStatus), which the Fuelling plan report and
+ * the Fuel page's Requested count by: change one, change the other.
+ */
+const NOT_APPROVED = new Set(["", "DRAFT", "SUBMITTED", "PENDING", "REJECTED", "CANCELLED", "WITHDRAWN"]);
+/** Whether a plan's or a fuel request's status is an approved one. */
+export const approvedStatus = (s) => !NOT_APPROVED.has(String(s ?? "").trim().toUpperCase());
+
+/**
+ * Whether a plan line counts as approved, as the Fuelling plan report counts
+ * it (operator 2026-12-04, "still the numbers do not match"): its plan
+ * (`planStatus`) is approved, and so is its fuel request (`pump.status`), or
+ * the request is not released yet. FactorySuite's Control Room counts the
+ * same: on 4 Dec EX-04 and FT-03 sat on an approved plan with their fuel
+ * requests awaiting a decision, and were not in its 145 approved.
+ */
+export function lineApproved(l) {
+  const request = String(l.pump?.status ?? "").trim();
+  return approvedStatus(l.planStatus) && (!request || approvedStatus(request));
+}
+
+/** A fuel request refused or withdrawn (fleet-server planner/fuelling-plan rejectedLines). */
+const SENT_BACK = /^(REJECTED|CANCELLED|WITHDRAWN)$/;
+
+/**
+ * Where a line on an approved plan stands with its fuel request, as
+ * FactorySuite's Control Room counts it: "day" approved for the day (or not
+ * released yet, as lineApproved), "awaiting" in its approval queue, or
+ * "sentBack" refused or withdrawn.
+ */
+function fuelState(l) {
+  const request = String(l.pump?.status ?? "").trim().toUpperCase();
+  if (!request || approvedStatus(request)) return "day";
+  return SENT_BACK.test(request) ? "sentBack" : "awaiting";
+}
+
+/** Plans taken off the day: cancelled or withdrawn. */
+const WITHDRAWN = new Set(["CANCELLED", "WITHDRAWN"]);
+export const isWithdrawnPlan = (p) => WITHDRAWN.has(String(p?.status ?? "").trim().toUpperCase());
+
+/**
+ * The server's day with only the plans `keep` passes, and only the work
+ * locations and trackerless machines those plans name. Same object back when
+ * every plan passes.
+ */
+function keepPlans(data, keep) {
+  if (!data?.plans || data.plans.every(keep)) return data;
+  const plans = data.plans.filter(keep);
+  const named = new Set(plans.flatMap((p) => p.lines.map((l) => l.workLocation)));
+  const machines = new Set(plans.flatMap((p) => p.lines.map((l) => l.machine)));
+  return {
+    ...data,
+    plans,
+    locations: data.locations?.filter((l) => named.has(l.name)),
+    unplacedMachines: data.unplacedMachines?.filter((m) => machines.has(m)),
+  };
+}
+
+/**
+ * The server's day of plans without the hidden departments: their plans, and
+ * any work location only they named. Same object back when nothing is hidden.
+ */
+export const withoutHiddenDepartments = (data) => keepPlans(data, (p) => !isHiddenDepartment(p.department));
+
+/**
+ * The server's day without its cancelled and withdrawn plans (operator
+ * 2026-12-04): neither FactorySuite's Control Room nor the Fuelling plan
+ * report counts them. On 4 Dec three cancelled plans held WL-07 and FTT-10,
+ * which no other plan named. Same object back when there are none.
+ */
+export const withoutWithdrawnPlans = (data) => keepPlans(data, (p) => !isWithdrawnPlan(p));
 
 /** The estate drawing's area polygons, from its FeatureCollection. */
 export function drawingAreas(fc) {
@@ -93,15 +174,18 @@ export function shiftText(line) {
 }
 
 /**
- * @param data      the server's work plans ({ plans, locations, unplacedMachines }) or null
+ * @param read      the server's work plans ({ plans, locations, unplacedMachines }) or null;
+ *                  its cancelled and withdrawn plans are left out here
  * @param vehicles  the map's live vehicles (vehicleId, id, lat, lng, online)
  * @param features  the org's geofence features (properties.id)
  * @param now       ms
  * @param drawing   the estate drawing's areas (drawingAreas), for locations
  *                  with no geofence; empty where the org has no drawing
  */
-export function workPlanView(data, vehicles, features, now = Date.now(), drawing = []) {
-  if (!data?.plans) return null;
+export function workPlanView(read, vehicles, features, now = Date.now(), drawing = []) {
+  if (!read?.plans) return null;
+  // A cancelled or withdrawn plan is not the day's: none of its lines, machines or places
+  const data = withoutWithdrawnPlans(read);
   const fenceById = new Map((features ?? []).map((f) => [f.properties?.id, f]));
   // A location's shape: its geofence, else its area in the drawing
   const drawnByName = new Map();
@@ -117,7 +201,7 @@ export function workPlanView(data, vehicles, features, now = Date.now(), drawing
 
   // Every line, carrying its plan's department and status, and its own
   // location's key as the card lists it ("f:" a shape, "n:" a name with none),
-  // for the fuel each location used (lib/workPlanFuel)
+  // so each fill's litres reach the place its location names (lib/workPlanFuel)
   const placeKeyOf = (l) => {
     const shape = shapeOf(l.fenceId, l.workLocation);
     return shape ? `f:${shape.id}` : l.workLocation ? `n:${l.workLocation}` : null;
@@ -133,7 +217,10 @@ export function workPlanView(data, vehicles, features, now = Date.now(), drawing
   }
 
   const units = [...byMachine.entries()].map(([key, ls]) => {
-    const { line, onShift } = lineNow(ls, now);
+    // A machine with an approved line is judged by its approved lines only
+    // (4 Dec: CM-04 on an approved plan and on a submitted one)
+    const approved = ls.filter((l) => lineApproved(l));
+    const { line, onShift } = lineNow(approved.length ? approved : ls, now);
     const live = line.vehicleId ? liveById.get(line.vehicleId) : null;
     const shape = shapeOf(line.fenceId, line.workLocation);
     const fence = shape?.feature ?? null;
@@ -142,10 +229,11 @@ export function workPlanView(data, vehicles, features, now = Date.now(), drawing
     if (!pos || !live.online) tone = "silent";
     else if (!fence) tone = "unplaced";
     else tone = fenceContains(pos, fence) ? "here" : onShift ? "away" : "offshift";
-    // A machine on a plan nobody has approved yet is awaiting approval,
-    // wherever it is (operator 2026-11-14: "a draft is a unit awaiting
-    // approval"); where it stands is judged once its plan is approved.
-    if (planStage(line.planStatus) === "PENDING") tone = "pending";
+    // A machine with no approved line is awaiting approval, wherever it is
+    // (operator 2026-11-14: "a draft is a unit awaiting approval"): its plan,
+    // or its fuel request, is not approved yet, or was sent back (lineApproved).
+    // Where it stands is judged once both are approved.
+    if (!approved.length) tone = "pending";
     return {
       key, machine: line.machine, machineName: line.machineName, vehicleId: line.vehicleId ?? null,
       plate: line.plate ?? null, position: pos, online: Boolean(live?.online), tone, onShift,
@@ -175,7 +263,7 @@ export function workPlanView(data, vehicles, features, now = Date.now(), drawing
   for (const l of lines) {
     const d = depts.get(l.department) ?? depts.set(l.department, { name: l.department, lines: 0, pending: 0, machines: new Set() }).get(l.department);
     d.lines += 1;
-    if (planStage(l.planStatus) === "PENDING") d.pending += 1;
+    if (!lineApproved(l)) d.pending += 1;
     d.machines.add(l.vehicleId ?? `m:${l.machine}`);
   }
   return {
@@ -190,7 +278,26 @@ export function workPlanView(data, vehicles, features, now = Date.now(), drawing
       .sort((a, b) => a.name.localeCompare(b.name)),
     unplacedLocations: (data.locations ?? []).filter((l) => !shapeOf(l.fenceId, l.name)).map((l) => l.name),
     noGps: data.unplacedMachines ?? [],
+    // FactorySuite's own figures for the day, as the server read them (factorySuiteFigures)
+    factorySuite: data.factorySuite ?? null,
   };
+}
+
+/**
+ * FactorySuite's own figures for the day (operator 2026-12-04: "factorysuite
+ * has 145", "you can see 148 machines"), for the card's All tab: its Work
+ * Plans lines on approved plans, Approved for the day and Awaiting decision,
+ * one per machine per shift over every department. The server reads them
+ * from FactorySuite's fuel requests (fleet-server planner/work-plan-match
+ * factorySuiteFigures), so its vehicle requests count, and a request figure
+ * is null when the requests could not be read. A read from before the server
+ * sent them falls back to the view's own plan lines.
+ */
+export function factorySuiteFigures(view) {
+  if (!view) return null;
+  if (view.factorySuite) return view.factorySuite;
+  const c = view.counts;
+  return { linesOnApproved: c.linesOnApproved, approvedForDay: c.linesForDay, approvedVehicleRequests: 0, awaitingDecision: c.linesAwaiting, vehicleRequests: null };
 }
 
 /**
@@ -240,14 +347,46 @@ function tally(units, plans, lines) {
   const count = (t) => units.filter((u) => u.tone === t).length;
   const statuses = {};
   for (const p of plans) statuses[p.status] = (statuses[p.status] ?? 0) + 1;
+  // FactorySuite's own figures count plan lines, one per machine per shift
+  // (operator 2026-12-04: "factorysuite has 145", "you can see 148 machines").
+  // On 4 Dec: 148 lines on its 18 approved plans (its Work Plans "machines"),
+  // 145 approved for the day, 3 awaiting decision; 135 machines on the map.
+  const fuel = { day: 0, awaiting: 0, sentBack: 0 };
+  let onApproved = 0;
+  for (const l of lines) {
+    if (!approvedStatus(l.planStatus)) continue;
+    onApproved += 1;
+    fuel[fuelState(l)] += 1;
+  }
   return {
     counts: { plans: plans.length, units: units.length, lines: lines.length,
-              pendingLines: lines.filter((l) => planStage(l.planStatus) === "PENDING").length,
+              pendingLines: lines.length - fuel.day,
+              linesOnApproved: onApproved, linesForDay: fuel.day, linesAwaiting: fuel.awaiting,
+              linesSentBack: fuel.sentBack, linesNotApproved: lines.length - onApproved,
               approvedUnits: units.filter((u) => u.tone !== "pending").length,
               here: count("here"), away: count("away"), pending: count("pending"), offshift: count("offshift"), silent: count("silent"), unplaced: count("unplaced"),
               onShift: units.filter((u) => u.onShift).length },
     statuses,
   };
+}
+
+/**
+ * The Today sentence under FactorySuite's figures (`fs`, factorySuiteFigures;
+ * none on a department tab): what a plan line is, the day's lines and
+ * machines, the lines the figures leave out, the approved vehicle requests
+ * the map cannot show, and the machines on shift. 4 Dec: "Plan lines, one per
+ * machine per shift as FactorySuite counts them: 167 on 155 machines, 19 on
+ * plans not approved yet. 0 machines on shift now."
+ */
+export function planLinesText(c, fs = null) {
+  const many = (n, one, more) => `${n} ${n === 1 ? one : more}`;
+  const parts = [`${c.lines} on ${many(c.units, "machine", "machines")}`];
+  if (c.linesNotApproved) parts.push(`${c.linesNotApproved} on ${c.linesNotApproved === 1 ? "a plan" : "plans"} not approved yet`);
+  if (c.linesSentBack) parts.push(`${c.linesSentBack} with the fuel request sent back`);
+  let text = `Plan lines, one per machine per shift as FactorySuite counts them: ${parts.join(", ")}.`;
+  const vehicles = fs?.approvedVehicleRequests ?? 0;
+  if (vehicles) text += ` Approved for the day includes ${many(vehicles, "vehicle request", "vehicle requests")} no plan names; the map does not show ${vehicles === 1 ? "it" : "them"}.`;
+  return `${text} ${many(c.onShift, "machine", "machines")} on shift now.`;
 }
 
 /**

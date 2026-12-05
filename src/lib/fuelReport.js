@@ -81,17 +81,37 @@ export function edgeLevels(pings) {
   };
 }
 
-/** The level nearest an instant, in litres, or null. */
-function levelAt(pings, t) {
-  let best = null;
-  let bestD = Infinity;
+/** The readings a live probe gave, as their times and levels, for levelAt. */
+function fuelIndex(pings) {
+  const ts = [];
+  const ml = [];
   for (const p of pings) {
-    if (!readsFuel(p.fuelLevelMl)) continue;
-    const d = Math.abs(p.t - t);
-    if (d < bestD) { bestD = d; best = p; }
-    if (p.t > t && d > bestD) break;
+    if (Number.isFinite(p.t) && readsFuel(p.fuelLevelMl)) { ts.push(p.t); ml.push(p.fuelLevelMl); }
   }
-  return best && bestD <= 10 * 60_000 ? best.fuelLevelMl / 1000 : null;
+  return { ts, ml };
+}
+
+/**
+ * The level nearest an instant, in litres, or null if no reading is within
+ * ten minutes of it; of two as near, the earlier. Found by halving, not by
+ * reading from the first reading on: every trip, stop and parking asks twice,
+ * and a month holds thousands of them over ~100,000 readings, so the scan
+ * froze the page for many seconds (2026-12-05).
+ */
+function levelAt({ ts, ml }, t) {
+  if (!ts.length) return null;
+  let lo = 0;
+  let hi = ts.length;
+  while (lo < hi) {                       // the first reading at or after t
+    const mid = (lo + hi) >> 1;
+    if (ts[mid] < t) lo = mid + 1; else hi = mid;
+  }
+  let i;
+  if (lo === 0) i = 0;
+  else if (lo === ts.length) i = lo - 1;
+  else i = ts[lo] - t < t - ts[lo - 1] ? lo : lo - 1;
+  while (i > 0 && ts[i - 1] === ts[i]) i -= 1;   // the first of readings at one time
+  return Math.abs(ts[i] - t) <= 10 * 60_000 ? ml[i] / 1000 : null;
 }
 
 /**
@@ -140,12 +160,13 @@ export function segmentTrack(pings, { movingKmh = MOVING_KMH, parkingMs = PARKIN
   }
   close();
 
+  const fuel = fuelIndex(pings);
   return out.map(({ distanceM, ...s }) => ({
     ...s,
     moving: undefined,
     distanceKm: distanceM / 1000,
-    fuelStartL: levelAt(pings, s.start),
-    fuelEndL: levelAt(pings, s.end),
+    fuelStartL: levelAt(fuel, s.start),
+    fuelEndL: levelAt(fuel, s.end),
   }));
 }
 
@@ -367,25 +388,41 @@ export const SMOOTH_HALF_MS = 150_000;
  * A median, not a mean: slosh on a rough road is spikes either way, and a
  * median drops them where a mean smears them into the line; a filling or a
  * drain is a step, and a median keeps a step where it is.
+ *
+ * The window's levels are kept in order as readings come and go, so the median
+ * is read off the middle rather than sorted out afresh at every reading.
  */
 export function smoothFuel(points, halfMs = SMOOTH_HALF_MS) {
   let lo = 0;
   let hi = 0;
-  const win = [];
+  const win = [];                         // the levels in the window, lowest first
+  const place = (v) => {                  // the first index whose level is not below v
+    let a = 0;
+    let b = win.length;
+    while (a < b) {
+      const m = (a + b) >> 1;
+      if (win[m] < v) a = m + 1; else b = m;
+    }
+    return a;
+  };
   for (let i = 0; i < points.length; i += 1) {
     const t = points[i].t;
     while (hi < points.length && points[hi].t <= t + halfMs) {
-      if (points[hi].fuelL != null) win.push(points[hi]);
+      const v = points[hi].fuelL;
+      if (v != null) win.splice(place(v), 0, v);
       hi += 1;
     }
     while (lo < i && points[lo].t < t - halfMs) {
-      if (points[lo].fuelL != null) win.splice(win.indexOf(points[lo]), 1);
+      const v = points[lo].fuelL;
+      if (v != null) {
+        const k = place(v);
+        if (win[k] === v) win.splice(k, 1);
+      }
       lo += 1;
     }
     if (points[i].fuelL == null || !win.length) { points[i].fuelSmoothL = null; continue; }
-    const v = win.map((x) => x.fuelL).sort((a, b) => a - b);
-    const m = v.length >> 1;
-    points[i].fuelSmoothL = v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
+    const m = win.length >> 1;
+    points[i].fuelSmoothL = win.length % 2 ? win[m] : (win[m - 1] + win[m]) / 2;
   }
   return points;
 }

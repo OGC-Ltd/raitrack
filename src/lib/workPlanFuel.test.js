@@ -1,7 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { zoneFuel, fuelWords, litresText } from "./workPlanFuel";
+import { zoneFuel, fuelWords, litresText, NOT_RECORDED } from "./workPlanFuel";
 import { workPlanView, scopeView } from "./workPlanMap";
-import { fuelRoster, withWorkConsumption } from "./factoryFuel";
 
 // A 0.01° square around (-4, 30): Zone 4 for these tests
 const zone4 = {
@@ -25,99 +24,127 @@ const plans = (byDept) => ({
   unplacedMachines: [],
 });
 const viewOf = (byDept) => workPlanView(plans(byDept), [], [zone4], NOW);
-/** A Fuel page row as withWorkConsumption leaves it: line id → its shift's figure. */
-const row = (consumedByLine) => ({ reference: "X", consumedByLine });
-const shift = (used) => ({ used, why: used == null ? "no-probe" : null });
+/** A pump fill as the Fuel page reads it (getFactoryFuel issues): `pump` is the location it records. */
+let n = 0;
+const fill = (pump, litres, over = {}) => ({ id: `i${++n}`, machine: "EX-17", day: DAY, pump, litres, done: litres != null, department: "IRRIGATION", ...over });
 
-describe("zoneFuel: the Fuel page's Consumed by work location", () => {
-  it("puts each shift's litres at its line's own location", () => {
+describe("zoneFuel: the litres the pumps issued, by the location each fill records", () => {
+  it("puts each fill's litres at the place its location names", () => {
     const v = viewOf({ IRRIGATION: [
       line({ id: "a" }),
       line({ id: "b", machine: "EX-18", vehicleId: "v18", workLocation: "Intake 3", fenceId: null }),
     ] });
-    const z = zoneFuel(v.lines, [row({ a: shift(139.8) }), row({ b: shift(40.25) })], NOW);
-    expect(z.places.get("f:z4")).toMatchObject({ name: "Zone 4", litres: 139.8, shifts: 1, lines: 1, missing: 0 });
-    expect(z.places.get("n:Intake 3")).toMatchObject({ litres: 40.3, shifts: 1 });
-    expect(z.total).toEqual({ litres: 180.1, shifts: 2, missing: 0, waiting: 0 });
+    const z = zoneFuel(v.lines, [fill("Zone 4", 139.8), fill("Zone 4", 100), fill("Intake 3", 40.25)]);
+    expect(z.places.get("f:z4")).toMatchObject({ name: "Zone 4", litres: 239.8, fills: 2, noLitres: 0 });
+    expect(z.places.get("f:z4").names).toEqual([{ name: "Zone 4", litres: 239.8, fills: 2, noLitres: 0 }]);
+    expect(z.places.get("n:Intake 3")).toMatchObject({ litres: 40.3, fills: 1 });
+    expect(z.apart).toEqual([]);
+    expect(z.total).toEqual({ litres: 280.1, fills: 3, noLitres: 0 });
   });
 
-  it("counts a shift two lines share once", () => {
-    const one = shift(96);
-    const v = viewOf({ IRRIGATION: [line({ id: "a" }), line({ id: "b", activity: "Backfilling" })] });
-    const z = zoneFuel(v.lines, [row({ a: one, b: one })], NOW);
-    expect(z.places.get("f:z4")).toMatchObject({ litres: 96, shifts: 1, lines: 2 });
+  it("matches a fill to its place by the folded name, and keeps each name FactorySuite gave", () => {
+    const v = viewOf({ IRRIGATION: [line({ id: "a" })] });
+    const z = zoneFuel(v.lines, [fill("Zone 4", 1000), fill(" ZONE 4 ", 239.6)]);
+    expect(z.places.get("f:z4")).toMatchObject({ litres: 1239.6, fills: 2 });
+    expect(z.places.get("f:z4").names.map((x) => [x.name, x.litres])).toEqual([["Zone 4", 1000], ["ZONE 4", 239.6]]);
   });
 
-  it("does not split a shift whose lines sit at two locations: it is in the total, in neither location", () => {
-    const one = shift(80);
-    const v = viewOf({ IRRIGATION: [line({ id: "a" }), line({ id: "b", workLocation: "Intake 3", fenceId: null })] });
-    const z = zoneFuel(v.lines, [row({ a: one, b: one })], NOW);
-    expect(z.places.get("f:z4").litres).toBe(0);
-    expect(z.places.get("n:Intake 3").litres).toBe(0);
-    expect(z.across).toEqual({ litres: 80, shifts: 1 });
-    expect(z.total).toMatchObject({ litres: 80, shifts: 1 });
+  it("keeps a location no plan line names under its own name, and fills with no location under Not recorded", () => {
+    const v = viewOf({ IRRIGATION: [line({ id: "a" })] });
+    const z = zoneFuel(v.lines, [
+      fill("Zone 4", 50),
+      fill("Logistics Centre 1", 300), fill("Logistics Centre 1", 120.5),
+      fill("Nursery B", 600),
+      fill(null, 60), fill("  ", 10),
+    ]);
+    expect(z.apart.map((p) => [p.name, p.litres, p.fills])).toEqual([["Nursery B", 600, 1], ["Logistics Centre 1", 420.5, 2]]);
+    expect(z.none).toMatchObject({ name: NOT_RECORDED, none: true, litres: 70, fills: 2 });
+    expect(z.total).toEqual({ litres: 1140.5, fills: 6, noLitres: 0 });
   });
 
-  it("counts a line with no figure: not started before its shift, missing once it has started", () => {
-    const night = { shiftFrom: "2026-11-23T21:00:00.000Z", shiftTo: "2026-11-24T05:00:00.000Z" };
-    const v = viewOf({ IRRIGATION: [
-      line({ id: "a" }),                                            // measured
-      line({ id: "b", machine: "EX-18", vehicleId: "v18" }),        // no probe reading
-      line({ id: "c", machine: "EX-19", vehicleId: "v19" }),        // no tracker: no shift read at all
-      line({ id: "d", machine: "EX-20", vehicleId: "v20", ...night }), // later tonight
-    ] });
-    const z = zoneFuel(v.lines, [row({ a: shift(50), b: shift(null) })], NOW);
-    expect(z.places.get("f:z4")).toMatchObject({ litres: 50, shifts: 1, lines: 4, missing: 2, waiting: 1 });
-    expect(z.total).toMatchObject({ missing: 2, waiting: 1 });
+  it("counts a fill with no litres yet, and adds nothing for it", () => {
+    const v = viewOf({ IRRIGATION: [line({ id: "a" })] });
+    const z = zoneFuel(v.lines, [fill("Zone 4", 80), fill("Zone 4", null), fill(null, null)]);
+    expect(z.places.get("f:z4")).toMatchObject({ litres: 80, fills: 1, noLitres: 1 });
+    expect(z.none).toMatchObject({ litres: 0, fills: 0, noLitres: 1 });
+    expect(z.total).toEqual({ litres: 80, fills: 1, noLitres: 2 });
   });
 
-  it("follows the department tab", () => {
+  it("follows the department tab by the department FactorySuite books each fill to", () => {
     const v = viewOf({
       IRRIGATION: [line({ id: "a" })],
-      ROADS: [line({ id: "b", machine: "GR-01", vehicleId: "g1" })],
+      ROADS: [line({ id: "b", machine: "GR-01", vehicleId: "g1", workLocation: "Intake 3", fenceId: null })],
     });
-    const rows = [row({ a: shift(30), b: shift(70) })];
-    expect(zoneFuel(scopeView(v, "ROADS").lines, rows, NOW).places.get("f:z4")).toMatchObject({ litres: 70, shifts: 1 });
-    expect(zoneFuel(v.lines, rows, NOW).places.get("f:z4")).toMatchObject({ litres: 100, shifts: 2 });
+    const fills = [
+      fill("Zone 4", 30),
+      fill("Intake 3", 70, { department: "ROADS" }),
+      fill("Zone 4", 45, { department: "Roads" }),        // a ROADS fill where no ROADS line works
+      fill("Zone 4", 200, { department: "TRANSPORT" }),   // a vehicle request: no tab, All only
+    ];
+    const roads = zoneFuel(scopeView(v, "ROADS").lines, fills, "ROADS");
+    expect(roads.places.get("n:Intake 3")).toMatchObject({ litres: 70, fills: 1 });
+    expect(roads.places.has("f:z4")).toBe(false);
+    expect(roads.apart.map((p) => [p.name, p.litres])).toEqual([["Zone 4", 45]]);
+    expect(roads.total.litres).toBe(115);
+    const all = zoneFuel(v.lines, fills);
+    expect(all.places.get("f:z4")).toMatchObject({ litres: 275, fills: 3 });
+    expect(all.total.litres).toBe(345);
   });
 
-  it("is null until the Fuel page's figures are read", () => {
-    expect(zoneFuel(viewOf({ IRRIGATION: [line({ id: "a" })] }).lines, null, NOW)).toBeNull();
+  it("is null until the fills are read", () => {
+    expect(zoneFuel(viewOf({ IRRIGATION: [line({ id: "a" })] }).lines, null)).toBeNull();
   });
 
-  // The Fuel page's own pipeline (lib/factoryFuel): EX-17 on 23 Nov, its two
-  // shifts in Zone 4 and at Intake 3, 576 L issued in the second.
-  it("adds up to the Fuel page's Consumed for the same machines and day", () => {
-    const fuel = {
-      lines: [
-        { lineId: "a1", machine: "EX-17", day: DAY, planStatus: "APPROVED", department: "IRRIGATION", workLocation: "Zone 4" },
-        { lineId: "a2", machine: "EX-17", day: DAY, planStatus: "APPROVED", department: "IRRIGATION", workLocation: "Intake 3" },
-      ],
-      issues: [{ id: "i1", machine: "EX-17", day: DAY, litres: 576, done: true, startedAt: "2026-11-23T16:10:19", at: "2026-11-23T16:42:00" }],
-      machines: [{ reference: "EX-17", basis: "HOUR", rate: 30 }],
-    };
-    const shifts = { machines: [{ machine: "EX-17", windows: [
-      { start: "2026-11-23T03:00:00.000Z", end: "2026-11-23T11:00:00.000Z", open: false, ahead: false, lineIds: ["a1"], firstTenL: 191.8, endL: 52, hours: 7.6 },
-      { start: "2026-11-23T11:00:00.000Z", end: "2026-11-23T19:00:00.000Z", open: false, ahead: false, lineIds: ["a2"], firstTenL: 52.4, endL: 619, hours: 6.2 },
-    ] }] };
-    const rows = withWorkConsumption(fuelRoster(fuel), shifts, DAY, NOW);
+  // FactorySuite's Consumption by location for one day: each location's litres,
+  // added up by the name its fills record, and the day's litres issued in all
+  it("adds up, location by location, to the day's litres issued", () => {
     const v = viewOf({ IRRIGATION: [
-      line({ id: "a1" }),
-      line({ id: "a2", workLocation: "Intake 3", fenceId: null, shiftFrom: "2026-11-23T11:00:00.000Z", shiftTo: "2026-11-23T19:00:00.000Z" }),
+      line({ id: "a" }),
+      line({ id: "b", machine: "EX-18", vehicleId: "v18", workLocation: "Intake 3", fenceId: null }),
     ] });
-    const z = zoneFuel(v.lines, rows, NOW);
-    // (191.8 − 52) in Zone 4, (52.4 − 619 + 576) at Intake 3: the page's 149.2 L
-    expect(z.places.get("f:z4").litres).toBe(139.8);
-    expect(z.places.get("n:Intake 3").litres).toBe(9.4);
-    expect(z.total.litres).toBe(rows[0].consumed);
+    const fills = [
+      fill("Zone 4", 250.5), fill("Logistics Centre 2", 412), fill("Zone 4", 96), fill("Intake 3", 40),
+      fill("Logistics Centre 2", 180.3), fill("Factory Site", 55), fill(null, 60), fill("Zone 4", 333.3),
+    ];
+    const z = zoneFuel(v.lines, fills);
+    const byName = new Map();
+    for (const f of fills) {
+      const k = f.pump ?? NOT_RECORDED;
+      byName.set(k, Math.round(((byName.get(k) ?? 0) + f.litres) * 10) / 10);
+    }
+    const shown = new Map([
+      ...[...z.places.values()].flatMap((p) => p.names.map((x) => [x.name, x.litres])),
+      ...z.apart.map((p) => [p.name, p.litres]),
+      [NOT_RECORDED, z.none.litres],
+    ]);
+    expect(shown).toEqual(byName);
+    expect(z.total.litres).toBe(Math.round(fills.reduce((s, f) => s + f.litres, 0) * 10) / 10);
+    expect(z.total.fills).toBe(fills.length);
   });
 });
 
 describe("the words for a location's fuel", () => {
-  it("says what is in the litres and what is not", () => {
-    expect(litresText(1239.6)).toBe("1,240 L");
-    expect(fuelWords({ litres: 1239.6, shifts: 9, missing: 2, waiting: 1 }))
-      .toBe("Fuel consumed 1,240 L over 9 shifts, by the fuel probe, as the Fuel page counts it; 2 lines with no figure (no tracker or probe reading, or readings that disagree); 1 shift not started.");
-    expect(fuelWords({ litres: 0, shifts: 0, missing: 1, waiting: 0 })).toBe("No fuel figure yet; 1 line with no figure (no tracker or probe reading, or readings that disagree).");
+  it("prints litres to the tenth where there is one, as FactorySuite does", () => {
+    expect(litresText(1239.6)).toBe("1,239.6 L");
+    expect(litresText(27763)).toBe("27,763 L");
+    expect(litresText(null)).toBe("0 L");
+  });
+
+  it("says the litres were issued at the pump, by the location the fills record", () => {
+    expect(fuelWords({ key: "f:z4", name: "Zone 4", litres: 1239.6, fills: 9, noLitres: 1, names: [{ name: "Zone 4", litres: 1239.6, fills: 9 }] }))
+      .toBe("1,239.6 L issued at the pump on 9 fills recorded at Zone 4, as FactorySuite's Consumption by location counts them; 1 fill with no litres yet.");
+    expect(fuelWords({ key: "f:z4", name: "Zone 4", litres: 1239.6, fills: 2, noLitres: 0, names: [{ name: "Zone 4", litres: 1000 }, { name: "ZONE 4", litres: 239.6 }] }))
+      .toBe("1,239.6 L issued at the pump on 2 fills recorded at Zone 4 (1,000 L) and ZONE 4 (239.6 L), as FactorySuite's Consumption by location counts them.");
+    expect(fuelWords({ key: null, name: NOT_RECORDED, none: true, litres: 60, fills: 1, noLitres: 0, names: [] }))
+      .toBe("60 L issued at the pump on 1 fill that records no location.");
+    expect(fuelWords({ key: "f:z4", name: "Zone 4", litres: 0, fills: 0, noLitres: 0, names: [] })).toBe("No fill records this location yet.");
+    expect(fuelWords({ key: "f:z4", name: "Zone 4", litres: 0, fills: 0, noLitres: 1, names: [{ name: "Zone 4", litres: 0, fills: 0, noLitres: 1 }] }))
+      .toBe("1 fill with no litres yet.");
+    expect(fuelWords(null)).toBe("");
+  });
+
+  it("no longer describes the probe's burn", () => {
+    const words = fuelWords({ key: "f:z4", name: "Zone 4", litres: 10, fills: 1, noLitres: 0, names: [{ name: "Zone 4", litres: 10 }] });
+    expect(words).not.toMatch(/probe|shift|Consumed/);
   });
 });

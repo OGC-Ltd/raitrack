@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { buildExecReport, filledByUnit } from './execReport';
+import { buildExecReport, filledByUnit, filledByWeek } from './execReport';
+import { refuelsOf, summary } from './fuelFilledReport';
 import { execReportHtml } from './execReportDoc';
 import { applyEdits } from './execEdits';
 import { monthUnits, unitFinder, monthPeriod } from './monthlyReport';
@@ -37,6 +38,62 @@ describe('Monthly report 2', () => {
     expect(r.units).toHaveLength(4);
   });
 
+  it('counts non-split moved-day thresholds cumulatively at 15, 21 and 25 days', () => {
+    const usageForDays = (count) => usageOf(Object.fromEntries(Array.from({ length: count }, (_, i) => [i + 1, 1])));
+    const usage = new Map([
+      ['v1', usageForDays(25)],
+      ['v2', usageForDays(21)],
+      ['v3', usageForDays(15)],
+    ]);
+    const report = buildExecReport(base({ usage }));
+    expect(report.use.dayBands).toEqual({ twentyFivePlus: 1, twentyOnePlus: 2, fifteenPlus: 3 });
+    const group = report.use.dayGroups.find((g) => g.topUnit?.plate === 'KCH 012A');
+    expect(group.units25Plus).toBe(1);
+    expect(group.share25Plus).toBeCloseTo(1 / group.units);
+    expect(group.topUnit).toMatchObject({ plate: 'KCH 012A', days: 25, daysInPeriod: 31 });
+  });
+
+  it('counts split thresholds cumulatively using engine days and moved days', () => {
+    const vehicles = [
+      { id: 'SITE - WL 01', name: 'SITE - WL 01', vehicleId: 'm1', regPlate: 'WL 01', vehicleType: 'UNSPECIFIED' },
+      { id: 'SITE - EX 02', name: 'SITE - EX 02', vehicleId: 'm2', regPlate: 'EX 02', vehicleType: 'EXCAVATOR' },
+      { id: 'SITE - DG 03', name: 'SITE - DG 03', vehicleId: 'm3', regPlate: 'DG 03', vehicleType: 'GENERATOR' },
+      { id: 'SITE - TR 04', name: 'SITE - TR 04', vehicleId: 'm4', regPlate: 'TR 04', vehicleType: 'TRUCK' },
+      { id: 'SITE - LV 05', name: 'SITE - LV 05', vehicleId: 'm5', regPlate: 'LV 05', vehicleType: 'LIGHT_VEHICLE' },
+    ];
+    const usageFor = (count, km, engineOnMin) => {
+      const days = {};
+      for (let i = 1; i <= count; i += 1) {
+        const day = String(i).padStart(2, '0');
+        days[`2026-10-${day}`] = { ...dayRec(km, day), engineOnMin };
+      }
+      return { days, nights: [] };
+    };
+    const fuel = {
+      factory: 'Test',
+      lines: [{ lineId: 'plan', day: '2026-10-01', department: 'Works', machine: 'WL-01', plannedHours: 1, planStatus: 'APPROVED' }],
+      issues: [],
+      machines: [{ reference: 'WL-01', vehicleId: 'm1' }, { reference: 'TR-04', vehicleId: 'm4' }],
+      vehicleRequests: [],
+    };
+    const usage = new Map([
+      ['m1', usageFor(25, 0, 15)],
+      ['m2', usageFor(21, 0, 15)],
+      ['m3', usageFor(15, 0, 15)],
+      ['m4', usageFor(1, 0, 14)],
+      ['m5', usageFor(21, 1, 0)],
+    ]);
+    const report = buildExecReport(base({
+      vehicles, usage, overspeeds: new Map(),
+      plans: { fuel, kept: { shifts: [] } },
+    }));
+    expect(report.use.split.machinery.dayBands).toEqual({ twentyFivePlus: 1, twentyOnePlus: 1, fifteenPlus: 1 });
+    expect(report.use.split.offRegister.dayBands).toEqual({ twentyFivePlus: 0, twentyOnePlus: 1, fifteenPlus: 2 });
+    expect(report.use.split.others.dayBands).toEqual({ twentyFivePlus: 0, twentyOnePlus: 1, fifteenPlus: 1 });
+    expect(report.use.split.dayBands.machinery).toEqual({ twentyFivePlus: 1, twentyOnePlus: 2, fifteenPlus: 3 });
+    expect(report.use.dayGroups.find((g) => g.topUnit?.plate === 'SITE - WL 01').topUnit.days).toBe(25);
+  });
+
   it('idle units, longest idle first, with their tracker', () => {
     const r = buildExecReport(base());
     expect(r.use.idle.map((x) => x.plate)).toEqual(['KZZ 999Z']);
@@ -71,7 +128,7 @@ describe('Monthly report 2', () => {
       { vehicleId: 'v3', beganAt: '2026-10-20T10:00:00Z', verdict: 'DRAIN', drainCause: 'SIPHON', stolenMl: 30_000 },
     ] }));
     expect(r.fuel.theftL).toBe(60);
-    expect(r.fuel.cases).toEqual([{ at: Date.parse('2026-10-02T10:00:00Z'), plate: 'KCH 012A', group: 'Tankers', where: 'Molo', litres: 60, feedback: '' }]);
+    expect(r.fuel.cases).toEqual([{ at: Date.parse('2026-10-02T10:00:00Z'), vehicleId: 'v1', plate: 'KCH 012A', group: 'Tankers', where: 'Molo', litres: 60, feedback: '', note: '', driver: null }]);
     expect(r.attention[0]).toBe('Tankers lost 60 L to confirmed theft on 1 unit (KCH 012A). p.2');
   });
 
@@ -86,6 +143,30 @@ describe('Monthly report 2', () => {
     ], find, period);
     expect(per.get(unit('KCH 012A').key)).toBe(210);
     expect(per.get(unit('KBT 112R').key)).toBe(50);
+  });
+
+  it('a refuel split over overlapping rows counts once, as Fuel Filled counts it; refuels hours apart both count', () => {
+    const find = unitFinder(units);
+    const period = monthPeriod('2026-10', NOW);
+    const fills = [
+      // EX-17's shape (23 Nov 2026): one pump issue on two rows six minutes apart, each measuring the whole rise
+      { vehicleId: 'v1', filledAt: '2026-10-05T08:05:00Z', filledMl: 579_600, initialFuelLevelMl: 53_300, finalFuelLevelMl: 633_000, verdict: 'REFILL' },
+      { vehicleId: 'v1', filledAt: '2026-10-05T08:11:00Z', filledMl: 231_500, initialFuelLevelMl: 401_500, finalFuelLevelMl: 633_000, verdict: 'REFILL' },
+      // The next refuel, the same day but hours later: fuel of its own
+      { vehicleId: 'v1', filledAt: '2026-10-05T14:00:00Z', filledMl: 300_000, initialFuelLevelMl: 100_000, finalFuelLevelMl: 400_000, verdict: 'REFILL' },
+      // Two fills one after another at one stop (the level rose again from where the last left it): both count
+      { vehicleId: 'v3', filledAt: '2026-10-20T08:00:00Z', filledMl: 40_000, initialFuelLevelMl: 10_000, finalFuelLevelMl: 50_000, verdict: 'REFILL' },
+      { vehicleId: 'v3', filledAt: '2026-10-20T08:20:00Z', filledMl: 30_000, initialFuelLevelMl: 50_000, finalFuelLevelMl: 80_000, verdict: 'PENDING' },
+    ];
+    const per = filledByUnit(fills, find, period);
+    expect(per.get(unit('KCH 012A').key)).toBeCloseTo(879.6, 6); // not 1,111.1: the 231.5 L row is the same fuel
+    expect(per.get(unit('KBT 112R').key)).toBeCloseTo(70, 6);
+    // The same litres as the Fuel Filled report over the same rows, and the weeks add up to it
+    const total = [...per.values()].reduce((s, x) => s + x, 0);
+    expect(total).toBeCloseTo(summary(refuelsOf(fills)).litres, 6);
+    const weeks = filledByWeek(fills, period);
+    expect(weeks.map((x) => Math.round(x * 10) / 10)).toEqual([879.6, 0, 70, 0]);
+    expect(weeks.reduce((s, x) => s + x, 0)).toBeCloseTo(total, 6);
   });
 
   it('tanker trips: depot to MORL from the visits the month read kept, by the week they arrived', () => {
@@ -363,3 +444,107 @@ describe('Monthly report 2', () => {
     expect(html).toContain('data-max-pages="5"');
   });
 });
+
+// ── Weighbridge ─────────────────────────────────────────────────────────────
+// Operator, 3 Dec 2026: "for the current monthly report that is live, can we
+// add weighbridge data for the organizations that do have". So the tonnage is
+// added for the fleets with scales and nothing changes for the rest — the
+// report other organisations already receive must come out exactly as before.
+describe('the weighbridge, where the organisation has scales', () => {
+  const ticket = (x) => ({
+    id: x.id, token: x.id, tokenAt: x.at, grossAt: x.at, vehicleId: x.vehicleId ?? null,
+    vehiclePlate: x.plate ?? null, driverName: 'A. Driver',
+    factoryNetWeightKg: x.mill ?? null, netWeightKg: x.centre ?? null, centerName: x.where ?? null,
+  });
+  // Three loads inside October and one outside it, across two weighing points
+  const TICKETS = [
+    ticket({ id: 't1', at: '2026-10-02T08:00:00Z', vehicleId: 'v1', plate: 'KCH 012A', mill: 28_000, centre: 27_500, where: 'Mill' }),
+    ticket({ id: 't2', at: '2026-10-09T08:00:00Z', vehicleId: 'v1', plate: 'KCH 012A', mill: 30_000, centre: 29_000, where: 'Mill' }),
+    ticket({ id: 't3', at: '2026-10-16T08:00:00Z', vehicleId: null, plate: 'T 777 ZZZ', centre: 12_000, where: 'Outstation' }),
+    ticket({ id: 't4', at: '2026-09-28T08:00:00Z', vehicleId: 'v1', plate: 'KCH 012A', mill: 99_000, centre: 98_000, where: 'Mill' }),
+  ];
+  const wb = (o = {}) => buildExecReport(base({ weighbridge: TICKETS, ...o })).weighbridge;
+  const html = (o = {}) => execReportHtml(buildExecReport(base(o)), {
+    companyName: 'Menengai Oil Refineries Ltd', orgCode: 'MENENGAI', logos: { rai: 'a', ogc: 'b' }, now: NOW,
+  }).html;
+
+  it('is null for an organisation with no scales, and adds no page', () => {
+    expect(buildExecReport(base()).weighbridge).toBeNull();
+    const page = html();
+    expect(page).not.toContain('Weighbridge');
+    expect(page).not.toContain('Tonnage weighed');
+    // And the report keeps the page count it had
+    expect(page).toContain('data-max-pages="5"');
+  });
+
+  it('weighs only the loads inside the month', () => {
+    const w = wb();
+    // The 28 September load is last month's
+    expect([w.loads, w.tonnes]).toEqual([3, 68.5]);
+    expect(w.avgTonnes).toBe(22.8);
+    expect(w.days).toBe(3);
+  });
+
+  it('uses the ticket net reported by the weighbridge page, not the factory-leg net', () => {
+    const w = wb({
+      weighbridge: [ticket({ id: 'x', at: '2026-10-02T08:00:00Z', plate: 'KCH 012A', mill: 28_000, centre: 27_500, where: 'Mill' })],
+    });
+    expect([w.loads, w.tonnes]).toEqual([1, 27.5]);
+    expect(w.toMill).toBe(1);
+  });
+
+  it('matches Weighbridges page totals: ticket time, centre net, and tickets with no net', () => {
+    const w = buildExecReport(base({ weighbridge: [
+      { id: 'wb1', tokenAt: '2026-10-02T08:00:00Z', grossAt: '2026-11-02T08:00:00Z', vehiclePlate: 'KCH 012A', netWeightKg: 19000, factoryNetWeightKg: 18000 },
+      { id: 'wb2', tokenAt: '2026-10-03T08:00:00Z', grossAt: '2026-10-03T08:00:00Z', vehiclePlate: 'KCH 012A', netWeightKg: null, grossWeightKg: 43000, tareWeightKg: 18000 },
+      { id: 'wb3', tokenAt: '2026-11-02T08:00:00Z', grossAt: '2026-10-02T08:00:00Z', vehiclePlate: 'KCH 012A', netWeightKg: 50000 },
+      { id: 'wb4', tokenAt: '2026-10-04T08:00:00Z', grossAt: '2026-10-04T08:00:00Z', vehiclePlate: 'KCH 012A', netWeightKg: 82000 },
+    ] })).weighbridge;
+    expect([w.loads, w.tonnes]).toEqual([3, 101]);
+  });
+
+  it('buckets the month into the report’s own weeks', () => {
+    expect(wb().byWeek.map((x) => [x.label, x.loads, x.tonnes])).toEqual([
+      ['1–7', 1, 27.5], ['8–14', 1, 29], ['15–21', 1, 12], ['22–31', 0, 0],
+    ]);
+    expect(wb().busiestWeek.label).toBe('8–14');
+  });
+
+  it('credits tonnage to the fleet group of the unit the scale weighed', () => {
+    const groups = wb().byGroup;
+    // KCH 012A is a Menengai tanker; T 777 ZZZ is on no fleet, so it is named as such rather than dropped
+    const onPlatform = groups.filter((g) => g.key);
+    expect(onPlatform.reduce((t, g) => t + g.tonnes, 0)).toBe(56.5);
+    const off = groups.find((g) => !g.key);
+    expect([off.label, off.loads, off.tonnes]).toEqual(['Not on the platform', 1, 12]);
+    // Every load is in exactly one group, so the groups add up to the month
+    expect(groups.reduce((t, g) => t + g.loads, 0)).toBe(wb().loads);
+    expect(groups.reduce((t, g) => t + g.tonnes, 0)).toBe(wb().tonnes);
+  });
+
+  it('ranks weighing points and units by tonnage', () => {
+    expect(wb().byCentre.map((c) => [c.label, c.tonnes])).toEqual([['Mill', 56.5], ['Outstation', 12]]);
+    expect(wb().top[0]).toMatchObject({ label: 'KCH 012A', loads: 2, tonnes: 56.5 });
+  });
+
+  it('prints its own page and a card, and raises the page count', () => {
+    const page = html({ weighbridge: TICKETS });
+    expect(page).toContain('Tonnage weighed');
+    expect(page).toContain('Tonnage by week');
+    expect(page).toContain('Tonnage by fleet group');
+    expect(page).toContain('Tonnage by weighing point');
+    expect(page).toContain('data-max-pages="6"');
+    expect(page).toContain('data-section="Weighbridge"');
+    // The scales' own coverage is stated, so a part-month of tickets is not read as a quiet month
+    expect(page).toMatch(/Scale records run 2 October to 16 October/);
+  });
+
+  it('never prints a broken figure', () => {
+    for (const page of [html(), html({ weighbridge: TICKETS }), html({ weighbridge: [] })]) {
+      expect(page.split('<script>')[0]).not.toMatch(/undefined|NaN|Infinity/);
+    }
+  });
+});
+
+
+

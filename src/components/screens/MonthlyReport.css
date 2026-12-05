@@ -106,6 +106,8 @@
 /* Editing: the frame is ringed in the accent, so it is plain the pages take typing */
 .mr-frame-wrap--editing { box-shadow: inset 0 0 0 2px var(--mr-accent); }
 .mr-frame { display: block; width: 100%; min-width: 1170px; height: 860px; border: 0; background: var(--mr-preview-bg); }
+/* Monthly report 2 is A4 portrait: a narrower page, so it needs no sideways room */
+.mr-frame--portrait { min-width: 840px; height: 1120px; }
 
 @media (prefers-reduced-motion: reduce) {
   .mr-step__bar span { transition: none; }

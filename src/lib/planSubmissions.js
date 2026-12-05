@@ -1,6 +1,8 @@
 // Words and helpers for the Plan submissions board (components/body/PlanSubmissions).
 // The states come from fleet-server planner/plan-submissions.
 
+import { isHiddenDepartment } from "./workPlanMap";
+
 export const STATES = {
   approved:      { label: "Approved",                  short: "Approved" },
   sent:          { label: "Sent",                      short: "Sent" },
@@ -71,7 +73,8 @@ export function cellDetail(cell) {
   }
 }
 
-const STATUS_WORDS = { APPROVED: "approved", SUBMITTED: "waiting for approval", DRAFT: "draft", REJECTED: "rejected", WITHDRAWN: "withdrawn" };
+// MISSED: FactorySuite's word for a plan nobody decided before its day; the board counts it as sent (3 Dec 2026)
+const STATUS_WORDS = { APPROVED: "approved", SUBMITTED: "waiting for approval", MISSED: "not decided before its day", DRAFT: "draft", REJECTED: "rejected", WITHDRAWN: "withdrawn" };
 
 /** The hover text for a square: the state, then each plan behind it. */
 export function cellTitle(cell, department) {
@@ -86,6 +89,26 @@ export function cellTitle(cell, department) {
     return parts.join(", ");
   });
   return [head, ...lines].join("\n");
+}
+
+/**
+ * The board less the departments the work plan screens hide (Control room):
+ * their rows, their cells, and their part of each day's sent count. Same
+ * object back when nothing is hidden.
+ */
+export function withoutHiddenBoard(board) {
+  if (!board?.departments?.some(isHiddenDepartment)) return board;
+  const sent = { ...board.sent };
+  for (const c of board.cells ?? []) {
+    if (isHiddenDepartment(c.department) && SENT_STATES.includes(c.state) && sent[c.day] > 0) sent[c.day] -= 1;
+  }
+  return {
+    ...board,
+    departments: board.departments.filter((d) => !isHiddenDepartment(d)),
+    cells: (board.cells ?? []).filter((c) => !isHiddenDepartment(c.department)),
+    onTime: Object.fromEntries(Object.entries(board.onTime ?? {}).filter(([d]) => !isHiddenDepartment(d))),
+    sent,
+  };
 }
 
 /** The board's cells as department → day → cell. */

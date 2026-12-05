@@ -49,10 +49,41 @@ describe('corrections', () => {
     expect(r.fuel.weeks[0].theftL).toBe(60);
   });
 
+  it('removing a theft case updates totals, units, weeks, and the brief', () => {
+    const r = applyEdits(base, { figures: { 'fuel.case.0.hidden': 1 } });
+    expect(r.fuel.cases[0].hidden).toBe(true);
+    expect(r.fuel.theftByGroup.find((g) => g.label === 'Tankers').value).toBe(0);
+    expect(r.fuel.theftL).toBe(40);
+    expect(r.fuel.theftUnits).toBe(1);
+    expect(r.fuel.weeks[0].theftL).toBe(0);
+    expect(r.fuel.weeks[2].theftL).toBe(40);
+    expect(r.brief[2]).toBe('Confirmed theft came to 40 L on 1 unit.');
+  });
+
   it('a total corrected itself stands; its parts stay', () => {
     const r = applyEdits(base, { figures: { 'use.km': 2000 } });
     expect(r.use.km).toBe(2000);
     expect(r.use.byGroup.reduce((s, g) => s + g.km, 0)).toBe(1100);
+  });
+
+  it('corrects Wialon system health figures', () => {
+    const report = structuredClone(base);
+    report.wialon = {
+      insights: { units: 9, episodes: 14, openNow: 3, byKind: [] },
+      gnssEpisodes: 8, gnssHours: 2, probeEpisodes: 6, probeUnits: 4,
+      resolvedEpisodes: 11, unresolvedEpisodes: 3, openDetails: [],
+    };
+    const corrected = applyEdits(report, { figures: {
+      'wialon.insights.units': 10,
+      'wialon.gnssHours': 3,
+      'wialon.probeUnits': 5,
+      'wialon.resolvedEpisodes': 10,
+    } });
+    expect(corrected.wialon.insights.units).toBe(10);
+    expect(corrected.wialon.gnssHours).toBe(3);
+    expect(corrected.wialon.probeUnits).toBe(5);
+    expect(corrected.wialon.resolvedEpisodes).toBe(10);
+    expect(report.wialon.insights.units).toBe(9);
   });
 
   it('a group distance: km per working unit a day is worked out again', () => {
@@ -115,3 +146,4 @@ describe('corrections', () => {
     expect(parseTyped('use.km', 'abc')).toBeNull();
   });
 });
+

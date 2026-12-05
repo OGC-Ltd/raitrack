@@ -1,25 +1,33 @@
 /**
  * The Operations performance report's cover map (operator, 2 Dec 2026: "the map for the workplan
- * area"): where the month's approved work plans sent the machines, as planned hours by work
- * location.
+ * area", then "we need the map now to show the fuel consumption per zone"): the litres the pumps issued
+ * at each location, as each fill records its location (lib/opsReport fuel.byLocation), the figures of
+ * FactorySuite's Consumption by location (operator, 4 Dec 2026: "these are the actual consumption by
+ * location"). It can draw any one figure per location (`measure`): planned hours was its first, then the
+ * probe's burn on planned shifts (2–4 Dec 2026), which left out the fuel no probe measured.
  *
- * A plan line names its ground ("Zone 4", "Logistics Centre 2"). Each name is placed as the Live
- * Map's Work plans places it:
+ * A plan line and a fill name their ground ("Zone 4", "Logistics Centre 2"). Each name is placed as the
+ * Live Map's Work plans places it:
  *   1. its geofence (fleet-server planner/work-plan-match fenceForLocation, read with factory-ops);
  *   2. else the estate drawing's area of that name (lib/workPlanMap drawingAreaFor);
  *   3. else, as a point, the estate drawing's text label of that name (lib/estatePlanLabels).
  * A name none of these knows stays off the map and is listed under it, never guessed.
  *
- * Each placed location gets a bubble whose AREA is its planned hours. The SVG is drawn at its
+ * Each placed location is outlined, and one with a figure gets a bubble whose AREA is that figure. The SVG is drawn at its
  * printed width, so its text is true to size; names are laid out with Calibri's widths. Pure.
  */
 
 import { drawingAreas, drawingAreaFor } from './workPlanMap';
 import { PLAN_LABELS } from './estatePlanLabels';
-import { esc, n0, textWidth, INK, MUT, NAVY, STEEL, TINT, FONT } from './opsReportParts';
+import { esc, n0, textWidth, footed, toFixedEven, INK, MUT, NAVY, STEEL, TINT, FONT } from './opsReportParts';
 
-/** Locations below this get a bubble but no name (listed in the note). */
-const LABEL_MIN_H = 300;
+/** Round figures the bubble key may show. */
+const KEY_STEPS = [1, 1.5, 2, 3, 5].flatMap((m) => [10, 100, 1000, 10000, 100000].map((p) => m * p)).sort((a, b) => a - b);
+/** The least gap (px) between two key labels: each sits at its circle's top. */
+const KEY_GAP = 13;
+/** The figure drawn: planned hours, as the map first was, or the litres the pumps issued there. */
+export const HOURS = { of: (x) => x.plannedH ?? 0, unit: 'h', title: 'Planned hours' };
+export const ISSUED = { of: (x) => x.issuedL ?? 0, unit: 'L', title: 'Litres issued' };
 /** Bubble radius (px) of the largest location, and the least. */
 const R_MAX = 23;
 const R_MIN = 2.6;
@@ -32,12 +40,12 @@ const BARS_KM = [5, 2, 1, 0.5];
 const fold = (s) => String(s ?? '').toLowerCase().replace(/centre/g, 'center').replace(/resevoir/g, 'reservoir').replace(/[^a-z0-9]/g, '');
 
 /** Every work location with its hours and where it sits: how ('fence' | 'drawing' | 'label' | null), its ring or point, its source. */
-export function placeLocations(byLocation, { places = [], drawing = null } = {}) {
+export function placeLocations(byLocation, { places = [], drawing = null, measure = HOURS } = {}) {
   const fenceOf = new Map(places.map((p) => [p.location, p]));
   const areas = drawingAreas(drawing);
   const labels = new Map(PLAN_LABELS.map((l) => [fold(l.text), l]));
   const out = Object.entries(byLocation ?? {}).map(([name, x]) => {
-    const item = { name, hours: x.plannedH, lines: x.lines, machines: x.machines, how: null, ring: null, point: null, src: null };
+    const item = { name, value: measure.of(x), hours: x.plannedH, lines: x.lines, machines: x.machines, how: null, ring: null, point: null, src: null };
     const fence = fenceOf.get(name);
     if (fence?.ring?.length >= 3) return { ...item, how: 'fence', ring: fence.ring, src: fence.fence };
     const area = drawingAreaFor(name, areas);
@@ -46,7 +54,7 @@ export function placeLocations(byLocation, { places = [], drawing = null } = {})
     if (l) return { ...item, how: 'label', point: [l.lng, l.lat], src: `label "${l.text}"` };
     return item;
   });
-  return out.map((x, i) => [x, i]).sort((a, b) => b[0].hours - a[0].hours || a[1] - b[1]).map(([x]) => x);
+  return out.map((x, i) => [x, i]).sort((a, b) => b[0].value - a[0].value || b[0].hours - a[0].hours || a[1] - b[1]).map(([x]) => x);
 }
 
 function centroid(ring) {
@@ -64,18 +72,43 @@ function centroid(ring) {
 const f1 = (x) => Number(x).toFixed(1);
 
 /**
- * The map, and what its note says: { svg, facts: { totalH, placedH, unplaced, unnamed, byHow } }.
- * svg is null when no location could be placed.
+ * The figures printed for the map, in whole units, rounded together so they add up to its whole total (user,
+ * 3 Dec 2026: "the fuel consumed should match and tally correct"): every location with a figure under its own
+ * name, on the map or not (user, 4 Dec 2026: "don't use the text smaller places or other places use the exact
+ * names"), and what belongs to no location (`apart`, under its own name), largest first. `whole`, when given,
+ * is the total they must add up to: the figure printed elsewhere for the same litres, which rounding their sum
+ * afresh could miss by one. { total, rows: [{ name, value, printed, how, apart }] }
  */
-export function workPlanMap(byLocation, { places = [], roads = [], drawing = null, w = 673, h = 318 } = {}) {
-  const locs = placeLocations(byLocation, { places, drawing });
+function tallyOf(locs, apart, whole = null) {
+  const rows = [
+    ...locs.filter((l) => l.value > 0).map((l) => ({ name: l.name, value: l.value, how: l.how, apart: false })),
+    ...(apart?.value > 0 ? [{ name: apart.name ?? 'Not recorded', value: apart.value, how: null, apart: true }] : []),
+  ].sort((a, b) => b.value - a.value);
+  const total = whole ?? Number(toFixedEven(rows.reduce((s, r) => s + r.value, 0), 0));
+  const f = footed(rows.map((r) => r.value), total);
+  return { total, rows: rows.map((r, i) => ({ ...r, printed: f[i] })) };
+}
+
+/**
+ * The map, and what it leaves out: { svg, facts: { total, placed, unplaced, unnamed, byHow, tally } }, in
+ * the measure's unit. svg is null when no location could be placed. `apart` ({ value, name }) is what
+ * belongs to no location; it is not drawn but it is in the tally. `whole` is the whole number the tally
+ * must add up to, where the same total is printed elsewhere. Every bubble is named where its name fits.
+ */
+export function workPlanMap(byLocation, { places = [], roads = [], drawing = null, measure = HOURS, apart = null, whole = null, w = 673, h = 318 } = {}) {
+  const locs = placeLocations(byLocation, { places, drawing, measure });
   const placed = locs.filter((l) => l.how);
-  const total = locs.reduce((s, l) => s + l.hours, 0);
+  const total = locs.reduce((s, l) => s + l.value, 0);
+  const U = (v) => `${n0(v)} ${measure.unit}`;
+  // the figures, rounded together once: the map prints each place's own
+  const tally = tallyOf(locs, apart, whole);
+  const printed = new Map(tally.rows.filter((r) => !r.apart).map((r) => [r.name, r.printed]));
   const factsOf = (unnamed) => ({
-    totalH: total, placedH: placed.reduce((s, l) => s + l.hours, 0),
-    unplaced: locs.filter((l) => !l.how).map((l) => [l.name, l.hours]),
-    unnamed: unnamed.map((l) => [l.name, l.hours]).sort((a, b) => b[1] - a[1]),
+    total, placed: placed.reduce((s, l) => s + l.value, 0),
+    unplaced: locs.filter((l) => !l.how).map((l) => [l.name, l.value]),
+    unnamed: unnamed.map((l) => [l.name, l.value]).sort((a, b) => b[1] - a[1]),
     byHow: Object.fromEntries(['fence', 'drawing', 'label'].map((k) => [k, locs.filter((l) => l.how === k).map((l) => l.name)])),
+    tally,
   });
   if (!placed.length) return { svg: null, facts: factsOf([]) };
 
@@ -130,20 +163,27 @@ export function workPlanMap(byLocation, { places = [], roads = [], drawing = nul
   }
   out.push('</g>');
 
-  // Bubbles: area = planned hours
-  // At least an hour: a month whose placed lines carry no planned hours still draws its dots
-  const topH = Math.max(1, ...placed.map((l) => l.hours));
-  const R = (hrs) => Math.max(R_MIN, R_MAX * Math.sqrt(hrs / topH));
-  for (const l of placed) { l.xy = P(...(l.ring ? centroid(l.ring) : l.point)); l.r = R(l.hours); }
-  // the small, unnamed ones first, so one under a large bubble hides rather than punching a hole in it
-  const drawOrder = placed.map((l, i) => [l, i]).sort((a, b) => (Number(a[0].hours >= LABEL_MIN_H) - Number(b[0].hours >= LABEL_MIN_H)) || (b[0].hours - a[0].hours) || (a[1] - b[1])).map(([l]) => l);
+  // Bubbles: area = the figure. A location with none (planned there, nothing measured) keeps its
+  // outline but gets no bubble; a point location with none is not drawn at all.
+  const topV = Math.max(1, ...placed.map((l) => l.value));
+  const R = (v) => Math.max(R_MIN, R_MAX * Math.sqrt(v / topV));
+  const dots = placed.filter((l) => l.value > 0);
+  for (const l of placed) { l.xy = P(...(l.ring ? centroid(l.ring) : l.point)); l.r = l.value > 0 ? R(l.value) : 0; }
+  // the largest first, so a small one beside a large one is drawn over it, ringed in white, and named
+  const drawOrder = dots.map((l, i) => [l, i]).sort((a, b) => (b[0].value - a[0].value) || (a[1] - b[1])).map(([l]) => l);
   for (const l of drawOrder) out.push(`<circle cx="${f1(l.xy[0])}" cy="${f1(l.xy[1])}" r="${f1(l.r)}" fill="${NAVY}" stroke="#fff" stroke-width="1.2"/>`);
 
   // The key (top right) and the scale bar (bottom left) are laid out first, so no name lands under them
-  const keys = [500, 2000, 6000].filter((k) => k <= topH * 1.05);
-  if (!keys.length) keys.push(Math.max(1, Math.round(topH)));
+  // Up to three round figures: the largest under the top bubble, then each next the largest whose
+  // label clears the one above it (labels sit at the circles' tops)
+  const keys = [[...KEY_STEPS].reverse().find((k) => k <= topV * 1.05) ?? Math.max(1, Math.round(topV))];
+  while (keys.length < 3) {
+    const next = [...KEY_STEPS].reverse().find((k) => k < keys[0] && 2 * (R(keys[0]) - R(k)) >= KEY_GAP);
+    if (next == null) break;
+    keys.unshift(next);
+  }
   const rk = R(keys[keys.length - 1]);
-  const kw = Math.max(12 + 2 * rk + 11 + textWidth(`${n0(keys[keys.length - 1])} h`, 11.5) + 10, textWidth('Planned hours', 12, true) + 16);
+  const kw = Math.max(12 + 2 * rk + 11 + textWidth(U(keys[keys.length - 1]), 11.5) + 10, textWidth(measure.title, 12, true) + 16);
   const kh = 2 * rk + 30;
   const kx0 = w - kw - 8; const ky0 = 8;
   const km = s / 110.58;
@@ -154,21 +194,22 @@ export function workPlanMap(byLocation, { places = [], roads = [], drawing = nul
   const free = ([bx0, by0, bx1, by1]) => {
     if (bx0 < 3 || by0 < 3 || bx1 > w - 3 || by1 > h - 3) return false;
     if (taken.some((t) => !(bx1 < t[0] || bx0 > t[2] || by1 < t[1] || by0 > t[3]))) return false;
-    for (const o of placed) {
+    for (const o of dots) {
       const [ox, oy] = o.xy;
       const nx = Math.min(Math.max(ox, bx0), bx1); const ny = Math.min(Math.max(oy, by0), by1);
       if ((nx - ox) ** 2 + (ny - oy) ** 2 < (o.r + 4) ** 2) return false;
     }
     return true;
   };
-  const named = placed.filter((l) => l.hours >= LABEL_MIN_H);
-  const unnamed = placed.filter((l) => l.hours < LABEL_MIN_H);
+  // Every bubble is named, largest first, wherever its name fits (user, 4 Dec 2026: "use the exact names");
+  // one whose name fits nowhere stays unnamed on the map, and is named in the line under it
+  const unnamed = [];
   const halo = 'stroke="#fff" stroke-width="3.6" stroke-linejoin="round" paint-order="stroke"';
-  for (const l of [...named].sort((a, b) => b.hours - a.hours)) {
+  const spots = [];
+  for (const l of [...dots].sort((a, b) => b.value - a.value)) {
     const [cx, cy] = l.xy;
     const r = l.r;
-    const t1 = l.name; const t2 = `${n0(l.hours)} h`;
-    const tw = Math.max(textWidth(t1, 12.5, true), textWidth(t2, 12)) + 5;   // + the white halo
+    const tw = Math.max(textWidth(l.name, 12.5, true), textWidth(U(printed.get(l.name)), 12)) + 5;   // + the white halo
     const th = 28;
     let done = false;
     for (const gap of [4, 12, 24, 40, 60, 85]) {
@@ -181,15 +222,15 @@ export function workPlanMap(byLocation, { places = [], roads = [], drawing = nul
         if (!free(box)) continue;
         taken.push(box);
         const tx = anchor === 'start' ? bx : anchor === 'end' ? bx + tw : bx + tw / 2;
+        let leader = null;
         if (gap >= 12) {
           // a leader from the bubble's edge to 2 px short of the name
           const ex = Math.min(Math.max(cx, bx), bx + tw); const ey = Math.min(Math.max(cy, by), by + th);
           const dist = Math.hypot(ex - cx, ey - cy);
           const ux = (ex - cx) / dist; const uy = (ey - cy) / dist;
-          out.push(`<line x1="${f1(cx + ux * (r + 1))}" y1="${f1(cy + uy * (r + 1))}" x2="${f1(ex - ux * 2)}" y2="${f1(ey - uy * 2)}" stroke="${INK}" stroke-width=".8"/>`);
+          leader = [cx + ux * (r + 1), cy + uy * (r + 1), ex - ux * 2, ey - uy * 2];
         }
-        out.push(`<text x="${f1(tx)}" y="${f1(by + 11.5)}" text-anchor="${anchor}" font-size="12.5" font-weight="700" fill="${INK}" ${halo}>${esc(t1)}</text>`);
-        out.push(`<text x="${f1(tx)}" y="${f1(by + 25)}" text-anchor="${anchor}" font-size="12" fill="#333" ${halo}>${esc(t2)}</text>`);
+        spots.push({ l, tx, by, anchor, leader });
         done = true;
         break;
       }
@@ -197,6 +238,15 @@ export function workPlanMap(byLocation, { places = [], roads = [], drawing = nul
     }
     if (!done) unnamed.push(l);
   }
+  spots.forEach(({ l, tx, by, anchor, leader }) => {
+    // a white edge under the leader, so it still shows where it crosses another place's bubble
+    if (leader) {
+      const xy = `x1="${f1(leader[0])}" y1="${f1(leader[1])}" x2="${f1(leader[2])}" y2="${f1(leader[3])}"`;
+      out.push(`<line ${xy} stroke="#fff" stroke-width="2.6" stroke-linecap="round"/>`, `<line ${xy} stroke="${INK}" stroke-width=".8"/>`);
+    }
+    out.push(`<text x="${f1(tx)}" y="${f1(by + 11.5)}" text-anchor="${anchor}" font-size="12.5" font-weight="700" fill="${INK}" ${halo}>${esc(l.name)}</text>`);
+    out.push(`<text x="${f1(tx)}" y="${f1(by + 25)}" text-anchor="${anchor}" font-size="12" fill="#333" ${halo}>${esc(U(printed.get(l.name)))}</text>`);
+  });
   // Scale bar and north, bottom left
   out.push(`<rect x="${sbox[0]}" y="${sbox[1]}" width="${f1(sbox[2] - sbox[0])}" height="${sbox[3] - sbox[1]}" fill="#fff" fill-opacity=".88"/>`);
   out.push(`<line x1="${sx}" y1="${sy}" x2="${f1(sx + barKm * km)}" y2="${sy}" stroke="${INK}" stroke-width="1.6"/>`);
@@ -210,13 +260,13 @@ export function workPlanMap(byLocation, { places = [], roads = [], drawing = nul
   out.push(`<text x="${sx}" y="${sy - 12}" font-size="12" fill="${INK}" font-weight="700">N ↑</text>`);
   // Bubble key, top right
   out.push(`<rect x="${f1(kx0)}" y="${ky0}" width="${f1(kw)}" height="${f1(kh)}" fill="#fff" fill-opacity=".9"/>`);
-  out.push(`<text x="${f1(kx0 + 8)}" y="${ky0 + 15}" font-size="12" font-weight="700" fill="${INK}">Planned hours</text>`);
+  out.push(`<text x="${f1(kx0 + 8)}" y="${ky0 + 15}" font-size="12" font-weight="700" fill="${INK}">${esc(measure.title)}</text>`);
   const base = ky0 + 22 + 2 * rk;
   const cxk = kx0 + 12 + rk;
   for (const k of [...keys].reverse()) {
     out.push(`<circle cx="${f1(cxk)}" cy="${f1(base - R(k))}" r="${f1(R(k))}" fill="none" stroke="${NAVY}" stroke-width="1"/>`);
     out.push(`<line x1="${f1(cxk)}" y1="${f1(base - 2 * R(k))}" x2="${f1(cxk + rk + 8)}" y2="${f1(base - 2 * R(k))}" stroke="${MUT}" stroke-width=".6"/>`);
-    out.push(`<text x="${f1(cxk + rk + 11)}" y="${f1(base - 2 * R(k) + 4)}" font-size="11.5" fill="${INK}">${n0(k)} h</text>`);
+    out.push(`<text x="${f1(cxk + rk + 11)}" y="${f1(base - 2 * R(k) + 4)}" font-size="11.5" fill="${INK}">${U(k)}</text>`);
   }
   out.push(`<rect x=".5" y=".5" width="${w - 1}" height="${h - 1}" fill="none" stroke="#c8c8c8" stroke-width="1"/>`);
   const svg = `<svg viewBox="0 0 ${w} ${h}" width="100%" xmlns="http://www.w3.org/2000/svg" font-family="${FONT}" font-size="12.5" style="display:block">${out.join('')}</svg>`;
