@@ -23,7 +23,7 @@ import { workPlanMap, ISSUED } from './opsReportMap';
 import {
   CSS, esc, textWidth, n0, n1, pct, kL, dm, drange, andList, proper, card, table, fitWidths, legend, toFixedEven, footed,
   groupedBars, hbars, dumbbell, linesChart, runPct, runBand, runKey,
-  INK, NAVY, GOLD, STEEL, TINT, LIGHT, HALF_W,
+  INK, NAVY, GOLD, STEEL, TINT, LIGHT,
 } from './opsReportParts';
 
 const SECTIONS = {
@@ -957,7 +957,7 @@ ${gap4}</div></div>
   // ── Section 5: supervisors and planning discipline ──────────────────────────────────
   const ot = plans.onTime;
   const otChart = hbars(ot.map((r) => ({ label: r.label, value: r.onTime, note: `${r.onTime}/${r.days}`, alt: r.days ? r.onTime / r.days < 0.5 : false })),
-    { w: HALF_W, row: 22, labelW: 96, right: 46, mx: plans.days || 1, fmt: (v) => String(v) });
+    { row: 23, labelW: 160, right: 70, mx: plans.days || 1, fmt: (v) => String(v) });
   const sup = Object.entries(work.bySupervisor).map(([name, s]) => [name, s, s.ran + s.notRun]).filter(([, , j]) => j >= 10)
     .sort((a, b) => (a[1].trackedH ? a[1].runH / a[1].trackedH : 0) - (b[1].trackedH ? b[1].runH / b[1].trackedH : 0));
   const supRows = sup.slice(0, 16).map(([name, s, j]) => [`<b>${esc(proper(name) || 'No supervisor')}</b>`, esc(work.supervisorDept[name] ?? ''), n0(s.lines), n0(s.plannedH), n0(j), n0(s.ran), n0(s.notRun),
@@ -1011,12 +1011,12 @@ ${harshAll && br.harshMTR / harshAll > 0.5 ? `${n0(br.harshMTR)} of the ${n0(har
 
   // ── Section 7: recommendations ──────────────────────────────────────────────────
   const acts = [
-    ['Fleet', 'Test and improve the accuracy of the GPS sensors and accelerometers.', 'Fleet Monitoring (OGC)', by14, 'Tracker readings must be accurate'],
+    ['Fleet', 'Test and improve the accuracy of the GPS sensors and accelerometers.', 'Fleet Monitoring', by14, 'Tracker readings must be accurate'],
     top ? ['Fuel', top.judgedOn === 'refills' ? `Dip-test ${esc(top.ref)} and confirm its rating; reconcile its ${n0(top.fills ?? top.refills)} fills to its ${topHours ? 'hour meter' : 'odometer'}.` : `Dip-test ${esc(top.ref)} and confirm its rating against its ${top.shifts} judged shifts.`,
       'Fuel & Logistics Manager', by7, `${n0(top.excessL)} L above std`] : null,
     loose && farBelow.length ? ['Fuel', `Re-rate the register’s standards from measured burn, starting with ${andList(farBelow.map((g) => plural(g.group)))}.`, 'Plant Manager', byEnd, `judged at ${pct(shiftRatio)} of std`] : null,
     qty ? ['Fuel', 'Investigate the bowser fills with a sensor mismatch or a bowser-meter flag, bowser by bowser.', 'Fuel & Logistics Manager', by14, `${n0(qty)} fills flagged`] : null,
-    untrackedShare != null && untrackedShare >= 0.1 && fitGroups.length ? ['Fleet', `Fit trackers or hour-meter feeds on ${andList(fitGroups.slice(0, 2).map(groupName))}.`, 'Fleet Monitoring (OGC)', byEnd, `${n0(work.untrackedH)} planned h unseen`] : null,
+    untrackedShare != null && untrackedShare >= 0.1 && fitGroups.length ? ['Fleet', `Fit trackers or hour-meter feeds on ${andList(fitGroups.slice(0, 2).map(groupName))}.`, 'Fleet Monitoring', byEnd, `${n0(work.untrackedH)} planned h unseen`] : null,
     ontime != null && ontime < 0.8 ? ['Planning', 'Enforce the 16:00 cut-off: late plans escalated to the department head the same day.', 'Operations Director', 'Immediate', `${pct(ontime)} on time`] : null,
     worstStart ? ['Planning', `${esc(andList([worstStart.name, ...weakest.map((g) => plural(g.group))]))}: explain the shifts that never started (breakdown, standby, no operator).`, `${esc(worstStart.name)} head, Workshop`, by14, `${n0(worstStart.notRun)} ${esc(worstStart.name)} shifts`] : null,
     high && onGroup ? ['Safety', `Seatbelt and phone use on the ${plural(onGroup.label)}: brief drivers, then name drivers per shift so alarms reach a person.`, 'HSE Manager', by14, `${n0(high)} high-severity alarms`] : null,
