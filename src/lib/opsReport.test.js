@@ -807,6 +807,7 @@ describe('Section 5 against FactorySuite (user, 3 Dec 2026: "Make all four")', (
     ] };
     const r = report({ ops: { ...OPS, onTime } });
     expect([r.plans.lateTotal, r.plans.lateAdded]).toEqual([20, 12]);
+    expect((html(r).match(/<h2>Plans sent by the 16:00 cut-off<\/h2>/g) ?? []).length).toBe(1);
     expect(html(r)).toContain('<div class="note">On 12 of the 20 late days the first plan was on time and a plan added later was not.</div>');
     // a server that does not say has no line
     expect(report().plans.lateAdded).toBeNull();
