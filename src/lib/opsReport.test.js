@@ -112,7 +112,7 @@ describe('names as the report prints them', () => {
 });
 
 describe('the report’s figures', () => {
-  it('excludes Control Room departments and manually logged behaviour data', () => {
+  it('keeps Control Room fuel totals while excluding its work-plan and manually logged behaviour data', () => {
     const ops = {
       ...OPS,
       fills: [
@@ -133,6 +133,7 @@ describe('the report’s figures', () => {
     };
     const fuel = {
       ...FUEL,
+      issues: [...FUEL.issues, { id: 'room', pump: 'Zone 4' }],
       lines: [
         ...FUEL.lines,
         { lineId: 'room', day: '2026-11-15', planStatus: 'APPROVED', machine: 'ROOM-1', department: 'CONTROL ROOM', plannedHours: 8,
@@ -145,9 +146,10 @@ describe('the report’s figures', () => {
       seatbelt: 3,
     }];
     const rep = report({ ops, fuel, conduct });
-    expect(rep.fuel.fills).toBe(2);
-    expect(rep.fuel.litres).toBe(500);
-    expect(rep.fuel.byDept.every((d) => d.label !== 'Control Room')).toBe(true);
+    expect(rep.fuel.fills).toBe(3);
+    expect(rep.fuel.litres).toBe(1400);
+    expect(rep.fuel.byLocation['Zone 4']).toEqual({ litres: 1100, fills: 2 });
+    expect(rep.fuel.byDept.find((d) => d.label === 'Control Room').litres).toBe(900);
     expect(rep.work.lines).toBe(1);
     expect(rep.work.byDept['Control Room']).toBeUndefined();
     expect(rep.plans.headers).toEqual({ APPROVED: 1 });
@@ -155,9 +157,8 @@ describe('the report’s figures', () => {
     expect(rep.breaches.total).toBe(0);
     const html = opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html;
     expect(html).not.toContain('Fuel rounds confirmed by');
-    expect(html).not.toContain('control room');
+    expect(html).toContain('Of the 1,400 L: Zone 4 1,100 L and Logistics Centre 2 300 L.');
     expect(html).toContain('Planned machine-shifts against the trackers');
-    expect(html).not.toContain('ROOM-1');
     expect(html).toContain('Planned Activities');
     expect(html).not.toContain('Breaches by department');
     expect(html).not.toContain('Finding: supervision');

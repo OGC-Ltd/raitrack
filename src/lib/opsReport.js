@@ -1005,8 +1005,9 @@ export function buildOpsReport(o) {
   // Each fill with the location it records: the Fuel page's read carries it as the issue's `pump` (the voucher's
   // own read does not), matched on the issue's id
   const locationOf = new Map((o.fuel?.issues ?? []).map((i) => [String(i.id), i.pump]));
-  const fills = (o.ops?.fills ?? []).filter((f) => f.day >= firstDay && f.day <= lastDay && !isControlRoomDept(f.department))
+  const fills = (o.ops?.fills ?? []).filter((f) => f.day >= firstDay && f.day <= lastDay)
     .map((f) => ({ ...f, location: f.location ?? locationOf.get(String(f.id)) ?? null }));
+  const workFills = fills.filter((f) => !isControlRoomDept(f.department));
   const lines = (o.fuel?.lines ?? []).filter((l) => l.day >= firstDay && l.day <= lastDay && String(l.planStatus ?? '').toUpperCase() === 'APPROVED' && !isControlRoomDept(l.department));
   const kept = o.kept?.shifts ?? [];
   const fuel = fuelFigures(fills, lastDay, tankSizes(o.fuel, o.vehicles));
@@ -1040,7 +1041,7 @@ export function buildOpsReport(o) {
   const points = pointFigures(fills);
   const plans = planFigures(o.ops, firstDay, lastDay);
   const standing = standingRefsOf(lines, o.ops?.register);
-  const work = workFigures(lines, trackedRefs, kept, o.ops, { standing, fills });
+  const work = workFigures(lines, trackedRefs, kept, o.ops, { standing, fills: workFills });
   const tm = trackerFigures({ period, units: o.units ?? [], vehicles: o.vehicles, usage: o.usage, overspeeds: o.overspeeds, harsh: o.harsh, cam: o.cam, conduct: o.conduct, fuel: o.fuel, register: o.ops?.register, lines, kept, fills, review: o.review, tracked: trackedRefs, standing });
   return {
     v: 1,
