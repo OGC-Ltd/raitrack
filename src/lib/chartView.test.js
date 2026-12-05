@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { zoomView, panView, isWholeDay, wheelPixels, zoomFactor } from './chartView';
+import { zoomView, panView, isWholeDay, wheelPixels, zoomFactor, timeTicks } from './chartView';
 
 const H = 3_600_000;
 const DAY = [0, 24 * H];
@@ -92,5 +92,43 @@ describe('zoomFactor', () => {
 
   it('caps one huge flick', () => {
     expect(zoomFactor(5000)).toBe(zoomFactor(300));
+  });
+});
+
+describe('timeTicks', () => {
+  const EAT = 3 * H;
+  const day = (s) => Date.parse(`${s}T00:00:00.000+03:00`);
+  const clock = (t) => new Date(t + EAT).toISOString().slice(11, 16);
+
+  it('ticks a day on whole hours, Nairobi time', () => {
+    const t0 = day('2026-11-03');
+    const ticks = timeTicks([t0, t0 + 24 * H - 60_000]);
+    expect(ticks.length).toBeLessThanOrEqual(8);
+    expect(ticks.map(clock)).toEqual(['00:00', '03:00', '06:00', '09:00', '12:00', '15:00', '18:00', '21:00']);
+  });
+
+  it('ticks a month on midnights, a few days apart, never more than asked', () => {
+    const from = day('2026-11-04') + 37 * 60_000;            // the first reading, not a midnight
+    const to = day('2026-12-05') - 2 * 60_000;
+    const ticks = timeTicks([from, to]);
+    expect(ticks.length).toBeGreaterThanOrEqual(4);
+    expect(ticks.length).toBeLessThanOrEqual(8);
+    expect(ticks.every((t) => clock(t) === '00:00')).toBe(true);
+    expect(ticks[0]).toBeGreaterThanOrEqual(from);
+    expect(ticks.at(-1)).toBeLessThanOrEqual(to);
+  });
+
+  it('ticks a zoomed few minutes on whole minutes', () => {
+    const t0 = day('2026-11-03') + 10 * H + 17_500;
+    const ticks = timeTicks([t0, t0 + 6 * 60_000]);
+    expect(ticks.length).toBeGreaterThan(0);
+    expect(ticks.length).toBeLessThanOrEqual(8);
+    expect(ticks.every((t) => t % 60_000 === 0)).toBe(true);
+  });
+
+  it('gives a handful however long the view, and none for an empty one', () => {
+    expect(timeTicks([0, 400 * 24 * H]).length).toBeLessThanOrEqual(8);
+    expect(timeTicks([5, 5])).toEqual([]);
+    expect(timeTicks([10, 5])).toEqual([]);
   });
 });
