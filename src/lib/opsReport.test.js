@@ -158,6 +158,7 @@ describe('the report’s figures', () => {
     const html = opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html;
     expect(html).toContain('<h1>MONTHLY FLEET REPORT</h1>');
     expect(html).not.toContain('Fleet, Fuel &amp; Work-Plan');
+    expect(html).not.toContain('Operations performance report · Executive management');
     expect(html).not.toContain('Fuel rounds confirmed by');
     expect(html).toContain('Of the 1,400 L: Zone 4 1,100 L and Logistics Centre 2 300 L.');
     expect(html).toContain('Planned machine-shifts against the trackers');
