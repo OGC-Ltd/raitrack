@@ -8,10 +8,10 @@
  *  - Fuel: every pump fill's voucher in the month (factory-ops `fills`), by the department on the
  *    fill; requested = the litres on the request each fill answered (a full-tank request has none).
  *  - Against standard: Fuel › Performance review over the month's pump days (`review`).
- *  - Fuel points: the voucher's dispenser, guard, round confirmer and flags.
+ *  - Fuel points: the voucher's dispenser, guard and flags.
  *  - Plans: approved plan lines (`fuel.lines`) against the hours the tracker logged in each
  *    planned window (`kept` shifts); plans sent by 16:00 the day before (factory-ops `onTime`).
- *  - Breaches: overspeeds, harsh driving, the dashcams' alarms and the control room's own entries.
+ *  - Breaches: overspeeds, harsh driving and the dashcams' alarms.
  *  - Operators: an event inside a machine's planned window belongs to that line's operator.
  *
  * Pure: loaders' answers in, figures out. Maps or plain objects are both taken where a loader
@@ -63,6 +63,10 @@ export const normRef = (s) => String(s ?? '').replace(/[\s\-_]+/g, '').toUpperCa
 /** The same for a unit's name, colons dropped too ("MUFINDI: DB 02"). */
 const normUnit = (s) => String(s ?? '').replace(/[\s\-_:]+/g, '').toUpperCase();
 const dkey = (s) => String(s ?? '').trim().toUpperCase();
+const isControlRoomDept = (s) => {
+  const normalized = dkey(s).replace(/[\s_-]+/g, '');
+  return normalized === 'CONTROLROOM';
+};
 /** FactorySuite's department as the report names it: "LAND DEV" → "Land Dev", "FES" stays. */
 const DEPT_NAME = { 'LAND DEV': 'Land Dev', FES: 'FES', 'CONTROL ROOM': 'Control Room', 'DATA CENTRE': 'Data Centre', 'ADMIN/FINANCE': 'Admin/Finance' };
 const title = (s) => s.toLowerCase().replace(/(^|[^a-z'])([a-z])/g, (m, a, b) => a + b.toUpperCase());
@@ -138,7 +142,6 @@ export const HIGH = new Set(['No seat belt', 'Phone use', 'Fatigue (eyes closing
 /** The dashcam alarms counted, by code; every other alarm is an ADAS warning and is not. */
 const CAM_TYPE = { 125: 'No seat belt', 51: 'No seat belt', 116: 'Phone use', 264: 'Phone use', 121: 'Fatigue (eyes closing)', 117: 'Smoking', 123: 'Camera covered', 3: 'Camera covered' };
 const HARSH_TYPE = { HARSH_ACCELERATION: 'Harsh acceleration', HARSH_BRAKING: 'Harsh braking', HARSH_CORNERING: 'Harsh cornering' };
-const MANUAL_TYPE = { seatbelt: 'No seat belt', phone: 'Phone use', covered: 'Camera covered' };
 /** A test or development account on a live record ("Dev Admin", "Test Guard"). */
 export const isTestAccount = (name) => /^(dev|test)\b/i.test(String(name ?? '').trim());
 
@@ -258,8 +261,6 @@ function pointFigures(fills) {
   const ro = fills.filter(overRoom);
   const gd = new Map();
   for (const f of fills) { const k = f.guard ?? 'None recorded'; if (!gd.has(k)) gd.set(k, []); gd.get(k).push(f); }
-  const confirmedBy = counter();
-  for (const f of fills) confirmedBy.add(f.confirmedBy ?? 'None recorded');
   const operatorConfirmed = counter();
   for (const f of fills) operatorConfirmed.add(f.operatorConfirmed ?? 'None');
   const sensor = counter();
@@ -286,7 +287,6 @@ function pointFigures(fills) {
       bowserBoth: fills.filter((f) => f.photos.includes('Bowser meter before') && f.photos.includes('Bowser meter after')).length,
     },
     guards: sortBy([...gd].map(([k, v]) => ({ guard: k, fills: v.length, litres: r1(sum(v, (f) => f.litres)), notPosted: v.filter((f) => f.flags.includes('Guard not posted here')).length })), (r) => [-r.fills]),
-    confirmedBy: Object.fromEntries(confirmedBy),
     operatorConfirmed: Object.fromEntries(operatorConfirmed),
     refill6h,
   };
@@ -296,10 +296,10 @@ function pointFigures(fills) {
 
 function planFigures(ops, monthFrom, monthTo) {
   const board = ops?.onTime;
-  const onTime = board ? sortBy(sortBy(board.departments, (d) => [dkey(d.department)]).map((d) => ({
+  const onTime = board ? sortBy(sortBy((board.departments ?? []).filter((d) => !isControlRoomDept(d.department)), (d) => [dkey(d.department)]).map((d) => ({
     key: dkey(d.department), label: deptName(dkey(d.department)), onTime: d.onTime, late: d.late, none: d.none, days: board.days,
   })), (r) => [-r.onTime]) : [];
-  const plans = (ops?.plans ?? []).filter((p) => p.day >= monthFrom && p.day <= monthTo);
+  const plans = (ops?.plans ?? []).filter((p) => p.day >= monthFrom && p.day <= monthTo && !isControlRoomDept(p.department));
   const headers = counter();
   for (const p of plans) headers.add(p.status);
   const approvedBy = counter();
@@ -398,7 +398,9 @@ function workFigures(lines, tracked, kept, ops) {
   out.neverRan = sortBy([...bym.values()].filter((m) => m.judged > 0 && m.ran === 0).map((m) => ({ machine: m.name, dept: m.dept.top(), shifts: m.judged })), (r) => [-r.shifts]);
   // planned output, by department, the units read alike
   const po = new Map();
-  for (const o of ops?.output ?? []) counterOf(po, deptName(dkey(o.department))).add(outputUnit(o.unit), o.quantity);
+  for (const o of ops?.output ?? []) {
+    if (!isControlRoomDept(o.department)) counterOf(po, deptName(dkey(o.department))).add(outputUnit(o.unit), o.quantity);
+  }
   out.output = Object.fromEntries([...po].map(([k, c]) => [k, Object.fromEntries(c.common().map(([u, v]) => [u, r1(v)]))]));
   return out;
 }
@@ -445,7 +447,7 @@ function trackerFigures({ period, units, vehicles, usage, overspeeds, harsh, cam
   const unitOf = new Map();
   for (const [k, i] of info) for (const id of i.vehicles) unitOf.set(id, k);
 
-  // ── Breaches: (unit, type, ms; null for an entry logged by hand)
+  // ── Breaches: (unit, type, ms)
   const inMonth = (t) => t >= period.from && t < period.to;
   const ev = [];
   for (const [vid, list] of entries(overspeeds)) {
@@ -465,15 +467,6 @@ function trackerFigures({ period, units, vehicles, usage, overspeeds, harsh, cam
     else adas.add(a.label);
   }
   let logged = 0;
-  for (const r of conduct ?? []) {
-    const k = r.unit?.key;
-    if (!info.has(k)) continue;
-    for (const [kind, n] of entries(r.manual)) {
-      const typ = MANUAL_TYPE[kind];
-      if (!typ) continue;
-      for (let i = 0; i < Number(n || 0); i++) { ev.push([k, typ, null]); logged += 1; }
-    }
-  }
   const byType = counter();
   for (const e of ev) byType.add(e[1]);
   const camUnits = new Set((cam?.alarms ?? []).filter((a) => unitOf.has(a.vehicleId)).map((a) => unitOf.get(a.vehicleId)));
@@ -615,7 +608,7 @@ function trackerFigures({ period, units, vehicles, usage, overspeeds, harsh, cam
   return { breaches, operators, groups, fleet };
 }
 
-/** The units with the most no-seatbelt alerts (the dashcams' and the control room's), as the monthly report ranks them. */
+/** The units with the most no-seatbelt alerts, as the monthly report ranks them. */
 function seatbeltTop(conduct) {
   return sortBy((conduct ?? []).filter((r) => r.seatbelt > 0), (r) => [-r.seatbelt]).slice(0, 5)
     .map((r) => ({ plate: r.unit?.plate ?? '', alerts: r.seatbelt }));
@@ -655,7 +648,7 @@ export function pumpDays(ops, month, now = Date.now()) {
  * @param {Map|object} o.overspeeds  vehicleId → overspeed events (loadOverspeeds byVehicle)
  * @param {{ events: object[] }|null} o.harsh  harsh driving (loadConductPeriod)
  * @param {object|null} o.cam  the dashcams' alarms (loadConductPeriod)
- * @param {object[]} o.conduct  behaviourRows: each unit's no-seatbelt count and the control room's entries
+ * @param {object[]} o.conduct  behaviourRows: each unit's no-seatbelt count
  * @param {object} o.fuel  planner/factory-fuel: plan lines and the register
  * @param {{ shifts: object[] }} o.kept  planner/factory-fuel/kept: each past line's window and hours run
  * @param {object|null} o.review  Fuel › Performance review over the month's pump days
@@ -663,8 +656,8 @@ export function pumpDays(ops, month, now = Date.now()) {
  */
 export function buildOpsReport(o) {
   const { period, firstDay, lastDay } = monthDays(o.month, o.now ?? Date.now());
-  const fills = (o.ops?.fills ?? []).filter((f) => f.day >= firstDay && f.day <= lastDay);
-  const lines = (o.fuel?.lines ?? []).filter((l) => l.day >= firstDay && l.day <= lastDay && String(l.planStatus ?? '').toUpperCase() === 'APPROVED');
+  const fills = (o.ops?.fills ?? []).filter((f) => f.day >= firstDay && f.day <= lastDay && !isControlRoomDept(f.department));
+  const lines = (o.fuel?.lines ?? []).filter((l) => l.day >= firstDay && l.day <= lastDay && String(l.planStatus ?? '').toUpperCase() === 'APPROVED' && !isControlRoomDept(l.department));
   const kept = o.kept?.shifts ?? [];
   const fuel = fuelFigures(fills, lastDay);
   const trackedRefs = trackedRefsOf(o.fuel, o.units);

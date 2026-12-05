@@ -110,6 +110,57 @@ describe('names as the report prints them', () => {
 });
 
 describe('the report’s figures', () => {
+  it('excludes Control Room departments and manually logged behaviour data', () => {
+    const ops = {
+      ...OPS,
+      fills: [
+        ...OPS.fills,
+        fill({ id: 'room', litres: 900, department: 'CONTROL ROOM', confirmedBy: 'Room One' }),
+      ],
+      plans: [
+        ...OPS.plans,
+        { planCode: 'WP-ROOM', department: 'CONTROL ROOM', day: '2026-11-15', status: 'APPROVED', submittedAt: '2026-11-14T15:00:00', reviewedBy: 'Room One' },
+      ],
+      onTime: {
+        ...OPS.onTime,
+        departments: [
+          ...OPS.onTime.departments,
+          { department: 'CONTROL ROOM', onTime: 20, late: 0, none: 0 },
+        ],
+      },
+    };
+    const fuel = {
+      ...FUEL,
+      lines: [
+        ...FUEL.lines,
+        { lineId: 'room', day: '2026-11-15', planStatus: 'APPROVED', machine: 'ROOM-1', department: 'CONTROL ROOM', plannedHours: 8,
+          supervisor: 'Room Supervisor', operator: 'Room Operator', operators: ['Room Operator'], workLocation: 'Control Room' },
+      ],
+    };
+    const conduct = [{
+      unit: { key: 'v1', plate: 'EX 18' },
+      manual: { seatbelt: 3, phone: 2 },
+      seatbelt: 3,
+    }];
+    const rep = report({ ops, fuel, conduct });
+    expect(rep.fuel.fills).toBe(2);
+    expect(rep.fuel.litres).toBe(500);
+    expect(rep.fuel.byDept.every((d) => d.label !== 'Control Room')).toBe(true);
+    expect(rep.work.lines).toBe(1);
+    expect(rep.work.byDept['Control Room']).toBeUndefined();
+    expect(rep.plans.headers).toEqual({ APPROVED: 1 });
+    expect(rep.plans.onTime.every((d) => d.label !== 'Control Room')).toBe(true);
+    expect(rep.breaches.total).toBe(0);
+    const html = opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html;
+    expect(html).not.toContain('Fuel rounds confirmed by');
+    expect(html).not.toContain('control room');
+    expect(html).toContain('Planned machine-shifts against the trackers');
+    expect(html).not.toContain('ROOM-1');
+    expect(html).toContain('Planned Activities');
+    expect(html).not.toContain('Breaches by department');
+    expect(html).not.toContain('Finding: supervision');
+  });
+
   it('counts the month’s fills only, by fuel point, with the voucher’s people', () => {
     const rep = report();
     expect(rep.fuel.fills).toBe(2);
@@ -150,6 +201,9 @@ describe('the document', () => {
   it('lays out a sparse month without failing: cover, pages to pack, the PDF’s name', () => {
     const doc = opsReportHtml(report(), { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW });
     expect(doc.filename).toBe('Operations-Performance-Report-KASULU-2026-11.pdf');
+    expect(doc.html).toContain('Test and improve the accuracy of the GPS sensors and accelerometers.');
+    expect(doc.html).toContain('For DT-3, we have an existing calibration issue that has already been reported.');
+    expect(doc.html).toContain('we have obtained a cost estimate for calibrating all bowsers and tanks.');
     expect(doc.html).toContain('<section class="page cover">');
     expect(doc.html).toContain('Reporting period: November 2026');
     expect(doc.html).toContain('id="tpl-page"');
