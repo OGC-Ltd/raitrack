@@ -1022,7 +1022,7 @@ ${harshAll && br.harshMTR / harshAll > 0.5 ? `${n0(br.harshMTR)} of the ${n0(har
     high && onGroup ? ['Safety', `Seatbelt and phone use on the ${plural(onGroup.label)}: brief drivers, then name drivers per shift so alarms reach a person.`, 'HSE Manager', by14, `${n0(high)} high-severity alarms`] : null,
     ['Data', 'Record actual output per plan line and a verification record, so delivery can be measured in output as well as hours.', 'Project Controls', byEnd, 'output unmeasured'],
   ].filter(Boolean);
-  intro('s7', 'Section 7', 'Recommendations and 30-day action plan', 'Ranked by what each action protects. Proposed owners are for confirmation at the management meeting.');
+  intro('s7', 'Section 7', 'Recommendations and 30-day action plan');
   tblk('s7', '30-day action plan', '', ['#', 'Area', 'Action', 'By', 'Why'], acts.map(([a, b, c, , e], i) => [String(i + 1), `<b>${a}</b>`, b, c, e]),
     { align: ['l', 'l', 'l', 'l', 'l'], widths: ['4%', '10%', '48%', '22%', '16%'] });
   blk('s7', `<h2>Using this report as a daily, weekly and monthly pack</h2>
