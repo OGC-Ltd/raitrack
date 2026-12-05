@@ -22,7 +22,6 @@ import TableToolbar from '../body/TableToolbar';
 import ReportIcon from '../shared/ReportIcon';
 import SaveToReportsConfirm from './SaveToReportsConfirm';
 import { loadUsage, loadActiveTrackers, loadOverspeeds, loadConductPeriod } from '../../api/fleetReports';
-import * as conductApi from '../../api/driverConduct';
 import { getFactoryFuel, getKeptShifts } from '../../api/factoryFuel';
 import { getFactoryOps } from '../../api/factoryOps';
 import { getPerformanceReview } from '../../api/fuelReview';
@@ -250,16 +249,13 @@ export default function OpsPerformanceReport({ orgId, orgCode, companyName, vehi
         return r.byVehicle;
       }));
       const conduct = await unlessFailed(step('conduct', async () => {
-        const [{ harsh, cam }, logged] = await Promise.all([
-          loadConductPeriod({ orgId, from, to, signal, onHarsh: progress('conduct'), onDashcam: progress('conduct') }),
-          conductApi.listIncidents(orgId).catch(() => { missed.push('the control room’s own conduct entries could not be read'); return []; }),
-        ]);
+        const { harsh, cam } = await loadConductPeriod({ orgId, from, to, signal, onHarsh: progress('conduct'), onDashcam: progress('conduct') });
         // No dashcam alarm read at all would print the high-severity breaches as none
         if (cam.cameras > 0 && cam.failed) throw new Error('none of the dashcams’ alarms could be read');
         if (harsh.failed) missed.push(`${harsh.failed} day${s_(harsh.failed)} of harsh driving could not be read`);
         if (cam.failedDays) missed.push(`${cam.failedDays} day${s_(cam.failedDays)} of dashcam alarms could not be read in full`);
         // Harsh cornering is not counted over more than a day (Driver conduct's own rule, #155)
-        const rows = behaviourRows(units, harsh.events, cam.alarms, { from, to, dashcams: cam.cameras > 0, logged, runs: null });
+        const rows = behaviourRows(units, harsh.events, cam.alarms, { from, to, dashcams: cam.cameras > 0, logged: [], runs: null });
         return { harsh, cam, rows };
       }));
       // The scales, where there are any. Unlike every other read this one NEVER stops the report:

@@ -112,6 +112,57 @@ describe('names as the report prints them', () => {
 });
 
 describe('the report’s figures', () => {
+  it('excludes Control Room departments and manually logged behaviour data', () => {
+    const ops = {
+      ...OPS,
+      fills: [
+        ...OPS.fills,
+        fill({ id: 'room', litres: 900, department: 'CONTROL ROOM', confirmedBy: 'Room One' }),
+      ],
+      plans: [
+        ...OPS.plans,
+        { planCode: 'WP-ROOM', department: 'CONTROL ROOM', day: '2026-11-15', status: 'APPROVED', submittedAt: '2026-11-14T15:00:00', reviewedBy: 'Room One' },
+      ],
+      onTime: {
+        ...OPS.onTime,
+        departments: [
+          ...OPS.onTime.departments,
+          { department: 'CONTROL ROOM', onTime: 20, late: 0, none: 0 },
+        ],
+      },
+    };
+    const fuel = {
+      ...FUEL,
+      lines: [
+        ...FUEL.lines,
+        { lineId: 'room', day: '2026-11-15', planStatus: 'APPROVED', machine: 'ROOM-1', department: 'CONTROL ROOM', plannedHours: 8,
+          supervisor: 'Room Supervisor', operator: 'Room Operator', operators: ['Room Operator'], workLocation: 'Control Room' },
+      ],
+    };
+    const conduct = [{
+      unit: { key: 'v1', plate: 'EX 18' },
+      manual: { seatbelt: 3, phone: 2 },
+      seatbelt: 3,
+    }];
+    const rep = report({ ops, fuel, conduct });
+    expect(rep.fuel.fills).toBe(2);
+    expect(rep.fuel.litres).toBe(500);
+    expect(rep.fuel.byDept.every((d) => d.label !== 'Control Room')).toBe(true);
+    expect(rep.work.lines).toBe(1);
+    expect(rep.work.byDept['Control Room']).toBeUndefined();
+    expect(rep.plans.headers).toEqual({ APPROVED: 1 });
+    expect(rep.plans.onTime.every((d) => d.label !== 'Control Room')).toBe(true);
+    expect(rep.breaches.total).toBe(0);
+    const html = opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html;
+    expect(html).not.toContain('Fuel rounds confirmed by');
+    expect(html).not.toContain('control room');
+    expect(html).toContain('Planned machine-shifts against the trackers');
+    expect(html).not.toContain('ROOM-1');
+    expect(html).toContain('Planned Activities');
+    expect(html).not.toContain('Breaches by department');
+    expect(html).not.toContain('Finding: supervision');
+  });
+
   it('counts the month’s fills only, by fuel point, with the voucher’s people', () => {
     const rep = report();
     expect(rep.fuel.fills).toBe(2);
@@ -214,6 +265,9 @@ describe('the document', () => {
   it('lays out a sparse month without failing: cover, pages to pack, the PDF’s name', () => {
     const doc = opsReportHtml(report(), { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW });
     expect(doc.filename).toBe('Operations-Performance-Report-KASULU-2026-11.pdf');
+    expect(doc.html).toContain('Test and improve the accuracy of the GPS sensors and accelerometers.');
+    expect(doc.html).toContain('For DT-3, we have an existing calibration issue that has already been reported.');
+    expect(doc.html).toContain('we have obtained a cost estimate for calibrating all bowsers and tanks.');
     expect(doc.html).toContain('<section class="page cover">');
     // the period by its first and last day (user, 4 Dec 2026: "1st November to 30th November")
     expect(doc.html).toContain('Reporting period: 1–30 November 2026');
@@ -589,12 +643,8 @@ describe('Section 2’s fuel point table', () => {
       + ' One of them, 300 L into MTR-10, showed no rise on the probe: either that probe is faulty or the fuel went somewhere else.'
       + ' 4 fills (15%) were made between 18:00 and 06:00, all from DB-03.'
       + ' No machine was filled twice within 6 hours; the closest two fills of one machine were 9.0 hours apart (EX 07).');
-    expect(html).toContain('<div class="note">Machines: the rows add to 26 because one machine drew from more than one point; All counts each machine once.'
-      + ' No meter: no reading of the machine’s hour or km meter.'
-      + ' Over tank room: the fill was bigger than the room the probe showed in the tank, by more than 5% + 5 L; 26 fills had a probe reading to check.'
-      + ' Sensor mismatch: the probe’s rise did not match the litres issued.'
-      + ' Bowser meter: the pump’s checks found a gap in the bowser’s or pump’s meter readings, a reading that went back, or readings that disagree.'
-      + ' Qty flag rate: the share of fills with a sensor mismatch, a bowser meter flag or more than the planned litres.</div>');
+    expect(html).toContain('For DT-3, we have an existing calibration issue that has already been reported.');
+    expect(html).toContain('we have obtained a cost estimate for calibrating all bowsers and tanks.');
     expect(html).not.toContain('the dispenser’s own meter');
     expect(html).not.toContain('where the probe gave it');
   });
@@ -774,7 +824,9 @@ describe('Section 5 against FactorySuite (user, 3 Dec 2026: "Make all four")', (
     const r = report({ fuel: { ...FUEL, lines }, ops: { ...OPS, register } });
     expect(r.work.supervisorGroups['ALEC KENT']).toEqual([['Other tractors', 10]]);
     expect(r.work.supervisorGroups['ISSA AMANI']).toEqual([['Diesel generators', 10]]);
-    expect(html(r)).toContain('3 supervisors planned only machines with no tracker, so their shifts cannot be checked at all: 2 in FES, on tractors (Alec Kent and Thoko), and 1 in Factory, on generators (Issa Amani).');
+    expect(html(r)).not.toContain('supervisors planned only machines with no tracker');
+    expect(html(r)).not.toContain('Finding: supervision');
+    expect(html(r)).not.toContain('Breaches by department');
   });
 
   it('says what supervisors’ sightings show: when, by how many people, where, and how far outside the planned area', () => {
@@ -785,13 +837,13 @@ describe('Section 5 against FactorySuite (user, 3 Dec 2026: "Make all four")', (
       { seenAt: '2026-11-17T11:29:08.926', department: 'IRRIGATION', supervisor: 'sarah mbago', machine: 'EX-21', inside: false, metresOutside: 5881 },
     ];
     const field = { audits: 127, auditsTest: 127, checks: 50, checksTest: 50, sightings: 4, sightingRows };
-    expect(html(report({ ops: { ...OPS, field } }))).toContain('Apart from test entries, supervisors’ only field records are 4 sightings, all made on 17 Nov between 10:59 and 11:29'
-      + ' by 3 people in Irrigation; 3 of them put the machine about 5.9 km outside its planned area. With no inspection or close-out record, supervisors’ field work cannot be scored yet.');
+    expect(html(report({ ops: { ...OPS, field } }))).not.toContain('Finding: supervision');
+    expect(html(report({ ops: { ...OPS, field } }))).not.toContain('Apart from test entries, supervisors’ only field records');
     // no record of any kind
     expect(html(report({ ops: { ...OPS, field: { audits: 0, auditsTest: 0, checks: 0, checksTest: 0, sightings: 0, sightingRows: [] } } })))
-      .toContain('No inspection, sighting or close-out record exists for supervisors yet, so supervisors’ inspections and close-outs cannot be scored.');
+      .not.toContain('Finding: supervision');
     // a server that sends only the count keeps the old sentence
-    expect(html(report())).toContain('No inspection, verification or action record exists for supervisors yet (there were 0 field sightings in the month), so supervisors’ inspections and close-outs cannot be scored.');
+    expect(html(report())).not.toContain('Finding: supervision');
   });
 
   it('says under the breach chart which units it leaves out for having no department', () => {
@@ -805,8 +857,8 @@ describe('Section 5 against FactorySuite (user, 3 Dec 2026: "Make all four")', (
     const overspeeds = new Map([['v3', ['08', '09', '10'].map((h) => ({ startedAt: `2026-11-15T${h}:00:00Z` }))]]);
     const r = report({ vehicles: V, units: monthUnits(V).units, usage, overspeeds });
     expect(r.breaches.noDeptGroups).toEqual([{ group: 'Light vehicles', units: 1, total: 3 }, { group: 'Bulldozers', units: 1, total: 0 }]);
-    expect(html(r)).toContain('<div class="note">2 units have no department this month (no plan line or pump fill names one) and are not shown: 3 breaches, all of them on 1 light vehicle.</div>');
-    expect(html(report())).not.toContain('have no department this month');
+    expect(html(r)).not.toContain('Breaches by department');
+    expect(html(r)).not.toContain('have no department this month');
   });
 });
 
