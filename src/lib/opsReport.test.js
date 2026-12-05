@@ -112,7 +112,7 @@ describe('names as the report prints them', () => {
 });
 
 describe('the report’s figures', () => {
-  it('excludes Control Room departments and manually logged behaviour data', () => {
+  it('keeps Control Room fuel totals while excluding its work-plan and manually logged behaviour data', () => {
     const ops = {
       ...OPS,
       fills: [
@@ -133,6 +133,7 @@ describe('the report’s figures', () => {
     };
     const fuel = {
       ...FUEL,
+      issues: [...FUEL.issues, { id: 'room', pump: 'Zone 4' }],
       lines: [
         ...FUEL.lines,
         { lineId: 'room', day: '2026-11-15', planStatus: 'APPROVED', machine: 'ROOM-1', department: 'CONTROL ROOM', plannedHours: 8,
@@ -145,9 +146,10 @@ describe('the report’s figures', () => {
       seatbelt: 3,
     }];
     const rep = report({ ops, fuel, conduct });
-    expect(rep.fuel.fills).toBe(2);
-    expect(rep.fuel.litres).toBe(500);
-    expect(rep.fuel.byDept.every((d) => d.label !== 'Control Room')).toBe(true);
+    expect(rep.fuel.fills).toBe(3);
+    expect(rep.fuel.litres).toBe(1400);
+    expect(rep.fuel.byLocation['Zone 4']).toEqual({ litres: 1100, fills: 2 });
+    expect(rep.fuel.byDept.find((d) => d.label === 'Control Room').litres).toBe(900);
     expect(rep.work.lines).toBe(1);
     expect(rep.work.byDept['Control Room']).toBeUndefined();
     expect(rep.plans.headers).toEqual({ APPROVED: 1 });
@@ -155,9 +157,8 @@ describe('the report’s figures', () => {
     expect(rep.breaches.total).toBe(0);
     const html = opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html;
     expect(html).not.toContain('Fuel rounds confirmed by');
-    expect(html).not.toContain('control room');
+    expect(html).toContain('Of the 1,400 L: Zone 4 1,100 L and Logistics Centre 2 300 L.');
     expect(html).toContain('Planned machine-shifts against the trackers');
-    expect(html).not.toContain('ROOM-1');
     expect(html).toContain('Planned Activities');
     expect(html).not.toContain('Breaches by department');
     expect(html).not.toContain('Finding: supervision');
@@ -241,14 +242,15 @@ describe('fuel consumed by location (user, 4 Dec 2026, showing FactorySuite’s 
     expect(html).toMatch(/<p class="cm-tally">[^<]*<\/p><\/div>/);
   });
 
-  it('adds up to the summary’s figure even where rounding the parts afresh would miss it by one', () => {
-    // 50.25 + 51.24 = 101.49 L: the summary prints 101.5 → 102 L; the parts, 50.2 and 51.2, would sum to 101
-    const rep = located([fill({ id: 'a', litres: 50.25 }), fill({ id: 'b', litres: 51.24 })], { a: 'Zone 4', b: '' });
+  it('prints whole litres and allocates remainders so the location parts add to the total', () => {
+    // 50.9 L at Zone 4 and 50.9 L unrecorded: drop the total's fractional litre, then allocate one remainder.
+    const rep = located([fill({ id: 'a', litres: 50.9 }), fill({ id: 'b', litres: 50.9 })], { a: 'Zone 4', b: '' });
     const html = cover(rep);
-    expect(html).toContain('<div class="card-l">Fuel issued</div><div class="card-v">102 L</div>');
-    expect(heading(html)).toBe('102 L issued at the pumps on 2 fills, 15–15 Nov');
+    expect(html).toContain('<div class="card-l">Fuel issued</div><div class="card-v">101 L</div>');
+    expect(heading(html)).toBe('101 L issued at the pumps on 2 fills, 15–15 Nov');
     const [total, ...parts] = [...tallyOf(html).matchAll(/(\d[\d,]*) L/g)].map((m) => Number(m[1].replace(/,/g, '')));
-    expect([total, parts.length, parts.reduce((s, v) => s + v, 0)]).toEqual([102, 2, 102]);
+    expect([total, parts.length, parts.reduce((s, v) => s + v, 0)]).toEqual([101, 2, 101]);
+    expect(tallyOf(html)).toBe('Of the 101 L: Zone 4 51 L and Not recorded 50 L.');
   });
 
   it('names every bubble on the map, the least too, where its name fits', () => {
@@ -388,17 +390,19 @@ describe('the document', () => {
     expect(report().standard.refills).toEqual({ units: 0, judgedL: 0, groups: [] });
   });
   it('opens with the fuel issued split into machines that can and cannot be judged, adding up to the litres and machines', () => {
-    // November: 47,817.8 L to 76 machines that can be judged and 40,771 L to 116 that cannot, of 88,588.85 L issued to 192
+    // November: 47,817.8 L to 76 machines that can be judged and 40,771 L to 116 that cannot, of 88,588.9 L issued to 192
     const base = report();
-    const rep = { ...base, fuel: { ...base.fuel, litres: 88588.85, machines: 192 },
-      standard: { ...base.standard, litres: 88588.8, judgedUnitsL: 47817.8, notJudgedL: 40771, judgedFuelled: 76, notJudgedFuelled: 116 } };
+    const rep = { ...base, fuel: { ...base.fuel, litres: 88588.9, machines: 192 },
+      standard: { ...base.standard, litres: 88588.9, judgedUnitsL: 47817.8, notJudgedL: 40771, judgedFuelled: 76, notJudgedFuelled: 116 } };
     const opening = (r) => {
       const html = opsReportHtml(r, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html;
       return { html, lede: /<p class="lede">([^<]*)<\/p>/.exec(html.slice(html.indexOf('data-sec="sum"')))?.[1] };
     };
     const { html, lede } = opening(rep);
-    // 47,818 + 40,771 = 88,589, the litres issued; 76 + 116 = 192, the machines on the Fuel issued card
-    expect(lede).toContain('Of the fuel issued, 47,818 L went to 76 machines that can be judged against their register rate and 40,771 L to 116 that cannot.');
+    // 47,817 + 40,771 = 88,588 whole litres issued; 76 + 116 = 192, the machines on the Fuel issued card
+    expect(lede).toContain('Of the fuel issued, 47,817 L went to 76 machines that can be judged against their register rate and 40,771 L to 116 that cannot.');
+    expect(html).toContain('88,588 L issued at the pumps on');
+    expect(html).toContain('The pumps issued 88,588 L');
     expect(html).toContain('<div class="card-l">Fuel issued</div><div class="card-v">88.6K L</div><div class="card-s">192 machines, 15–20 Nov</div>');
     // the share above standard is out of the litres judged against register rates, not the litres issued to those
     // machines, and says so in one short line (user, 4 Dec 2026: the line naming both parts "looks vague and hard to
@@ -525,10 +529,10 @@ describe('Section 1’s opening', () => {
     const rep = report({ ops: { ...OPS, fills } });
     const html = printed(opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html);
     const intro = /The pumps issued [^<]*/.exec(html)?.[0];
-    expect(intro).toBe('The pumps issued 652 L on 4 fills from 15 Nov, the first day of pump records in the month.'
+    expect(intro).toBe('The pumps issued 651 L on 4 fills from 15 Nov, the first day of pump records in the month.'
       + ' Requests came to 700 L: 400 L named on 2 requests and 300 L for 1 full tank of unknown size, counted at what it drew.'
       + ' One fill, 50 L, had no request.'
-      + ' Departments asked for more than they drew: 652 L issued against 700 L requested (93%).');
+      + ' Departments asked for more than they drew: 651 L issued against 700 L requested (93%).');
   });
 
   it('rounds the department rows together, so each litre column adds up to its total (user, 3 Dec 2026: "not adding up to 88589")', () => {
@@ -626,11 +630,11 @@ describe('Section 2’s fuel point table', () => {
     pt('e2', 'Logisitics 1 pump', { machine: 'EX 07', startedAt: '2026-11-17T16:00:00' }),
   ];
 
-  it('rounds the points’ litres together, so the rows and the chart add up to All (3 Dec 2026: DB-02’s 17,666.5 left the rows 1 L short)', () => {
-    const html = docOf([pt('a', 'DB-02', { litres: 100.5 }), pt('b', 'DB-03', { litres: 200.4 })]);
-    // 100.5 and 200.4 round alone to 100 and 200, but the total is 301: the largest remainder takes the litre
-    expect(pointRows(html).map((r) => [r[0], r[3]])).toEqual([['Fuel point', 'Litres'], ['DB-03', '200'], ['DB-02', '101'], ['All points', '301']]);
-    expect(html).toContain('101 L · 1 fill · 1 machine');
+  it('floors the total litres and allocates remainders so the rows and chart add up to All', () => {
+    const html = docOf([pt('a', 'DB-02', { litres: 100.9 }), pt('b', 'DB-03', { litres: 200.9 })]);
+    // The total is 301.8 L, floored to 301; the remainder goes to the first point with the largest fraction.
+    expect(pointRows(html).map((r) => [r[0], r[3]])).toEqual([['Fuel point', 'Litres'], ['DB-03', '201'], ['DB-02', '100'], ['All points', '301']]);
+    expect(html).toContain('100 L · 1 fill · 1 machine');
   });
 
   it('works the figures the note needs: the closest refill, machines at more than one point, fills past the room with no rise', () => {

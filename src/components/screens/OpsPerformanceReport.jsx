@@ -39,7 +39,8 @@ import './OpsPerformanceReport.css';
 
 /** The report's kind for saved reports (fleet-server report-files: kept under reports/operations/). */
 const KIND = 'opsperf';
-/** The kept report's version: 8 from 4 Dec 2026 (Section 1's department chart gives the probes' actual burn in place of
+/** The kept report's version: 9 from 5 Dec 2026 (fuel and location totals include all monthly fills; Control Room work
+ *  plans remain excluded). 8 from 4 Dec 2026 (Section 1's department chart gives the probes' actual burn in place of
  *  the expected burn, eyes-closing alarms are no longer breaches, and the machines judged on their refills are counted),
  *  so one kept before is made again. 7: the summary counts the fuelled machines that can and cannot be judged, and
  *  gives the top machine's every fill. 6: a plan never decided before its day
@@ -47,7 +48,7 @@ const KIND = 'opsperf';
  *  department. 5: a shift also ran when its machine moved 1 km, planned output judged line by line, what the register
  *  and pumps record of each never-started machine. 4: a full tank of unknown size counts as requested at what it drew;
  *  3 put full tanks of known size back in requested. */
-const KEPT_V = 8;
+const KEPT_V = 9;
 /** The months offered: this one (to date) and the eleven before it. */
 const MONTHS_BACK = 12;
 
