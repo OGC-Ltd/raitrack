@@ -809,7 +809,7 @@ describe('Section 4 against FactorySuite (user, 3 Dec 2026: "Make all five Secti
 describe('Section 5 against FactorySuite (user, 3 Dec 2026: "Make all four")', () => {
   const html = (r) => printed(opsReportHtml(r, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html);
 
-  it('reads the late days whose first plan was on time, and says so under the 16:00 chart', () => {
+  it('renders the 16:00 chart without a note about plans added after the cut-off', () => {
     const onTime = { from: '2026-11-11', to: '2026-11-30', days: 20, departments: [
       { department: 'FACTORY', onTime: 2, late: 13, lateAdded: 8, none: 5 },
       { department: 'LAND DEV', onTime: 5, late: 7, lateAdded: 4, none: 8 },
@@ -818,7 +818,7 @@ describe('Section 5 against FactorySuite (user, 3 Dec 2026: "Make all four")', (
     expect([r.plans.lateTotal, r.plans.lateAdded]).toEqual([20, 12]);
     const printedHtml = html(r);
     expect((printedHtml.match(/<h2>Plans sent by the 16:00 cut-off<\/h2>/g) ?? []).length).toBe(1);
-    expect(printedHtml).toContain('<div class="note">On 12 of the 20 late days the first plan was on time and a plan added later was not.</div>');
+    expect(printedHtml).not.toContain('a plan added later was not');
     const chartStart = printedHtml.indexOf('<h2>Plans sent by the 16:00 cut-off</h2>');
     const chartEnd = printedHtml.indexOf('</svg>', chartStart);
     const chart = printedHtml.slice(chartStart, chartEnd + '</svg>'.length);
