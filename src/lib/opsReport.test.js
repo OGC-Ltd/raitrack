@@ -272,7 +272,8 @@ describe('the document', () => {
     expect(doc.html).toContain('<th class="">By</th>');
     expect(doc.html).not.toContain('<th class="">Owner</th>');
     expect(doc.html).not.toContain('<th class="">Why</th><th class="">By</th>');
-    expect(doc.html).toContain('Fleet Monitoring (OGC)');
+    expect(doc.html).toContain('Fleet Monitoring');
+    expect(doc.html).not.toContain('Fleet Monitoring (OGC)');
     expect(doc.html).not.toContain('Owners and dates are proposed');
     expect(doc.html).not.toContain('Proposed owners are for confirmation');
     expect(doc.html).toContain('<section class="page cover">');
@@ -815,8 +816,14 @@ describe('Section 5 against FactorySuite (user, 3 Dec 2026: "Make all four")', (
     ] };
     const r = report({ ops: { ...OPS, onTime } });
     expect([r.plans.lateTotal, r.plans.lateAdded]).toEqual([20, 12]);
-    expect((html(r).match(/<h2>Plans sent by the 16:00 cut-off<\/h2>/g) ?? []).length).toBe(1);
-    expect(html(r)).toContain('<div class="note">On 12 of the 20 late days the first plan was on time and a plan added later was not.</div>');
+    const printedHtml = html(r);
+    expect((printedHtml.match(/<h2>Plans sent by the 16:00 cut-off<\/h2>/g) ?? []).length).toBe(1);
+    expect(printedHtml).toContain('<div class="note">On 12 of the 20 late days the first plan was on time and a plan added later was not.</div>');
+    const chartStart = printedHtml.indexOf('<h2>Plans sent by the 16:00 cut-off</h2>');
+    const chartEnd = printedHtml.indexOf('</svg>', chartStart);
+    const chart = printedHtml.slice(chartStart, chartEnd + '</svg>'.length);
+    expect(chart).toContain('viewBox="0 0 695');
+    expect(chart).toContain('font-size="12.5"');
     // a server that does not say has no line
     expect(report().plans.lateAdded).toBeNull();
     expect(html(report())).not.toContain('a plan added later was not');
