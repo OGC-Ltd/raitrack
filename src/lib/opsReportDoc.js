@@ -966,10 +966,7 @@ ${gap4}</div></div>
   intro('s5', 'Section 5', 'Planned Activities',
     ot.length ? `Plans were sent by 16:00 the day before on ${plans.onTimeTotal} of ${plans.cells} department-days (${pct(ontime)}). ${esc(ot[0].label)} was on time ${ot[0].onTime} days of ${ot[0].days}`
       + (lowest.length ? `; ${andList(lowest.map((r) => `${esc(r.label)} ${r.onTime}`))}.` : '.') : 'No work plan was made this month.');
-  // Under the 16:00 chart, the late days whose own plan was on time; under the breach chart, the units it leaves
-  // out (user, 3 Dec 2026)
-  const otNote = plans.lateAdded ? `<div class="note">On ${n0(plans.lateAdded)} of the ${n0(plans.lateTotal)} late days the first plan was on time and a plan added later was not.</div>` : '';
-  blk('s5', `<h2>Plans sent by the 16:00 cut-off</h2><div class="sub">Days on time, ${dm(plans.from)}–${dm(plans.to)} (${plans.days} days). Gold: on time on fewer than half the days.</div>${ot.length ? otChart : '<p class="none">No plans.</p>'}${otNote}`);
+  blk('s5', `<h2>Plans sent by the 16:00 cut-off</h2><div class="sub">Days on time, ${dm(plans.from)}–${dm(plans.to)} (${plans.days} days). Gold: on time on fewer than half the days.</div>${ot.length ? otChart : '<p class="none">No plans.</p>'}`);
   tblk('s5', 'Supervisor scorecard', `<h2>Supervisor scorecard</h2>
 <div class="sub">The supervisor named on each approved plan line; shifts the trackers could check (10 or more), weakest first. Plans on time are counted per department, not per supervisor. Hours run: red under 50%, gold 50–74%, green 75% or more, as in Sections 3 and 4.</div>`,
   ['Supervisor', 'Department', 'Shifts', 'Planned h', 'Tracked shifts', 'Ran', 'Not started', 'Hours run'], supRows,
