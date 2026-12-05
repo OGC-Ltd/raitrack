@@ -277,6 +277,7 @@ describe('the document', () => {
     expect(doc.html).not.toContain('Owners and dates are proposed');
     expect(doc.html).not.toContain('Proposed owners are for confirmation');
     expect(doc.html).toContain('<section class="page cover">');
+    expect(doc.html).not.toContain('Remove test accounts from live use');
     // the period by its first and last day (user, 4 Dec 2026: "1st November to 30th November")
     expect(doc.html).toContain('Reporting period: 1–30 November 2026');
     expect(doc.html).toContain('id="tpl-page"');

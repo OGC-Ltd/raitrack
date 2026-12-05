@@ -389,7 +389,6 @@ export function opsReportHtml(rep, { companyName, orgCode, logos, now = Date.now
   // Test and development accounts signing live records
   const testApprovers = Object.entries(plans.approvedBy).filter(([n]) => isTestAccount(n));
   const testGuards = pts.guards.filter((g) => isTestAccount(g.guard));
-  const testNames = [...testApprovers.map(([n]) => n), ...testGuards.map((g) => g.guard)];
   const testClauses = [
     ...testApprovers.map(([n, c]) => `${n0(c)} of ${n0(approvedPlans)} approved plans were approved by “${esc(n)}”`),
     ...testGuards.map((g) => `“${esc(g.guard)}” witnessed ${n0(g.fills)} fills (${kL(g.litres)})`),
@@ -606,7 +605,6 @@ ${mapTally}</div>
   const fitTypes = fitGroups.slice(0, 2);
   // One line each where the figures allow: the action, where to start, and the count that says why
   const decisions = [
-    testNames.length ? `Remove test accounts from live use, and have named staff re-confirm every ${monthName} record signed under them.` : null,
     loose && farBelow.length ? `Review the register’s standard rates for ${andList(farBelow.map((g) => plural(g.group)))}${top && xStdOf(top) > 2 ? `, and ${esc(top.ref)}’s rating` : ''}.` : null,
     untrackedShare != null && untrackedShare >= 0.1 && fitTypes.length
       ? `Fit trackers to the ${n0(work.machines - work.machinesTracked)} untracked planned machines: ${andList(fitTypes.map((g) => `${plural(g.group)} (${n0(fU[untrackedGroups.indexOf(g)])} h)`))} first.` : null,
