@@ -82,6 +82,12 @@ describe('Monthly report 2, the document', () => {
     expect(html).not.toContain('KSh');
   });
 
+  it('counts all platform units in the confirmed-theft card, even when there are no cases', () => {
+    const { html } = docOf(buildExecReport(base()));
+    expect(html).toContain('0 cases across <span class="fig" data-fig="use.units">4</span> units');
+    expect(html).not.toContain('0 cases across <span class="fig" data-fig="fuel.theftUnits">0</span> units');
+  });
+
   it('distinguishes all integrated units from those that reported telemetry', () => {
     const input = base();
     input.usage.delete('v4');
@@ -92,6 +98,8 @@ describe('Monthly report 2, the document', () => {
   it('shows editable moved-day bands on the non-split utilization page', () => {
     const report = buildExecReport(base());
     const { html } = docOf(report);
+    expect(html).toContain('Share of serviceable units');
+    expect(html).not.toContain('Share in service');
     expect(html).toContain('Active days by unit');
     expect(html).toContain('25+ days');
     expect(html).toContain('21+ days');
@@ -377,7 +385,7 @@ describe('Monthly report 2, the document', () => {
     expect(preview).toContain('data-del-case="1"');
     expect(pdf).not.toContain('data-del-case=');
     expect(pdf).toContain('data-fig="fuel.theftL">8</span>');
-    expect(pdf).toContain('1 case across <span class="fig" data-fig="fuel.theftUnits">1</span> unit');
+    expect(pdf).toContain('1 case across <span class="fig" data-fig="use.units">4</span> units');
     expect(pdf).toContain('8 L in total');
   });
 

@@ -480,7 +480,7 @@ function p1(rep, ctx) {
 ${kpi('Units in platform', F('use.units', n0(u.units)), `${n0(u.worked)} active · ${n0(rep.groups.length)} fleet ${plural(rep.groups.length, 'group')}`, 'truck')}
 ${kpi('Distance covered', `${F('use.km', n0(u.km))} <span>km</span>`, u.kmPerWorkingDay != null ? `${n0(u.kmPerWorkingDay)} km per unit per working day` : 'No unit moved', 'road')}
 ${kpi('Overspeed events', F('safety.events', n0(s.events)), `${F('safety.units', n0(s.units))} ${plural(s.units, 'unit')} · ${F('safety.hours', timeWords(s.hours))} above limit`, 'gauge')}
-${kpi('Confirmed fuel theft', `${F('fuel.theftL', n0(f.theftL))} <span>L</span>`, `${n0(theftCases.length)} ${plural(theftCases.length, 'case')} across ${F('fuel.theftUnits', n0(f.theftUnits))} ${plural(f.theftUnits, 'unit')}`, 'warning')}
+${kpi('Confirmed fuel theft', `${F('fuel.theftL', n0(f.theftL))} <span>L</span>`, `${n0(theftCases.length)} ${plural(theftCases.length, 'case')} across ${F('use.units', n0(u.units))} ${plural(u.units, 'unit')}`, 'warning')}
 ${fifth}
 </div>
 ${secTitle('Overview of the month')}
@@ -653,7 +653,7 @@ function p4(rep) {
 <div class="kpis" style="--n:5">
 ${kpi('Units in platform', F('use.units', n0(u.units)), `${n0(rep.groups.length)} fleet ${plural(rep.groups.length, 'group')}`, 'truck')}
 ${kpi('Units in service', F('use.worked', n0(u.worked)), 'moved, or ran their engine', 'wheel')}
-${kpi('Share in service', pct(avg), 'of the units reporting telemetry', 'bars')}
+${kpi('Share of serviceable units', pct(avg), 'of the units reporting telemetry', 'bars')}
 ${kpi('Distance covered', `${F('use.km', n0(u.km))} <span>km</span>`, u.kmPerWorkingDay != null ? `${n0(u.kmPerWorkingDay)} km per working unit a day` : '', 'road')}
 ${kpi('No data received', F('use.glance.idleSilent', n0(u.noData ?? 0)), 'tracker silent for the period', 'nosignal')}
 </div>
