@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { buildExecReport, filledByUnit } from './execReport';
+import { buildExecReport, filledByUnit, filledByWeek } from './execReport';
+import { refuelsOf, summary } from './fuelFilledReport';
 import { execReportHtml } from './execReportDoc';
 import { applyEdits } from './execEdits';
 import { monthUnits, unitFinder, monthPeriod } from './monthlyReport';
@@ -142,6 +143,30 @@ describe('Monthly report 2', () => {
     ], find, period);
     expect(per.get(unit('KCH 012A').key)).toBe(210);
     expect(per.get(unit('KBT 112R').key)).toBe(50);
+  });
+
+  it('a refuel split over overlapping rows counts once, as Fuel Filled counts it; refuels hours apart both count', () => {
+    const find = unitFinder(units);
+    const period = monthPeriod('2026-10', NOW);
+    const fills = [
+      // EX-17's shape (23 Nov 2026): one pump issue on two rows six minutes apart, each measuring the whole rise
+      { vehicleId: 'v1', filledAt: '2026-10-05T08:05:00Z', filledMl: 579_600, initialFuelLevelMl: 53_300, finalFuelLevelMl: 633_000, verdict: 'REFILL' },
+      { vehicleId: 'v1', filledAt: '2026-10-05T08:11:00Z', filledMl: 231_500, initialFuelLevelMl: 401_500, finalFuelLevelMl: 633_000, verdict: 'REFILL' },
+      // The next refuel, the same day but hours later: fuel of its own
+      { vehicleId: 'v1', filledAt: '2026-10-05T14:00:00Z', filledMl: 300_000, initialFuelLevelMl: 100_000, finalFuelLevelMl: 400_000, verdict: 'REFILL' },
+      // Two fills one after another at one stop (the level rose again from where the last left it): both count
+      { vehicleId: 'v3', filledAt: '2026-10-20T08:00:00Z', filledMl: 40_000, initialFuelLevelMl: 10_000, finalFuelLevelMl: 50_000, verdict: 'REFILL' },
+      { vehicleId: 'v3', filledAt: '2026-10-20T08:20:00Z', filledMl: 30_000, initialFuelLevelMl: 50_000, finalFuelLevelMl: 80_000, verdict: 'PENDING' },
+    ];
+    const per = filledByUnit(fills, find, period);
+    expect(per.get(unit('KCH 012A').key)).toBeCloseTo(879.6, 6); // not 1,111.1: the 231.5 L row is the same fuel
+    expect(per.get(unit('KBT 112R').key)).toBeCloseTo(70, 6);
+    // The same litres as the Fuel Filled report over the same rows, and the weeks add up to it
+    const total = [...per.values()].reduce((s, x) => s + x, 0);
+    expect(total).toBeCloseTo(summary(refuelsOf(fills)).litres, 6);
+    const weeks = filledByWeek(fills, period);
+    expect(weeks.map((x) => Math.round(x * 10) / 10)).toEqual([879.6, 0, 70, 0]);
+    expect(weeks.reduce((s, x) => s + x, 0)).toBeCloseTo(total, 6);
   });
 
   it('tanker trips: depot to MORL from the visits the month read kept, by the week they arrived', () => {

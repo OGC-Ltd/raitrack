@@ -19,59 +19,36 @@ import { sectionOf } from './offlineReport';
 import { tripsOf } from './tankerTrips';
 import { ticketLoadForMonthReport } from './weighbridgeTonnage';
 import { monthPeriod, monthWeeks, weekOf, monthUnits, unitFinder, unitFigures, per1000, drainKind, drainLitres, MOVED_KM } from './monthlyReport';
+import { refuelsOf } from './fuelFilledReport';
 
 const sum = (list, f) => list.reduce((s, x) => s + (Number(f(x)) || 0), 0);
 
-/** A fill counts unless the verifier refused it (lib/fuelFilledReport counts). */
-const fillCounts = (f) => f?.verdict == null || f.verdict === 'REFILL' || f.verdict === 'PENDING';
-/** Two rows of one fill within this of each other are one fill (lib/fuelFilledReport SAME_FILL_MS). */
-const SAME_FILL_MS = 2 * 60_000;
+/**
+ * The month's refuels, counted as the Fuel Filled report counts them (lib/fuelFilledReport
+ * refuelsOf), so the two give the same litres for the same month: rows the verifier refused left
+ * out, and one refuel the ledger holds as several rows counted once. Joining only rows within two
+ * minutes counted a long ramp Wialon split in two twice (Timsales, November 2026: 111,779 L here
+ * against 110,598.2 L on Fuel Filled, which had joined 50 split rows).
+ */
+function monthRefuels(fills, period) {
+  const inMonth = (fills ?? []).filter((f) => { const at = Date.parse(f.filledAt); return at >= period.from && at < period.to; });
+  return refuelsOf(inMonth);
+}
 
-/** Each unit's fuel filled over the month, litres: Wialon's figure per fill, a fill counted once. */
+/** Each unit's fuel filled over the month, litres: Wialon's figure per refuel, as Fuel Filled has it. */
 export function filledByUnit(fills, find, period) {
   const per = new Map();
-  const byVehicle = new Map();
-  for (const f of fills ?? []) {
-    const at = Date.parse(f.filledAt);
-    if (!fillCounts(f) || !(at >= period.from && at < period.to)) continue;
-    if (!byVehicle.has(f.vehicleId)) byVehicle.set(f.vehicleId, []);
-    byVehicle.get(f.vehicleId).push({ at, litres: (Number(f.filledMl) || 0) / 1000 });
-  }
-  for (const [vehicleId, list] of byVehicle) {
-    const u = find({ vehicleId });
-    if (!u) continue;
-    list.sort((a, b) => a.at - b.at);
-    let last = null;
-    let litres = 0;
-    for (const x of list) {
-      if (last && x.at - last.at <= SAME_FILL_MS) { if (x.litres > last.litres) { litres += x.litres - last.litres; last.litres = x.litres; } continue; }
-      litres += x.litres;
-      last = { ...x };
-    }
-    per.set(u.key, (per.get(u.key) ?? 0) + litres);
+  for (const r of monthRefuels(fills, period)) {
+    const u = find({ vehicleId: r.vehicleId });
+    if (u) per.set(u.key, (per.get(u.key) ?? 0) + r.filledL);
   }
   return per;
 }
 
-/** The month's fuel filled by week (0–3), litres, a fill counted once as filledByUnit counts it. */
+/** The month's fuel filled by week (0–3), litres, each refuel counted as filledByUnit counts it, in the week it began. */
 export function filledByWeek(fills, period) {
   const out = [0, 0, 0, 0];
-  const byVehicle = new Map();
-  for (const f of fills ?? []) {
-    const at = Date.parse(f.filledAt);
-    if (!fillCounts(f) || !(at >= period.from && at < period.to)) continue;
-    if (!byVehicle.has(f.vehicleId)) byVehicle.set(f.vehicleId, []);
-    byVehicle.get(f.vehicleId).push({ at, litres: (Number(f.filledMl) || 0) / 1000 });
-  }
-  for (const list of byVehicle.values()) {
-    list.sort((a, b) => a.at - b.at);
-    let last = null;
-    for (const x of list) {
-      if (last && x.at - last.at <= SAME_FILL_MS) { if (x.litres > last.litres) { out[weekOf(last.at)] += x.litres - last.litres; last.litres = x.litres; } continue; }
-      out[weekOf(x.at)] += x.litres;
-      last = { ...x };
-    }
-  }
+  for (const r of monthRefuels(fills, period)) out[weekOf(r.at)] += r.filledL;
   return out;
 }
 
@@ -250,10 +227,11 @@ export function buildExecReport(o) {
   }
   cases.sort((a, b) => a.at - b.at);
   const probeRows = rows.filter((r) => r.probe);
+  const filledWeeks = o.fills ? filledByWeek(o.fills, period) : null;
   const fuel = {
     theftL: sum(cases, (c) => c.litres), cases, theftUnits: rows.filter((r) => r.confirmedL > 0).length,
     theftByGroup: groups.map((g) => ({ kind: g.kind, label: g.label, value: sum(inGroup(g.kind), (r) => r.confirmedL) })),
-    weeks: weeks.map((w, i) => ({ label: w.label, theftL: sum(cases.filter((c) => weekOf(c.at) === i), (c) => c.litres), filledL: o.fills ? filledByWeek(o.fills, period)[i] : null })),
+    weeks: weeks.map((w, i) => ({ label: w.label, theftL: sum(cases.filter((c) => weekOf(c.at) === i), (c) => c.litres), filledL: filledWeeks ? filledWeeks[i] : null })),
     filled: filled ? { total: [...filled.values()].reduce((s, x) => s + x, 0), byGroup: groups.map((g) => ({ kind: g.kind, label: g.label, value: sum(inGroup(g.kind), (r) => filled.get(r.unit.key)) })) } : null,
     probes: {
       working: probeRows.filter((r) => r.probe === 'working').length,
