@@ -4558,6 +4558,19 @@
   color: var(--sp4-warn);
 }
 
+/* Where a unit stands with the Auto Workshop (Kasulu only). Quiet type, not a
+   pill: this column explains a reading rather than judging it, and the row
+   already carries three coloured verdicts. "Repaired, not released" and
+   "Awaiting parts" are the ones worth noticing, so only those take a tint. */
+.sp4-ph-ws {
+  font-size: var(--sp4-label);
+  font-weight: 600;
+  color: var(--sp4-ink-2, #475569);
+  white-space: nowrap;
+}
+.sp4-ph-ws--done,
+.sp4-ph-ws--parts { color: var(--sp4-warn); }
+
 /* Side panel: how many times the unit was reported (operator, 2026-11-21).
    The number large, its meaning beside it. */
 .sp4-ph-count {

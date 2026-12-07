@@ -43,6 +43,8 @@ import {
 } from "../../api/probeHealth";
 import { downloadProbeCsv } from "../../utils/probeReport";
 import { probeHealthDoc } from "../../lib/reportDocs";
+import { useWorkshopUnits } from "../../hooks/useWorkshopUnits";
+import { forKasulu, workshopLabel, workshopNote, withoutWorkshop } from "../../lib/probeWorkshop";
 import { fleetListMap } from "../../lib/probeHealthReport";
 import { readFleetWorkbook, builtInFleetList } from "../../lib/fleetListFile";
 import { useFleetList } from "../../hooks/useFleetList";
@@ -197,7 +199,7 @@ const channelMark = (form, icon, ch) => (
  * actually renders instead of trusting identity.
  */
 const ProbeRow = memo(
-  function ProbeRow({ r, reported, isSelected, onOpen, tickable, ticked, onTick }) {
+  function ProbeRow({ r, reported, isSelected, onOpen, tickable, ticked, onTick, showWorkshop, workshop }) {
     return (
       <tr
         className={"sp4-tr sp4-tr--probe" + (isSelected ? " sp4-tr--selected" : "")}
@@ -256,6 +258,18 @@ const ProbeRow = memo(
         <td className="sp4-td--left">
           {channelMark("rule", null, r.channels?.ignition)}
         </td>
+        {/* Kasulu only: where the unit stands with the workshop. A unit in
+            pieces explains a probe that stopped reading, and these units are
+            the ones the report leaves out. */}
+        {showWorkshop && (
+          <td className="sp4-td--left">
+            {workshop
+              ? <span className={`sp4-ph-ws sp4-ph-ws--${workshop.state}`} title={[workshop.fix, workshop.card].filter(Boolean).join(" · ")}>
+                  {workshopLabel(workshop)}
+                </span>
+              : <span className="sp4-muted">—</span>}
+          </td>
+        )}
       </tr>
     );
   },
@@ -275,7 +289,11 @@ const ProbeRow = memo(
     a.onOpen === b.onOpen &&
     a.tickable === b.tickable &&
     a.ticked === b.ticked &&
-    a.onTick === b.onTick,
+    a.onTick === b.onTick &&
+    a.showWorkshop === b.showWorkshop &&
+    // The workshop line is rebuilt on each read, so compare what the cell shows.
+    a.workshop?.state === b.workshop?.state &&
+    a.workshop?.card === b.workshop?.card,
 );
 
 export default function ProbeHealthPanel({
@@ -288,6 +306,10 @@ export default function ProbeHealthPanel({
   // off on 2026-11-21 (operator: "remove the column for fuel now"), so the
   // table reads probe health alone and no longer re-renders on each frame.
   const { orgId } = useFleetLiveShared();
+  // Where each unit stands with the workshop — the same read the live map and
+  // the unit panel use, so this costs no extra request. Empty without
+  // repair:read, in which case the column is absent and nothing is excluded.
+  const workshopUnits = useWorkshopUnits();
   const [channel, setChannel] = useState("all");
   // Opens on the fault list. A list somebody has to filter to reach is a list
   // they stop reaching for.
@@ -462,7 +484,13 @@ export default function ProbeHealthPanel({
     try { await shared.reset(); } catch (err) { setListNote({ error: `The list could not be changed: ${err?.message ?? err}` }); }
   };
   const when = (ms) => new Date(ms).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
-  const sheet = (landscape = false) => probeHealthDoc(rows, { note: filterNote, fleet, trucks: trucksOnly, orgCode, landscape, fleetList });
+  // A unit in the workshop is in pieces, so a probe that stopped reading says
+  // nothing about the sensor: those units are left out of the report, and the
+  // report says how many (operator, 2026-12-07). Kasulu only.
+  const showWorkshop = forKasulu(orgCode) && workshopUnits.size > 0;
+  const report = withoutWorkshop(rows, workshopUnits, orgCode);
+  const reportNote = [filterNote, workshopNote(report.excluded)].filter(Boolean).join(" · ");
+  const sheet = (landscape = false) => probeHealthDoc(report.rows, { note: reportNote, fleet, trucks: trucksOnly, orgCode, landscape, fleetList });
   const editor = useReportEditor({ orgId, source: rows, build: sheet });
   const makePdf = (landscape) => (editor.edited ? editor.make(landscape) : makeReportDoc({ orgId, landscape, doc: sheet(landscape) }));
   const preview = usePdfPreview(makePdf);
@@ -717,6 +745,11 @@ export default function ProbeHealthPanel({
                       <th className="sp4-th--left">Fuel sensor</th>
                       <th className="sp4-th--left">GPS</th>
                       <th className="sp4-th--left">Ignition</th>
+                      {showWorkshop && (
+                        <th className="sp4-th--left" title="Where the unit stands with the Auto Workshop. Units in repair, or repaired and not yet released, are left out of the report">
+                          Status
+                        </th>
+                      )}
                     </tr>
                   </thead>
                   <tbody>
@@ -730,6 +763,8 @@ export default function ProbeHealthPanel({
                         tickable={mayFlag}
                         ticked={picked.has(r.vehicleId)}
                         onTick={tick}
+                        showWorkshop={showWorkshop}
+                        workshop={workshopUnits.get(r.vehicleId) ?? null}
                       />
                     ))}
                   </tbody>
