@@ -1,7 +1,14 @@
 /*
- * Dashcam Health Report — units with a dashcam fitted that are offline or
- * not sending alarm events (> 3 days). Cross-org: covers all organisations
- * with VSS-registered cameras. PDF downloaded directly from the server.
+ * Dashcam Health Report — fitted dashcams that have stopped working, for the
+ * organisation in view. PDF downloaded directly from the server.
+ *
+ * "Not working" means VSS has not had the camera connected and no alarm has
+ * come from it within the server's window. A camera that is merely offline at
+ * this moment is not a fault: dashcams are powered from the ignition, so a
+ * parked truck's camera is off by design (fleet-server #230).
+ *
+ * "Nothing sent" is a note, not a fault: the camera is alive but has sent
+ * nothing while the unit was actually driving.
  */
 
 import { useEffect, useRef, useState } from 'react';
@@ -15,15 +22,12 @@ const fmt = (n) => n.toLocaleString('en-GB');
 const plural = (n, one) => `${fmt(n)} ${one}${n === 1 ? '' : 's'}`;
 
 const REASON_LABEL = {
-  NO_ALARMS:             'No alarms',
-  OFFLINE:               'Offline',
-  NO_ALARMS_AND_OFFLINE: 'Offline + no alarms',
+  NOT_SEEN: 'Not working',
+  QUIET:    'Nothing sent',
 };
 
 function reasonBadge(reason) {
-  const cls = reason === 'NO_ALARMS_AND_OFFLINE' ? 'dch-badge dch-badge--critical'
-    : reason === 'OFFLINE' ? 'dch-badge dch-badge--warn'
-    : 'dch-badge dch-badge--silent';
+  const cls = reason === 'NOT_SEEN' ? 'dch-badge dch-badge--critical' : 'dch-badge dch-badge--silent';
   return <span className={cls}>{REASON_LABEL[reason] ?? reason}</span>;
 }
 
@@ -62,23 +66,14 @@ export default function DashcamHealthReport({ orgId, active = true }) {
     }
   };
 
-  // Group rows by org for display
-  const byOrg = [];
-  if (rows.length) {
-    let cur = null;
-    for (const r of rows) {
-      if (!cur || cur.name !== r.organisationName) { cur = { name: r.organisationName, rows: [] }; byOrg.push(cur); }
-      cur.rows.push(r);
-    }
-  }
-
   return (
     <>
       <div className="sp4-header rpt-header">
         <div className="sp4-header-kpis">
           <div className="sp4-kpi"><span className="sp4-kpi-n">{done ? fmt(done.totalFitted) : '—'}</span><span className="sp4-kpi-l">Fitted</span></div>
-          <div className="sp4-kpi"><span className="sp4-kpi-n">{done ? fmt(rows.length) : '—'}</span><span className="sp4-kpi-l">Flagged</span></div>
-          <div className="sp4-kpi"><span className="sp4-kpi-n">{done ? `> ${done.faultDays}` : '—'}</span><span className="sp4-kpi-l">Days threshold</span></div>
+          <div className="sp4-kpi"><span className="sp4-kpi-n">{done ? fmt(done.totalFaults ?? 0) : '—'}</span><span className="sp4-kpi-l">Not working</span></div>
+          <div className="sp4-kpi"><span className="sp4-kpi-n">{done ? fmt(done.totalQuiet ?? 0) : '—'}</span><span className="sp4-kpi-l">Nothing sent</span></div>
+          <div className="sp4-kpi"><span className="sp4-kpi-n">{done ? `${done.faultDays} d` : '—'}</span><span className="sp4-kpi-l">Not heard from</span></div>
         </div>
       </div>
 
@@ -92,7 +87,7 @@ export default function DashcamHealthReport({ orgId, active = true }) {
       <div className="sp4-body rpt-body">
         {run.status === 'idle' && (
           <EmptyNote icon={<ReportIcon name="dashcamHealth" />} title="Dashcam Health Report">
-            Units with a dashcam fitted that are offline or not sending alarm events.
+            Fitted dashcams that have stopped working, and those sending nothing while the unit drives.
           </EmptyNote>
         )}
         {run.status === 'loading' && (
@@ -104,15 +99,16 @@ export default function DashcamHealthReport({ orgId, active = true }) {
           </EmptyNote>
         )}
         {done && !rows.length && (
-          <EmptyNote icon={<ReportIcon name="dashcamHealth" />} title="All dashcams healthy">
-            All {fmt(done.totalFitted)} fitted units connected to VSS and sent alarms within the last {done.faultDays} days.
+          <EmptyNote icon={<ReportIcon name="dashcamHealth" />} title="Every dashcam is working">
+            All {fmt(done.totalFitted)} fitted cameras have been heard from within the last {done.faultDays} days.
           </EmptyNote>
         )}
         {done && rows.length > 0 && (
           <>
             <TableToolbar
               summary={<>
-                Dashcam Health · <strong>{plural(rows.length, 'unit')} flagged</strong> of {fmt(done.totalFitted)} fitted
+                Dashcam Health · <strong>{plural(done.totalFaults ?? 0, 'camera')} not working</strong> of {fmt(done.totalFitted)} fitted
+                {done.totalQuiet ? <> · {plural(done.totalQuiet, 'unit')} sending nothing</> : null}
               </>}
               actions={<>
                 {pdf.busy && <span className="rpt-sub">Making PDF…</span>}
@@ -122,37 +118,34 @@ export default function DashcamHealthReport({ orgId, active = true }) {
                 </button>
               </>}
             />
-            {byOrg.map(({ name, rows: orgRows }) => (
-              <section key={name} className="rpt-events" aria-label={name}>
-                <h3 className="rpt-events__title">{name} <span className="rpt-sub">· {plural(orgRows.length, 'unit')}</span></h3>
-                <div className="sp4-table-scroll sp4-keep-table rpt-scroll">
-                  <table className="sp4-table rpt-table">
-                    <thead>
-                      <tr>
-                        <th scope="col">Plate</th>
-                        <th scope="col">Unit</th>
-                        <th scope="col" className="rpt-num">Channels</th>
-                        <th scope="col">Last alarm</th>
-                        <th scope="col" className="rpt-num">Days silent</th>
-                        <th scope="col">Status</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {orgRows.map((r) => (
-                        <tr key={r.vehicleId} className="sp4-tr">
-                          <td className="rpt-unit">{r.plate}</td>
-                          <td>{r.name}</td>
-                          <td className="rpt-num">{r.channels}</td>
-                          <td>{r.lastAlarmAt ? new Date(r.lastAlarmAt).toLocaleDateString('en-GB') : '—'}</td>
-                          <td className="rpt-num">{r.daysSinceAlarm ?? '—'}</td>
-                          <td>{reasonBadge(r.reason)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </section>
-            ))}
+            {/* One organisation per report, so one table: cameras that have
+                stopped first, then the ones sending nothing. */}
+            <div className="sp4-table-scroll sp4-keep-table rpt-scroll">
+              <table className="sp4-table rpt-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Plate</th>
+                    <th scope="col">Unit</th>
+                    <th scope="col" className="rpt-num">Cameras</th>
+                    <th scope="col">Last alarm</th>
+                    <th scope="col" className="rpt-num">Days silent</th>
+                    <th scope="col">Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((r) => (
+                    <tr key={r.vehicleId} className="sp4-tr">
+                      <td className="rpt-unit">{r.plate}</td>
+                      <td>{r.name}</td>
+                      <td className="rpt-num">{r.channels}</td>
+                      <td>{r.lastAlarmAt ? new Date(r.lastAlarmAt).toLocaleDateString('en-GB') : '—'}</td>
+                      <td className="rpt-num">{r.daysSinceAlarm ?? '—'}</td>
+                      <td>{reasonBadge(r.reason)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </>
         )}
       </div>

@@ -21,6 +21,33 @@ export async function getVehicleCamera(orgId, dbVehicleId, { signal } = {}) {
   return res.data;
 }
 
+/**
+ * The unit's dashcam health, for the Faults tab: whether one is fitted at all,
+ * which device, how many cameras, when VSS last saw it, and when it last sent
+ * an alarm (fleet-server modules/camera, PR #229).
+ *
+ * Asked for only when the Faults tab is opened: VSS rate-limits, so one read
+ * per click, never one per vehicle panel.
+ *
+ * @returns {Promise<{
+ *   fitted: boolean,
+ *   state: 'not_configured'|'no_camera'|'offline'|'live'|'unavailable',
+ *   deviceId: string|null, deviceName: string|null,
+ *   channels: {no: number, name: string}[],
+ *   accessMode: number|null,
+ *   lastOnlineAt: string|null, lastOfflineAt: string|null,
+ *   lastAlarmAt: string|null, lastAlarmLabel: string|null,
+ *   message: string|null,
+ * }>}
+ */
+export async function getVehicleDashcamStatus(orgId, dbVehicleId, { signal } = {}) {
+  const res = await apiFetch(
+    `/api/v1/organisations/${orgId}/vehicles/${encodeURIComponent(dbVehicleId)}/dashcam-status`,
+    { signal },
+  );
+  return res.data;
+}
+
 /** "ROAD", "IN CABIN", "CH1" → "Road", "In cabin", "CH1". Installer names are shouted. */
 export function channelLabel(name) {
   const s = String(name ?? "").trim();

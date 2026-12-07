@@ -8,8 +8,11 @@
  *                  and what it last said, and the state as a pill; faults
  *                  first, then quiet, reporting, no reading
  *
- * Items are VehicleDetailPanel's checks: { name, icon, state, sub?, tone },
- * tone 'alert' (fault) · 'warn' (quiet / hold) · 'ok' (reporting) · 'none' (not fitted, no reading).
+ * Items are VehicleDetailPanel's checks: { name, icon, state, sub?, tone,
+ * note?, last? }, tone 'alert' (fault) · 'warn' (quiet / hold) · 'ok'
+ * (reporting) · 'none' (not fitted, no reading). `note` is a quiet reference
+ * shown opposite the name (the dashcam's VSS device id); `last` keeps a row at
+ * the foot of the list whatever its state (operator, 2026-12-07).
  */
 
 import './FaultsParts.css';
@@ -18,7 +21,8 @@ const ORDER = { alert: 0, warn: 1, ok: 2, none: 3 };
 // Grey is a part not fitted or with no reading: 'no reading' is true of both
 const WORDS = { alert: 'Fault', warn: 'Attention', ok: 'Reporting', none: 'No reading' };
 
-export const bySeverity = (items) => [...items].sort((a, b) => (ORDER[a.tone] ?? 4) - (ORDER[b.tone] ?? 4));
+const rank = (c) => (c.last ? 9 : (ORDER[c.tone] ?? 4));
+export const bySeverity = (items) => [...items].sort((a, b) => rank(a) - rank(b));
 
 /** The tab's headline: the worst state decides it. */
 export function healthVerdict(items) {
@@ -69,7 +73,10 @@ export function CheckList({ items }) {
         <li key={c.name} className={`fx-row fx-row--${c.tone}`}>
           <span className="fx-row-icon" aria-hidden="true"><i className={`ti ${c.icon ?? 'ti-cpu'}`} /></span>
           <span className="fx-row-main">
-            <span className="fx-row-name">{c.name}</span>
+            <span className="fx-row-head">
+              <span className="fx-row-name">{c.name}</span>
+              {c.note && <span className="fx-row-note" title={c.noteTitle ?? undefined}>{c.note}</span>}
+            </span>
             {c.sub && <span className="fx-row-sub">{c.sub}</span>}
           </span>
           <span className="fx-pill">{c.state}</span>
