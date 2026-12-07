@@ -12,6 +12,8 @@ export const GATE_EVENTS = {
   DISPATCH:       { label: "Signed out",       way: "out" },
   // "Signed in", not "Returned" (operator, 2026-11-26: "use signed in").
   MOVEMENT_ENTRY: { label: "Signed in",        way: "in" },
+  // GPS-only departure: org has no FactorySuite sign-out (Kabras, Nzoia).
+  GATE_EXIT:      { label: "Left the gate",    way: "out" },
   SALE_DISPATCH:  { label: "Sales signed out", way: "out" },
   SALE_RETURN:    { label: "Sales signed in",  way: "in" },
 };

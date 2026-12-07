@@ -70,6 +70,9 @@ export const hasProbeTab = (can, orgCode) => can('telemetry:read') && templateFo
 /** Does Movements carry an AI Alarm Distribution tab? Shown for orgs with VSS cameras (vss:alarms). */
 export const hasAlarmDistTab = (can) => can('vss:alarms');
 
+/** Does Movements carry a Dashcam Health tab? Shown for orgs with VSS camera access. */
+export const hasDashcamHealthTab = (can) => can('vss:alarms');
+
 /** Does Movements carry an Unauthorized Passengers tab? Shown for any org with telemetry access. */
 export const hasUnauthorizedPassengersTab = (can) => can('telemetry:read');
 
