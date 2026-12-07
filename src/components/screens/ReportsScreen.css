@@ -839,3 +839,33 @@ select.mvr-edit { min-width: 110px; }
   .rpt-root .sp4-gridbar-tools { flex: 1 1 100%; flex-wrap: wrap; justify-content: flex-start; margin-left: 0; }
   .rpt-root .sp4-gridbar-tools :is(.sp4-ghost-btn, .jpg-btn > button) { min-height: 32px; height: 32px; padding: 0 8px; font-size: 12px; }
 }
+
+/* ── Dashcam Health Report — fault reason badges ─────────────────────── */
+.dch-badge {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  background: var(--rpt-grey-94);
+  color: var(--rpt-grey-46);
+}
+.dch-badge--critical {
+  background: #fef2f2;
+  color: #b91c1c;
+}
+.dch-badge--warn {
+  background: #fff7ed;
+  color: var(--rpt-orange-37);
+}
+.dch-badge--silent {
+  background: var(--rpt-grey-94);
+  color: var(--rpt-grey-46);
+}
+@media (prefers-color-scheme: dark) {
+  .dch-badge--critical { background: #450a0a; color: #fca5a5; }
+  .dch-badge--warn     { background: #431407; color: #fdba74; }
+  .dch-badge--silent   { background: var(--rpt-grey-10); color: var(--rpt-grey-50); }
+}

@@ -103,6 +103,16 @@
 }
 .fx-row-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .fx-row-name { color: var(--fx-ink); font-size: 13px; font-weight: 600; }
+/* The name, with a quiet reference opposite it (the dashcam's VSS device id). */
+.fx-row-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 0; }
+.fx-row-note {
+  flex: none;
+  color: var(--fx-mut);
+  font-size: 11px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 .fx-row--none .fx-row-name { color: var(--fx-ink2); font-weight: 500; }
 .fx-row-sub { color: var(--fx-mut); font-size: 11.5px; line-height: 1.35; overflow-wrap: anywhere; }
 

@@ -45,6 +45,8 @@ import LoadError from '../shared/LoadError';
 import { DayGroups, TankGauge } from './FuelParts';
 import { ReadingsCard, FactsCard, OverspeedReadout, DriverRow, SummaryCard } from './OverviewParts';
 import { HealthSummary, CheckList } from './FaultsParts';
+import { getVehicleDashcamStatus } from '../../api/vehicleCamera';
+import { dashcamCheck } from '../../lib/dashcamCheck';
 import './VehicleHeader.css';
 // The panel's shared list, filter and empty-state styles (af-*): the Alerts
 // tab's filter row, the Safety timeline, EmptyNote.
@@ -662,6 +664,29 @@ export default function VehicleDetailPanel({ vehicle, onClose }) {
   // In the workshop now: booked in, in, being fixed, waiting on parts, done.
   const ws = useWorkshopUnits().get(vehicle?.vehicleId) ?? null;
 
+  // ── The unit's dashcam, for the Faults tab ────────────────────────────────
+  // Asked for ONLY when that tab is open (operator, 2026-12-07: "this will not
+  // load until someone clicks on the faults tab"): VSS rate-limits, so this is
+  // one read per click, not one per panel. Orgs with no cameras never ask.
+  const hasCameras = can('vss:alarms');
+  const [dashcam, setDashcam] = useState(null);      // null while unasked or loading
+  const dbVehicleId = vehicle?.vehicleId ?? null;
+
+  useEffect(() => { setDashcam(null); }, [dbVehicleId]);
+
+  useEffect(() => {
+    if (tab !== 'faults' || !hasCameras || !orgId || !dbVehicleId || dashcam) return;
+    const ac = new AbortController();
+    let live = true;
+    getVehicleDashcamStatus(orgId, dbVehicleId, { signal: ac.signal })
+      .then((d) => { if (live) setDashcam(d); })
+      .catch(() => {
+        // The row says so itself rather than breaking the tab.
+        if (live) setDashcam({ fitted: false, state: 'unavailable', channels: [], lastAlarmAt: null, message: null });
+      });
+    return () => { live = false; ac.abort(); };
+  }, [tab, hasCameras, orgId, dbVehicleId, dashcam]);
+
   // Tracked list — only units that still exist in the live fleet, in the order added
   const trackedList = useMemo(() => {
     const live = new Set(vehicles.map(v => v.id));
@@ -801,6 +826,8 @@ export default function VehicleDetailPanel({ vehicle, onClose }) {
     readings.odometerKm != null
       ? { name: 'Odometer', icon: 'ti-road', state: `${num(readings.odometerKm)} km`, tone: 'ok', sub: 'Total mileage' }
       : { name: 'Odometer', icon: 'ti-road', state: 'No reading', tone: 'none' },
+    // Only where the fleet carries cameras at all; nothing was asked otherwise.
+    ...(hasCameras ? [dashcamCheck(dashcam)] : []),
   ];
 
   return (
