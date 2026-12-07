@@ -7,14 +7,16 @@
 
 const OFFSET = 3 * 3600_000;
 
+// Expected sits beside Consumption: the litres a trip to its station should take,
+// set on the server (operator, 8 Dec 2026: Khalaba 80, Magut 45, Selia 80)
 export const COLUMNS = [
-  'Registration No', 'Trip Duration', 'Initial Volume', 'Top Ups (System)', 'Total Fuel', 'Consumption', 'Theft',
+  'Registration No', 'Trip Duration', 'Initial Volume', 'Top Ups (System)', 'Total Fuel', 'Consumption', 'Expected', 'Theft',
   'Final Volume', 'Station', 'Distance (KM)', 'Rate (KM/L)', 'Fuel Tank Capacity in L', 'Comment', 'Base',
 ];
 /** The most days one sheet is made for: each is read from the server in turn. */
 export const MAX_DAYS = 7;
 /** The columns that hold a figure. */
-export const FIGURES = new Set([2, 3, 4, 5, 6, 7, 9, 10, 11]);
+export const FIGURES = new Set([2, 3, 4, 5, 6, 7, 8, 10, 11, 12]);
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -48,7 +50,8 @@ export const stationWords = (s) => (s ? s.toLowerCase().replace(/(^|[\s(/-])(\p{
 export function rowCells(r) {
   const f = r.fuel;
   return [
-    r.plate, durationWords(r), litres(f?.initial), litres(f?.topUps), litres(f?.total), litres(f?.consumption), litres(f?.theft),
+    r.plate, durationWords(r), litres(f?.initial), litres(f?.topUps), litres(f?.total), litres(f?.consumption),
+    r.expectedL == null ? '-' : litres(r.expectedL), litres(f?.theft),
     litres(f?.final), stationWords(r.station), kms(r.km), r.rate == null ? NONE : r.rate.toFixed(2), whole(r.tankL), r.comment, r.base,
   ];
 }
