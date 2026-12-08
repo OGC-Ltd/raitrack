@@ -32,11 +32,16 @@
 // insights (fleet-server vehicles/vehicle-insight); a pick reads the stored
 // one at once: the headline, up to three findings and one action. The day's
 // sentence (vehicles/:id/brief, fresh per pick) follows underneath as "Today".
+//
+// The fleet's alone, 2026-12-09 (operator: "not llm request per each unit but
+// rather ensure that a fleet summary is given and update every 30 minutes").
+// A pick no longer turns the card to the unit: it is the fleet's brief at all
+// times, which the server rewrites every thirty minutes, and no unit asks the
+// model (the unit panel's "Today" line is written from its readings).
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import "./FleetAIInsightCard.css";
 import { getFleetInsight } from "../../api/fleetInsight";
-import { getVehicleBrief, getVehicleInsight } from "../../api/vehicleBrief";
 import { useApiData } from "../../hooks/useApiData";
 import LoadError from "../shared/LoadError";
 
@@ -46,15 +51,11 @@ const riskWord = (r) => (r ? r.charAt(0).toUpperCase() + r.slice(1).toLowerCase(
 
 // The server regenerates each org's AI brief in the background and
 // always answers from memory, so refreshing here is instant. Poll every
-// 5 min: the server rewrites each brief every 10 (2026-10-16), and asking is
-// also what keeps this org on its refresh list. The SWR cacheKey
-// means every render paints from the last-known brief with no flicker.
+// 5 min: the server rewrites each brief every 30 (2026-12-09), and asking
+// within its 15-minute window is what keeps this org on its refresh list.
+// The SWR cacheKey means every render paints from the last-known brief with
+// no flicker.
 const REFRESH_MS = 5 * 60_000;
-
-/* A unit the sweep had not reached is written from facts on the click and
-   its AI version a few seconds later: look again for half a minute. */
-const MODEL_LOOK_MS = 3_000;
-const MODEL_WAIT_MS = 30_000;
 
 const clock = (iso) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
 
@@ -138,12 +139,10 @@ function Foot({ meta, fold, bodyId }) {
   );
 }
 
-/** `unit`: the picked unit ({ orgId, vehicleId, plate }), or null for the fleet. */
-export default function FleetAIInsightCard({ companyId, unit = null, className = "" }) {
+/** The fleet's brief, whatever unit is picked on the map. */
+export default function FleetAIInsightCard({ companyId, className = "" }) {
   const cardClass = `fleet-ai-card${className ? ` ${className}` : ""}`;
-  return unit?.orgId && unit?.vehicleId
-    ? <UnitInsight key={unit.vehicleId} unit={unit} cardClass={cardClass} />
-    : <FleetBrief companyId={companyId} cardClass={cardClass} />;
+  return <FleetBrief companyId={companyId} cardClass={cardClass} />;
 }
 
 /* ── the fleet's brief ───────────────────────────────────────────────────── */
@@ -204,99 +203,3 @@ function FleetBrief({ companyId, cardClass }) {
   );
 }
 
-/* ── the picked unit's insight ───────────────────────────────────────────── */
-
-function UnitInsight({ unit, cardClass }) {
-  const { orgId, vehicleId } = unit;
-  const pickedAt = useMemo(() => Date.now(), []);
-
-  // The stored insight: instant, no model on the click.
-  const { data: insight, loading, error, retry } = useApiData(
-    () => getVehicleInsight({ orgId, vehicleId }),
-    [orgId, vehicleId],
-  );
-  // The day's sentence, measured fresh for this pick; it may take a second.
-  const askedFresh = useRef(false);
-  const { data: today } = useApiData(
-    () => {
-      const fresh = !askedFresh.current;
-      askedFresh.current = true;
-      return getVehicleBrief({ orgId, vehicleId, fresh });
-    },
-    [orgId, vehicleId],
-  );
-
-  // A unit the sweep had not reached: its AI version lands a few seconds
-  // after the click. An interval, not a timeout per answer: an unchanged
-  // answer comes back as the same object, so nothing would re-arm a timeout.
-  const waiting = insight != null && insight.source !== "model" && insight.findings?.length > 0;
-  useEffect(() => {
-    if (!waiting) return undefined;
-    const t = setInterval(() => {
-      if (Date.now() - pickedAt > MODEL_WAIT_MS) clearInterval(t);
-      else retry();
-    }, MODEL_LOOK_MS);
-    return () => clearInterval(t);
-  }, [waiting, pickedAt, retry]);
-
-  useEffect(() => {
-    const t = setInterval(retry, REFRESH_MS);
-    return () => clearInterval(t);
-  }, [retry]);
-
-  const fold = useFold([insight?.headline, today?.msg, loading]);
-  const bodyId = `fai-body-${vehicleId}`;
-
-  if (error) {
-    return (
-      <div className={cardClass}>
-        <LoadError label="Fleet AI insight" onRetry={retry} />
-      </div>
-    );
-  }
-  if (loading && !insight) return <Skeleton cardClass={cardClass} />;
-  // No insight and nothing to write one from: the day's sentence alone.
-  if (!insight && !today?.msg) return null;
-
-  const ai = insight?.source === "model";
-  const title = ai || !insight ? "Fleet AI Insight" : "Fleet summary";
-
-  return (
-    <section className={cardClass} data-local={ai ? undefined : ""} aria-label={title}>
-      <Head ai={ai} risk={riskWord(insight?.risk)} title={title} />
-
-      <div
-        ref={fold.ref}
-        id={bodyId}
-        className={`fai-body fai-unit${fold.expanded ? " fai-body--open" : ""}`}
-        data-clamped={fold.clamped && !fold.expanded ? "" : undefined}
-      >
-        {insight && <p className="fai-headline">{insight.headline}</p>}
-        {/* The action straight under the headline: it is what the operator
-            came for, and the fold must never hide it. */}
-        {insight?.action && (
-          <p className="fai-action">
-            <i className="ti ti-arrow-right" aria-hidden="true" />
-            <span>{insight.action}</span>
-          </p>
-        )}
-        {insight?.findings?.length > 0 && (
-          <ul className="fai-findings">
-            {insight.findings.map((f) => <li key={f.kind}>{f.text}</li>)}
-          </ul>
-        )}
-        {today?.msg && (
-          <p className="fai-today"><span className="fai-today-label">Today</span>{today.msg}</p>
-        )}
-      </div>
-
-      <Foot
-        fold={fold}
-        bodyId={bodyId}
-        meta={insight?.generatedAt
-          ? <><i className="ti ti-clock" aria-hidden="true" />{`${ai ? "" : "AI unavailable · "}Updated ${clock(insight.generatedAt)}`}</>
-          : null}
-      />
-    </section>
-  );
-}
