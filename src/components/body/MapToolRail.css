@@ -253,7 +253,6 @@
 .mtr-measure__value { font-family: var(--font-mono, monospace); font-weight: 700; }
 .mtr-measure { box-sizing: border-box; max-width: calc(var(--safe-w, 100vw) - 70px); flex-wrap: wrap; row-gap: 6px; }
 .mtr-measure > * { white-space: nowrap; }
-.mtr-measure__hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: #64748b; font-size: 11px; }
 
 /* Close shape, and the area's unit once it is closed (operator, 8 Dec 2026) */
 .mtr-measure__btn,
