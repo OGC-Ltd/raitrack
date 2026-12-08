@@ -27,6 +27,7 @@ import FuelPeriodPicker from "./FuelPeriodPicker";
 import ErrorBoundary from "../shared/ErrorBoundary";
 import LoadError from "../shared/LoadError";
 import TabEmptyState from "../shared/TabEmptyState";
+import StaffLoading from "./StaffLoading";
 import { claimSidePanel, onSidePanelClaim } from "../../lib/sidePanels";
 import TablePager from "../body/TablePager";
 
@@ -185,6 +186,9 @@ export default function FuelScreen() {
   const company = activeCompany?.name || "Fleet";
   const noFactory = !loading && data && data.factory === null;
   const isEmpty = !loading && !noFactory && roster.length === 0;
+  // The first read only: a new period keeps the figures until its own arrive.
+  const firstRead = loading && !data;
+  const period = from === to ? fmtDay(from) : `${fmtDay(from)} to ${fmtDay(to)}`;
   const half = Math.max(1, Math.floor(byDay.length / 2));
   const sub = byDay.length > 1 ? `last ${half}d vs previous ${half}d` : "";
   // The rated need stays in view under its own name: planned hours or km at the
@@ -201,14 +205,21 @@ export default function FuelScreen() {
           <div>
             <h1 className="dr-title">Fuel</h1>
             <div className="dr-subtitle">
-              {loading && !data
-                ? "Loading…"
-                : `${fmt(rows.length)} machine${rows.length === 1 ? "" : "s"}${deptName ? ` · ${deptName}` : ""} · ${from === to ? fmtDay(from) : `${fmtDay(from)} to ${fmtDay(to)}`} · ${company}`}            </div>
+              {firstRead
+                ? `${period} · ${company}`
+                : `${fmt(rows.length)} machine${rows.length === 1 ? "" : "s"}${deptName ? ` · ${deptName}` : ""} · ${period} · ${company}`}
+            </div>
           </div>
         </div>
 
         {error ? (
           <LoadError label="Fuel" onRetry={retry} fullSection />
+        ) : firstRead ? (
+          /* One turning ring while the first read is out, the Staffs and Work
+             Plan pages' loader (operator, 9 Dec 2026: "we don't need that type
+             of loading, we need the single loader spinning"), in place of a
+             "Loading…" in each card and an empty table saying no machines match. */
+          <StaffLoading what="machines" filters={rangePicker} />
         ) : noFactory ? (
           <TabEmptyState icon={<i className="ti ti-gas-station" aria-hidden="true" />} title="Fuel"
             hint="This organisation's FactorySuite factory does not fuel by work plan, so there is nothing to show here." />
@@ -222,18 +233,17 @@ export default function FuelScreen() {
           <ErrorBoundary label="Fuel">
             <div className="dr-layout">
               <section className="dr-strip" aria-label="All machines">
-                <MachinesCard totals={totals} loading={loading && !data} />
+                <MachinesCard totals={totals} />
                 <TrendDuo
                   title="Fuel requested vs issued" series={byDay} unit="L" what="fuel"
                   parts={[
-                    { key: "asked", label: "Requested", value: loading && !data ? "-" : fmt(askedTotal) },
-                    { key: "issued", label: "Issued", value: loading && !data ? "-" : fmt(totals.issued) },
+                    { key: "asked", label: "Requested", value: fmt(askedTotal) },
+                    { key: "issued", label: "Issued", value: fmt(totals.issued) },
                   ]}
                   gap={{ label: "Variance" }}
                   sub={[totals.issues ? sub : "nothing issued at the pump yet", needWords].filter(Boolean).join(" · ")}
-                  loading={loading && !data}
                   pointWords={(d) => `${fmtDay(d.day)} · ${fmt(d.shifts)} shift${d.shifts === 1 ? "" : "s"} planned · ${fmt(d.issued)} L issued${d.need ? ` · rated need ${fmt(d.need)} L` : ""}`} />
-                <PumpSummary totals={totals} loading={loading && !data} />
+                <PumpSummary totals={totals} />
               </section>
             </div>
 
@@ -254,10 +264,7 @@ export default function FuelScreen() {
 }
 
 /** The roster cell: machines on the plans, and how their shifts stand. */
-function MachinesCard({ totals, loading }) {
-  if (loading) {
-    return <div className="dr-cell dr-fleet"><div className="dr-cell__empty" aria-busy="true">Loading machines…</div></div>;
-  }
+function MachinesCard({ totals }) {
   const facts = [
     { label: "Shifts planned", value: fmt(totals.shifts) },
     { label: "Full tank asked", value: fmt(totals.fullTanks) },
@@ -300,10 +307,7 @@ function MachinesCard({ totals, loading }) {
 }
 
 /** The pump cell: requests released, and what the pump's own checks flagged. */
-function PumpSummary({ totals, loading }) {
-  if (loading) {
-    return <div className="dr-cell dr-summary"><div className="dr-cell__empty" aria-busy="true">Loading…</div></div>;
-  }
+function PumpSummary({ totals }) {
   const checks = [
     { name: "Off plan", n: totals.flags["Off plan"], who: totals.flaggedMachines["Off plan"], tone: "theft" },
     { name: "Operator mismatch", n: totals.flags["Operator mismatch"], who: totals.flaggedMachines["Operator mismatch"], tone: "speed" },

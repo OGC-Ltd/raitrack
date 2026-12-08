@@ -12,8 +12,9 @@
  */
 import { useEffect, useRef } from "react";
 import { useAppActions } from "../../context/AppContext";
+import { useFleetLiveShared } from "../../context/FleetLiveContext";
 import { claimSidePanel, onSidePanelClaim } from "../../lib/sidePanels";
-import { longDay, shortDay, planStatus } from "../../lib/planSubmissions";
+import { longDay, shortDay, planStatus, mapUnitOf } from "../../lib/planSubmissions";
 import { nameCase } from "../../lib/factorySupervisors";
 import "../screens/DriversScreen.css";
 import "./PlanLinePanel.css";
@@ -56,7 +57,8 @@ function Facts({ rows, none }) {
  *   `lines` every row of the same unit in the dates picked.
  */
 export default function PlanLinePanel({ row, lines, onPick, onClose }) {
-  const { setSelectedVehicleId, setDesktopActiveTab } = useAppActions();
+  const { setSelectedVehicleId, setDesktopActiveTab, setPendingFocusId } = useAppActions();
+  const { vehicles = [] } = useFleetLiveShared();
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   useEffect(() => {
@@ -78,8 +80,14 @@ export default function PlanLinePanel({ row, lines, onPick, onClose }) {
   const issued = issues.reduce((n, i) => n + (i.litres ?? 0), 0);
   const meta = [row.machineName, l.plate].filter(Boolean).join(", ");
 
+  /* Select the unit by the map's plate key, not the line's register id
+     (lib/planSubmissions mapUnitOf); the pending focus then frames it, as the
+     Weighbridges page does. A unit this login's map does not carry gets no button. */
+  const onMap = mapUnitOf(l, vehicles);
   const showOnMap = () => {
-    setSelectedVehicleId(l.vehicleId);
+    if (!onMap) return;
+    setSelectedVehicleId(onMap.id);
+    setPendingFocusId(l.vehicleId);
     setDesktopActiveTab("fleet");
   };
 
@@ -178,7 +186,7 @@ export default function PlanLinePanel({ row, lines, onPick, onClose }) {
         </section>
       </div>
 
-      {l.vehicleId && (
+      {onMap && (
         <footer className="dr-panel__foot">
           <button type="button" className="psl-map" onClick={showOnMap}>Show on the map</button>
         </footer>

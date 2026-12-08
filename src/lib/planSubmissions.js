@@ -211,3 +211,15 @@ export function filterUnitRows(rows, { departments = [], statuses = [], q = "" }
     && words.every((w) => [r.machine, r.machineName, r.plate, r.planCode, r.activity, r.workLocation, ...r.operators]
       .some((v) => v && String(v).toLowerCase().includes(w))));
 }
+
+/**
+ * The map's own record of a plan line's unit, or null. A line names its unit by
+ * the register id (a cuid, `line.vehicleId`); the live map keys units by plate
+ * (`id`) and carries the cuid as `vehicleId` (lib/vehicleMap). Selecting the
+ * cuid instead opened the unit card on an id the map does not know, which the
+ * card then printed as its title (operator, 9 Dec 2026).
+ */
+export function mapUnitOf(line, vehicles = []) {
+  const id = line?.vehicleId;
+  return id ? vehicles.find((v) => v.vehicleId === id) ?? null : null;
+}
