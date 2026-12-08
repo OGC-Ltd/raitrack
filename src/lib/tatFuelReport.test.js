@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { daysFrom, durationWords, mergeRows, periodWords, rowCells, rowsOverDays, rowsOfGroup, sections, summary, tatPdfBody, yesterday, COLUMNS } from "./tatFuelReport";
+import { daysFrom, durationWords, mergeRows, periodSpan, periodWords, rowCells, rowsOverDays, rowsOfGroup, sections, summary, tatPdfBody, varianceL, varianceWords, yesterday, COLUMNS } from "./tatFuelReport";
 
 const at = (s) => Date.parse(`${s}+03:00`);
 const fuel = { initial: 209.7, topUps: 40.91, total: 250.61, consumption: 33.48, theft: 0, final: 217.12 };
@@ -12,7 +12,7 @@ const idle = { ...trip, vehicleId: "v2", plate: "KTCC 1", group: "Tractors", dis
 describe("the sheet's row", () => {
   it("carries every column in the sheet's order", () => {
     expect(rowCells(trip)).toEqual([
-      "KDL 208X", "2 Nov 22:51 to 3 Nov 20:03 (21 h 12 min)", "209.7", "40.9", "250.6", "33.5", "-", "0.0", "217.1",
+      "KDL 208X", "2 Nov 22:51 to 3 Nov 20:03 (21 h 12 min)", "209.7", "40.9", "250.6", "33.5", "-", "-", "0.0", "217.1",
       "Opapo", "77.00", "2.30", "600", "PROBE OK", "Sukari",
     ]);
     expect(rowCells(trip)).toHaveLength(COLUMNS.length);
@@ -20,20 +20,43 @@ describe("the sheet's row", () => {
 
   it("reads a figure that is not known as 0.00 (operator, 7 Nov 2026)", () => {
     expect(rowCells(idle).slice(2, 6)).toEqual(["0.00", "0.00", "0.00", "0.00"]);
-    expect(rowCells(idle).slice(7, 9)).toEqual(["0.00", "0.00"]);
-    expect(rowCells(idle).slice(10, 13)).toEqual(["0.00", "0.00", "0.00"]);
-    expect(rowCells(idle)[9]).toBe("-");
+    expect(rowCells(idle).slice(8, 10)).toEqual(["0.00", "0.00"]);
+    expect(rowCells(idle).slice(11, 14)).toEqual(["0.00", "0.00", "0.00"]);
+    expect(rowCells(idle)[10]).toBe("-");
     expect(rowCells(idle)[1]).toBe("");
-    expect(rowCells(idle)[13]).toBe("NOT UPDATING");
+    expect(rowCells(idle)[14]).toBe("NOT UPDATING");
   });
 
   it("shows the litres expected for the station beside Consumption (operator, 8 Dec 2026)", () => {
-    expect(COLUMNS.slice(5, 7)).toEqual(["Consumption", "Expected"]);
+    expect(COLUMNS.slice(5, 8)).toEqual(["Consumption", "Expected", "Variance"]);
     expect(rowCells({ ...trip, station: "MAGUT", expectedL: 45 })[6]).toBe("45.0");
     expect(rowCells({ ...trip, station: "Khalaba", expectedL: 80 })[6]).toBe("80.0");
     expect(rowCells(trip)[6]).toBe("-");
     const { expectedL, ...older } = trip;
     expect(rowCells(older)[6]).toBe("-");
+  });
+
+  it("states the variance against the station's standard, signed (operator, 8 Dec 2026)", () => {
+    const over = { ...trip, station: "MAGUT", expectedL: 45, fuel: { ...fuel, consumption: 57.5 } };
+    expect(varianceL(over)).toBeCloseTo(12.5);
+    expect(rowCells(over)[7]).toBe("+12.5");
+    const under = { ...over, fuel: { ...fuel, consumption: 42 } };
+    expect(rowCells(under)[7]).toBe("-3.0");
+    const spot = { ...over, fuel: { ...fuel, consumption: 45 } };
+    expect(rowCells(spot)[7]).toBe("0.0");
+    // Never "-0.0": a trip a hair under reads as level
+    expect(varianceWords(-0.02)).toBe("0.0");
+  });
+
+  it("states no variance where the figures would not bear it", () => {
+    const base = { ...trip, station: "MAGUT", expectedL: 45, fuel: { ...fuel, consumption: 57.5 } };
+    // The probe was not trusted, so the consumption behind the variance is not either
+    expect(varianceL({ ...base, comment: "INCOMPLETE TRIP" })).toBeNull();
+    expect(rowCells({ ...base, comment: "INCOMPLETE TRIP" })[7]).toBe("-");
+    // No standard set for the station
+    expect(varianceL({ ...base, expectedL: null })).toBeNull();
+    // No trip, so nothing was used
+    expect(rowCells(idle)[7]).toBe("-");
   });
 
   it("says when a trip still out was dispatched", () => {
@@ -79,7 +102,7 @@ describe("tatPdfBody", () => {
   it("sends the rows shown, for the server to draw", () => {
     expect(tatPdfBody([trip, idle], { day: "2026-11-03", fleet: "Sukari Industries", group: "Trucks" }))
       .toEqual({ day: "2026-11-03", fleet: "Sukari Industries", group: "Trucks", rows: [trip, idle] });
-    expect(COLUMNS).toHaveLength(15);
+    expect(COLUMNS).toHaveLength(16);
   });
 });
 
@@ -92,9 +115,9 @@ describe("mergeRows with prime movers", () => {
 
 describe("the operator's sheet, 7 Nov 2026", () => {
   it("writes station names with the first letter of each word in capitals", () => {
-    expect(rowCells({ ...trip, station: "SELIA" })[9]).toBe("Selia");
-    expect(rowCells({ ...trip, station: "kitale town (amuka)" })[9]).toBe("Kitale Town (Amuka)");
-    expect(rowCells(trip)[9]).toBe("Opapo");
+    expect(rowCells({ ...trip, station: "SELIA" })[10]).toBe("Selia");
+    expect(rowCells({ ...trip, station: "kitale town (amuka)" })[10]).toBe("Kitale Town (Amuka)");
+    expect(rowCells(trip)[10]).toBe("Opapo");
   });
 
   it("puts the rows without a trip at the bottom of each section", () => {
@@ -128,6 +151,13 @@ describe("several days", () => {
     expect(periodWords("2026-11-01", "2026-11-03")).toBe("1 to 3 November 2026");
     expect(periodWords("2026-10-28", "2026-11-03")).toBe("28 October to 3 November 2026");
     expect(periodWords("2026-12-30", "2027-01-02")).toBe("30 December 2026 to 2 January 2027");
+  });
+
+  it("states the clock the sheet covers, a day still running ending at the time it was made", () => {
+    const now = Date.parse("2026-12-08T09:25:00+03:00");
+    expect(periodSpan("2026-12-07", "2026-12-07", now)).toBe("7 December 2026, 00:00hrs – 24:00hrs");
+    expect(periodSpan("2026-12-08", "2026-12-08", now)).toBe("8 December 2026, 00:00hrs – 09:25hrs");
+    expect(periodSpan("2026-12-07", "2026-12-08", now)).toBe("7 to 8 December 2026, 00:00hrs – 09:25hrs");
   });
   it("sends the last day to the PDF only when there are several", () => {
     expect(tatPdfBody([], { day: "2026-11-03", fleet: "F" })).toEqual({ day: "2026-11-03", fleet: "F", group: "all", rows: [] });

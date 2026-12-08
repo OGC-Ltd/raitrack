@@ -120,9 +120,9 @@ export function geofenceDoc(rows, { from, to, fleet, places = null, failed = 0, 
 }
 
 // As the server draws it (template-report.pdf.ts), Expected beside Consumption (operator, 8 Dec 2026)
-const TAT_HEADS = ['Reg No', 'Trip Duration', 'Initial (L)', 'Top Ups (L)', 'Total (L)', 'Consumption', 'Expected (L)', 'Theft (L)', 'Final (L)', 'Station', 'KM', 'KM/L', 'Tank (L)', 'Comment', 'Base'];
-const TAT_WIDTHS = [20, 42, 14, 17, 14, 20, 20, 15, 14, 24, 10, 11, 13, 28, 14];
-const TAT_COLS = { figures: new Set([2, 3, 4, 5, 6, 7, 8, 10, 11, 12]), wrap: new Set([0, 1, 9, 13, 14]) };
+const TAT_HEADS = ['Reg No', 'Trip Duration', 'Initial (L)', 'Top Ups (L)', 'Total (L)', 'Consumption', 'Expected (L)', 'Variance (L)', 'Theft (L)', 'Final (L)', 'Station', 'KM', 'KM/L', 'Tank (L)', 'Comment', 'Base'];
+const TAT_WIDTHS = [20, 38, 14, 16, 14, 19, 18, 18, 14, 14, 22, 10, 11, 13, 25, 14];
+const TAT_COLS = { figures: new Set([2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13]), wrap: new Set([0, 1, 10, 14, 15]) };
 
 export function tatDoc(rows, { day, to = day, fleet, group = 'all', orgCode, now = Date.now() }) {
   const s = tatSummary(rows);

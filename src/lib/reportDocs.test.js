@@ -47,15 +47,17 @@ describe('reports as documents', () => {
     vehicleId: 'a', plate: 'WSL 01', group: 'CANE', dispatchedAt: at('2026-11-03T06:00:00'), leftAt: at('2026-11-03T06:10:00'), returnedAt: at('2026-11-03T18:10:00'),
     station: 'Kabras', fuel: { initial: 100, topUps: 0, total: 100, consumption: 20, theft: 0, final: 80 }, km: 60, rate: 3, tankL: 300, comment: 'PROBE OK', base: 'Kabras',
   };
-  it('TAT and Fuel is made on its side, with all fifteen columns', () => {
+  it('TAT and Fuel is made on its side, with all sixteen columns', () => {
     const d = tatDoc([{ ...tatRow, expectedL: 80 }], { day: '2026-11-03', fleet: 'West Kenya', orgCode: 'WK', now: NOW });
     expect(d.landscape).toBe(true);
     const [t] = tables(d);
-    expect(t.head).toHaveLength(15);
-    expect(t.cols).toHaveLength(15);
-    expect(t.rows[0]).toHaveLength(15);
-    expect(t.head[6]).toBe('Expected (L)');
+    expect(t.head).toHaveLength(16);
+    expect(t.cols).toHaveLength(16);
+    expect(t.rows[0]).toHaveLength(16);
+    expect(t.head.slice(6, 8)).toEqual(['Expected (L)', 'Variance (L)']);
     expect(t.rows[0][6].text).toBe('80.0');
+    // 20 L used against a standard of 80: 60 under
+    expect(t.rows[0][7].text).toBe('-60.0');
     expect(t.cols.reduce((n, c) => n + c.w, 0)).toBeLessThanOrEqual(271.5);
     expect(d.blocks.find((b) => b.kind === 'h2' && b.title.endsWith('CANE'))).toBeTruthy();
   });

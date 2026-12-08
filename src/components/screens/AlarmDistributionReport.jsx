@@ -23,6 +23,7 @@ import { usePdfPreview } from '../../hooks/usePdfPreview';
 import { useSitePick } from '../../hooks/useSitePick';
 import CheckPicker from './CheckPicker';
 import { downloadTableCsv } from '../../utils/tableExport';
+import { periodSpan } from '../../lib/tatFuelReport';
 
 /** The kinds the server counts, in its order. Its Other is left out (operator, 11 Nov 2026), lib/reportDocs withoutOther. */
 const ALARM_COLS = [
@@ -129,7 +130,8 @@ export default function AlarmDistributionReport({ orgId, orgCode, companyName, a
   const saveCsv = () => {
     if (!done) return;
     const { head, rows: data, filenameSlug } = toCsv(rows, done.period);
-    downloadTableCsv({ head, body: data, filenameSlug });
+    // The days the report covers, clock included; the file says when it was made on the right
+    downloadTableCsv({ head, body: data, filenameSlug, meta: [['Period', periodSpan(done.from, done.to)]] });
   };
 
   const problem = !orgId ? 'Waiting for the organisation to load' : !days.from ? 'Pick a day' : null;

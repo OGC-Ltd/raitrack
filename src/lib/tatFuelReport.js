@@ -9,14 +9,16 @@ const OFFSET = 3 * 3600_000;
 
 // Expected sits beside Consumption: the litres a trip to its station should take,
 // set on the server (operator, 8 Dec 2026: Khalaba 80, Magut 45, Selia 80)
+// Variance follows Expected: what the trip used against the station's standard
+// (operator, 8 Dec 2026), positive where it used more than expected.
 export const COLUMNS = [
-  'Registration No', 'Trip Duration', 'Initial Volume', 'Top Ups (System)', 'Total Fuel', 'Consumption', 'Expected', 'Theft',
+  'Registration No', 'Trip Duration', 'Initial Volume', 'Top Ups (System)', 'Total Fuel', 'Consumption', 'Expected', 'Variance', 'Theft',
   'Final Volume', 'Station', 'Distance (KM)', 'Rate (KM/L)', 'Fuel Tank Capacity in L', 'Comment', 'Base',
 ];
 /** The most days one sheet is made for: each is read from the server in turn. */
 export const MAX_DAYS = 7;
 /** The columns that hold a figure. */
-export const FIGURES = new Set([2, 3, 4, 5, 6, 7, 8, 10, 11, 12]);
+export const FIGURES = new Set([2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13]);
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -47,11 +49,31 @@ const whole = (v) => (v == null ? NONE : String(Math.round(v)));
 /** Station names with each word's first letter in capitals: "KITALE TOWN" → "Kitale Town" (operator, 7 Nov 2026). */
 export const stationWords = (s) => (s ? s.toLowerCase().replace(/(^|[\s(/-])(\p{L})/gu, (_, a, b) => a + b.toUpperCase()) : '-');
 
+/**
+ * What the trip used against its station's standard, in litres: positive where
+ * it used more than expected, negative where it used less (operator, 8 Dec
+ * 2026). Null unless both figures are there and the probe could be trusted —
+ * the fleet rate leaves the other trips out for the same reason, and a figure
+ * worked out from a probe nobody believes is worse than no figure.
+ */
+export function varianceL(r) {
+  const used = r.fuel?.consumption;
+  if (r.expectedL == null || used == null || r.comment !== 'PROBE OK') return null;
+  return used - r.expectedL;
+}
+
+/** "+12.5", "-3.0", "0.0"; a dash where there is no variance to state. */
+export function varianceWords(v) {
+  if (v == null) return '-';
+  const r = Math.round(v * 10) / 10;
+  return r > 0 ? `+${r.toFixed(1)}` : r.toFixed(1) === '-0.0' ? '0.0' : r.toFixed(1);
+}
+
 export function rowCells(r) {
   const f = r.fuel;
   return [
     r.plate, durationWords(r), litres(f?.initial), litres(f?.topUps), litres(f?.total), litres(f?.consumption),
-    r.expectedL == null ? '-' : litres(r.expectedL), litres(f?.theft),
+    r.expectedL == null ? '-' : litres(r.expectedL), varianceWords(varianceL(r)), litres(f?.theft),
     litres(f?.final), stationWords(r.station), kms(r.km), r.rate == null ? NONE : r.rate.toFixed(2), whole(r.tankL), r.comment, r.base,
   ];
 }
@@ -130,6 +152,19 @@ export function periodWords(from, to = from) {
   const a = dayWords(from);
   const short = from.slice(0, 7) === to.slice(0, 7) ? a.split(' ')[0] : from.slice(0, 4) === to.slice(0, 4) ? a.split(' ').slice(0, 2).join(' ') : a;
   return `${short} to ${dayWords(to)}`;
+}
+
+/**
+ * The window the sheet covers, clock included (operator, 8 Dec 2026: "period
+ * should state the time frame not just date"). A day runs midnight to midnight
+ * in Nairobi; a day still running ends at the time the sheet was made.
+ *
+ * "8 December 2026, 00:00hrs – 24:00hrs", "8 December 2026, 00:00hrs – 09:25hrs".
+ */
+export function periodSpan(from, to = from, now = Date.now()) {
+  const nairobi = new Date(now + OFFSET).toISOString();
+  const open = to >= nairobi.slice(0, 10);
+  return `${periodWords(from, to)}, 00:00hrs – ${open ? `${nairobi.slice(11, 16)}hrs` : '24:00hrs'}`;
 }
 
 /** The day before `now` in Nairobi, as YYYY-MM-DD: a day's sheet is read once it has closed. */
