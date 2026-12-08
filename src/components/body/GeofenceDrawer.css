@@ -269,6 +269,9 @@
 /* The rule: who may not use the fence, and the alert it raises. The sentence
  * leads, on the alert red's wash, so what was picked is read back before the
  * controls that pick it. */
+.gfd__enforce { gap: 6px; }
+.gfd__enforce-note { margin: 0; color: var(--gfd-text); font-size: 12px; line-height: 1.45; }
+
 .gfd__rule { gap: 8px; }
 .gfd__rule-add { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; }
 .gfd__rule-words {

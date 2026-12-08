@@ -112,6 +112,17 @@ export default function GeofenceDrawer({ map, maps, DomMarker, orgId, fences, ve
   const [err, setErr] = useState(null);
   const [confirmDel, setConfirmDel] = useState(false);
   const [rule, setRule] = useState(() => ruleOf(props0.rule));
+  /**
+   * Enforced, i.e. geofences.is_active (operator, 8 Dec 2026). The map already
+   * said "Enforced" / "Not enforced" on every fence and nothing could change
+   * it, so 145 fences — every route corridor among them — sat drawn and switched
+   * off with no way to turn one on but a call to the API.
+   *
+   * Only on a fence that exists: the create route takes no isActive and a new
+   * fence is enforced by the server's own default, so a switch there would say
+   * something it could not carry out.
+   */
+  const [isActive, setIsActive] = useState(props0.isActive !== false);
 
   const { activeCompany } = useCompanies();
   const orgCode = activeCompany?.code ?? ORG_CODE_BY_COMPANY[activeCompany?.id] ?? null;
@@ -420,10 +431,12 @@ export default function GeofenceDrawer({ map, maps, DomMarker, orgId, fences, ve
     setBusy(true); setErr(null);
     try {
       if (locked) {
-        await updateFence(orgId, props0.id, { purpose, color: color ?? null, rule: rulePay });
+        await updateFence(orgId, props0.id, { purpose, color: color ?? null, rule: rulePay, isActive });
       } else {
         const body = toPayload(draft, { name, purpose, color });
-        if (editing) await updateFence(orgId, props0.id, { ...body, color: color ?? null, rule: rulePay });
+        if (editing) await updateFence(orgId, props0.id, { ...body, color: color ?? null, rule: rulePay, isActive });
+        // Not on create: the server has no isActive there and would drop it,
+        // so the switch is shown only once the fence exists.
         else await createFence(orgId, rulePay ? { ...body, rule: rulePay } : body);
       }
       await reloadEstateZones(orgId).catch(() => {});
@@ -525,6 +538,21 @@ export default function GeofenceDrawer({ map, maps, DomMarker, orgId, fences, ve
             </label>
           </div>
         </fieldset>
+
+        {editing && (
+          <fieldset className="gfd__field gfd__enforce">
+            <legend>Enforcement</legend>
+            <label className="gfd__check">
+              <input type="checkbox" checked={isActive} onChange={(e) => setIsActive(e.target.checked)} />
+              <span>Enforced</span>
+            </label>
+            <p className="gfd__enforce-note">
+              {isActive
+                ? "The rule below is checked on every position. A unit assigned to this geofence raises a breach while it is inside."
+                : "Drawn but switched off: it still shows on the map and names places, and no rule on it is checked."}
+            </p>
+          </fieldset>
+        )}
 
         <fieldset className="gfd__field gfd__rule">
           <legend>Rule</legend>
