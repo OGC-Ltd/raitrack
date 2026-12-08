@@ -828,11 +828,8 @@ export default function MapToolRail({
               ))}
             </span>
           )}
-          <span className="mtr-measure__hint">
-            {measureShape?.closed ? "Click to start again · Backspace reopens · Esc ends"
-              : measureShape?.canClose ? "Click the first point for the area · Backspace undoes · Esc ends"
-              : "Backspace undoes · Esc ends"}
-          </span>
+          {/* No keyboard hint line here (operator, 8 Dec 2026: "remove this from
+              the ui"). Click, Backspace and Esc still work as before. */}
         </div>
         {hasWorking && howOpen && (
           <div className="mtr-pop mtr-measure-how" id="mtr-measure-how">
