@@ -463,6 +463,9 @@ const SPRITE_FOR_TYPE = {
   TRACTOR:         'mtr',
   TRUCK:           'truck',
   COMPANY_VEHICLE: 'lmv',
+  // The light-vehicle class (West Kenya, Kabras, Nzoia). Missing here, their Saloons were drawn
+  // and filtered as trucks (operator, 9 Dec 2026: KDZ 380M and KDJ 159G are light vehicles).
+  SALOON:          'lmv',
   BUS:             'bus',
   GENERATOR:       'gen',
   MOTORCYCLE:      'mc',
