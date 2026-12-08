@@ -231,15 +231,43 @@
 .wpm-title { margin: 0; font-size: 13px; font-weight: 600; color: var(--wpm-ink); }
 .wpm-block__meta { min-width: 0; color: var(--wpm-ink-3); font-size: 12px; text-align: right; }
 
-.wpm-plans { margin: 0; color: var(--wpm-ink-2); }
+/* The day's request figures, under the names the Control Room gives them
+   (operator 2026-12-04), so the operator can tick them off against its
+   screen. Redesigned 2026-12-08: no boxes (the panel is the surface); the
+   lead figure on the left, and beside it, past a hairline, the two it is
+   read against, figures first and aligned. Each group is dt then dd, as a
+   dl needs; the flex direction puts the figure first. */
+.wpm-figs {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto;
+  column-gap: 16px; align-items: center; margin: 0 0 12px;
+}
+.wpm-figs dt, .wpm-figs dd { margin: 0; }
+.wpm-figs dt { color: var(--wpm-ink-3); font-size: 12px; line-height: 1.3; white-space: nowrap; }
+.wpm-figs dd { color: var(--wpm-ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.wpm-figs__lead {
+  grid-column: 1; grid-row: 1 / span 2; align-self: stretch;
+  display: flex; flex-direction: column-reverse; justify-content: center; gap: 2px;
+  padding-right: 16px; border-right: 1px solid var(--wpm-hair);
+}
+.wpm-figs__lead dd { font-size: 28px; line-height: 1.1; }
+.wpm-figs__row {
+  grid-column: 2; min-width: 0;
+  display: flex; flex-direction: row-reverse; justify-content: flex-end; align-items: baseline; gap: 8px;
+  padding: 4px 0;
+}
+.wpm-figs__row dd { min-inline-size: 3ch; font-size: 15px; line-height: 1.3; text-align: right; }
+/* Narrower than the docked 340px (a phone), a label wraps rather than hide its words */
+.wpm-figs__row dt { white-space: normal; }
 
-/* FactorySuite's own figures for the day, under the names its Control Room
-   gives them (operator 2026-12-04): plan lines, one per machine per shift,
-   so the operator can tick them off against its screen */
-.wpm-figs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 0 0 10px; }
-.wpm-fig { min-width: 0; padding: 7px 9px 6px; border: 1px solid var(--wpm-hair); border-radius: 8px; }
-.wpm-fig dt { color: var(--wpm-ink-3); font-size: 12px; line-height: 1.3; }
-.wpm-fig dd { margin: 2px 0 0; color: var(--wpm-ink); font-size: 17px; font-weight: 600; line-height: 1.25; font-variant-numeric: tabular-nums; }
+/* The day's plan lines and machines, figure first, as a tally that wraps,
+   and what a plan line is under it */
+.wpm-tally {
+  display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; padding: 0; list-style: none;
+  color: var(--wpm-ink-2); font-size: 13px; line-height: 1.4;
+}
+.wpm-figs + .wpm-tally { padding-top: 12px; border-top: 1px solid var(--wpm-hair); }
+.wpm-tally__n { color: var(--wpm-ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.wpm-tally__note { margin: 4px 0 0; color: var(--wpm-ink-3); font-size: 12px; line-height: 1.4; }
 
 /* Every machine, split by state, and the key that filters map and list */
 .wpm-bar { display: flex; gap: 2px; height: 6px; margin-top: 12px; border-radius: 3px; overflow: hidden; background: var(--wpm-hair); }

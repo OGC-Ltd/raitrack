@@ -371,22 +371,25 @@ function tally(units, plans, lines) {
 }
 
 /**
- * The Today sentence under FactorySuite's figures (`fs`, factorySuiteFigures;
- * none on a department tab): what a plan line is, the day's lines and
- * machines, the lines the figures leave out, the approved vehicle requests
- * the map cannot show, and the machines on shift. 4 Dec: "Plan lines, one per
- * machine per shift as FactorySuite counts them: 167 on 155 machines, 19 on
- * plans not approved yet. 0 machines on shift now."
+ * The Today tally under the day's request figures (`fs`, factorySuiteFigures;
+ * none on a department tab): the day's plan lines and machines, the lines the
+ * figures leave out, the machines on shift, each a figure and its words; and
+ * a note saying what a plan line is and the approved vehicle requests the map
+ * cannot show. Redesigned 8 Dec 2026 from the 4 Dec sentence, without the
+ * source's name (operator: "remove the word FactorySuite").
  */
-export function planLinesText(c, fs = null) {
-  const many = (n, one, more) => `${n} ${n === 1 ? one : more}`;
-  const parts = [`${c.lines} on ${many(c.units, "machine", "machines")}`];
-  if (c.linesNotApproved) parts.push(`${c.linesNotApproved} on ${c.linesNotApproved === 1 ? "a plan" : "plans"} not approved yet`);
-  if (c.linesSentBack) parts.push(`${c.linesSentBack} with the fuel request sent back`);
-  let text = `Plan lines, one per machine per shift as FactorySuite counts them: ${parts.join(", ")}.`;
+export function planLineTally(c, fs = null) {
+  const items = [
+    { n: c.lines, words: c.lines === 1 ? "plan line" : "plan lines" },
+    { n: c.units, words: c.units === 1 ? "machine" : "machines" },
+  ];
+  if (c.linesNotApproved) items.push({ n: c.linesNotApproved, words: c.linesNotApproved === 1 ? "on a plan not approved yet" : "on plans not approved yet" });
+  if (c.linesSentBack) items.push({ n: c.linesSentBack, words: "with the fuel request sent back" });
+  items.push({ n: c.onShift, words: "on shift now" });
+  let note = "A plan line is one machine on one shift.";
   const vehicles = fs?.approvedVehicleRequests ?? 0;
-  if (vehicles) text += ` Approved for the day includes ${many(vehicles, "vehicle request", "vehicle requests")} no plan names; the map does not show ${vehicles === 1 ? "it" : "them"}.`;
-  return `${text} ${many(c.onShift, "machine", "machines")} on shift now.`;
+  if (vehicles) note += ` Approved for the day includes ${vehicles} vehicle ${vehicles === 1 ? "request" : "requests"} no plan names; the map does not show ${vehicles === 1 ? "it" : "them"}.`;
+  return { items, note };
 }
 
 /**

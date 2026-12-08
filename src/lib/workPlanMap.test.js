@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { workPlanView, withoutHiddenDepartments, withoutWithdrawnPlans, lineApproved, factorySuiteFigures, planLinesText, scopeView, planStage, fitDepartments, byDepartmentThenHere, drawingAreas, drawingAreaFor, lineNow, shiftText } from "./workPlanMap";
+import { workPlanView, withoutHiddenDepartments, withoutWithdrawnPlans, lineApproved, factorySuiteFigures, planLineTally, scopeView, planStage, fitDepartments, byDepartmentThenHere, drawingAreas, drawingAreaFor, lineNow, shiftText } from "./workPlanMap";
 
 // A 0.01° square around (-4, 30): Zone 4 for these tests
 const zone4 = {
@@ -432,21 +432,24 @@ describe("FactorySuite's own figures: plan lines, one per machine per shift (ope
     expect(scopeView(v, "IRRIGATION").counts).toMatchObject({ lines: 5, linesOnApproved: 5, linesForDay: 3, linesAwaiting: 1 });
   });
 
-  it("says what a line is, the day's lines and machines, and the lines the figures leave out", () => {
-    expect(planLinesText({ lines: 167, units: 155, linesNotApproved: 19, linesSentBack: 0, onShift: 0 }))
-      .toBe("Plan lines, one per machine per shift as FactorySuite counts them: 167 on 155 machines, 19 on plans not approved yet. 0 machines on shift now.");
-    expect(planLinesText({ lines: 2, units: 1, linesNotApproved: 1, linesSentBack: 1, onShift: 1 }))
-      .toBe("Plan lines, one per machine per shift as FactorySuite counts them: 2 on 1 machine, 1 on a plan not approved yet, 1 with the fuel request sent back. 1 machine on shift now.");
-    expect(planLinesText({ lines: 4, units: 3, linesNotApproved: 0, linesSentBack: 0, onShift: 2 }))
-      .toBe("Plan lines, one per machine per shift as FactorySuite counts them: 4 on 3 machines. 2 machines on shift now.");
+  it("tallies the day's lines and machines, the lines the figures leave out, and the machines on shift", () => {
+    const words = (t) => t.items.map((i) => `${i.n} ${i.words}`);
+    expect(words(planLineTally({ lines: 163, units: 149, linesNotApproved: 23, linesSentBack: 0, onShift: 3 })))
+      .toEqual(["163 plan lines", "149 machines", "23 on plans not approved yet", "3 on shift now"]);
+    expect(words(planLineTally({ lines: 1, units: 1, linesNotApproved: 1, linesSentBack: 1, onShift: 1 })))
+      .toEqual(["1 plan line", "1 machine", "1 on a plan not approved yet", "1 with the fuel request sent back", "1 on shift now"]);
+    expect(words(planLineTally({ lines: 4, units: 3, linesNotApproved: 0, linesSentBack: 0, onShift: 0 })))
+      .toEqual(["4 plan lines", "3 machines", "0 on shift now"]);
   });
 
-  it("says Approved for the day includes the vehicle requests the map cannot show (3 Dec: 32)", () => {
+  it("says what a line is, and that Approved for the day includes the vehicle requests the map cannot show (3 Dec: 32), never naming the source", () => {
     const c = { lines: 170, units: 153, linesNotApproved: 1, linesSentBack: 0, onShift: 0 };
-    expect(planLinesText(c, { approvedVehicleRequests: 32 }))
-      .toBe("Plan lines, one per machine per shift as FactorySuite counts them: 170 on 153 machines, 1 on a plan not approved yet. Approved for the day includes 32 vehicle requests no plan names; the map does not show them. 0 machines on shift now.");
-    expect(planLinesText(c, { approvedVehicleRequests: 1 })).toContain("includes 1 vehicle request no plan names; the map does not show it.");
-    expect(planLinesText(c, { approvedVehicleRequests: 0 })).toBe(planLinesText(c));
+    expect(planLineTally(c).note).toBe("A plan line is one machine on one shift.");
+    expect(planLineTally(c, { approvedVehicleRequests: 32 }).note)
+      .toBe("A plan line is one machine on one shift. Approved for the day includes 32 vehicle requests no plan names; the map does not show them.");
+    expect(planLineTally(c, { approvedVehicleRequests: 1 }).note).toContain("includes 1 vehicle request no plan names; the map does not show it.");
+    const all = planLineTally(c, { approvedVehicleRequests: 32 });
+    expect(JSON.stringify(all)).not.toMatch(/factorysuite/i);
   });
 
   it("takes FactorySuite's figures from the server's read, through the hidden departments, else the view's own lines", () => {
