@@ -34,7 +34,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
-import { workPlanView, scopeView, fitDepartments, drawingAreas, factorySuiteFigures, planLinesText, WP_LABEL, WP_ORDER, WP_PLACE_COLOR, shiftText } from "../../lib/workPlanMap";
+import { workPlanView, scopeView, fitDepartments, drawingAreas, factorySuiteFigures, planLineTally, WP_LABEL, WP_ORDER, WP_PLACE_COLOR, shiftText } from "../../lib/workPlanMap";
 import { pathOf, middleOfPath } from "../../lib/planOverlay";
 import { useNowTick } from "../../hooks/useNowTick";
 import { useWorkPlanFuel } from "../../hooks/useWorkPlanFuel";
@@ -51,7 +51,7 @@ const LABEL_ZOOM = 11;
 /** The key's labels, cut to fit a machine row */
 const ROW_STATE = { here: "At location", away: "Elsewhere", pending: "Pending", offshift: "Off shift", silent: "Not reporting", unplaced: "No geofence" };
 /** A FactorySuite figure's title when its fuel requests could not be read. */
-const FS_UNREAD = "FactorySuite's fuel requests could not be read just now; trying again each minute";
+const FS_UNREAD = "The fuel requests could not be read just now; trying again each minute";
 /** Tags that need a look sit above the rest where they overlap. */
 const TAG_Z = { away: 950, pending: 949, silent: 948, unplaced: 947, here: 946, offshift: 945 };
 
@@ -595,6 +595,8 @@ export default function WorkPlansOnMap({ map, maps, DomMarker, data, loading, er
   const c = view?.counts;
   const full = Boolean(view && c.units > 0);
   const departments = allView?.departments ?? [];
+  // The block below draws only when `full`, so `c` is there whenever this is read
+  const tally = full ? planLineTally(c, fsFigures) : null;
   const statusText = view
     ? Object.entries(view.statuses).map(([s, n]) => `${n} ${s.toLowerCase()}`).join(", ")
     : "";
@@ -675,27 +677,34 @@ export default function WorkPlansOnMap({ map, maps, DomMarker, data, loading, er
                 <h3 id="wpm-h-today" className="wpm-title">Today</h3>
                 <span className="wpm-block__meta">{plural(c.plans, "plan")}{statusText ? `, ${statusText}` : ""}</span>
               </div>
-              {/* FactorySuite's own figures for the day, under its Control
-                  Room's names (operator 2026-12-04: "factorysuite has 145",
-                  "you can see 148 machines"): lines and requests, one per
-                  machine per shift over every department, so on All only */}
+              {/* The day's request figures, under the Control Room's own names
+                  (operator 2026-12-04: "factorysuite has 145", "you can see
+                  148 machines"): one per machine per shift over every
+                  department, so on All only. Redesigned 8 Dec 2026: the lead
+                  figure with the two it is read against beside it, and no
+                  source named (operator: "remove the word FactorySuite") */}
               {fsFigures && (
                 <dl className="wpm-figs">
-                  <div className="wpm-fig" title="Plan lines on the day's approved plans, one per machine per shift: what FactorySuite's Work Plans counts as machines">
+                  <div className="wpm-figs__lead" title="Plan lines on the day's approved plans, one per machine per shift">
                     <dt>On approved plans</dt>
                     <dd>{fsFigures.linesOnApproved}</dd>
                   </div>
-                  <div className="wpm-fig" title={fsFigures.approvedForDay == null ? FS_UNREAD : "The day's approved fuel requests, one per machine per shift, vehicle requests included: FactorySuite's Approved for the day"}>
+                  <div className="wpm-figs__row" title={fsFigures.approvedForDay == null ? FS_UNREAD : "The day's approved fuel requests, one per machine per shift, vehicle requests included"}>
                     <dt>Approved for the day</dt>
                     <dd>{fsFigures.approvedForDay ?? "–"}</dd>
                   </div>
-                  <div className="wpm-fig" title={fsFigures.awaitingDecision == null ? FS_UNREAD : "Plan lines' fuel requests waiting for a decision: FactorySuite's Awaiting decision"}>
+                  <div className="wpm-figs__row" title={fsFigures.awaitingDecision == null ? FS_UNREAD : "Plan lines' fuel requests waiting for a decision"}>
                     <dt>Awaiting decision</dt>
                     <dd>{fsFigures.awaitingDecision ?? "–"}</dd>
                   </div>
                 </dl>
               )}
-              <p className="wpm-plans">{planLinesText(c, fsFigures)}</p>
+              <ul className="wpm-tally">
+                {tally.items.map((i) => (
+                  <li key={i.words}><span className="wpm-tally__n">{i.n}</span> {i.words}</li>
+                ))}
+              </ul>
+              <p className="wpm-tally__note">{tally.note}</p>
               <div className="wpm-bar" aria-hidden="true">
                 {WP_ORDER.map((t) => c[t] > 0 && <span key={t} data-tone={t} style={{ flexGrow: c[t] }} />)}
               </div>
