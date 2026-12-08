@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { cellDetail, cellTitle, wallClock, weekday, isWeekend, cellIndex, planStats, unitRows, filterUnitRows, planStatus, dailySent, daysBetween, shortDay, withoutHiddenBoard } from "./planSubmissions";
+import { cellDetail, cellTitle, wallClock, weekday, isWeekend, cellIndex, planStats, unitRows, filterUnitRows, planStatus, dailySent, daysBetween, shortDay, withoutHiddenBoard, mapUnitOf } from "./planSubmissions";
 
 describe("plan submissions words", () => {
   it("reads FactorySuite's wall clock as text", () => {
@@ -113,5 +113,24 @@ describe("withoutHiddenBoard (operator 2026-12-03: hide Control room)", () => {
     const only = { ...board, departments: ["Agriculture"] };
     expect(withoutHiddenBoard(only)).toBe(only);
     expect(withoutHiddenBoard(null)).toBe(null);
+  });
+});
+
+describe("a plan line's unit on the map", () => {
+  const live = [
+    { id: "KDP 365T", vehicleId: "cm9aaa", name: "XNMUFINDI: OPTIM - TR 01" },
+    { id: "CM 01", vehicleId: "cms21yy2p0054agv7wiynn31m", name: "XNMUFINDI: OPTIM - CM 01" },
+  ];
+  it("finds the unit by the line's register id and hands back the map's plate key", () => {
+    expect(mapUnitOf({ vehicleId: "cms21yy2p0054agv7wiynn31m" }, live)?.id).toBe("CM 01");
+  });
+  it("does not take the register id for a plate", () => {
+    expect(mapUnitOf({ vehicleId: "CM 01" }, live)).toBeNull();
+  });
+  it("has nothing for a line with no unit of ours, or a unit this login's map does not carry", () => {
+    expect(mapUnitOf({ vehicleId: null }, live)).toBeNull();
+    expect(mapUnitOf({}, live)).toBeNull();
+    expect(mapUnitOf({ vehicleId: "cmzzz" }, live)).toBeNull();
+    expect(mapUnitOf({ vehicleId: "cm9aaa" })).toBeNull();
   });
 });
