@@ -207,7 +207,11 @@ function addSheet(wb, { head = [], body = [], doc = null, title, fleet = '', met
   ws.getRow(r).height = 26;
   ws.getCell(r, 1).value = name.toUpperCase();
   ws.getCell(r, 1).font = { bold: true, size: 16, color: { argb: 'FF111111' } };
-  const dated = doc?.reportNo ? `Report no. ${doc.reportNo} · Date ${doc.date ?? stamp(now).slice(0, 10)}` : `Date ${doc?.date ?? stamp(now).slice(0, 10)}`;
+  // A plain table says when it was made on the right, beside the title, and keeps
+  // the left for what the report covers (operator, 8 Dec 2026, on TAT and Fuel).
+  const dated = doc
+    ? (doc.reportNo ? `Report no. ${doc.reportNo} · Date ${doc.date ?? stamp(now).slice(0, 10)}` : `Date ${doc.date ?? stamp(now).slice(0, 10)}`)
+    : `Generated ${stamp(now)}`;
   ws.getCell(r, cols).value = dated;
   ws.getCell(r, cols).alignment = { horizontal: 'right', vertical: 'middle' };
   ws.getCell(r, cols).font = { size: 9, color: { argb: MUTED } };
@@ -215,7 +219,7 @@ function addSheet(wb, { head = [], body = [], doc = null, title, fleet = '', met
   r += 1;
   const details = doc
     ? (doc.meta ?? []).map((m) => [m.label, m.value])
-    : [...(fleet ? [['Fleet', fleet]] : []), ...meta, ['Generated', stamp(now)], ['Rows', body.length]];
+    : [...(fleet ? [['Fleet', fleet]] : []), ...meta, ['Rows', body.length]];
   for (const [label, value] of details) {
     ws.getCell(r, 1).value = label;
     ws.getCell(r, 1).font = { size: 9, color: { argb: MUTED } };

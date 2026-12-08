@@ -197,6 +197,17 @@ describe('the details at the top of the Excel file (operator, 24 Nov 2026)', () 
     ws.eachRow((row) => { const a = row.getCell(1).value; const b = row.getCell(2).value; if (a && b) pairs.push([a, b]); });
     expect(pairs).toEqual(expect.arrayContaining([['Period', '1 Nov 2026 – 24 Nov 2026'], ['Dashcam alarms', '10 Nov 2026 14:05 to 24 Nov 2026 14:12']]));
   });
+
+  it('says when it was made on the right, beside the title, not among the details (operator, 8 Dec 2026)', () => {
+    const head = ['Vehicle', 'Total'];
+    const ws = buildWorkbook(ExcelJS, { head, body: [['KAU 374Y', 1]], title: 'TAT Fuel', fleet: 'West Kenya Sugar Ltd',
+      meta: [['Period', '7 to 8 December 2026']], now: Date.parse('2026-12-08T08:41:00+03:00') }).worksheets[0];
+    expect(ws.getCell(6, 1).value).toBe('TAT FUEL');
+    expect(ws.getCell(6, head.length).value).toBe('Generated 08/12/2026 08:41');
+    const labels = [];
+    for (let r = 7; r < ws.views[0].ySplit; r++) if (ws.getCell(r, 1).value) labels.push(ws.getCell(r, 1).value);
+    expect(labels).toEqual(['Fleet', 'Period', 'Rows']);
+  });
 });
 
 describe('the Follow-up column, room for the onsite team’s feedback (operator, 24 Nov 2026)', () => {

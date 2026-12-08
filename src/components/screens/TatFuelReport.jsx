@@ -12,7 +12,7 @@ import { useReportOrgs } from '../../hooks/useReportOrgs';
 import { loadTatFuelReport, makeReportPdf } from '../../api/reports';
 import { saveFile } from '../../api/tripReport';
 import { savePdfAsJpeg } from '../../api/pdfJpeg';
-import { COLUMNS, FIGURES, MAX_DAYS, csvTable, dayWords, daysFrom, mergeRows, periodWords, rowCells, rowsOfGroup, rowsOverDays, sections, summary, tatPdfBody, yesterday } from '../../lib/tatFuelReport';
+import { COLUMNS, FIGURES, MAX_DAYS, csvTable, dayWords, daysFrom, mergeRows, periodSpan, periodWords, rowCells, rowsOfGroup, rowsOverDays, sections, summary, tatPdfBody, yesterday } from '../../lib/tatFuelReport';
 import JpegButton, { PreviewButton } from '../shared/JpegButton';
 import { usePdfPreview } from '../../hooks/usePdfPreview';
 import PdfPreview from '../shared/PdfPreview';
@@ -112,7 +112,12 @@ export default function TatFuelReport({ orgId, orgCode, companyName, active = tr
       setFile({ busy: false, error: `The ${as === 'jpeg' ? 'JPEG' : 'PDF'} could not be made: ${err?.message ?? err}` });
     }
   };
-  const saveCsv = () => done && downloadTableCsv({ ...csvTable(rows), filenameSlug: `tat-fuel-${done.rep.day}${done.rep.to !== done.rep.day ? `-to-${done.rep.to}` : ''}` });
+  const saveCsv = () => done && downloadTableCsv({
+    ...csvTable(rows),
+    // The days the report covers, where the file used to say when it was made
+    meta: [['Period', periodSpan(done.rep.day, done.rep.to)]],
+    filenameSlug: `tat-fuel-${done.rep.day}${done.rep.to !== done.rep.day ? `-to-${done.rep.to}` : ''}`,
+  });
 
   return (
     <>
