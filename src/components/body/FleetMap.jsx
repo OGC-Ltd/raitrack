@@ -97,7 +97,7 @@ import {
 import { addWeatherLayer } from "../../lib/weatherLayer";
 import WeatherReadout from "./WeatherReadout";
 import { getWeatherGrid } from "../../api/weather";
-import { pathLengthM, plainPoint, formatDistance } from "../../lib/measure";
+import { pathLengthM, plainPoint, formatDistance, polygonAreaM2, perimeterM, formatArea, metresPerPixel, closesShape, measureWorking } from "../../lib/measure";
 
 /* "Show the route covered" → expected-time card (RouteCoveredCard, TomTom
  * leg-by-leg timing). Switched OFF 2026-10-04 at the operator's request
@@ -701,6 +701,7 @@ const FUEL_ALERTS_KEY = "ft-fuel-alerts-on";
 // and whether the rail shows its tools' names.
 const NAMES_KEY = "ft-map-names-on";
 const TOOLS_EXPANDED_KEY = "ft-map-tools-expanded";
+const AREA_UNIT_KEY = "ft-map-area-unit";
 // The base map picked in the rail's Maps panel, or on a phone or tablet the
 // toggle at the map's top left: "osm" or one of googleBase's GOOGLE_BASES
 // ("google" is the hybrid). `short` is the toggle's word.
@@ -2404,6 +2405,12 @@ export default function FleetMap() {
   const [measurePts, setMeasurePts] = useState([]);
   const measuringRef = useRef(false);
   measuringRef.current = measuring;
+  // Closed on its first point, the drawing is a shape and the ruler gives its
+  // area, in the unit last picked (operator, 8 Dec 2026: "square meters or feet").
+  const [measureClosed, setMeasureClosed] = useState(false);
+  const [areaUnit, setAreaUnit] = useState(() => (readCache(AREA_UNIT_KEY) === "ft2" ? "ft2" : "m2"));
+  const measureNowRef = useRef({ pts: [], closed: false });
+  measureNowRef.current = { pts: measurePts, closed: measureClosed };
   // The Draw geofence tool: null, or { editing: the fence being changed | null }.
   // While it is open the map's clicks are its corners, so the map's own click
   // (deselect) and the fences' cards stand aside, as they do for the ruler.
@@ -4667,20 +4674,31 @@ export default function FleetMap() {
     setFenceDraw(null);
   }, []);
 
-  // While the ruler is on, a click on the map adds a point. Backspace takes
-  // the last one back and Escape ends the measurement. The map's own click
-  // (deselect, close cards) stands aside — see measuringRef in its handler.
+  // While the ruler is on, a click on the map adds a point; with three down, a
+  // click on the first closes the shape, and a click after that starts a new
+  // one. Backspace takes the last step back (the closing first) and Escape
+  // ends the measurement. The map's own click (deselect, close cards) stands
+  // aside — see measuringRef in its handler.
   useEffect(() => {
     const map = mapRef.current;
     if (!measuring || !map || !mapReady) return undefined;
     const h = map.addListener("click", (e) => {
-      if (e?.latLng) setMeasurePts(p => [...p, plainPoint(e.latLng)]);
+      if (!e?.latLng) return;
+      const pt = plainPoint(e.latLng);
+      const { pts, closed } = measureNowRef.current;
+      if (closed) { setMeasureClosed(false); setMeasurePts([pt]); return; }
+      if (closesShape(pts, pt, metresPerPixel(map.getZoom(), pt.lat))) { setMeasureClosed(true); return; }
+      setMeasurePts([...pts, pt]);
     });
     const onKey = (e) => {
       const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName ?? "") || e.target?.isContentEditable;
       if (typing) return;
       if (e.key === "Escape") { setMeasuring(false); setMeasurePts([]); }
-      else if (e.key === "Backspace") { e.preventDefault(); setMeasurePts(p => p.slice(0, -1)); }
+      else if (e.key === "Backspace") {
+        e.preventDefault();
+        if (measureNowRef.current.closed) setMeasureClosed(false);
+        else setMeasurePts(p => p.slice(0, -1));
+      }
     };
     document.addEventListener("keydown", onKey);
     return () => { h.remove(); document.removeEventListener("keydown", onKey); };
@@ -4705,21 +4723,40 @@ export default function FleetMap() {
   }, [measuring]);
 
   // The measured path: one line, a dot per point and the total at the end.
-  // Redrawn whole on every change; a ruler has a handful of points.
+  // Closed, a shape with its area at its middle. With three points down the
+  // first dot rings larger: the place to click to close. Redrawn whole on
+  // every change; a ruler has a handful of points.
   useEffect(() => {
     const map = mapRef.current, maps = mapsLibRef.current, DomMarker = DomMarkerRef.current;
     if (!map || !maps || !DomMarker || measurePts.length === 0) return undefined;
-    const line = new maps.Polyline({
-      path: measurePts, map, clickable: false, zIndex: 900,
-      strokeColor: "#1d4ed8", strokeOpacity: 0.95, strokeWeight: 3,
-    });
-    const dots = measurePts.map(p => {
-      const m = new DomMarker({ position: p, html: '<div class="mtr-dot"></div>', anchor: "center", zIndex: 900 });
+    const closed = measureClosed && measurePts.length >= 3;
+    const line = closed
+      ? new maps.Polygon({
+          paths: measurePts, map, clickable: false, zIndex: 900,
+          strokeColor: "#1d4ed8", strokeOpacity: 0.95, strokeWeight: 3, fillColor: "#1d4ed8", fillOpacity: 0.12,
+        })
+      : new maps.Polyline({
+          path: measurePts, map, clickable: false, zIndex: 900,
+          strokeColor: "#1d4ed8", strokeOpacity: 0.95, strokeWeight: 3,
+        });
+    const dots = measurePts.map((p, i) => {
+      const first = i === 0 && !closed && measurePts.length >= 3;
+      const m = new DomMarker({ position: p, html: `<div class="mtr-dot${first ? " mtr-dot--first" : ""}"></div>`, anchor: "center", zIndex: 900 });
       m.setMap(map);
       return m;
     });
     let total = null;
-    if (measurePts.length > 1) {
+    if (closed) {
+      const mid = {
+        lat: measurePts.reduce((s, p) => s + p.lat, 0) / measurePts.length,
+        lng: measurePts.reduce((s, p) => s + p.lng, 0) / measurePts.length,
+      };
+      total = new DomMarker({
+        position: mid, anchor: "center", zIndex: 901,
+        html: `<div class="mtr-total mtr-total--area">${formatArea(polygonAreaM2(measurePts), areaUnit)}</div>`,
+      });
+      total.setMap(map);
+    } else if (measurePts.length > 1) {
       total = new DomMarker({
         position: measurePts[measurePts.length - 1], anchor: "center", zIndex: 901,
         html: `<div class="mtr-total">${formatDistance(pathLengthM(measurePts))}</div>`,
@@ -4727,7 +4764,12 @@ export default function FleetMap() {
       total.setMap(map);
     }
     return () => { line.setMap(null); for (const d of dots) d.setMap(null); total?.setMap(null); };
-  }, [measurePts]);
+  }, [measurePts, measureClosed, areaUnit]);
+
+  // Fewer than three points enclose nothing: the shape opens again.
+  useEffect(() => { if (measurePts.length < 3) setMeasureClosed(false); }, [measurePts]);
+  const closeMeasure = useCallback(() => { if (measureNowRef.current.pts.length >= 3) setMeasureClosed(true); }, []);
+  const chooseAreaUnit = useCallback((u) => { setAreaUnit(u); writeCache(AREA_UNIT_KEY, u); }, []);
 
   // A fence card's Change button opens the drawer on that fence. The card is
   // HTML in the map's info window, so its button is found by delegation.
@@ -4761,9 +4803,21 @@ export default function FleetMap() {
     // turning the layer on was a second thing nobody asked for.
   }, []);
 
-  const measureText = measurePts.length > 1
-    ? `${formatDistance(pathLengthM(measurePts))} · ${measurePts.length - 1} leg${measurePts.length > 2 ? "s" : ""}`
-    : measurePts.length === 1 ? "Click the next point" : null;
+  const shapeClosed = measureClosed && measurePts.length >= 3;
+  const measureText = shapeClosed
+    ? `${formatArea(polygonAreaM2(measurePts), areaUnit)}, perimeter ${formatDistance(perimeterM(measurePts))}`
+    : measurePts.length > 1
+      ? `${formatDistance(pathLengthM(measurePts))} · ${measurePts.length - 1} leg${measurePts.length > 2 ? "s" : ""}`
+      : measurePts.length === 1 ? "Click the next point" : null;
+  // What the readout offers besides the figure: closing the shape, and the area's unit
+  const measureShape = {
+    canClose: !shapeClosed && measurePts.length >= 3,
+    closed: shapeClosed,
+    unit: areaUnit,
+    onClose: closeMeasure,
+    onUnit: chooseAreaUnit,
+    working: measuring && measurePts.length > 1 ? measureWorking(measurePts, { closed: shapeClosed, unit: areaUnit }) : null,
+  };
 
   // Apply the base map. Google is loaded on first use; if it cannot be (no
   // key, a refused referrer, offline) the map stays on OpenStreetMap and the
@@ -7619,6 +7673,7 @@ export default function FleetMap() {
             onFitFleet={resetView}
             measuring={measuring}
             measureText={measureText}
+            measureShape={measureShape}
             onToggleMeasure={toggleMeasure}
             halted={canDo("map:filter")
               ? { count: strandedVehicles.length, open: strandedOpen, onOpen: () => setStrandedOpen(v => !v) }

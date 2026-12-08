@@ -549,6 +549,7 @@ export default function MapToolRail({
   bases, base, onBase, baseNote,   // base map choice, shown in the Maps panel
   onFitFleet,
   measuring, measureText, onToggleMeasure,
+  measureShape,     // { canClose, closed, unit: "m2" | "ft2", onClose, onUnit, working: { rows, points } } or null
   traffic,          // the "traffic" map layer ({ on, onToggle }) or null
   weather,          // the "weather" map layer ({ on, onToggle, note }) or null
   zones,            // the "zones" map layer ({ on, onToggle }) or null
@@ -578,6 +579,9 @@ export default function MapToolRail({
   // these by a fixed rule until then (operator, 2026-10-27); every role
   // starts with them now and IAM takes one away per person.
   const { can } = usePermissions();
+  // The ruler's working (formula, parameters, values), opened from its readout
+  const [howOpen, setHowOpen] = useState(false);
+  const hasWorking = Boolean(measureShape?.working?.rows?.length);
   const mayFences = can("map:geofences") || can("map:custom_geos");
 
   // The search panel closes on a press outside the rail, like the layers menu.
@@ -791,11 +795,61 @@ export default function MapToolRail({
         />
       )}
 
+      {/* The ruler's readout. Closed on its first point (or with Close shape)
+          the drawing gives its area, in square metres or feet (operator,
+          8 Dec 2026); the unit is kept for next time. */}
       {measuring && (
-        <div className="mtr-pop mtr-measure" role="status" aria-live="polite">
-          <i className="ti ti-ruler-measure" aria-hidden="true" />
-          <span className="mtr-measure__value">{measureText ?? "Click the map to start"}</span>
-          <span className="mtr-measure__hint">Backspace undoes · Esc ends</span>
+        <div className="mtr-measure-box">
+        <div className="mtr-pop mtr-measure">
+          <i className={`ti ${measureShape?.closed ? "ti-polygon" : "ti-ruler-measure"}`} aria-hidden="true" />
+          <span className="mtr-measure__value" role="status" aria-live="polite">{measureText ?? "Click the map to start"}</span>
+          {/* The working: the formula, its parameters and each step's value
+              (operator, 8 Dec 2026: "show the formula and value or parameters used") */}
+          {hasWorking && (
+            <button type="button" className="mtr-measure__btn mtr-measure__btn--quiet" aria-expanded={howOpen}
+              aria-controls="mtr-measure-how" onClick={() => setHowOpen((v) => !v)}
+              title={howOpen ? "Hide how this was worked out" : "Show the formula and the values used"}>
+              <i className="ti ti-math-function" aria-hidden="true" /> Formula
+            </button>
+          )}
+          {measureShape?.canClose && (
+            <button type="button" className="mtr-measure__btn" onClick={measureShape.onClose}
+              title="Join the last point to the first and give the area">
+              Close shape
+            </button>
+          )}
+          {measureShape?.closed && (
+            <span className="mtr-measure__units" role="group" aria-label="Area in">
+              {[["m2", "m²", "Square metres"], ["ft2", "ft²", "Square feet"]].map(([u, label, name]) => (
+                <button type="button" key={u} className="mtr-measure__unit" aria-pressed={measureShape.unit === u}
+                  aria-label={name} title={name} onClick={() => measureShape.onUnit(u)}>
+                  {label}
+                </button>
+              ))}
+            </span>
+          )}
+          <span className="mtr-measure__hint">
+            {measureShape?.closed ? "Click to start again · Backspace reopens · Esc ends"
+              : measureShape?.canClose ? "Click the first point for the area · Backspace undoes · Esc ends"
+              : "Backspace undoes · Esc ends"}
+          </span>
+        </div>
+        {hasWorking && howOpen && (
+          <div className="mtr-pop mtr-measure-how" id="mtr-measure-how">
+            <dl className="mtr-measure-how__rows">
+              {measureShape.working.rows.map((r) => (
+                <div key={r.label} className="mtr-measure-how__row">
+                  <dt>{r.label}</dt>
+                  <dd>{r.value}</dd>
+                </div>
+              ))}
+            </dl>
+            <p className="mtr-measure-how__sub">Points (latitude, longitude in degrees)</p>
+            <ol className="mtr-measure-how__pts">
+              {measureShape.working.points.map((p) => <li key={p}>{p}</li>)}
+            </ol>
+          </div>
+        )}
         </div>
       )}
     </div>
