@@ -39,6 +39,7 @@ import UserGroupsPanel from "../body/UserGroupsPanel";
 import UserLoginActivityPanel from "../body/UserLoginActivityPanel";
 import UserIamPanel from "../body/UserIamPanel";
 import UserDeactivatedUnitsPanel from "../body/UserDeactivatedUnitsPanel";
+import UnitStatusPanel from "../body/UnitStatusPanel";
 import "./UserAdminScreen.css";
 
 // IAM's own tabs: [id, tab, name for the error boundary].
@@ -49,9 +50,11 @@ const IAM_VIEWS = [
   ["login-activity", "Login Activity", "Login activity"],
   // The units Wialon has deactivated, to confirm with the sites (operator, 2026-11-20)
   ["deactivated-units", "Deactivated Units", "Deactivated units"],
+  // Tracker and dashcam state per unit, one organisation at a time (operator, 2026-12-09)
+  ["unit-status", "Unit Status", "Unit status"],
 ];
 /** The System Administrator's alone, as the server's routes are. */
-const ADMIN_ONLY = new Set(["rights", "deactivated-units"]);
+const ADMIN_ONLY = new Set(["rights", "deactivated-units", "unit-status"]);
 
 export default function UserAdminScreen() {
   const { setUserAdminOpen } = useAppActions();
@@ -140,6 +143,7 @@ export default function UserAdminScreen() {
             : iamView === "login-activity" ? <UserLoginActivityPanel />
             : iamView === "rights" && canRights ? <UserIamPanel />
             : iamView === "deactivated-units" && canRights ? <UserDeactivatedUnitsPanel />
+            : iamView === "unit-status" && canRights ? <UnitStatusPanel />
             : <UserAdminPanel />}
         </ErrorBoundary>
       </div>

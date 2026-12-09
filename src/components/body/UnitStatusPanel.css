@@ -1,0 +1,454 @@
+/* Users › IAM › Unit Status (UnitStatusPanel).
+ *
+ * Set as its neighbour Deactivated Units (UserDeactivatedUnitsPanel.css): a
+ * masthead of KPI tiles and the organisation, a toolbar, then an inset framed
+ * grid whose heads stay pinned while its rows scroll. The scale is copied,
+ * not referenced, because that file is not loaded wherever this panel is.
+ * On a desk UserAdminScreen.css sizes .us as the IAM body's flex child. */
+
+.us {
+  --us-text-1: #0f172a;
+  --us-text-2: #334155;
+  --us-text-3: #52606f;
+  --us-surface: #ffffff;
+  --us-raised: #f5f7fa;
+  --us-line: #e6e9ee;
+  --us-accent: #0369a1;
+  --us-warn: #b45309;
+  --us-ok: #15803d;
+  --us-crit: #b91c1c;
+  --us-grey: #94a3b8;
+  --us-gutter: 32px;
+
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 100%;
+  background: var(--us-surface);
+  color: var(--us-text-2);
+  font-family: var(--font-body);
+  -webkit-font-smoothing: antialiased;
+}
+
+@media (min-width: 768px) {
+  .us { height: 100%; overflow: hidden; }
+}
+
+.us__visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ── Masthead ─────────────────────────────────────────────────────────── */
+
+.us__masthead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 20px;
+  padding: 18px var(--us-gutter) 14px;
+  background: var(--us-surface);
+  flex-shrink: 0;
+}
+
+.us__kpis {
+  display: flex;
+  gap: 1px;
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--us-line);
+  border-radius: 8px;
+  background: var(--us-line);
+}
+
+.us__kpi {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  min-width: 84px;
+  padding: 6px 16px;
+  background: var(--us-surface);
+}
+
+.us__kpi dd {
+  margin: 0;
+  color: var(--us-text-1);
+  font-size: 26px;
+  font-weight: 900;
+  letter-spacing: -0.04em;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.us__kpi--crit dd { color: var(--us-crit); }
+.us__kpi--warn dd { color: var(--us-warn); }
+.us__kpi--ok dd { color: var(--us-ok); }
+
+.us__kpi dt,
+.us__label {
+  color: var(--us-text-3);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.us__org {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.us__org select,
+.us__filter select {
+  max-width: 260px;
+  padding: 4px 8px;
+  border: 1px solid var(--us-line);
+  border-radius: 6px;
+  background: var(--us-surface);
+  color: var(--us-text-1);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* ── Toolbar ──────────────────────────────────────────────────────────── */
+
+.us__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 0 var(--us-gutter);
+  background: var(--us-surface);
+  flex-shrink: 0;
+}
+
+.us__filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.us__search {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: 220px;
+  max-width: 100%;
+  padding: 0 10px;
+  border: 1px solid var(--us-line);
+  border-radius: 6px;
+  background: var(--us-surface);
+  color: var(--us-text-3);
+}
+
+.us__search:focus-within { border-color: var(--us-accent); }
+
+.us__search input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--us-text-1);
+  font: inherit;
+  font-size: 12px;
+}
+
+/* ── Several states at once ───────────────────────────────────────────── */
+
+.us__picker {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.us__pickbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border: 1px solid var(--us-line);
+  border-radius: 6px;
+  background: var(--us-surface);
+  color: var(--us-text-1);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.us__pickbtn:hover { background: var(--us-raised); }
+.us__pickbtn:focus-visible,
+.us__clear:focus-visible { outline: 2px solid var(--us-accent); outline-offset: 1px; }
+.us__pickbtn i { font-size: 13px; color: var(--us-text-3); }
+
+.us__pickmenu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  min-width: 190px;
+  padding: 4px;
+  border: 1px solid var(--us-line);
+  border-radius: 7px;
+  background: var(--us-surface);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.12);
+}
+
+.us__pickitem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 5px;
+  color: var(--us-text-1);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.us__pickitem:hover { background: var(--us-raised); }
+.us__pickitem input { margin: 0; cursor: pointer; }
+
+.us__clear {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--us-accent);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.us__clear:hover { background: var(--us-raised); }
+
+/* ── When each figure was read ────────────────────────────────────────── */
+
+/* Two ages, not one sentence: the camera state is minutes old, the
+   last-connected times come from the nightly sweep. */
+.us__asof {
+  display: inline-flex;
+  gap: 18px;
+  margin: 0 6px 0 0;
+}
+
+.us__asof div { display: flex; flex-direction: column; gap: 1px; }
+
+.us__asof dt {
+  color: var(--us-text-3);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.us__asof dd {
+  margin: 0;
+  color: var(--us-text-2);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.us__tools {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.us__swept {
+  margin-right: 4px;
+  color: var(--us-text-3);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.us__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border: 1px solid var(--us-line);
+  border-radius: 6px;
+  background: var(--us-surface);
+  color: var(--us-text-1);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.us__btn:hover:not(:disabled) { background: var(--us-raised); }
+.us__btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.us__btn:focus-visible { outline: 2px solid var(--us-accent); outline-offset: 1px; }
+
+.us__notices { padding: 10px var(--us-gutter) 0; flex-shrink: 0; }
+.us__error { margin: 0 0 6px; color: var(--us-crit); font-size: 12px; line-height: 1.5; }
+.us__warn { margin: 0 0 6px; color: var(--us-warn); font-size: 12px; line-height: 1.5; }
+
+/* ── Legend ───────────────────────────────────────────────────────────── */
+
+.us__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+  padding: 10px var(--us-gutter) 0;
+  color: var(--us-text-3);
+  font-size: 11.5px;
+  flex-shrink: 0;
+}
+
+.us__legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+/* How much of the fleet is on screen. The tiles above describe the whole
+   organisation and never move, so this line is what reports the filter. */
+.us__showing {
+  margin: 0;
+  padding: 8px var(--us-gutter) 0;
+  color: var(--us-text-3);
+  font-size: 11.5px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+/* ── Dots ─────────────────────────────────────────────────────────────── */
+
+.us__dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--us-grey);
+}
+
+.us__dot--ok { background: var(--us-ok); }
+.us__dot--bad { background: var(--us-crit); }
+.us__dot--muted { background: var(--us-grey); }
+/* Unknown is drawn hollow: an empty ring is not a colour that reads as a
+   verdict, which is the point — we do not know. */
+.us__dot--none {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--us-grey);
+}
+
+.us__state {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+
+/* ── Grid ─────────────────────────────────────────────────────────────── */
+
+.us__tablewrap {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin: 12px var(--us-gutter) 0;
+  border: 1px solid var(--us-line);
+  border-radius: 8px;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+
+.us__tablewrap > .empty-note { flex: 1 1 auto; }
+
+@media (min-width: 768px) {
+  .us__tablewrap { flex: 1 1 auto; min-height: 0; margin-bottom: 24px; }
+}
+
+.us__table {
+  width: 100%;
+  min-width: 860px;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.us__table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--us-line);
+  background: var(--us-raised);
+  color: var(--us-text-3);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  text-align: left;
+  white-space: nowrap;
+}
+
+/* The two systems are different questions, so the heads say which group a
+   column belongs to rather than leaving the reader to guess. */
+.us__table thead .us__group th {
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  color: var(--us-text-3);
+  background: var(--us-raised);
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.us__table thead .us__group th.us__rule { border-left: 1px solid var(--us-line); }
+.us__table tbody td.us__rule,
+.us__table thead tr:not(.us__group) th.us__rule { border-left: 1px solid var(--us-line); }
+
+.us__table td {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--us-line);
+  color: var(--us-text-2);
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.us__table tbody tr:last-child td { border-bottom: 0; }
+.us__table tbody tr:hover { background: rgba(0, 0, 0, 0.022); }
+
+.us__table th:first-child,
+.us__table td:first-child { padding-left: 18px; }
+.us__table th:last-child,
+.us__table td:last-child { padding-right: 18px; }
+
+.us__unit { color: var(--us-text-1); font-weight: 600; }
+.us__muted { color: var(--us-text-3); }
