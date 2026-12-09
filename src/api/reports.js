@@ -135,6 +135,13 @@ export async function downloadDashcamHealthPdf({ orgId }) {
   return apiFetchBlob(`/api/v1/organisations/${orgId}/reports/dashcam-health/pdf`)
 }
 
+/** Every active unit: GPS tracker and dashcam, fitted and working (snapshot). */
+export async function loadFleetRegister({ orgId }) {
+  if (!orgId) throw new Error('No organisation selected')
+  const res = await apiFetch(`/api/v1/organisations/${orgId}/reports/fleet-register`)
+  return res.data
+}
+
 /** Each time a unit's fuel probe was disconnected, over fleet days. */
 export async function loadProbeReport({ orgId, from, to, vehicleId }) {
   if (!orgId) throw new Error('No organisation selected')
