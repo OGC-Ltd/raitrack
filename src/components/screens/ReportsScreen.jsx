@@ -26,8 +26,7 @@ import { reportGroupsFor, scopeUnits } from '../../lib/fleetGroups';
 import {
   presetRange, nightWindows, behaviourRows, cornerAsHarsh, overspeedRows, overspeedEvents, nightRows, utilisationRows, sections, RATED_SECTIONS,
   machineKind, machineryRowsSliced, machineWindows, MACHINE_SECTIONS,
-  NIGHT, shiftPeriod, periodWords as periodText, fleetDay, dayStart, toLocalInput, fromLocalInput,
-} from '../../lib/fleetReports';
+  NIGHT, shiftPeriod, periodWords as periodText, fleetDay, dayStart, toLocalInput, fromLocalInput, lastSevenDays } from '../../lib/fleetReports';
 import { addDays } from '../../lib/dayRange';
 import { REPORTS, csvTable, RATES, DEFAULT_RATE, isFigure, shownColumns, overStandard, overspeedEventTable, SHOW_FOLLOW_UP, conductMatch, noDispatchDriver, noDispatchKey, dashcamReachWords, dashcamWindowWords, CORNER_SKIPPED_WORDS, CORNER_MAX_MS } from '../../lib/reportTables';
 import { reportHtml } from '../../lib/reportLetterhead';
@@ -205,7 +204,8 @@ const SHIFT_PRESETS = [
  * Today, midnight to midnight (operator, 13 Nov 2026: every picker opens on the
  * current day at midnight; it was the 07:30-19:30 day shift). Day and Night stay one click away.
  */
-const SHIFT_TODAY = (today) => ({ fromDay: today, toDay: today, start: 0, end: 24 });
+// Every report opens on the last 7 days, today included (operator, 10 Dec 2026)
+const SHIFT_TODAY = () => { const w = lastSevenDays(); return { fromDay: w.from, toDay: w.to, start: 0, end: 24 }; };
 const HOUR_MS = 3_600_000;
 
 /** Why a period cannot be made, or null. */
@@ -349,8 +349,8 @@ function ShiftReport({ orgId, vehicles, groups }) {
   // The live list fills after the page opens: wait for it before a category's first run
   const vehiclesReady = !groups || vehicles.length > 0;
   const today = fleetDay(Date.now());
-  const [draft, setDraft] = useState(() => saved?.draft ?? SHIFT_TODAY(today));   // the days and hours on the picker
-  const [span, setSpan] = useState(() => saved?.span ?? shiftPeriod(saved?.draft ?? SHIFT_TODAY(today)));
+  const [draft, setDraft] = useState(() => saved?.draft ?? SHIFT_TODAY());   // the days and hours on the picker
+  const [span, setSpan] = useState(() => saved?.span ?? shiftPeriod(saved?.draft ?? SHIFT_TODAY()));
   const [run, setRun] = useState(() => (saved ? { status: 'done', original: saved.original } : { status: 'idle' }));
   const [doc, setDoc] = useState(saved?.doc ?? null);
   const [version, setVersion] = useState(0);              // a new sheet: the editable texts start over
@@ -887,7 +887,7 @@ function MovementsPanels({ tab, orgId, vehicles, orgCode, companyName, tankers, 
       )}
       {fuelConsumption && (
       <div className="mvt-panel" role="tabpanel" id="mvt-fuelGraphs-panel" aria-labelledby="mvt-fuelGraphs" hidden={tab !== 'fuelGraphs'}>
-        <FuelGraphReport orgId={orgId} orgCode={orgCode} companyName={companyName} />
+        <FuelGraphReport orgId={orgId} orgCode={orgCode} companyName={companyName} active={tab === 'fuelGraphs'} />
       </div>
       )}
       {fuelFilled && (
@@ -947,10 +947,10 @@ function MovementsReport({ orgId, orgCode = null }) {
   // The site picked is kept with the tables, so coming back shows them as they were.
   const sitePick = useSitePick(orgCode, saved?.site ?? null);
   const today = fleetDay(Date.now());
-  const [sel, setSel] = useState(saved?.sel ?? { mode: 'last', hours: LAST_HOURS[0] });
-  // Today, midnight to midnight (operator, 13 Nov 2026)
-  const [draft, setDraft] = useState(saved?.draft ?? { fromDay: today, toDay: today, start: 0, end: 24 });
-  const [daysOpen, setDaysOpen] = useState(saved?.sel?.mode === 'days');
+  // The last 7 days, today included, midnight to midnight (operator, 10 Dec 2026: every report opens on them)
+  const [draft, setDraft] = useState(() => saved?.draft ?? SHIFT_TODAY());
+  const [sel, setSel] = useState(() => saved?.sel ?? { mode: 'days', ...draft });
+  const [daysOpen, setDaysOpen] = useState(saved ? saved.sel?.mode === 'days' : true);
   const [run, setRun] = useState(saved ? { status: 'done', reports: saved.reports } : { status: 'idle' });
   const [edits, setEdits] = useState(saved?.edits ?? []);   // per day: by vehicleId { location?, state?, removed? }
   const [day, setDay] = useState(saved?.day ?? 0);

@@ -84,8 +84,8 @@ describe('machineryRows', () => {
     expect(REPORTS.machinery.cells(rows[0])[3]).toBe('2.0*');
   });
 
-  it('opens on today, not yesterday', () => {
-    expect(REPORTS.machinery.preset).toBe('today');
+  it('opens on the last 7 days, today included (operator, 10 Dec 2026)', () => {
+    expect(REPORTS.machinery.preset).toBe('week');
   });
 });
 

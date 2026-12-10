@@ -222,7 +222,7 @@ export const REPORTS = {
     // Driver conduct, was Driver behaviour (operator, 2 Nov: "rename it to driver conduct")
     label: 'Driver conduct',
     title: 'Driver Conduct Report',
-    preset: 'today',
+    preset: 'week',   // the last 7 days, today included (operator, 10 Dec 2026)
     // A month (operator, 24 Nov 2026: "a drivers conduct report for the whole month")
     maxDays: 31,
     /**
@@ -271,7 +271,8 @@ export const REPORTS = {
     text: ['Moving between'],
     label: 'Night driving',
     title: 'Night Driving Report',
-    preset: 'lastNight',
+    // The nights of the last 7 days (operator, 10 Dec 2026: every report opens on them)
+    preset: 'week',
     maxDays: 7,
     columns: () => ['Vehicle', 'Type', 'Night distance, km', 'Time moving', 'Moving between'],
     cells: (r) => [vehicleCell(r), typeOf(r), km1(r.km), minutesWords(r.movingMin), movingRange(r)],
@@ -305,9 +306,8 @@ export const REPORTS = {
     num: 3,
     label: 'Overspeeding',
     title: 'Overspeeding Report',
-    preset: 'today',
-    // Mufindi reads it weekly (10 Nov 2026): its daily figures are on the end of shift sheet
-    presetFor: { KASULU: 'lastWeek' },
+    // The last 7 days, today included, like every report (operator, 10 Dec 2026)
+    preset: 'week',
     spans: [7, 31],
     maxDays: 31,
     columns: () => ['Vehicle', 'Type', 'Driver', 'Overspeeds', 'Time over', 'Distance, km', 'Top / limit', 'Top speed at', 'Location'],
@@ -353,7 +353,7 @@ export const REPORTS = {
     num: 2,
     label: 'Vehicle utilization',
     title: 'Vehicle Utilization Report',
-    preset: 'today',
+    preset: 'week',   // the last 7 days, today included (operator, 10 Dec 2026)
     maxDays: 7,
     // Mufindi (ctx.rated): each unit against the register, in its own basis.
     columns: (ctx) => (ctx?.rated
@@ -435,7 +435,7 @@ export const REPORTS = {
     num: 3,
     label: 'Machinery',
     title: 'Machinery Report',
-    preset: 'today',
+    preset: 'week',   // the last 7 days, today included (operator, 10 Dec 2026)
     maxDays: 7,
     columns: (ctx) => ['Machine', 'Type', ctx?.byDay ? 'Day' : 'Hour', 'Engine hours', 'Fuel used, L', 'Burn rate, L/h', 'Actual, L/h'],
     cells: (r, ctx) => [

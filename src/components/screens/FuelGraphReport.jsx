@@ -5,7 +5,7 @@
  * all at once by their rate: below target, or below a km/L typed in.
  */
 
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import './FuelConsumptionRateReport.css';
 import { withTypeTargets, fuelGroupsFor, rowsInGroup, groupCounts } from '../../lib/fuelTargets';
 import ChoicePicker from './ChoicePicker';
@@ -25,6 +25,7 @@ import TableToolbar from '../body/TableToolbar';
 import raiLogo from '../../assets/rai-group-logo.jpeg';
 import ogcLogo from '../../assets/ogc-monitoring-logo.png';
 import ReportStrip, { topRows } from './ReportStrip';
+import { lastSevenDays } from '../../lib/fleetReports';
 
 const MAX_DAYS = 7;
 /** The fleet days from one to the other, YYYY-MM-DD. */
@@ -44,9 +45,10 @@ async function dataUrl(src) {
   } catch { return null; }
 }
 
-export default function FuelGraphReport({ orgId, orgCode, companyName }) {
+export default function FuelGraphReport({ orgId, orgCode, companyName, active = true }) {
   const today = fleetDay(Date.now());
-  const [days, setDays] = useState({ from: today, to: today });
+  // The last 7 days, today included (operator, 10 Dec 2026: every report opens on them)
+  const [days, setDays] = useState(() => lastSevenDays());
   const [run, setRun] = useState({ status: 'idle' });
   // One category or all, as on Fuel Consumption Rate (operator, 13 Nov 2026)
   const [group, setGroup] = useState(null);
@@ -77,6 +79,10 @@ export default function FuelGraphReport({ orgId, orgCode, companyName }) {
       if (id === runId.current) setRun({ status: 'error', message: err?.message ?? String(err) });
     }
   };
+
+  // Opens made from what the server holds for its default days, the last 7 (operator, 10 Dec 2026),
+  // as the other tabs under Movements do: run when first shown, not with the page
+  useEffect(() => { if (active && orgId && run.status === 'idle') execute(); }, [active, orgId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const done = run.status === 'done' ? run : null;
   const allRows = useMemo(() => done?.rows ?? [], [done]);
