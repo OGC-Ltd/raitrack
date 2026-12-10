@@ -112,6 +112,17 @@ export function presetRange(id, now = Date.now()) {
   }
 }
 
+/**
+ * The days every report opens on (operator, 10 Dec 2026: "by default on report
+ * we render the cached data for the past 7 days inclusive the current date"):
+ * the six days before today and today, as fleet-day keys.
+ */
+export const OPEN_DAYS = 7;
+export function lastSevenDays(now = Date.now()) {
+  const to = fleetDay(now);
+  return { from: fleetDay(dayStart(to) - (OPEN_DAYS - 1) * DAY), to };
+}
+
 /** The night intervals inside [from, to), merged. */
 export function nightWindows(from, to, night = NIGHT) {
   const out = [];

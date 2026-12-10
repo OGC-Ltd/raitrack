@@ -12,7 +12,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { fetchSnapshot } from '../../services/snapshot';
 import { mapSnapshotVehicle } from '../../lib/vehicleMap';
-import { fleetDay } from '../../lib/fleetReports';
+import { fleetDay, lastSevenDays } from '../../lib/fleetReports';
 import { useReportOrgs } from '../../hooks/useReportOrgs';
 import {
   LEAD_MS, MAX_DAYS, COLUMNS, placesIn, placeNames, geofenceRows, rowCells, counts, periodProblem, periodWords, pickedPeriod, endsNow, csvTable, geofencePdfBody,
@@ -44,7 +44,8 @@ export default function GeofenceReport({ orgId, orgCode, vehicles, companyName }
 
   // The period: from today's midnight to now, unless picked
   const today = fleetDay(Date.now());
-  const [days, setDays] = useState({ fromDay: today, toDay: today, start: 0, end: 24 });
+  // The last 7 days, today included (operator, 10 Dec 2026: every report opens on them)
+  const [days, setDays] = useState(() => { const w = lastSevenDays(); return { fromDay: w.from, toDay: w.to, start: 0, end: 24 }; });
   const now = Date.now();
   const { from, to } = pickedPeriod(days, now);     // to null: now
   const period = { from, to: to ?? now };

@@ -25,6 +25,7 @@ import CheckPicker from './CheckPicker';
 import { downloadTableCsv } from '../../utils/tableExport';
 import { periodSpan } from '../../lib/tatFuelReport';
 import ReportStrip, { topRows } from './ReportStrip';
+import { lastSevenDays } from '../../lib/fleetReports';
 
 /** The kinds the server counts, in its order. Its Other is left out (operator, 11 Nov 2026), lib/reportDocs withoutOther. */
 const ALARM_COLS = [
@@ -70,7 +71,8 @@ function toCsv(rows, period) {
 export default function AlarmDistributionReport({ orgId, orgCode, companyName, active = true }) {
   const today = fleetDay(Date.now());
   // Today until another day is picked (operator, 13 Nov 2026)
-  const [days, setDays] = useState({ from: today, to: today });
+  // The last 7 days, today included (operator, 10 Dec 2026: every report opens on them)
+  const [days, setDays] = useState(() => lastSevenDays());
   const [run, setRun] = useState({ status: 'idle' });
   const [file, setFile] = useState({ busy: false, error: null });
   const runId = useRef(0);

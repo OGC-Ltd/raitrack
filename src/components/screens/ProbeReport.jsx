@@ -26,6 +26,7 @@ import CheckPicker from './CheckPicker';
 import { useReportEditor } from './ReportEditor';
 import DateRangePicker from '../layout/DateRangePicker';
 import ReportStrip, { topRows, daySeries, trendWords } from './ReportStrip';
+import { lastSevenDays } from '../../lib/fleetReports';
 
 
 const fmt = (n) => n.toLocaleString('en-GB');
@@ -34,7 +35,8 @@ const plural = (n, one) => `${fmt(n)} ${one}${n === 1 ? '' : 's'}`;
 export default function ProbeReport({ orgId, orgCode, companyName, active = true }) {
   const { picked, several, orgIdOf, nameOf, keepUnit, pickedWords, picker, typePicker } = useReportOrgs('probeReport', { orgId, orgCode, companyName });
   // Today until another day is picked (operator, 13 Nov 2026)
-  const [days, setDays] = useState(() => ({ from: yesterday(Date.now() + 86_400_000), to: yesterday(Date.now() + 86_400_000) }));
+  // The last 7 days, today included (operator, 10 Dec 2026: every report opens on them)
+  const [days, setDays] = useState(() => lastSevenDays());
   const [run, setRun] = useState({ status: 'idle' });
   const [file, setFile] = useState({ busy: false, error: null });
   const runId = useRef(0);

@@ -25,7 +25,7 @@ import { savePdfAsJpeg } from '../../api/pdfJpeg';
 import { uprDoc } from '../../lib/reportDocs';
 import { clean } from '../../lib/operatorLog';
 import { displayOf } from '../../lib/fleetGroups';
-import { toLocalInput, fromLocalInput } from '../../lib/fleetReports';
+import { toLocalInput, fromLocalInput, lastSevenDays } from '../../lib/fleetReports';
 import EmptyNote from '../shared/EmptyNote';
 import DateRangePicker from '../layout/DateRangePicker';
 import JpegButton, { PreviewButton } from '../shared/JpegButton';
@@ -228,7 +228,8 @@ function LogDialog({ vehicles, entry, whoAmI, companyName, onSave, onClose }) {
 
 export default function UnauthorizedPassengersReport({ orgId, orgCode, vehicles, companyName, whoAmI, active = true }) {
   const today = todayStr();
-  const [days, setDays] = useState({ from: today, to: today });
+  // The last 7 days, today included (operator, 10 Dec 2026: every report opens on them)
+  const [days, setDays] = useState(() => lastSevenDays());
   // The period on screen: what was last run, not what is picked
   const [period, setPeriod] = useState(null);
   const from = period?.from ?? days.from;

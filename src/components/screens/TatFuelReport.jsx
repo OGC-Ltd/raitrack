@@ -25,6 +25,7 @@ import { useReportEditor } from './ReportEditor';
 import { tatDoc } from '../../lib/reportDocs';
 import DateRangePicker from '../layout/DateRangePicker';
 import ReportStrip, { topRows, daySeries, trendWords } from './ReportStrip';
+import { lastSevenDays } from '../../lib/fleetReports';
 
 
 const fmt = (n) => n.toLocaleString('en-GB');
@@ -32,7 +33,8 @@ const fmt = (n) => n.toLocaleString('en-GB');
 export default function TatFuelReport({ orgId, orgCode, companyName, active = true }) {
   const { picked, several, orgIdOf, nameOf, keepUnit, kindOf, pickedWords, picker, typePicker } = useReportOrgs('tatFuel', { orgId, orgCode, companyName });
   // Today until another day is picked (operator, 13 Nov 2026)
-  const [days, setDays] = useState(() => ({ from: yesterday(Date.now() + 86_400_000), to: yesterday(Date.now() + 86_400_000) }));
+  // The last 7 days, today included (operator, 10 Dec 2026: every report opens on them)
+  const [days, setDays] = useState(() => lastSevenDays());
   const [group, setGroup] = useState('all');
   const [run, setRun] = useState({ status: 'idle' });
   const [file, setFile] = useState({ busy: false, error: null });

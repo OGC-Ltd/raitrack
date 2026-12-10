@@ -22,7 +22,7 @@
 
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { reportGroupsFor, scopeUnits } from '../../lib/fleetGroups';
-import { fleetDay, periodWords, dayStart, daysCovering } from '../../lib/fleetReports';
+import { fleetDay, periodWords, dayStart, daysCovering, lastSevenDays } from '../../lib/fleetReports';
 import { marksOf } from '../../lib/plannerDayMarks';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getDeliveryDay, getDeliveryDays, saveDeliveryDay, lastDeliveryDayBefore, getDeliveryOrders, saveDeliveryOrder } from '../../api/deliveries';
@@ -280,7 +280,8 @@ export default function DeliveriesReport({ orgId, vehicles, orgCode, companyName
   // (operator, 12 Nov 2026: "11/11/2026 to 12/11/2026 should show both days in full")
   const [sel, setSel] = useState({ mode: 'last', hours: LAST_HOURS[0] });
   // Today, midnight to midnight, until the operator picks other hours (operator, 13 Nov 2026)
-  const [draft, setDraft] = useState({ fromDay: today, toDay: today, start: 0, end: 24 });
+  // The last 7 days, today included, since 10 Dec 2026 (operator: every report opens on them)
+  const [draft, setDraft] = useState(() => { const w = lastSevenDays(); return { fromDay: w.from, toDay: w.to, start: 0, end: 24 }; });
   const [daysOpen, setDaysOpen] = useState(true);
   const rangeDays = useMemo(() => (daysOpen ? daysFrom(draft.fromDay, draft.toDay) : [today]), [daysOpen, draft.fromDay, draft.toDay, today]);
   // The day new vehicles go on: one of the range's, picked on the "Add new vehicles to" chips; until

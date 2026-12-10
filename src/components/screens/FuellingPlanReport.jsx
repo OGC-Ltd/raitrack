@@ -26,6 +26,7 @@ import PlateFind from './PlateFind';
 import DateRangePicker from '../layout/DateRangePicker';
 import './FuellingPlanReport.css';
 import ReportStrip, { topRows } from './ReportStrip';
+import { lastSevenDays } from '../../lib/fleetReports';
 
 const fmt = (n) => Math.round(n).toLocaleString('en-GB');
 const fmtL = (n) => n.toLocaleString('en-GB', { maximumFractionDigits: 2 });
@@ -84,7 +85,8 @@ export default function FuellingPlanReport({ orgId, companyName, orgCode, active
     { key: 'yesterday', label: 'Yesterday', from: yesterday(Date.now()), to: yesterday(Date.now()) },
     { key: 'week', label: 'Last 7 days', from: yesterday(Date.now() - 5 * DAY_MS), to: today },
   ];
-  const [days, setDays] = useState(() => ({ from: today, to: today }));
+  // The last 7 days, today included (operator, 10 Dec 2026: every report opens on them)
+  const [days, setDays] = useState(() => lastSevenDays());
   const [run, setRun] = useState({ status: 'idle' });
   const [status, setStatus] = useState(null);
   const [source, setSource] = useState(null);

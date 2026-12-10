@@ -11,7 +11,7 @@
  * and the kilometres between trips.
  */
 
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import './FuelConsumptionRateReport.css';
 import { withTypeTargets, fuelGroupsFor, rowsInGroup, groupCounts, totalsOf } from '../../lib/fuelTargets';
 import ChoicePicker from './ChoicePicker';
@@ -33,6 +33,7 @@ import { usePdfPreview } from '../../hooks/usePdfPreview';
 import { downloadTableCsv } from '../../utils/tableExport';
 import { isMorlFcr, fcrMorlDoc, morlFcrSheet, morlFcrTable, MORL_FCR_COLUMNS, RATE_COL, EXPECT_COL, THEFT_COL, COMMENT_COL } from '../../lib/fuelRateMorl';
 import ReportStrip, { topRows } from './ReportStrip';
+import { lastSevenDays } from '../../lib/fleetReports';
 
 const MAX_DAYS = 31;
 /** Which of their head colours a column's band is (lib/fuelRateMorl): blue, orange (with thefts) or green (minus thefts). */
@@ -65,10 +66,11 @@ function toCsv(rows, period) {
   return { head, rows: data, filenameSlug: `fuel-consumption-rate-${period.replace(/\s/g, '')}` };
 }
 
-export default function FuelConsumptionRateReport({ orgId, orgCode, companyName }) {
+export default function FuelConsumptionRateReport({ orgId, orgCode, companyName, active = true }) {
   const today = fleetDay(Date.now());
   // Today until another day is picked (operator, 13 Nov 2026)
-  const [days, setDays] = useState({ from: today, to: today });
+  // The last 7 days, today included (operator, 10 Dec 2026: every report opens on them)
+  const [days, setDays] = useState(() => lastSevenDays());
   const [run, setRun] = useState({ status: 'idle' });
   // One category or all (operator, 13 Nov 2026): the organisation's fleet groups, Tankers, Finished Goods …
   const [group, setGroup] = useState(null);
@@ -97,6 +99,10 @@ export default function FuelConsumptionRateReport({ orgId, orgCode, companyName 
       if (id === runId.current) setRun({ status: 'error', message: err?.message ?? String(err) });
     }
   };
+
+  // Opens made from what the server holds for its default days, the last 7 (operator, 10 Dec 2026),
+  // as the other tabs under Movements do: run when first shown, not with the page
+  useEffect(() => { if (active && orgId && run.status === 'idle') execute(); }, [active, orgId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const done = run.status === 'done' ? run : null;
   const allRows = done?.rows ?? NONE;
