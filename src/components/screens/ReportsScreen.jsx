@@ -96,7 +96,7 @@ import { getFactoryFuel } from '../../api/factoryFuel';
 import { placeNameAt } from '../../hooks/usePlaceName';
 import { loadHeldDays } from '../../api/reportDays';
 import { fetchVssCameraCount } from '../../api/vssAlarms';
-import { HELD_REPORTS, allHeld, heldAsOf, conductFromDays, overspeedFromDays, peakKey } from '../../lib/reportDays';
+import { HELD_AS, HELD_REPORTS, allHeld, heldAsOf, conductFromDays, overspeedFromDays, peakKey, dayWindows, distancesFromDays } from '../../lib/reportDays';
 import { directionWords, byFleetList, splitsByType, statesFor, TINT, stamp, applyEdits, pdfRequests, isEdited, isMoving, isLoading, locationChanged, distanceText, fuelText, consumptionText, SHOW_CONSUMPTION, SHOW_FUEL_USED, withTrips, withPlaceSwaps, withEventPlaceSwaps, LAST_HOURS, MAX_MOVEMENT_DAYS, movementWindows, windowsProblem, vehicleTypes, defaultTypes, onlyTypes, bySiteKind } from '../../lib/movementReport';
 import { SITE_KINDS, siteKind } from '../../lib/siteLists';
 import '../body/SensorPanel.css';
@@ -1837,7 +1837,7 @@ function ReportPage({ only = null, active = true, picker = false } = {}) {
     const heldFor = async (c, sig) => {
       if (!HELD_REPORTS.has(key)) return null;
       step('Reading the days already built')({ done: 0, total: 0 });
-      const all = allHeld(await loadHeldDays({ orgId, report: key, from: c.from, to: c.to, signal: sig }), c.from, c.to);
+      const all = allHeld(await loadHeldDays({ orgId, report: HELD_AS[key], from: c.from, to: c.to, signal: sig }), c.from, c.to);
       if (all) c.heldAt = heldAsOf(all);
       return all;
     };
@@ -1959,9 +1959,17 @@ function ReportPage({ only = null, active = true, picker = false } = {}) {
         // A machine whose day could not be read is counted in `failed`, not said to have stood idle
         ctx.idle = made.idle.filter((u) => !u.vehicles.some((v) => p.failed.has(v.vehicleId))).map((u) => u.plate).sort((x, y) => x.localeCompare(y, 'en', { numeric: true }));
       } else {
-        const windows = key === 'night' ? nightWindows(ctx.from, ctx.to, ctx.night) : [[ctx.from, ctx.to]];
+        // Utilization a fleet day at a time, as the night report a night at a time, so the
+        // days held on the server give the same as reading them (lib/reportDays dayWindows)
+        const windows = key === 'night' ? nightWindows(ctx.from, ctx.to, ctx.night) : dayWindows(ctx.from, ctx.to);
         ctx.windows = windows;
-        const r = await loadDistances({ orgId, vehicles: units.flatMap((u) => u.vehicles), windows, onProgress: step('Reading each vehicle’s day') });
+        const vs = units.flatMap((u) => u.vehicles);
+        // Opening: the days built ahead on the server, when the period is made of their parts
+        const held = over.held ? await heldFor(ctx, signal) : null;
+        if (!live()) return;
+        const kept = held ? distancesFromDays(held, { key, vehicles: vs, windows, from: ctx.from, to: ctx.to, night: ctx.night }) : null;
+        if (!kept) delete ctx.heldAt;
+        const r = kept ?? await loadDistances({ orgId, vehicles: vs, windows, onProgress: step('Reading each vehicle’s day') });
         rows = key === 'night' ? nightRows(units, r.perVehicle) : utilisationRows(units, r.perVehicle, { rated: ctx.rated });
         failed = r.failed;
       }

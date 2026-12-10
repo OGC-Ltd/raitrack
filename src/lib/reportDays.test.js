@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { allHeld, heldAsOf, conductFromDays, overspeedFromDays, peakKey, heldRange } from './reportDays';
-import { dayStart } from './fleetReports';
+import { allHeld, heldAsOf, conductFromDays, overspeedFromDays, peakKey, heldRange, dayWindows, distancesFromDays } from './reportDays';
+import { dayStart, nightWindows, NIGHT } from './fleetReports';
 
 const d = (day, data, o = {}) => ({ day, builtAt: 1, through: 1, final: true, data, ...o });
 
@@ -49,5 +49,41 @@ describe('Report days held on the server', () => {
     expect(r.peaks.get(peakKey('v1', a))).toEqual({ at: a + 5, kmh: 90 });
     expect(r.places.get(peakKey('v1', a))).toBe('Awendo');
     expect(r.peaks.get(peakKey('v1', b))).toBeNull();
+  });
+
+  const sum = (km, o = {}) => ({ km, movingMin: 1, engineOnMin: 2, idleMin: 1, usedL: 0, fuelSeen: false, fuelSensor: false, readings: 5,
+    firstMovingAt: null, latestMovingAt: null, nights: 1, movingNights: 1, ...o });
+  const week = ['04', '05', '06', '07', '08', '09', '10'].map((x) => `2026-12-${x}`);
+  const unitDays = week.map((day, i) => d(day, { v1: { day: sum(10 + i), morning: sum(1), night: sum(100 + i) } }));
+  const vehicles = [{ vehicleId: 'v1' }, { vehicleId: 'v2' }];
+
+  it('reads utilization a fleet day at a time, cut to the period', () => {
+    const w = dayWindows(from, to);
+    expect(w).toHaveLength(7);
+    expect(w[0]).toEqual([from, dayStart('2026-12-05')]);
+    expect(w[6]).toEqual([dayStart('2026-12-10'), to]);
+  });
+
+  it('adds up each vehicle’s held days for utilization, a vehicle not held as nothing', () => {
+    const r = distancesFromDays(unitDays, { key: 'utilisation', vehicles, windows: dayWindows(from, to), from, to });
+    expect(r.perVehicle.get('v1').km).toBe(10 + 11 + 12 + 13 + 14 + 15 + 16);
+    expect(r.perVehicle.get('v1').nights).toBe(7);
+    expect(r.perVehicle.get('v2')).toMatchObject({ km: 0, readings: 0, nights: 7 });
+  });
+
+  it('makes the nights from the first morning and each night that starts in the period', () => {
+    const late = dayStart('2026-12-10') + 23 * 3_600_000;
+    const w = nightWindows(from, late, NIGHT);
+    const r = distancesFromDays(unitDays, { key: 'night', vehicles, windows: w, from, to: late });
+    // morning of the 4th, then the nights of the 4th to the 10th
+    expect(w).toHaveLength(8);
+    expect(r.perVehicle.get('v1').km).toBe(1 + 100 + 101 + 102 + 103 + 104 + 105 + 106);
+    expect(r.perVehicle.get('v1').nights).toBe(8);
+  });
+
+  it('reads live a night other than the one held, or a period not starting at midnight', () => {
+    expect(distancesFromDays(unitDays, { key: 'night', vehicles, windows: nightWindows(from, to, { start: 20, end: 5 }), from, to, night: { start: 20, end: 5 } })).toBeNull();
+    const off = from + 3_600_000;
+    expect(distancesFromDays(unitDays, { key: 'utilisation', vehicles, windows: dayWindows(off, to), from: off, to })).toBeNull();
   });
 });

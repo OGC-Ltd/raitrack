@@ -7,12 +7,13 @@
 // makes it unchanged. Pure: no React, no requests.
 
 import { toVssIncident } from '../api/vssAlarms';
-import { daysCovering, dayStart, fleetDay } from './fleetReports';
+import { daysCovering, dayStart, fleetDay, NIGHT } from './fleetReports';
 
 const DAY_MS = 86_400_000;
 
-/** The reports whose days are held. */
-export const HELD_REPORTS = new Set(['behaviour', 'overspeed']);
+/** The reports whose days are held, and what each is held as on the server. */
+export const HELD_AS = { behaviour: 'behaviour', overspeed: 'overspeed', night: 'unitdays', utilisation: 'unitdays' };
+export const HELD_REPORTS = new Set(Object.keys(HELD_AS));
 
 /** The fleet days [from, to) covers, first and last: what to ask the server for. */
 export function heldRange(from, to) {
@@ -105,3 +106,78 @@ export const peakKey = (vehicleId, startedAtMs) => `${vehicleId}|${startedAtMs}`
 
 /** The period the held days stand for: today's fleet day, and how far back. */
 export const todayOf = (now = Date.now()) => fleetDay(now);
+
+/**
+ * Vehicle utilization reads each fleet day of the period on its own (as Night
+ * driving reads each night), so a held day and a live run give the same: the
+ * days the period covers, each cut to the period.
+ */
+export function dayWindows(from, to) {
+  return daysCovering(from, to)
+    .map((d) => [Math.max(dayStart(d), from), Math.min(dayStart(d) + DAY_MS, to)])
+    .filter(([a, b]) => b > a);
+}
+
+const EMPTY = () => ({
+  km: 0, movingMin: 0, engineOnMin: 0, idleMin: 0, usedL: 0, fuelSeen: false, fuelSensor: false, readings: 0,
+  firstMovingAt: null, latestMovingAt: null, nights: 0, movingNights: 0,
+});
+
+/** Window sums added up, as summariseWindows adds its windows (lib/fleetReports). */
+export function addSums(list, nights) {
+  const out = EMPTY();
+  for (const s of list) {
+    if (!s) continue;
+    out.km += s.km; out.movingMin += s.movingMin; out.engineOnMin += s.engineOnMin; out.idleMin += s.idleMin;
+    out.usedL += s.usedL; out.readings += s.readings; out.movingNights += s.movingNights;
+    out.fuelSeen ||= s.fuelSeen; out.fuelSensor ||= s.fuelSensor;
+    if (s.firstMovingAt != null && (out.firstMovingAt == null || s.firstMovingAt < out.firstMovingAt)) out.firstMovingAt = s.firstMovingAt;
+    if (s.latestMovingAt != null && (out.latestMovingAt == null || s.latestMovingAt > out.latestMovingAt)) out.latestMovingAt = s.latestMovingAt;
+  }
+  out.nights = nights;
+  return out;
+}
+
+const HOUR = 3_600_000;
+
+/**
+ * Each window of the period as a held part: a whole day ('day'), a night that
+ * starts on a day ('night'), or a day's first hours to the night's end
+ * ('morning'). Null when a window is not one of them (another night, a period
+ * that does not start at midnight): that report is read live.
+ */
+function partsOf(key, windows, from, to, night) {
+  const parts = [];
+  for (const [a, b] of windows) {
+    const day = fleetDay(a);
+    const d0 = dayStart(day);
+    const last = b >= to;
+    if (key === 'utilisation') {
+      if (a !== d0 || (b !== d0 + DAY_MS && !last)) return null;
+      parts.push([day, 'day']);
+    } else if (a === d0 && a === from && b === Math.min(d0 + night.end * HOUR, to)) {
+      parts.push([day, 'morning']);
+    } else if (a === d0 + night.start * HOUR && (last || b === a + (((night.end - night.start + 24) % 24) || 24) * HOUR)) {
+      parts.push([day, 'night']);
+    } else return null;
+  }
+  return parts;
+}
+
+/**
+ * Night driving and Vehicle utilization from held days: each vehicle's sums
+ * over `windows`, as loadDistances answers ({ perVehicle, failed }), or null
+ * when the windows cannot be made from the held parts.
+ */
+export function distancesFromDays(days, { key, vehicles, windows, from, to, night = NIGHT }) {
+  if (key === 'night' && (night.start !== NIGHT.start || night.end !== NIGHT.end)) return null;
+  const parts = partsOf(key, windows, from, to, night);
+  if (!parts) return null;
+  const byDay = new Map(days.map((d) => [d.day, d.data ?? {}]));
+  if (parts.some(([day]) => !byDay.has(day))) return null;
+  const perVehicle = new Map();
+  for (const v of vehicles) {
+    perVehicle.set(v.vehicleId, addSums(parts.map(([day, part]) => byDay.get(day)[v.vehicleId]?.[part]), windows.length));
+  }
+  return { perVehicle, failed: 0 };
+}
