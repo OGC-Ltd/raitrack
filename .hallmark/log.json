@@ -1,6 +1,27 @@
 [
   {
     "date": "2026-12-10",
+    "prompt": "every page in the reports: the stats cards to match those of Driver conduct",
+    "entry": "redesign",
+    "shape": "app screen",
+    "theme": "brand (Driver conduct)",
+    "genre": "modern-minimal",
+    "hero": "none (app screen): Driver conduct stats strip on every report",
+    "nav": "app shell",
+    "footer": "app shell",
+    "imagery": "none",
+    "photos": [],
+    "sections": [
+      "stats strip (every report's .rpt-header figures)"
+    ],
+    "signature": "one framed strip of left-set cells, label over figure, on every report",
+    "waived": [
+      "24b"
+    ],
+    "fingerprint": "report-stats-conduct-strip"
+  },
+  {
+    "date": "2026-12-10",
     "prompt": "redesign the Dashcam Health report under Reports > Movements: working and not working cameras, filter, preview, PDF, CSV, Excel",
     "entry": "redesign",
     "shape": "app screen",

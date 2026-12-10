@@ -1,0 +1,80 @@
+/* Hallmark · redesign 2026-12-10 · depth: component · shape: app screen · scope: app · theme: brand (the project's own: Driver conduct's strip, DriversScreen.css .dr-strip / .dr-cell / .dr-tones, as DriverConduct.css .rpt-conduct-stats seats it) · component: every report's figures (.rpt-header .sp4-header-kpis) · states: idle (dash), loading (dash), done, toned figure, wrapped rows · type: the strip's 11px/600 label over a 22px/800 figure, sentence case */
+/* Critique: each report led with a small right-hand run of centred tiles, figures over tracked-capital labels, while Driver conduct and Dashcam health lead with a full-width framed strip of left-set cells; every report now opens with that strip, the label over the figure, cells sharing the width and wrapping whole. */
+/* Hallmark · waive 24b · DriversScreen.css .dr-cell padding 14px 16px (12px 14px narrow), kept · the cells are Driver conduct's own, so its measurements are kept */
+
+/* ── Tokens: Driver conduct's names (.dr-tones), read where the reports are ─ */
+:root {
+  --rst-hairline: #e6e9ee;                    /* the strip's hairline, .dr-strip --strip-line */
+}
+.rpt-header {
+  --rst-card:  var(--color-card, var(--sp4-surface));
+  --rst-frame: var(--color-border, var(--sp4-line));
+  --rst-line:  var(--rst-hairline);
+  --rst-ink:   var(--color-text-primary, var(--sp4-text-1));
+  --rst-label: var(--color-text-sec, var(--text-sec-adaptive, var(--sp4-text-3)));
+}
+.app--dark .rpt-header {
+  --rst-line: color-mix(in srgb, var(--rst-frame) 65%, var(--rst-card));
+}
+
+/* ── The band: the conduct strip's seat, full width under the report's name ─ */
+.sp4-header.rpt-header {
+  display: block;
+  padding: var(--sp4-md, 12px) var(--sp4-gutter);
+  background: none;
+}
+
+/* ── The strip: one frame, cells split by hairlines ──────────────────────── */
+.rpt-header .sp4-header-kpis {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px;
+  background: var(--rst-line);
+  border: 1px solid var(--rst-frame);
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: none;
+}
+
+/* A cell: the label over its figure, set left. Cells share the row and a
+   wrapped row fills its width, so no empty frame shows under it. */
+.rpt-header .sp4-kpi {
+  flex: 1 1 150px;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: 4px;
+  padding: 14px 16px;
+  background: var(--rst-card);
+  color: var(--rst-ink);
+  box-shadow: none;
+}
+.rpt-header .sp4-kpi-l {
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--rst-label);
+  text-transform: none;
+  letter-spacing: 0;
+  white-space: normal;
+  overflow-wrap: normal;
+  text-align: left;
+}
+.rpt-header .sp4-kpi-n {
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: break-word;
+  min-width: 0;
+  max-width: 100%;
+}
+.rpt-header .frp-kpi-none { color: var(--rst-label); }
+
+@media (max-width: 599px) {
+  .rpt-header .sp4-kpi { flex-basis: 130px; padding: 12px 14px; }
+}
