@@ -63,6 +63,7 @@ import "../body/SensorPanel.css";
    that class, which only the analytics view's own wrapper carries. */
 import "./AnalyticsScreen.css";
 import "./WeighbridgesScreen.css";
+import { SORT_COLUMNS, nextSort, sortTickets } from '../../lib/weighbridgeSort';
 
 /**
  * The spans the filter bar offers as one click, as buttons beside the date
@@ -351,6 +352,31 @@ const exportBody = (rows) => rows.map(r => [
 /** Tickets per page — the Drivers roster's step. */
 const GRID_STEP = 15;
 
+/** The grid's columns in order: their sort key and the head's own classes. */
+const HEADS = [
+  ['time', 'sp4-th--left'], ['vehicle', 'sp4-th--left sp4-th--pin'], ['driver', 'sp4-th--left wb-col-full'],
+  ['type', 'sp4-th--left'], ['token', 'sp4-th--left wb-col-full'],
+  ['tare', 'sp4-th--right wb-col-full'], ['tareAt', 'sp4-th--right wb-col-full'],
+  ['gross', 'sp4-th--right wb-col-full'], ['grossAt', 'sp4-th--right wb-col-full'],
+  ['net', 'sp4-th--right'], ['payload', 'sp4-th--right'], ['loadTime', 'sp4-th--right wb-col-full'],
+  ['ticket', 'sp4-th--right wb-col-full'], ['since', 'sp4-th--right wb-col-full'],
+];
+
+/** A column head that sorts: the label and a caret, the roster's (DriverScorecard SortTh). */
+function SortTh({ k, cls, sort, onSort }) {
+  const on = sort?.key === k;
+  const label = SORT_COLUMNS[k].label;
+  return (
+    <th className={cls} aria-sort={on ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}>
+      <button type="button" className={"wb-sort" + (on ? " wb-sort--on" : "")} onClick={() => onSort(k)}
+              title={on ? `Sorted by ${label.toLowerCase()}, ${sort.dir === "asc" ? "lowest" : "highest"} first. Click to turn round` : `Sort by ${label.toLowerCase()}`}>
+        <span>{label}</span>
+        <span className={"wb-caret" + (on ? ` wb-caret--${sort.dir}` : "")} aria-hidden="true" />
+      </button>
+    </th>
+  );
+}
+
 export default function WeighbridgesScreen() {
   const { orgId } = useFleetLiveShared();
   const [view,     setView]     = useState(VIEWS[0].key);
@@ -391,7 +417,11 @@ export default function WeighbridgesScreen() {
 
   // Memoised because the breakdown's re-lookup below depends on it, and a
   // fresh [] on every render would re-run that on every render.
-  const rows    = useMemo(() => data?.rows ?? [], [data]);
+  // A click on a column head sorts the tickets by it, a second turns it round
+  // (operator, 10 Dec 2026; lib/weighbridgeSort). The grid, its pages, the
+  // ticket a pop-up opens and the files all follow the order on screen.
+  const [sort, setSort] = useState(null);
+  const rows    = useMemo(() => sortTickets(data?.rows ?? [], sort), [data, sort]);
   // Same reason, one step further: the board derives a whole day from these
   // two, and a new array identity on every render would rebuild it on every
   // render — including the elapsed times, which would then jump about.
@@ -420,7 +450,7 @@ export default function WeighbridgesScreen() {
   // whenever the set behind the grid changes; clamped too, so a refresh that
   // returns fewer tickets can never leave the grid on a page past the end.
   const [page, setPage] = useState(0);
-  useEffect(() => { setPage(0); }, [from, to, centre, search]);
+  useEffect(() => { setPage(0); }, [from, to, centre, search, sort]);
 
   const openRow = useCallback((row) => setSelected(row), []);
   // The heaviest or lightest ticket, from the strip: its side panel opens
@@ -813,24 +843,13 @@ export default function WeighbridgesScreen() {
                   <table className="sp4-table sp4-probe-table sp4-probe-table--comfortable">
                     <thead>
                       <tr>
-                        <th className="sp4-th--left">Time</th>
-                        <th className="sp4-th--left sp4-th--pin">Vehicle</th>
-                        <th className="sp4-th--left wb-col-full">Driver</th>
-                        <th className="sp4-th--left">Type</th>
-                        <th className="sp4-th--left wb-col-full">Token</th>
                         {/* Tare before gross: that is the order 715 of 729
                             tickets were actually weighed in — empty first,
                             loaded later — so the row reads as the lorry's
                             morning rather than as a form. */}
-                        <th className="sp4-th--right wb-col-full">Tare</th>
-                        <th className="sp4-th--right wb-col-full">Tare at</th>
-                        <th className="sp4-th--right wb-col-full">Gross</th>
-                        <th className="sp4-th--right wb-col-full">Gross at</th>
-                        <th className="sp4-th--right">Net</th>
-                        <th className="sp4-th--right">Payload</th>
-                        <th className="sp4-th--right wb-col-full">Load time</th>
-                        <th className="sp4-th--right wb-col-full">Ticket</th>
-                        <th className="sp4-th--right wb-col-full">Since previous</th>
+                        {HEADS.map(([key, cls]) => (
+                          <SortTh key={key} k={key} cls={cls} sort={sort} onSort={(k) => setSort((cur) => nextSort(cur, k))} />
+                        ))}
                       </tr>
                     </thead>
                     <tbody>
