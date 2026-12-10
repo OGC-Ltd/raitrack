@@ -19,7 +19,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { loadDashcamHealth } from '../../api/reports';
 import { saveLetterheadPdf, letterheadLogos } from '../../api/letterheadPdf';
 import { docHtml } from '../../lib/docHtml';
-import { STATE, SHOW, HEAD, camerasShown, cameraRows, cameraFigures, healthDoc } from '../../lib/dashcamHealthDoc';
+import { STATE, SHOW, HEAD, camerasShown, cameraRows, cameraFigures, healthDoc, plateWords } from '../../lib/dashcamHealthDoc';
 import { downloadTableCsv } from '../../utils/tableExport';
 import { usePdfPreview } from '../../hooks/usePdfPreview';
 import EmptyNote from '../shared/EmptyNote';
@@ -184,7 +184,7 @@ export default function DashcamHealthReport({ orgId, active = true }) {
                       const st = STATE[c.state] ?? STATE.NOT_SEEN;
                       return (
                         <tr key={c.vehicleId} className="sp4-tr">
-                          <td className="rpt-unit">{c.plate}</td>
+                          <td className="rpt-unit">{plateWords(c.plate)}</td>
                           <td className="dch-days">{c.channels}</td>
                           <td className={c.onlineNow ? undefined : 'dch-quiet'}>{c.onlineNow ? 'Yes' : 'No'}</td>
                           <td className={c.lastAlarmAt ? undefined : 'dch-quiet'}>{dayWords(c.lastAlarmAt) ?? 'None on record'}</td>

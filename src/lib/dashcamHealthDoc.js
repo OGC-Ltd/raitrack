@@ -28,6 +28,18 @@ export function camerasShown(cameras, show, find) {
     && (!needle || [c.plate, c.name].some((f) => String(f ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').includes(needle))));
 }
 
+/**
+ * A plate in one form: capitals, single spaces, and a Kenyan plate's letters
+ * apart from its numbers ("kdl710e", "KDL-710E", "Kdl  710e" all read
+ * "KDL 710E"). Other shapes ("DG 21", "MUFINDI: FT 13") keep their own
+ * spacing, in capitals.
+ */
+export function plateWords(plate) {
+  const s = String(plate ?? '').toUpperCase().replace(/[\s_-]+/g, ' ').trim();
+  const kenyan = s.replace(/\s/g, '').match(/^(K[A-Z]{2,3})(\d{3}[A-Z]?)$/);
+  return kenyan ? `${kenyan[1]} ${kenyan[2]}` : s;
+}
+
 const day = (iso) => (iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
 
 export const HEAD = ['Plate', 'Cameras', 'Connected now', 'Last alarm', 'Days since alarm', 'Days driven (7 d)', 'Status'];
@@ -35,7 +47,7 @@ export const HEAD = ['Plate', 'Cameras', 'Connected now', 'Last alarm', 'Days si
 /** The cameras as the file's rows. */
 export function cameraRows(list) {
   return list.map((c) => [
-    c.plate,
+    plateWords(c.plate),
     c.channels,
     c.onlineNow ? 'Yes' : 'No',
     c.lastAlarmAt ? day(c.lastAlarmAt) : 'None on record',

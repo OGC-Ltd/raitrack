@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { camerasShown, cameraRows, cameraFigures, healthDoc, HEAD } from './dashcamHealthDoc';
+import { camerasShown, cameraRows, cameraFigures, healthDoc, plateWords, HEAD } from './dashcamHealthDoc';
 
 const cam = (plate, state, o = {}) => ({
   vehicleId: plate, plate, name: `SUKARI - ${plate}`, channels: 3, onlineNow: state === 'ONLINE',
@@ -41,5 +41,14 @@ describe('Dashcam health: every fitted camera', () => {
     expect(t.rows).toHaveLength(5);
     expect(t.rows[0][6]).toMatchObject({ text: 'Not working', tone: 'flag' });
     expect(doc.blocks[0].items.find((i) => i.label === 'Not working')).toMatchObject({ value: '2', flag: true });
+  });
+
+  it('writes every plate in one capitalised form', () => {
+    expect(['kdl710e', 'KDL-710E', 'Kdl  710e', ' kdl 710E '].map(plateWords)).toEqual(Array(4).fill('KDL 710E'));
+    expect(plateWords('ktcc332c')).toBe('KTCC 332C');
+    expect(plateWords('kbz 000')).toBe('KBZ 000');
+    expect(plateWords('dg 21')).toBe('DG 21');
+    expect(plateWords('Mufindi: ft 13')).toBe('MUFINDI: FT 13');
+    expect(cameraRows([cam('kda001a', 'ONLINE')])[0][0]).toBe('KDA 001A');
   });
 });
