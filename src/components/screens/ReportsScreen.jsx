@@ -94,6 +94,9 @@ import { REPORT_NODES, chooseReport, currentReport, reportKeysFor, useCurrentRep
 import { dayShifts, shiftHoursRows } from '../../lib/shiftHours';
 import { getFactoryFuel } from '../../api/factoryFuel';
 import { placeNameAt } from '../../hooks/usePlaceName';
+import { loadHeldDays } from '../../api/reportDays';
+import { fetchVssCameraCount } from '../../api/vssAlarms';
+import { HELD_REPORTS, allHeld, heldAsOf, conductFromDays, overspeedFromDays, peakKey } from '../../lib/reportDays';
 import { directionWords, byFleetList, splitsByType, statesFor, TINT, stamp, applyEdits, pdfRequests, isEdited, isMoving, isLoading, locationChanged, distanceText, fuelText, consumptionText, SHOW_CONSUMPTION, SHOW_FUEL_USED, withTrips, withPlaceSwaps, withEventPlaceSwaps, LAST_HOURS, MAX_MOVEMENT_DAYS, movementWindows, windowsProblem, vehicleTypes, defaultTypes, onlyTypes, bySiteKind } from '../../lib/movementReport';
 import { SITE_KINDS, siteKind } from '../../lib/siteLists';
 import '../body/SensorPanel.css';
@@ -1830,12 +1833,28 @@ function ReportPage({ only = null, active = true, picker = false } = {}) {
       setRun({ status: 'loading', lines });
     };
     setRun({ status: 'loading', words: 'Starting', done: 0, total: 0 });
+    // Every day of the period as held on the server, or null to read it live; when today's was built goes in ctx
+    const heldFor = async (c, sig) => {
+      if (!HELD_REPORTS.has(key)) return null;
+      step('Reading the days already built')({ done: 0, total: 0 });
+      const all = allHeld(await loadHeldDays({ orgId, report: key, from: c.from, to: c.to, signal: sig }), c.from, c.to);
+      if (all) c.heldAt = heldAsOf(all);
+      return all;
+    };
     try {
       let rows;
       let failed = 0;
       if (key === 'behaviour') {
         const cornerSkipped = ctx.to - ctx.from > CORNER_MAX_MS;
-        const [{ harsh: h, cam }, turns, runs] = await Promise.all([
+        // Opening: the days built ahead on the server, when every day of the period is held
+        // (lib/reportDays); harsh cornering is only read for a day or less, so not held
+        const held = over.held && cornerSkipped ? await heldFor(ctx, signal) : null;
+        if (!live()) return;
+        const [{ harsh: h, cam }, turns, runs] = held ? await Promise.all([
+          fetchVssCameraCount(orgId).then((cameras) => conductFromDays(held, { from: ctx.from, to: ctx.to, cameras })),
+          null,
+          loadDispatchRuns({ orgId, from: ctx.from, to: ctx.to, signal }),
+        ]) : await Promise.all([
           // The days built on the server in one request, the rest live (api/fleetReports loadConductPeriod)
           loadConductPeriod({ orgId, from: ctx.from, to: ctx.to, signal,
             onBuilt: line('built', 'Reading the days already built'),
@@ -1868,7 +1887,12 @@ function ReportPage({ only = null, active = true, picker = false } = {}) {
         return;
       } else if (key === 'overspeed') {
         const ids = units.flatMap((u) => u.vehicles.map((v) => v.vehicleId));
-        const r = await loadOverspeeds({ orgId, from: ctx.from, to: ctx.to, vehicleIds: ids, onProgress: step('Reading overspeeds, vehicle') });
+        // Opening: the days built ahead on the server, with when and where each peaked (lib/reportDays)
+        const held = over.held ? await heldFor(ctx, signal) : null;
+        if (!live()) return;
+        const kept = held ? overspeedFromDays(held, { from: ctx.from, to: ctx.to }) : null;
+        const r = kept ? { byVehicle: new Map(ids.filter((id) => kept.byVehicle.has(id)).map((id) => [id, kept.byVehicle.get(id)])), failed: 0 }
+          : await loadOverspeeds({ orgId, from: ctx.from, to: ctx.to, vehicleIds: ids, onProgress: step('Reading overspeeds, vehicle') });
         rows = overspeedRows(units, r.byVehicle); failed = r.failed;
         // One unit: each overspeed too
         if (one) ctx.events = overspeedEvents(one.vehicles.map((v) => (r.byVehicle.get(v.vehicleId) ?? []).map((e) => ({ ...e, vehicleId: v.vehicleId }))));
@@ -1876,7 +1900,9 @@ function ReportPage({ only = null, active = true, picker = false } = {}) {
         // read on (Mufindi, 10 Nov 2026: the report may back a disciplinary case)
         if (!live()) return;
         const tops = rows.map((row) => row.peak).filter(Boolean);
-        const found = await loadPeakTimes({ orgId, items: [...tops, ...(ctx.events ?? [])], onProgress: step('Finding when each top speed was reached, vehicle') });
+        const found = kept
+          ? { peaks: new Map([...tops, ...(ctx.events ?? [])].map((it) => [it, kept.peaks.get(peakKey(it.vehicleId, it.startedAt)) ?? null])), failed: 0 }
+          : await loadPeakTimes({ orgId, items: [...tops, ...(ctx.events ?? [])], onProgress: step('Finding when each top speed was reached, vehicle') });
         rows = rows.map((row) => (row.peak ? { ...row, peakAt: found.peaks.get(row.peak)?.at ?? null } : row));
         if (ctx.events) ctx.events = ctx.events.map((e) => ({ ...e, peakAt: found.peaks.get(e)?.at ?? null }));
         ctx.peaksFailed = found.failed;
@@ -1889,7 +1915,9 @@ function ReportPage({ only = null, active = true, picker = false } = {}) {
         const onPlace = step('Finding where each top speed was reached, vehicle');
         let placed = 0;
         onPlace({ done: 0, total: fixed.length });
-        const names = await Promise.all(fixed.map((row) => placeNameAt(row.peak.lat, row.peak.lng)
+        const names = await Promise.all(fixed.map((row) => (kept?.places.get(peakKey(row.peak.vehicleId, row.peak.startedAt))
+          ? Promise.resolve(kept.places.get(peakKey(row.peak.vehicleId, row.peak.startedAt)))
+          : placeNameAt(row.peak.lat, row.peak.lng))
           .catch(() => null)
           .finally(() => onPlace({ done: ++placed, total: fixed.length }))));
         const placeOf = new Map(fixed.map((row, i) => [row, names[i]]));
@@ -1958,7 +1986,7 @@ function ReportPage({ only = null, active = true, picker = false } = {}) {
     if (isServer || !active || !orgId || !vehicles.length || run.status !== 'idle') return;
     const fresh = opened.current !== key;
     opened.current = key;
-    execute(fresh ? { span: spanFor(key, night, orgCode), night } : {});
+    execute(fresh ? { span: spanFor(key, night, orgCode), night, held: true } : { held: true });
   }, [isServer, active, key, orgId, vehicles.length, run.status, group, unit, rate]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A behaviour run (and any new operator entry) opens the cases it finds;
@@ -2281,6 +2309,7 @@ function ReportPage({ only = null, active = true, picker = false } = {}) {
                   : key === 'utilisation' || key === 'night' ? ` of ${done.units.toLocaleString('en-GB')}` : key === 'machinery' ? ` ran, of ${done.units.toLocaleString('en-GB')}` : ''}
                 <span className="rpt-sub"> · {periodWords} · {groupWords}{done.ctx.unit ? ` · ${done.ctx.unit}` : ''}{nightWords ? ` · ${nightWords}` : ''}</span>
                 {done.failed > 0 && <span className="rpt-warn"> · {done.failed} could not be read</span>}
+                {Number.isFinite(done.ctx.heldAt) && <span className="rpt-sub"> · as of {new Date(done.ctx.heldAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}; Run report for the latest</span>}
                 {key === 'behaviour' && done.ctx.cornerFailed && <span className="rpt-warn"> · harsh cornering could not be read</span>}
                 {key === 'behaviour' && done.ctx.cornerSkipped && <span className="rpt-warn"> · {CORNER_SKIPPED_WORDS}</span>}
                 {key === 'behaviour' && dashcamReachWords(done.ctx) && <span className="rpt-warn"> · {dashcamReachWords(done.ctx)}</span>}
