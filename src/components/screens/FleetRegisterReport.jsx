@@ -20,6 +20,7 @@ import EmptyNote from '../shared/EmptyNote';
 import ReportIcon from '../shared/ReportIcon';
 import TableToolbar from '../body/TableToolbar';
 import { downloadTableCsv, downloadTablePdf } from '../../utils/tableExport';
+import ReportStrip from './ReportStrip';
 
 const fmt = (n) => n.toLocaleString('en-GB');
 
@@ -128,23 +129,32 @@ export default function FleetRegisterReport({ orgId, active = true }) {
     });
   };
 
-  const t = done?.totals;
-  const kpi = (n, l) => (
-    <div className="sp4-kpi"><span className="sp4-kpi-n">{done ? fmt(n) : '—'}</span><span className="sp4-kpi-l">{l}</span></div>
-  );
+  // Driver conduct's cards (operator, 10 Dec 2026): the units and how they are watched, the trackers, the dashcams; the rows on screen
+  const n = (f) => rows.filter(f).length;
+  const gpsFitted = n((r) => r.gpsTracker), dashFitted = n((r) => r.dashcam);
+  const cells = done ? [
+    { kind: 'lead', title: 'Units', figure: rows.length, caption: <>on the<br />register</>,
+      facts: [
+        { label: 'GPS fitted', value: gpsFitted },
+        { label: 'Dashcam fitted', value: dashFitted },
+        { label: 'Not monitored', value: n((r) => r.monitoringCategory === 'NOT_MONITORED'), tone: n((r) => r.monitoringCategory === 'NOT_MONITORED') ? 'warn' : undefined },
+      ],
+      mix: { label: 'Monitoring', parts: [
+        { label: CATEGORY_LABEL.GPS_AND_DASHCAM, n: n((r) => r.monitoringCategory === 'GPS_AND_DASHCAM'), tone: 'good' },
+        { label: CATEGORY_LABEL.GPS_ONLY, n: n((r) => r.monitoringCategory === 'GPS_ONLY'), tone: 'done' },
+        { label: CATEGORY_LABEL.DASHCAM_ONLY, n: n((r) => r.monitoringCategory === 'DASHCAM_ONLY'), tone: 'fair' },
+        { label: CATEGORY_LABEL.NOT_MONITORED, n: n((r) => r.monitoringCategory === 'NOT_MONITORED'), tone: 'new' },
+      ] } },
+    { kind: 'list', title: 'GPS', figure: n((r) => r.gpsStatus === 'ONLINE'), caption: <>online of<br />{gpsFitted.toLocaleString('en-GB')} fitted</>,
+      rows: ['ONLINE', 'OFFLINE', 'NOT_REPORTING'].map((k) => ({ name: GPS_LABEL[k], n: n((r) => r.gpsStatus === k), tone: k === 'ONLINE' ? 'ok' : k === 'OFFLINE' ? 'warn' : 'crit' })) },
+    { kind: 'list', title: 'Dashcams', figure: n((r) => ['ONLINE', 'WORKING'].includes(r.dashcamStatus)), caption: <>working of<br />{dashFitted.toLocaleString('en-GB')} fitted</>,
+      rows: ['ONLINE', 'WORKING', 'NOT_SEEN', 'UNKNOWN'].map((k) => ({ name: DASHCAM_LABEL[k], n: n((r) => r.dashcamStatus === k), tone: k === 'NOT_SEEN' ? 'crit' : k === 'UNKNOWN' ? undefined : 'ok' })) },
+  ] : null;
+
 
   return (
     <>
-      <div className="sp4-header rpt-header">
-        <div className="sp4-header-kpis">
-          {kpi(t?.vehicles ?? 0, 'Units')}
-          {kpi(t?.gpsFitted ?? 0, 'GPS fitted')}
-          {kpi(t?.gpsOnline ?? 0, 'GPS online')}
-          {kpi(t?.dashcamFitted ?? 0, 'Dashcam fitted')}
-          {kpi(t?.dashcamNotSeen ?? 0, 'Dashcam not working')}
-          {kpi(t?.byCategory?.NOT_MONITORED ?? 0, 'Not monitored')}
-        </div>
-      </div>
+      <ReportStrip label="The fleet register" status={run.status} cells={cells} empty={['Units', 'GPS', 'Dashcams']} />
 
       <div className="sp4-filterbar frp-filterbar rpt-filterbar">
         <input type="search" className="sp4-search" placeholder="Search plate" value={q}

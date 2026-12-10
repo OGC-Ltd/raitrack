@@ -1,6 +1,28 @@
 [
   {
     "date": "2026-12-10",
+    "prompt": "every report's stats cards as Driver conduct's: lead figure with facts and mix, charts, ranked lists",
+    "entry": "redesign",
+    "shape": "app screen",
+    "theme": "brand (Driver conduct)",
+    "genre": "modern-minimal",
+    "hero": "none (app screen): ReportStrip on every report, lead / trend / list / figure cells",
+    "nav": "app shell",
+    "footer": "app shell",
+    "imagery": "none",
+    "photos": [],
+    "sections": [
+      "stats strip: lead cell (figure, facts, mix bar)",
+      "trend cell (daily chart, a figure on one day)",
+      "ranked list cell",
+      "figure cell"
+    ],
+    "signature": "each report's own figures in Driver conduct's four cells",
+    "waived": [],
+    "fingerprint": "report-strip-conduct-cells"
+  },
+  {
+    "date": "2026-12-10",
     "prompt": "every page in the reports: the stats cards to match those of Driver conduct",
     "entry": "redesign",
     "shape": "app screen",

@@ -1,80 +1,35 @@
-/* Hallmark · redesign 2026-12-10 · depth: component · shape: app screen · scope: app · theme: brand (the project's own: Driver conduct's strip, DriversScreen.css .dr-strip / .dr-cell / .dr-tones, as DriverConduct.css .rpt-conduct-stats seats it) · component: every report's figures (.rpt-header .sp4-header-kpis) · states: idle (dash), loading (dash), done, toned figure, wrapped rows · type: the strip's 11px/600 label over a 22px/800 figure, sentence case */
-/* Critique: each report led with a small right-hand run of centred tiles, figures over tracked-capital labels, while Driver conduct and Dashcam health lead with a full-width framed strip of left-set cells; every report now opens with that strip, the label over the figure, cells sharing the width and wrapping whole. */
-/* Hallmark · waive 24b · DriversScreen.css .dr-cell padding 14px 16px (12px 14px narrow), kept · the cells are Driver conduct's own, so its measurements are kept */
+/* Hallmark · redesign 2026-12-10 · depth: component · shape: app screen · scope: app · theme: brand (the project's own: Driver conduct's strip, DriversScreen.css .dr-strip / .dr-cell / .dr-tones, as DriverConduct.css .rpt-conduct-stats seats it) · component: every report's stats strip (ReportStrip.jsx, Driver conduct's lead / chart / list / figure cells) · states: idle (dash), loading (Reading…), done, toned figure, zero row uncoloured, one-day series as a figure, wrapped rows · type: the strip's 11px/600 label over a 22px/800 figure, sentence case */
+/* Critique: each report led with a small right-hand run of centred tiles, figures over tracked-capital labels, while Driver conduct and Dashcam health lead with a full-width framed strip of left-set cells; every report now opens with Driver conduct's own cells: a lead figure with its facts and mix, figures, charts over the days and a ranked list, built from the report's rows. */
 
-/* ── Tokens: Driver conduct's names (.dr-tones), read where the reports are ─ */
-:root {
-  --rst-hairline: #e6e9ee;                    /* the strip's hairline, .dr-strip --strip-line */
-}
-.rpt-header {
-  --rst-card:  var(--color-card, var(--sp4-surface));
-  --rst-frame: var(--color-border, var(--sp4-line));
-  --rst-line:  var(--rst-hairline);
-  --rst-ink:   var(--color-text-primary, var(--sp4-text-1));
-  --rst-label: var(--color-text-sec, var(--text-sec-adaptive, var(--sp4-text-3)));
-}
-.app--dark .rpt-header {
-  --rst-line: color-mix(in srgb, var(--rst-frame) 65%, var(--rst-card));
+/* ── ReportStrip: Driver conduct's cells (ConductStrip), seated per count ─ */
+.rst-band { display: flex; flex-direction: column; gap: 8px; }
+.rst-strip { font-family: inherit; }
+@container drstrip (min-width: 760px) {
+  .rpt-conduct-stats .rst-strip--2 { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
+  .rpt-conduct-stats .rst-strip--3 { grid-template-columns: minmax(0, 1.3fr) repeat(2, minmax(0, 1fr)); }
+  .rpt-conduct-stats .rst-strip--4 { grid-template-columns: minmax(0, 1.3fr) repeat(2, minmax(0, 0.9fr)) minmax(0, 1.25fr); }
+  .rpt-conduct-stats .rst-strip--5 { grid-template-columns: minmax(0, 1.3fr) repeat(3, minmax(0, 0.9fr)) minmax(0, 1.2fr); }
 }
 
-/* ── The band: the conduct strip's seat, full width under the report's name ─ */
-.sp4-header.rpt-header {
-  display: block;
-  padding: var(--sp4-md, 12px) var(--sp4-gutter);
-  background: none;
-}
+/* Facts under the lead: as many across as there are, four at most. */
+.rst-strip .rst-facts--1 { grid-template-columns: minmax(0, 1fr); }
+.rst-strip .rst-facts--2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.rst-strip .rst-facts--4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.rst-figure .dr-fleet__facts { margin-top: auto; }
+.rst-fact--crit dd { color: var(--tone-down); }
+.rst-fact--warn dd { color: var(--tone-speed); }
+.rst-fact--ok dd   { color: var(--tone-up); }
 
-/* ── The strip: one frame, cells split by hairlines ──────────────────────── */
-.rpt-header .sp4-header-kpis {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 1px;
-  background: var(--rst-line);
-  border: 1px solid var(--rst-frame);
-  border-radius: 12px;
-  overflow: hidden;
-  box-shadow: none;
-}
+/* A figure cell's figure takes its tone only when the figure is the warning. */
+.rst-figure--crit .dr-statchart__value { color: var(--tone-down); }
+.rst-figure--warn .dr-statchart__value { color: var(--tone-speed); }
+.rst-figure--ok .dr-statchart__value   { color: var(--tone-up); }
 
-/* A cell: the label over its figure, set left. Cells share the row and a
-   wrapped row fills its width, so no empty frame shows under it. */
-.rpt-header .sp4-kpi {
-  flex: 1 1 150px;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column-reverse;
-  align-items: flex-start;
-  justify-content: flex-end;
-  gap: 4px;
-  padding: 14px 16px;
-  background: var(--rst-card);
-  color: var(--rst-ink);
-  box-shadow: none;
-}
-.rpt-header .sp4-kpi-l {
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 1.3;
-  color: var(--rst-label);
-  text-transform: none;
-  letter-spacing: 0;
-  white-space: normal;
-  overflow-wrap: normal;
-  text-align: left;
-}
-.rpt-header .sp4-kpi-n {
-  font-size: 22px;
-  font-weight: 800;
-  line-height: 1.15;
-  letter-spacing: 0;
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: break-word;
-  min-width: 0;
-  max-width: 100%;
-}
-.rpt-header .frp-kpi-none { color: var(--rst-label); }
-
-@media (max-width: 599px) {
-  .rpt-header .sp4-kpi { flex-basis: 130px; padding: 12px 14px; }
-}
+/* List rows: coloured only when not zero, the name kept in ink. */
+.rst-row--crit { color: var(--tone-theft); }
+.rst-row--warn { color: var(--tone-speed); }
+.rst-row--ok   { color: var(--tone-up); }
+.rst-row--crit .dr-summary__name,
+.rst-row--warn .dr-summary__name,
+.rst-row--ok .dr-summary__name { color: var(--ink); }
+.rst-none { font-size: 11px; color: var(--text-2); padding: 4px 0; }

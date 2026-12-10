@@ -23,18 +23,10 @@ import CheckPicker from './CheckPicker';
 import { useReportEditor } from './ReportEditor';
 import { speedDoc } from '../../lib/reportDocs';
 import DateRangePicker from '../layout/DateRangePicker';
+import ReportStrip, { topRows } from './ReportStrip';
 
-function Kpi({ value, label }) {
-  return (
-    <div className="sp4-kpi">
-      <span className="sp4-kpi-n">{value}</span>
-      <span className="sp4-kpi-l">{label}</span>
-    </div>
-  );
-}
 
 const fmt = (n) => n.toLocaleString('en-GB');
-const KPI_LABELS = ['Units over', 'Occurrences', 'Highest, km/h', 'Distance over, km', 'Mileage, km'];
 
 export default function SpeedReport({ orgId, orgCode, companyName, active = true }) {
   const { picked, several, orgIdOf, nameOf, keepUnit, kindOf, pickedWords, picker, typePicker } = useReportOrgs('speedReport', { orgId, orgCode, companyName });
@@ -85,9 +77,22 @@ export default function SpeedReport({ orgId, orgCode, companyName, active = true
   const s = useMemo(() => (done ? summary(rows) : null), [done, rows]);
   const fleet = done ? done.fleet : (companyName ?? orgCode ?? '');
 
-  const values = s
-    ? [fmt(s.units), fmt(s.occurrences), s.fastest ? fmt(Math.round(s.fastest)) : '-', fmt(Math.round(s.overKm)), fmt(Math.round(s.km))]
-    : KPI_LABELS.map((label) => <span key={label} className="frp-kpi-none">-</span>);
+
+  // Driver conduct's cards (operator, 10 Dec 2026): the day's overspeeding, the fastest units, the most occurrences
+  const GROUP_TONES = ['done', 'fair', 'good', 'low', 'new'];
+  const cells = s ? [
+    { kind: 'lead', title: 'Overspeeding', figure: s.occurrences, caption: <>occurrences,<br />{fmt(s.units)} {s.units === 1 ? 'unit' : 'units'} over</>,
+      facts: [
+        { label: 'Highest, km/h', value: s.fastest ? Math.round(s.fastest) : '-', tone: s.fastest ? 'crit' : undefined },
+        { label: 'Distance over, km', value: Math.round(s.overKm) },
+        { label: 'Mileage, km', value: Math.round(s.km) },
+      ],
+      ...(groups.length > 1 ? { mix: { label: 'Units by group', parts: sections(rows).map((g, i) => ({ label: g.group, n: g.rows.length, tone: GROUP_TONES[i % GROUP_TONES.length] })) } } : {}) },
+    { kind: 'list', title: 'Fastest', figure: s.fastest ? Math.round(s.fastest) : '-', caption: <>km/h,<br />the day’s highest</>,
+      rows: topRows(rows, { name: (r) => r.name, n: (r) => r.maxKmh, show: (v) => `${Math.round(v)} km/h`, note: (r) => `limit ${Math.round(r.limitKmh)}`, tone: 'crit' }) },
+    { kind: 'list', title: 'Most occurrences', figure: s.units, caption: <>units<br />over the limit</>,
+      rows: topRows(rows, { name: (r) => r.name, n: (r) => r.occurrences, note: (r) => `${r.overKm.toFixed(1)} km over`, tone: 'warn' }) },
+  ] : null;
 
   const editor = useReportEditor({ orgId, source: rows, build: () => speedDoc(rows, { day: done.rep.day, fleet, group, orgCode }) });
 
@@ -111,11 +116,7 @@ export default function SpeedReport({ orgId, orgCode, companyName, active = true
 
   return (
     <>
-      <div className="sp4-header rpt-header">
-        <div className="sp4-header-kpis">
-          {KPI_LABELS.map((label, i) => <Kpi key={label} label={label} value={values[i]} />)}
-        </div>
-      </div>
+      <ReportStrip label="Overspeeding on the day" status={run.status} cells={cells} empty={['Overspeeding', 'Fastest', 'Most occurrences']} />
 
       <div className="sp4-filterbar frp-filterbar rpt-filterbar">
         <DateRangePicker from={day} to={day} today={today} maxDays={1} spans={[]} label="Day" on onChange={(d) => setDay(d)} />

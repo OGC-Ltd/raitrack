@@ -24,11 +24,11 @@ import EmptyNote from '../shared/EmptyNote';
 import ChoicePicker from './ChoicePicker';
 import ProbeReconUpload from './ProbeReconUpload';
 import PlateFind from './PlateFind';
+import ReportStrip, { topRows } from './ReportStrip';
 
 const fmt = (n) => n.toLocaleString('en-GB');
 const fmtL = (n) => n.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const plural = (n, one) => `${fmt(n)} ${one}${n === 1 ? '' : 's'}`;
-const KPI_LABELS = ['Rows checked', 'Records, L', 'Probes, L', 'Variance, L'];
 const CHECKS = [null, CHECK.FILLED, CHECK.NO_FILL, CHECK.TAKEN, CHECK.BEFORE, CHECK.NOT_ON_PLATFORM];
 // The table drops the Date column: the rows sit under their day's heading, as Trips groups its units
 const TABLE_COLS = RECON_HEADS.map((h, i) => i).filter((i) => i !== 0);
@@ -36,14 +36,6 @@ const CHECK_COL = RECON_HEADS.indexOf('Check');
 // A sheet row the probes saw no refuel for is the one to look at: Trips' orange, as "From" rows are
 const NO_FILL_TINT = TINT.from;
 
-function Kpi({ value, label }) {
-  return (
-    <div className="sp4-kpi">
-      <span className="sp4-kpi-n">{value}</span>
-      <span className="sp4-kpi-l">{label}</span>
-    </div>
-  );
-}
 
 export default function ProbeReconView({ recon, orgId, orgCode, fleet, onClose, onReplace }) {
   const [find, setFind] = useState('');
@@ -106,16 +98,31 @@ export default function ProbeReconView({ recon, orgId, orgCode, fleet, onClose, 
     });
   };
 
-  const values = [`${fmt(s.filled)} / ${fmt(s.rows)}`, fmtL(s.recordsL), fmtL(s.probeL), fmtL(s.varianceL)];
+  // Driver conduct's cards (operator, 10 Dec 2026): the rows a probe fill matched, the litres either side, the widest gaps
+  const signedL = (v) => `${v > 0 ? '+' : ''}${fmtL(v)} L`;
+  const cells = [
+    { kind: 'lead', title: 'Rows checked', figure: `${fmt(s.filled)} of ${fmt(s.rows)}`, caption: <>matched a probe fill,<br />{fmt(s.units)} {s.units === 1 ? 'unit' : 'units'}</>,
+      facts: [
+        { label: 'Records, L', value: fmtL(s.recordsL) },
+        { label: 'Probes, L', value: fmtL(s.probeL) },
+        { label: 'Variance, L', value: fmtL(s.varianceL), tone: Math.abs(s.varianceL) >= 1 ? 'warn' : undefined },
+      ],
+      mix: { label: 'Check', unit: ['row', 'rows'], parts: [
+        { label: CHECK.FILLED, n: s.filled, tone: 'good' },
+        { label: CHECK.NO_FILL, n: s.noFill, tone: 'low' },
+        { label: CHECK.TAKEN, n: s.taken, tone: 'fair' },
+        { label: CHECK.BEFORE, n: s.before, tone: 'new' },
+        { label: CHECK.NOT_ON_PLATFORM, n: s.notOnPlatform, tone: 'done' },
+      ] } },
+    { kind: 'list', title: 'Widest gaps', figure: signedL(s.varianceL), caption: <>records against<br />the probes</>,
+      rows: topRows(rows.filter((r) => r.check === CHECK.FILLED && r.variance != null), { name: (r) => r.plate, n: (r) => Math.abs(r.variance), keep: (v) => v >= 1,
+        show: (v, r) => signedL(r.variance), note: (r) => r.day, tone: 'warn' }) },
+  ];
   const sheetWord = recon.ext === 'csv' ? 'CSV' : 'Excel';
 
   return (
     <>
-      <div className="sp4-header rpt-header">
-        <div className="sp4-header-kpis">
-          {KPI_LABELS.map((label, i) => <Kpi key={label} label={label} value={values[i]} />)}
-        </div>
-      </div>
+      <ReportStrip label="The sheet against the probes" status="done" cells={cells} />
 
       <div className="sp4-filterbar frp-filterbar rpt-filterbar">
         <button type="button" className="sp4-ghost-btn" onClick={onClose} title="Back to the refuels for the days picked">

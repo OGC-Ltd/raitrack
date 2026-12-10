@@ -30,19 +30,11 @@ import PlateFind from './PlateFind';
 import ProbeReconUpload from './ProbeReconUpload';
 import ProbeReconView from './ProbeReconView';
 import DateRangePicker from '../layout/DateRangePicker';
+import ReportStrip, { topRows, daySeries, trendWords } from './ReportStrip';
 
-function Kpi({ value, label }) {
-  return (
-    <div className="sp4-kpi">
-      <span className="sp4-kpi-n">{value}</span>
-      <span className="sp4-kpi-l">{label}</span>
-    </div>
-  );
-}
 
 const fmt = (n) => n.toLocaleString('en-GB');
 const fmtL = (n) => n.toLocaleString('en-GB', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-const KPI_LABELS = ['Units', 'Refuels', 'Filled, L'];
 const plural = (n, one) => `${fmt(n)} ${one}${n === 1 ? '' : 's'}`;
 const DAY_MS = 86_400_000;
 // The table drops the Date column: the rows sit under their day's heading, as Trips groups its units
@@ -91,9 +83,32 @@ export default function FuelFilledReport({ orgId, orgCode, companyName, active =
   const unitWords = find.trim() && shownUnits.length === 1 ? shownUnits[0].label : '';
   const words = done ? periodWords(done.from, done.to) : '';
 
-  const values = done
-    ? [fmt(s.units), fmt(s.refuels), fmtL(s.litres)]
-    : KPI_LABELS.map((label) => <span key={label} className="frp-kpi-none">-</span>);
+
+  // Driver conduct's cards (operator, 10 Dec 2026): the refuels, litres a day, the units filled most
+  const filledDays = done ? daySeries(done.from, done.to, ['litres']) : [];
+  const onDay = new Map(filledDays.map((d) => [d.day, d]));
+  for (const r of rows) { const d = onDay.get(ymdOf(r.at)); if (d) d.litres += r.filledL; }
+  const pendingN = rows.filter((r) => r.pending).length;
+  const scopeWords = find.trim() ? `matching “${find.trim()}”` : 'all units';
+  const cells = done ? [
+    { kind: 'lead', title: 'Refuels', figure: s.refuels, caption: <>in the period,<br />{plural(s.units, 'unit')}</>,
+      facts: [
+        { label: 'Filled, L', value: fmtL(s.litres) },
+        { label: 'A refuel, L', value: s.refuels ? fmtL(s.litres / s.refuels) : '-' },
+        { label: 'To check', value: pendingN, tone: pendingN ? 'warn' : undefined },
+      ],
+      mix: { label: 'Checked', unit: ['refuel', 'refuels'], parts: [
+        { label: 'Confirmed', n: s.refuels - pendingN, tone: 'good' },
+        { label: 'Pending', n: pendingN, tone: 'fair' },
+      ] } },
+    { kind: 'trend', title: 'Litres filled', series: filledDays.map((d) => ({ ...d, litres: Math.round(d.litres) })), valueKey: 'litres',
+      value: fmtL(s.litres), unit: 'L', tone: 'mileage', type: 'bar', what: 'litres filled', sub: trendWords(filledDays, scopeWords),
+      pointWords: (d) => `${d.day}: ${fmt(d.litres)} L` },
+    { kind: 'list', title: 'Filled most', figure: s.units, caption: <>units<br />refuelled</>,
+      rows: topRows(shownUnits.map((u) => ({ ...u, list: rows.filter((r) => r.vehicleId === u.vehicleId) })),
+        { name: (u) => u.label, n: (u) => u.list.reduce((t, r) => t + r.filledL, 0), show: (v) => `${fmtL(v)} L`,
+          note: (u) => plural(u.list.length, 'refuel') }) },
+  ] : null;
 
   const sheet = () => fuelFilledDoc(rows, { from: done.from, to: done.to, fleet: done.fleet, unit: unitWords, orgCode });
   const makePdf = (landscape) => makeReportDoc({ orgId, landscape, doc: sheet() });
@@ -119,11 +134,7 @@ export default function FuelFilledReport({ orgId, orgCode, companyName, active =
 
   return (
     <>
-      <div className="sp4-header rpt-header">
-        <div className="sp4-header-kpis">
-          {KPI_LABELS.map((label, i) => <Kpi key={label} label={label} value={values[i]} />)}
-        </div>
-      </div>
+      <ReportStrip label="Refuels in the period" status={run.status} cells={cells} empty={['Refuels', 'Litres filled', 'Filled most']} />
 
       <div className="sp4-filterbar frp-filterbar rpt-filterbar">
         <div className="sp4-filter-group" role="group" aria-label="Days">
