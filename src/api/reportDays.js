@@ -34,3 +34,25 @@ export async function movementsHeld(orgId, windows, signal) {
   if (!s || !u || s.length !== days.length) return null;
   return { sheets: s.map((d) => d.data), units: u.map((d) => d.data ?? {}), at: heldAsOf([...s, ...u]) };
 }
+
+/** A report's last 7 fleet days as held on the server ({ from, to, builtAt, data }), or null. */
+export async function loadHeldWeek(orgId, report) {
+  if (!orgId) return null;
+  try {
+    return (await apiFetch(`/api/v1/organisations/${orgId}/report-days/${report}/week`)).data?.week ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The report over the fleet days `from` to `to`: on opening, the week held on the server when it
+ * is that very period; otherwise `live()`. Answers [data, when it was built or null].
+ */
+export async function weekOr({ orgId, report, from, to, open }, live) {
+  if (open) {
+    const w = await loadHeldWeek(orgId, report);
+    if (w && w.from === from && w.to === to && w.data) return [w.data, w.builtAt];
+  }
+  return [await live(), null];
+}

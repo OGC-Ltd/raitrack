@@ -10,6 +10,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { loadAlarmDistribution, makeReportDoc } from '../../api/reports';
+import { weekOr } from '../../api/reportDays';
 import { saveFile } from '../../api/tripReport';
 import { savePdfAsJpeg } from '../../api/pdfJpeg';
 import { alarmDistDoc, withoutOther } from '../../lib/reportDocs';
@@ -81,12 +82,14 @@ export default function AlarmDistributionReport({ orgId, orgCode, companyName, a
   const sitePick = useSitePick(orgCode);
   const fleet = sitePick.fleetWords(companyName ?? orgCode ?? '');
 
-  const execute = async () => {
+  const execute = async (over) => {
     if (!orgId) return;
     const id = ++runId.current;
     setRun({ status: 'loading' });
     try {
-      const data = await loadAlarmDistribution({ orgId, from: days.from, to: days.to });
+      // Opening: the last 7 days as held on the server (fleet-server report-days), else read now
+      const [data] = await weekOr({ orgId, report: 'alarmDist', from: days.from, to: days.to, open: over?.open === true },
+        () => loadAlarmDistribution({ orgId, from: days.from, to: days.to }));
       if (id !== runId.current) return;
       setRun({ status: 'done', rows: withoutOther(data.rows), partial: Boolean(data.partial || data.stale), period: periodLabel(days.from, days.to), from: days.from, to: days.to });
     } catch (err) {
@@ -95,7 +98,7 @@ export default function AlarmDistributionReport({ orgId, orgCode, companyName, a
   };
 
   // A tab under Movements: it runs when first opened, not with the page.
-  useEffect(() => { if (active && orgId && run.status === 'idle') execute(); }, [active, orgId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (active && orgId && run.status === 'idle') execute({ open: true }); }, [active, orgId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const done = run.status === 'done' ? run : null;
   const allRows = done?.rows ?? NONE;

@@ -13,6 +13,7 @@ import { fleetEntriesFor } from '../../lib/fleetListFile';
 import { useQueryClient } from '@tanstack/react-query';
 import { fleetListEntries } from '../../hooks/useFleetList';
 import { loadFuelConsumptionRate } from '../../api/reports';
+import { weekOr } from '../../api/reportDays';
 import { loadPings } from '../../api/fleetReports';
 import { fuelGraphsPdf, dayStart, dayEnd } from '../../lib/fuelGraphPdf';
 import { loadVehicleFuelEvents } from '../../hooks/useVehicleFuelEvents';
@@ -60,14 +61,16 @@ export default function FuelGraphReport({ orgId, orgCode, companyName, active = 
   const qc = useQueryClient();
   const fleet = companyName ?? orgCode ?? '';
 
-  const execute = async () => {
+  const execute = async (over) => {
     if (!orgId) return;
     const id = ++runId.current;
     setRun({ status: 'loading' });
     setTicked(new Set());
     try {
       const [data, uploadedList] = await Promise.all([
-        loadFuelConsumptionRate({ orgId, from: days.from, to: days.to }),
+        // Opening: the last 7 days as held on the server (fleet-server report-days), else read now
+        weekOr({ orgId, report: 'fuelConsumption', from: days.from, to: days.to, open: over?.open === true },
+          () => loadFuelConsumptionRate({ orgId, from: days.from, to: days.to })).then(([d]) => d),
         fleetListEntries(qc, orgId),
       ]);
       if (id !== runId.current) return;
@@ -82,7 +85,7 @@ export default function FuelGraphReport({ orgId, orgCode, companyName, active = 
 
   // Opens made from what the server holds for its default days, the last 7 (operator, 10 Dec 2026),
   // as the other tabs under Movements do: run when first shown, not with the page
-  useEffect(() => { if (active && orgId && run.status === 'idle') execute(); }, [active, orgId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (active && orgId && run.status === 'idle') execute({ open: true }); }, [active, orgId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const done = run.status === 'done' ? run : null;
   const allRows = useMemo(() => done?.rows ?? [], [done]);
