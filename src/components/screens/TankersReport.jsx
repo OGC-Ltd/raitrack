@@ -28,15 +28,8 @@ import { downloadTableCsv } from '../../utils/tableExport';
 import TableToolbar from '../body/TableToolbar';
 import EmptyNote from '../shared/EmptyNote';
 import ReportIcon from '../shared/ReportIcon';
+import ReportStrip, { topRows } from './ReportStrip';
 
-function Kpi({ value, label, tone }) {
-  return (
-    <div className={`sp4-kpi${tone ? ` sp4-kpi--${tone}` : ''}`}>
-      <span className="sp4-kpi-n">{value}</span>
-      <span className="sp4-kpi-l">{label}</span>
-    </div>
-  );
-}
 
 const dmy = (ms) => new Date(ms + 3 * 3600_000).toISOString().slice(0, 10).split('-').reverse().join('/');
 
@@ -86,11 +79,23 @@ export default function TankersReport({ orgId, vehicles, orgCode, companyName, a
   // What the PDF, JPEG, CSV and the figures hold: the rows not left out
   const kept = done ? done.rows.filter((r) => !out.has(r.unit.key)) : [];
   const c = done ? counts(kept) : null;
-  const kpis = [
-    { label: 'From Mombasa', value: c?.all },
-    { label: 'In transit', value: c ? c.transit + c.still : undefined },
-    { label: 'Trip completed', value: c?.completed, tone: c?.completed ? 'live' : undefined },
-  ];
+  // Driver conduct's cards (operator, 10 Dec 2026): the tankers out of Mombasa and where their trips stand, the furthest
+  const cells = c ? [
+    { kind: 'lead', title: 'From Mombasa', figure: c.all, caption: <>tankers<br />in the period</>,
+      facts: [
+        { label: 'In transit', value: c.transit + c.still },
+        { label: 'Trip completed', value: c.completed, tone: c.completed ? 'ok' : undefined },
+        { label: 'Under half the others', value: c.still, tone: c.still ? 'warn' : undefined },
+      ],
+      mix: { label: 'Trips', unit: ['tanker', 'tankers'], parts: [
+        { label: 'Completed', n: c.completed, tone: 'good' },
+        { label: 'In transit', n: c.transit, tone: 'done' },
+        { label: 'Under half the others', n: c.still, tone: 'fair' },
+      ] } },
+    { kind: 'list', title: 'Furthest', figure: c.transit + c.still, caption: <>in<br />transit</>,
+      rows: topRows(kept.filter((r) => r.status !== 'completed'), { name: (r) => r.unit.plate, n: (r) => r.tripKm ?? 0, show: (v) => `${Math.round(v)} km`,
+        note: (r) => (r.windowKm != null ? `${Math.round(r.windowKm)} km in 4 h` : undefined), tone: (r) => (r.status === 'still' ? 'warn' : undefined) }) },
+  ] : null;
 
   const sheet = (landscape = false) => tankersHtml(kept, {
     ...done.ctx, companyName: companyName ?? 'Menengai', orgCode, logos: letterheadLogos(),
@@ -132,14 +137,7 @@ export default function TankersReport({ orgId, vehicles, orgCode, companyName, a
 
   return (
     <>
-      <div className="sp4-header rpt-header">
-        <div className="sp4-header-kpis">
-          {kpis.map((k) => (
-            <Kpi key={k.label} label={k.label} tone={k.tone}
-                 value={c ? k.value.toLocaleString('en-GB') : <span className="frp-kpi-none">-</span>} />
-          ))}
-        </div>
-      </div>
+      <ReportStrip label="Tankers from Mombasa" status={run.status} cells={cells} empty={['From Mombasa', 'Furthest']} />
 
       <div className="sp4-filterbar frp-filterbar rpt-filterbar">
         <div className="rpt-field tkr-time" role="group" aria-label="Report time">

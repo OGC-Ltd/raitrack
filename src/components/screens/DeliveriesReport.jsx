@@ -74,18 +74,11 @@ import TableToolbar from '../body/TableToolbar';
 import EmptyNote from '../shared/EmptyNote';
 import CheckPicker from './CheckPicker';
 import PlanStopPick from './PlanStopPick';
+import ReportStrip from './ReportStrip';
 
 const DAY = 86_400_000;
 const lastWords = (h) => (h === 1 ? 'Last hour' : `Last ${h} hours`);
 
-function Kpi({ value, label, tone }) {
-  return (
-    <div className={`sp4-kpi${tone ? ` sp4-kpi--${tone}` : ''}`}>
-      <span className="sp4-kpi-n">{value}</span>
-      <span className="sp4-kpi-l">{label}</span>
-    </div>
-  );
-}
 
 /** "3 new geofences drawn; 1 point kept: Forbidden": what fencing the points did, or null when there were none. */
 function fencedWords(f) {
@@ -887,12 +880,27 @@ export default function DeliveriesReport({ orgId, vehicles, orgCode, companyName
     fulfilled: done.rows.reduce((s, x) => s + x.fulfilled, 0),
     planned: done.rows.reduce((s, x) => s + x.planned, 0),
   } : null;
-  const kpis = [
-    { label: 'Vehicles', value: done ? String(done.rows.length) : null },
-    { label: 'Out on delivery', value: sums ? String(sums.out) : null, tone: sums?.out ? 'live' : undefined },
-    { label: 'Back at storage', value: sums ? String(sums.back) : null },
-    { label: 'Orders fulfilled', value: sums ? `${sums.fulfilled}/${sums.planned}` : null },
-  ];
+  // Driver conduct's cards (operator, 10 Dec 2026): the vehicles and where their trips stand, the orders
+  const away = done ? done.rows.length - (sums.out + sums.back) : 0;
+  const cells = done ? [
+    { kind: 'lead', title: 'Vehicles', figure: done.rows.length, caption: <>in the<br />window</>,
+      facts: [
+        { label: 'Out on delivery', value: sums.out, tone: sums.out ? 'ok' : undefined },
+        { label: 'Back at storage', value: sums.back },
+        { label: 'Not left', value: away },
+      ],
+      mix: { label: 'Trips', unit: ['vehicle', 'vehicles'], parts: [
+        { label: 'Out on delivery', n: sums.out, tone: 'done' },
+        { label: 'Back at storage', n: sums.back, tone: 'good' },
+        { label: 'Not left', n: away, tone: 'new' },
+      ] } },
+    { kind: 'figure', title: 'Orders fulfilled', figure: `${sums.fulfilled} of ${sums.planned}`, caption: 'orders planned for the window',
+      tone: sums.planned && sums.fulfilled >= sums.planned ? 'ok' : undefined,
+      facts: [
+        { label: 'Fulfilled', value: sums.fulfilled },
+        { label: 'Still to fulfil', value: Math.max(0, sums.planned - sums.fulfilled), tone: sums.planned > sums.fulfilled ? 'warn' : undefined },
+      ] },
+  ] : null;
 
   // Edit (operator, 4 Nov 2026), as the other reports: a new run, group or choice of stops starts the sheet over
   // Finished Goods lines taken off with ✕ (operator, 11 Nov 2026), until the next run
@@ -991,14 +999,8 @@ export default function DeliveriesReport({ orgId, vehicles, orgCode, companyName
 
   return (
     <>
-      <div className="sp4-header rpt-header">
-        <div className="sp4-header-kpis">
-          {kpis.map((k) => (
-            <Kpi key={k.label} label={k.label} tone={k.tone} value={k.value ?? <span className="frp-kpi-none">-</span>} />
-          ))}
-        </div>
-        {crumbs /* Deliveries › Van Sales | Finished Goods, on the right of the figures (operator, 13 Nov 2026) */}
-      </div>
+      <ReportStrip label="Deliveries in the window" status={run.status} cells={cells} empty={['Vehicles', 'Orders fulfilled']}
+                   aside={crumbs /* Deliveries › Van Sales | Finished Goods, under the figures (operator, 13 Nov 2026) */} />
 
       <div className="sp4-filterbar frp-filterbar rpt-filterbar">
         <div className="sp4-filter-group" role="group" aria-label="Window">

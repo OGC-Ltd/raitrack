@@ -36,6 +36,7 @@ import { usePdfPreview } from '../../hooks/usePdfPreview';
 import { useSitePick } from '../../hooks/useSitePick';
 import CheckPicker from './CheckPicker';
 import { downloadTableCsv } from '../../utils/tableExport';
+import ReportStrip, { topRows, daySeries, trendWords } from './ReportStrip';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -63,16 +64,7 @@ function todayStr() {
 const MAX_DAYS = 31;
 const fmt = (n) => n.toLocaleString('en-GB');
 /** The figures over the table, as on the other Movements reports. */
-const KPI_LABELS = ['Incidents', 'Units', 'Shared', 'Not shared'];
 
-function Kpi({ value, label }) {
-  return (
-    <div className="sp4-kpi">
-      <span className="sp4-kpi-n">{value}</span>
-      <span className="sp4-kpi-l">{label}</span>
-    </div>
-  );
-}
 
 // ── WhatsApp share ────────────────────────────────────────────────────────────
 
@@ -363,18 +355,34 @@ export default function UnauthorizedPassengersReport({ orgId, orgCode, vehicles,
 
   const problem = !orgId ? 'Waiting for the organisation to load' : !days.from ? 'Pick a day' : null;
   const shared = rows.filter(isShared).length;
-  const values = period
-    ? [fmt(rows.length), fmt(new Set(rows.map((r) => r.plate)).size), fmt(shared), fmt(rows.length - shared)]
-    : KPI_LABELS.map((label) => <span key={label} className="frp-kpi-none">-</span>);
+  // Driver conduct's cards (operator, 10 Dec 2026): the incidents and how far sharing has got, a day each, the units most often seen
+  const upDays = period ? daySeries(from, to, ['incidents']) : [];
+  const upDay = new Map(upDays.map((d) => [d.day, d]));
+  for (const r of rows) { const d = upDay.get(new Date(new Date(r.at).getTime() + 3 * 3_600_000).toISOString().slice(0, 10)); if (d) d.incidents += 1; }
+  const units = new Set(rows.map((r) => r.plate)).size;
+  const byPlate = [...rows.reduce((m, r) => m.set(r.plate, [...(m.get(r.plate) ?? []), r]), new Map())].map(([plate, list]) => ({ plate, list }));
+  const cells = period ? [
+    { kind: 'lead', title: 'Incidents', figure: rows.length, caption: <>in the period,<br />{fmt(units)} {units === 1 ? 'unit' : 'units'}</>,
+      facts: [
+        { label: 'Units', value: units },
+        { label: 'Shared', value: shared },
+        { label: 'Not shared', value: rows.length - shared, tone: rows.length - shared ? 'warn' : undefined },
+      ],
+      mix: { label: 'Shared', unit: ['incident', 'incidents'], parts: [
+        { label: 'Shared', n: shared, tone: 'good' },
+        { label: 'Not shared', n: rows.length - shared, tone: 'fair' },
+      ] } },
+    { kind: 'trend', title: 'Incidents a day', series: upDays, valueKey: 'incidents', value: fmt(rows.length), unit: rows.length === 1 ? 'incident' : 'incidents',
+      tone: 'theft', type: 'bar', upIsBad: true, sub: trendWords(upDays, 'all units'), pointWords: (d) => `${d.day}: ${fmt(d.incidents)} ${d.incidents === 1 ? 'incident' : 'incidents'}` },
+    { kind: 'list', title: 'Most incidents', figure: units, caption: <>units<br />involved</>,
+      rows: topRows(byPlate, { name: (u) => u.plate, n: (u) => u.list.length, note: (u) => `${u.list.filter(isShared).length} shared`, tone: 'crit' }) },
+  ] : null;
+
   const periodText = `${from}${to !== from ? ` – ${to}` : ''}`;
 
   return (
     <>
-      <div className="sp4-header rpt-header">
-        <div className="sp4-header-kpis">
-          {KPI_LABELS.map((label, i) => <Kpi key={label} label={label} value={values[i]} />)}
-        </div>
-      </div>
+      <ReportStrip label="Unauthorised passengers in the period" status={period ? 'done' : 'idle'} cells={cells} empty={['Incidents', 'Incidents a day', 'Most incidents']} />
 
       <div className="sp4-filterbar frp-filterbar rpt-filterbar">
         <DateRangePicker from={days.from} to={days.to} today={today} maxDays={MAX_DAYS} spans={[]} label="Days"

@@ -37,6 +37,7 @@ import { docCsv, docSlug } from '../../lib/docCsv';
 import TableToolbar from '../body/TableToolbar';
 import EmptyNote from '../shared/EmptyNote';
 import ConductStrip from './ConductStrip';
+import ReportStrip from './ReportStrip';
 import { IncidentDialog, LoggedIncidents } from './OperatorIncidents';
 import { upsert, remove } from '../../lib/operatorLog';
 import * as conductApi from '../../api/driverConduct';
@@ -102,6 +103,7 @@ import './ReportsScreen.css';
 import './OperatorIncidents.css';
 // The Driver conduct tables, on the Drivers roster's grid (Hallmark redesign, 25 Nov 2026)
 import './DriverConduct.css';
+import './ReportStats.css';
 
 const DAY = 86_400_000;
 /** One unit's overspeeds, each on its own row, under its totals. */
@@ -1180,13 +1182,20 @@ function MovementsReport({ orgId, orgCode = null }) {
 
   return (
     <>
-      <div className="sp4-header rpt-header">
-        <div className="sp4-header-kpis">
-          {kpis.map((k) => (
-            <Kpi key={k.label} label={k.label} tone={k.tone} value={n ? k.value.toLocaleString('en-GB') : <span className="frp-kpi-none">-</span>} />
-          ))}
-        </div>
-      </div>
+      <ReportStrip label="Vehicles and their direction" status={n ? 'done' : 'idle'} empty={['Vehicles', 'Not reporting']}
+                   cells={n ? [
+                     { kind: 'lead', title: 'Vehicles', figure: n.total, caption: <>{site} and<br />its roads</>,
+                       facts: kpis.slice(1, 4).map((k) => ({ label: k.label, value: k.value, tone: k.tone === 'live' ? 'ok' : undefined })),
+                       mix: { label: 'Direction', unit: ['vehicle', 'vehicles'], parts: [
+                         { label: `To ${site}`, n: n.to, tone: 'good' },
+                         { label: `From ${site}`, n: n.from, tone: 'done' },
+                         { label: `At ${site}`, n: n.at, tone: 'fair' },
+                         { label: 'Not reporting', n: silentCount, tone: 'low' },
+                       ] } },
+                     { kind: 'figure', title: 'Not reporting', figure: silentCount, unit: silentCount === 1 ? 'vehicle' : 'vehicles', caption: 'no recent position',
+                       tone: silentCount ? 'warn' : undefined,
+                       facts: [{ label: 'Stale', value: n.stale }, { label: 'No GPS fix', value: n['no-fix'] }] },
+                   ] : null} />
 
       <div className="sp4-filterbar frp-filterbar rpt-filterbar">
         <div className="sp4-filter-group" role="group" aria-label="Window">
@@ -1451,14 +1460,17 @@ function MovementsReport({ orgId, orgCode = null }) {
   );
 }
 
-function Kpi({ value, label, tone }) {
-  return (
-    <div className={`sp4-kpi${tone ? ` sp4-kpi--${tone}` : ''}`}>
-      <span className="sp4-kpi-n">{value}</span>
-      <span className="sp4-kpi-l">{label}</span>
-    </div>
-  );
+/** A report with no strip of its own: its first figure leads, the next three under it, the rest a cell each. */
+function kpiCells(kpis) {
+  const tone = (t) => (t === 'speed' ? 'crit' : t === 'fuel' ? 'warn' : t === 'live' ? 'ok' : undefined);
+  const [first, ...rest] = kpis;
+  if (!first) return [];
+  return [
+    { kind: 'lead', title: first.label, figure: first.value, facts: rest.slice(0, 3).map((k) => ({ label: k.label, value: k.value, tone: tone(k.tone) })) },
+    ...rest.slice(3, 6).map((k) => ({ kind: 'figure', title: k.label, figure: k.value, tone: tone(k.tone) })),
+  ];
 }
+
 
 /**
  * A report's key under its table (operator, 17 Nov 2026): a swatch for each
@@ -2125,13 +2137,10 @@ function ReportPage({ only = null, active = true, picker = false } = {}) {
                         scope={done?.ctx.find ? `matching “${done.ctx.find}”` : 'all vehicles'} />
         </div>
       ) : (
-        <div className="sp4-header rpt-header">
-          <div className="sp4-header-kpis">
-            {kpis.map((k) => (
-              <Kpi key={k.label} label={k.label} tone={k.tone} value={done ? k.value : <span className="frp-kpi-none">-</span>} />
-            ))}
-          </div>
-        </div>
+        // Driver conduct's cards for the table reports (operator, 10 Dec 2026): the report's own strip, or its figures as one
+        <ReportStrip label={`${def.label}: the figures`} status={run.status}
+                     cells={done ? (def.strip ? def.strip(done.rows, done.ctx) : kpiCells(kpis)) : null}
+                     empty={def.strip ? def.strip([], ctx).map((c) => c.title) : kpis.slice(0, 1).map((k) => k.label)} />
       )}
 
       <div className="sp4-filterbar frp-filterbar rpt-filterbar">

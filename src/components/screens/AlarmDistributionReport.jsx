@@ -24,6 +24,7 @@ import { useSitePick } from '../../hooks/useSitePick';
 import CheckPicker from './CheckPicker';
 import { downloadTableCsv } from '../../utils/tableExport';
 import { periodSpan } from '../../lib/tatFuelReport';
+import ReportStrip, { topRows } from './ReportStrip';
 
 /** The kinds the server counts, in its order. Its Other is left out (operator, 11 Nov 2026), lib/reportDocs withoutOther. */
 const ALARM_COLS = [
@@ -52,16 +53,6 @@ const fmt = (n) => n.toLocaleString('en-GB');
 
 /** The figures over the table, as on the other Movements reports. */
 const KPI_KINDS = ['fatigue', 'phone', 'distracted'];
-const KPI_LABELS = ['Units', 'Alarms', 'Fatigue driving', 'Phone call', 'Distracted driving'];
-
-function Kpi({ value, label }) {
-  return (
-    <div className="sp4-kpi">
-      <span className="sp4-kpi-n">{value}</span>
-      <span className="sp4-kpi-l">{label}</span>
-    </div>
-  );
-}
 
 /** Said under the table and on the PDF when the counts are short. */
 export const PARTIAL_WORDS = 'The dashcam server returned only part of the alarms for this period, so the counts are lower than the true figures. Run the report again later.';
@@ -136,17 +127,30 @@ export default function AlarmDistributionReport({ orgId, orgCode, companyName, a
 
   const problem = !orgId ? 'Waiting for the organisation to load' : !days.from ? 'Pick a day' : null;
   const total = rows.reduce((n, r) => n + r.total, 0);
-  const values = done
-    ? [fmt(rows.length), fmt(total), ...KPI_KINDS.map((k) => fmt(rows.reduce((n, r) => n + r[k], 0)))]
-    : KPI_LABELS.map((label) => <span key={label} className="frp-kpi-none">-</span>);
+  const kindN = (k) => rows.reduce((n, r) => n + (r[k] ?? 0), 0);
+  const plural = (n, one) => `${fmt(n)} ${one}${n === 1 ? '' : 's'}`;
+  // Driver conduct's cards (operator, 10 Dec 2026): the alarms, each kind with the units behind it, the units with most
+  const cells = done ? [
+    { kind: 'lead', title: 'Alarms', figure: total, caption: <>in the period,<br />{plural(rows.length, 'unit')}</>,
+      facts: KPI_KINDS.map((k) => ({ label: ALARM_COLS.find((c) => c.key === k).label.replace(/ \w/g, (w) => w.toLowerCase()), value: kindN(k) })),
+      mix: { label: 'By kind', unit: ['alarm', 'alarms'], parts: [
+        { label: 'Fatigue', n: kindN('fatigue'), tone: 'low' },
+        { label: 'Phone', n: kindN('phone'), tone: 'fair' },
+        { label: 'Distracted', n: kindN('distracted'), tone: 'done' },
+        { label: 'Other kinds', n: total - kindN('fatigue') - kindN('phone') - kindN('distracted'), tone: 'new' },
+      ] } },
+    { kind: 'list', title: 'Kinds', figure: ALARM_COLS.filter((c) => kindN(c.key) > 0).length, caption: <>of {ALARM_COLS.length} kinds<br />raised</>,
+      rows: ALARM_COLS.map((c) => {
+        const who = rows.filter((r) => r[c.key] > 0).length;
+        return { name: c.label.replace(/ \w/g, (w) => w.toLowerCase()), n: kindN(c.key), note: who ? plural(who, 'unit') : undefined, tone: 'crit' };
+      }) },
+    { kind: 'list', title: 'Most alarms', figure: rows.filter((r) => r.total > 0).length, caption: <>units with<br />alarms</>,
+      rows: topRows(rows, { name: (r) => r.plate, n: (r) => r.total, tone: 'warn' }) },
+  ] : null;
 
   return (
     <>
-      <div className="sp4-header rpt-header">
-        <div className="sp4-header-kpis">
-          {KPI_LABELS.map((label, i) => <Kpi key={label} label={label} value={values[i]} />)}
-        </div>
-      </div>
+      <ReportStrip label="Dashcam alarms in the period" status={run.status} cells={cells} empty={['Alarms', 'Kinds', 'Most alarms']} />
 
       <div className="sp4-filterbar frp-filterbar rpt-filterbar">
         <DateRangePicker

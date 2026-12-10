@@ -36,6 +36,7 @@ import { opsReportHtml } from '../../lib/opsReportDoc';
 import { taskClear, taskEnd, taskUpdate } from '../../lib/backgroundTasks';
 import './MonthlyReport.css';
 import './OpsPerformanceReport.css';
+import ReportStrip from './ReportStrip';
 
 /** The report's kind for saved reports (fleet-server report-files: kept under reports/operations/). */
 const KIND = 'opsperf';
@@ -410,12 +411,20 @@ export default function OpsPerformanceReport({ orgId, orgCode, companyName, vehi
   const missedCount = done ? run.missed.length : null;
 
   // The figures strip, as the Monthly report has it: what the month covers, and how far the run has got
-  const kpis = [
-    { label: 'Trackers', value: n0(scope.trackers) },
-    { label: 'Days', value: n0(scope.days) },
-    { label: 'Unit-days', value: n0(scope.unitDays) },
-    { label: 'Steps read', value: `${readCount} of ${STEPS.length}`, tone: done ? 'live' : undefined },
-    { label: 'Read short', value: missedCount == null ? '-' : n0(missedCount), tone: missedCount ? 'speed' : undefined },
+  // Driver conduct's cards (operator, 10 Dec 2026): what the month covers, and how far the run has read it
+  const waiting = Math.max(0, STEPS.length - readCount - (missedCount ?? 0));
+  const cells = [
+    { kind: 'lead', title: 'Trackers', figure: n0(scope.trackers), caption: <>in the month,<br />{n0(scope.days)} days</>,
+      facts: [
+        { label: 'Days', value: n0(scope.days) },
+        { label: 'Unit-days', value: n0(scope.unitDays) },
+      ] },
+    { kind: 'figure', title: 'Steps read', figure: `${readCount} of ${STEPS.length}`, caption: done ? 'the report is made' : busy ? 'reading now' : 'run the report to read them',
+      tone: done ? 'ok' : undefined,
+      facts: [
+        { label: 'Read short', value: missedCount == null ? '-' : n0(missedCount), tone: missedCount ? 'crit' : undefined },
+        { label: 'Waiting', value: n0(waiting) },
+      ] },
   ];
 
   // The two months most runs want, one click each; the picker holds the year
@@ -436,16 +445,7 @@ export default function OpsPerformanceReport({ orgId, orgCode, companyName, vehi
 
   return (
     <>
-      <div className="sp4-header rpt-header">
-        <div className="sp4-header-kpis">
-          {kpis.map((k) => (
-            <div key={k.label} className={`sp4-kpi${k.tone ? ` sp4-kpi--${k.tone}` : ''}`}>
-              <span className="sp4-kpi-n">{k.value}</span>
-              <span className="sp4-kpi-l">{k.label}</span>
-            </div>
-          ))}
-        </div>
-      </div>
+      <ReportStrip label="The month and the run" status="done" cells={cells} />
 
       <div className="sp4-filterbar frp-filterbar rpt-filterbar">
         <div className="sp4-filter-group" role="group" aria-label="Month">

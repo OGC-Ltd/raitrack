@@ -19,6 +19,7 @@ import { usePdfPreview } from '../../hooks/usePdfPreview';
 import DateRangePicker from '../layout/DateRangePicker';
 import { dayWords, yesterday } from '../../lib/tatFuelReport';
 import { useReportEditor } from './ReportEditor';
+import ReportStrip, { topRows } from './ReportStrip';
 
 const COLUMNS = ['Registration', 'Recovery type', 'Distance (km)', 'Fuel consumed (L)', 'Stops'];
 const RECOVERY_VEHICLES = ['KDX 130Y', 'KCS 969P', 'KDC 099U', 'KDX 131Y'];
@@ -27,9 +28,6 @@ const fmt = (n, digits = 0) => n == null ? '–' : n.toLocaleString('en-GB', { m
 const TIME = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Nairobi', hour: '2-digit', minute: '2-digit', hour12: false });
 const plural = (n, word) => `${fmt(n)} ${word}${n === 1 ? '' : 's'}`;
 
-function Kpi({ value, label }) {
-  return <div className="sp4-kpi"><span className="sp4-kpi-n">{value}</span><span className="sp4-kpi-l">{label}</span></div>;
-}
 
 function routePolyline(points) {
   if (!points?.length) return '';
@@ -105,6 +103,25 @@ export default function RecoveryReport({ orgId, orgCode, companyName, active = t
     v.fuelConsumedL == null ? '–' : fmt(v.fuelConsumedL, 1),
     fmt(v.stopsTotal),
   ]);
+  // Driver conduct's cards (operator, 10 Dec 2026): the recovery vehicles, their kinds, the furthest
+  const kindN = (k) => vehicles.filter((v) => (v.recoveryType === 'puncture') === (k === 'puncture')).length;
+  const cells = report ? [
+    { kind: 'lead', title: 'Vehicles with GPS', figure: measured.length, caption: <>of {plural(vehicles.length, 'recovery vehicle')}</>,
+      facts: [
+        { label: 'Distance, km', value: fmt(distance, 1) },
+        { label: 'Fuel consumed, L', value: fmt(fuel, 1) },
+        { label: 'Stops over 5 min', value: fmt(stops) },
+      ],
+      mix: { label: 'Kind', unit: ['vehicle', 'vehicles'], parts: [
+        { label: 'Mechanical recovery', n: kindN('mechanical'), tone: 'done' },
+        { label: 'Puncture recovery', n: kindN('puncture'), tone: 'fair' },
+      ] } },
+    { kind: 'list', title: 'Furthest', figure: fmt(distance, 1), caption: <>km<br />between them</>,
+      rows: topRows(measured, { name: (v) => v.plate, n: (v) => v.distanceKm ?? 0, show: (n) => `${fmt(n, 1)} km`, note: (v) => (v.stopsTotal != null ? plural(v.stopsTotal, 'stop') : undefined) }) },
+    { kind: 'list', title: 'Fuel', figure: fmt(fuel, 1), caption: <>litres<br />consumed</>,
+      rows: topRows(measured, { name: (v) => v.plate, n: (v) => v.fuelConsumedL ?? 0, show: (n) => `${fmt(n, 1)} L` }) },
+  ] : null;
+
   const downloadCsv = () => report && downloadTableCsv({
     head: COLUMNS, body: rows, filenameSlug: `recovery-report-${reportVehicle || 'all-vehicles'}-${report.day}`,
   });
@@ -133,14 +150,7 @@ export default function RecoveryReport({ orgId, orgCode, companyName, active = t
 
   return (
     <>
-      <div className="sp4-header rpt-header">
-        <div className="sp4-header-kpis">
-          <Kpi label="Vehicles with GPS" value={report ? fmt(measured.length) : '–'} />
-          <Kpi label="Distance, km" value={fmt(distance, 1)} />
-          <Kpi label="Fuel consumed, L" value={fmt(fuel, 1)} />
-          <Kpi label="Stops over 5 min" value={fmt(stops)} />
-        </div>
-      </div>
+      <ReportStrip label="Recovery vehicles on the day" status={run.status} cells={cells} empty={['Vehicles with GPS', 'Furthest', 'Fuel']} />
 
       <div className="sp4-filterbar frp-filterbar rpt-filterbar">
         <DateRangePicker from={day} to={day} today={today} maxDays={1} spans={[]} label="Day" on

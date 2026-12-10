@@ -27,18 +27,11 @@ import { useReportEditor } from './ReportEditor';
 import { dormantDoc } from '../../lib/reportDocs';
 import DateRangePicker from '../layout/DateRangePicker';
 import ReportIcon from '../shared/ReportIcon';
+import ReportStrip, { topRows } from './ReportStrip';
 
 /** The window asked of Movements: only where each unit last was matters here. */
 const WINDOW_MS = 3600_000;
 
-function Kpi({ value, label, tone }) {
-  return (
-    <div className={`sp4-kpi${tone ? ` sp4-kpi--${tone}` : ''}`}>
-      <span className="sp4-kpi-n">{value}</span>
-      <span className="sp4-kpi-l">{label}</span>
-    </div>
-  );
-}
 
 export default function OfflineReport({ orgId, orgCode, companyName, active = true }) {
   const { picked, several, orgIdOf, nameOf, keepUnit, pickedWords, picker, typePicker } = useReportOrgs('offline', { orgId, orgCode, companyName });
@@ -75,10 +68,19 @@ export default function OfflineReport({ orgId, orgCode, companyName, active = tr
 
   const done = run.status === 'done' ? run : null;
   const rep = done?.rep;
-  const kpis = [
-    ...SECTIONS.map((s) => ({ label: s.words, value: rep?.sections[s.key].length, tone: s.key === 'over' && rep?.sections.over.length ? 'speed' : undefined })),
-    { label: 'Not updating', value: rep ? offlineCount(rep) : undefined },
-  ];
+  // Driver conduct's cards (operator, 10 Dec 2026): the units not updating and for how long, by group, the longest silent
+  const silent = rep ? SECTIONS.flatMap((x) => rep.sections[x.key]) : [];
+  const groupN = new Map();
+  for (const r of silent) groupN.set(r.grouping || 'No group', (groupN.get(r.grouping || 'No group') ?? 0) + 1);
+  const cells = rep ? [
+    { kind: 'lead', title: 'Not updating', figure: offlineCount(rep), caption: <>units, as at<br />{asAtWords(done.now)}</>,
+      facts: SECTIONS.map((x) => ({ label: x.words, value: rep.sections[x.key].length, tone: x.key === 'over' && rep.sections.over.length ? 'crit' : undefined })),
+      mix: { label: 'How long', parts: SECTIONS.map((x, i) => ({ label: x.words.replace('Offline ', ''), n: rep.sections[x.key].length, tone: ['fair', 'low', 'low'][i] })) } },
+    { kind: 'list', title: 'By group', figure: groupN.size, caption: <>groups<br />affected</>,
+      rows: [...groupN].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([name, n]) => ({ name, n, tone: 'warn' })) },
+    { kind: 'list', title: 'Silent longest', figure: rep.sections.over.length, caption: <>offline over<br />48 hrs</>,
+      rows: topRows(silent, { name: (r) => r.name, n: (r) => -(r.lastAt ?? 0), keep: () => true, show: (v) => `${Math.max(0, Math.floor((done.now + v) / 86_400_000))} d`, tone: 'crit' }) },
+  ] : null;
 
   const editor = useReportEditor({ orgId, source: done, build: () => dormantDoc(rep, { fleet: done.fleet, now: done.now, orgCode }) });
 
@@ -105,14 +107,7 @@ export default function OfflineReport({ orgId, orgCode, companyName, active = tr
 
   return (
     <>
-      <div className="sp4-header rpt-header">
-        <div className="sp4-header-kpis">
-          {kpis.map((k) => (
-            <Kpi key={k.label} label={k.label} tone={k.tone}
-                 value={rep ? k.value.toLocaleString('en-GB') : <span className="frp-kpi-none">-</span>} />
-          ))}
-        </div>
-      </div>
+      <ReportStrip label="Units not updating" status={run.status} cells={cells} empty={['Not updating', 'By group', 'Silent longest']} />
 
       <div className="sp4-filterbar frp-filterbar rpt-filterbar">
         <DateRangePicker from={day} to={day} today={today} maxDays={1} spans={[]} label="As at" on onChange={(d) => setDay(d)} />
