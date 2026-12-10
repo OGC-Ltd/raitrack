@@ -181,3 +181,24 @@ export function distancesFromDays(days, { key, vehicles, windows, from, to, nigh
   }
   return { perVehicle, failed: 0 };
 }
+
+/**
+ * The fleet days of the Movements windows ({from, to}), when each is a whole
+ * day (00:00 to 24:00, today's to now) one after another; else null.
+ */
+export function wholeDays(windows, now = Date.now()) {
+  const days = [];
+  for (const w of windows ?? []) {
+    const day = fleetDay(w.from);
+    const d0 = dayStart(day);
+    if (w.from !== d0 || !(w.to === d0 + DAY_MS || (w.to <= now && w.to > now - 60_000 && now < d0 + DAY_MS))) return null;
+    if (days.length && dayStart(days[days.length - 1]) + DAY_MS !== d0) return null;
+    days.push(day);
+  }
+  return days.length ? days : null;
+}
+
+/** A Movements day's distance and fuel per unit, from the held unit day, as loadDistances answers over the day. */
+export function dayTrips(unitDay, vehicles) {
+  return new Map(vehicles.map((v) => [v.vehicleId, addSums([unitDay?.[v.vehicleId]?.day], 1)]));
+}

@@ -10,6 +10,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useReportOrgs } from '../../hooks/useReportOrgs';
 import { loadProbeReport, makeReportDoc } from '../../api/reports';
+import { weekOr } from '../../api/reportDays';
 import { saveFile } from '../../api/tripReport';
 import { savePdfAsJpeg } from '../../api/pdfJpeg';
 import { MAX_DAYS, PLACE_COLUMN, RUN_FIGURES, RUN_HEADS, UNIT_FIGURES, UNIT_HEADS, byUnit, mapUrl, mergeRows, periodWords, runCells, summary, unitCells, yesterday } from '../../lib/probeReport';
@@ -43,7 +44,7 @@ export default function ProbeReport({ orgId, orgCode, companyName, active = true
   const today = yesterday(Date.now() + 86_400_000);
   const problem = !orgId ? 'Waiting for the organisation to load' : !days.from ? 'Pick a day' : days.to > today ? 'That day has not happened yet' : null;
 
-  const execute = async () => {
+  const execute = async (over) => {
     if (problem) return;
     const id = ++runId.current;
     setRun({ status: 'loading' });
@@ -53,7 +54,9 @@ export default function ProbeReport({ orgId, orgCode, companyName, active = true
       for (const c of picked) {
         const oid = await orgIdOf(c);
         if (!oid) { unread.push(nameOf(c)); continue; }
-        const rep = await loadProbeReport({ orgId: oid, from: days.from, to: days.to });
+        // Opening: the last 7 days as held on the server (fleet-server report-days), else read now
+        const [rep] = await weekOr({ orgId: oid, report: 'probes', from: days.from, to: days.to, open: over?.open === true },
+          () => loadProbeReport({ orgId: oid, from: days.from, to: days.to }));
         reports.push({ ...rep, rows: rep.rows.filter((r) => keepUnit(c, r.name)) });
       }
       if (id !== runId.current) return;
@@ -68,7 +71,7 @@ export default function ProbeReport({ orgId, orgCode, companyName, active = true
     }
   };
   // A tab under Movements: it runs when first opened, not with the page.
-  useEffect(() => { if (active && orgId && run.status === 'idle') execute(); }, [active, orgId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (active && orgId && run.status === 'idle') execute({ open: true }); }, [active, orgId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const done = run.status === 'done' ? run : null;
   const rows = useMemo(() => done?.rows ?? [], [done]);

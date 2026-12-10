@@ -94,9 +94,9 @@ import { REPORT_NODES, chooseReport, currentReport, reportKeysFor, useCurrentRep
 import { dayShifts, shiftHoursRows } from '../../lib/shiftHours';
 import { getFactoryFuel } from '../../api/factoryFuel';
 import { placeNameAt } from '../../hooks/usePlaceName';
-import { loadHeldDays } from '../../api/reportDays';
+import { loadHeldDays, movementsHeld } from '../../api/reportDays';
 import { fetchVssCameraCount } from '../../api/vssAlarms';
-import { HELD_AS, HELD_REPORTS, allHeld, heldAsOf, conductFromDays, overspeedFromDays, peakKey, dayWindows, distancesFromDays } from '../../lib/reportDays';
+import { HELD_AS, HELD_REPORTS, allHeld, heldAsOf, conductFromDays, overspeedFromDays, peakKey, dayWindows, distancesFromDays, dayTrips } from '../../lib/reportDays';
 import { directionWords, byFleetList, splitsByType, statesFor, TINT, stamp, applyEdits, pdfRequests, isEdited, isMoving, isLoading, locationChanged, distanceText, fuelText, consumptionText, SHOW_CONSUMPTION, SHOW_FUEL_USED, withTrips, withPlaceSwaps, withEventPlaceSwaps, LAST_HOURS, MAX_MOVEMENT_DAYS, movementWindows, windowsProblem, vehicleTypes, defaultTypes, onlyTypes, bySiteKind } from '../../lib/movementReport';
 import { SITE_KINDS, siteKind } from '../../lib/siteLists';
 import '../body/SensorPanel.css';
@@ -977,7 +977,7 @@ function MovementsReport({ orgId, orgCode = null }) {
     else movementsKept.delete(orgId);
   }, [orgId, sel, draft, run, edits, day, types, eventKinds, sitePick.site]);
 
-  const execute = async (next) => {
+  const execute = async (next, { held: openHeld = false } = {}) => {
     if (!orgId) return;
     const windows = movementWindows(next);
     if (!windows.length) return;
@@ -985,9 +985,13 @@ function MovementsReport({ orgId, orgCode = null }) {
     setSel(next);
     setRun({ status: 'loading', done: 0, of: windows.length });
     try {
+      // Opening: each whole day's sheet and its units' distance and fuel, built ahead on the
+      // server, when every day is held (lib/reportDays); otherwise each day is read as before
+      const held = openHeld ? await movementsHeld(orgId, windows) : null;
+      if (id !== runId.current) return;
       const reports = [];
-      for (const w of windows) {
-        const r = await loadMovementReport({ orgId, from: w.from, to: w.to });
+      for (const [i, w] of windows.entries()) {
+        const r = held ? held.sheets[i] : await loadMovementReport({ orgId, from: w.from, to: w.to });
         // Menengai by its fleet list (Tankers, Finished Goods, …); the others come by vehicle type
         // Aquamist: Mvita / Liwatoni read "Aquamist Mombasa" (lib/movementReport PLACE_SWAPS)
         reports.push(withPlaceSwaps(splitsByType(r) ? r : byFleetList(r, reportGroupsFor(r.orgCode))));
@@ -1007,6 +1011,7 @@ function MovementsReport({ orgId, orgCode = null }) {
       for (let i = 0; i < reports.length; i++) {
         const vehicles = reports[i].groups.flatMap((g) => g.rows).map((r) => ({ vehicleId: r.vehicleId }));
         if (!vehicles.length) continue;
+        if (held) { reports[i] = withTrips(reports[i], dayTrips(held.units[i], vehicles)); continue; }
         const words = 'Reading each unit’s distance and fuel';
         const got = await loadDistances({
           orgId, vehicles, windows: [[reports[i].from, reports[i].to]],
@@ -1019,13 +1024,13 @@ function MovementsReport({ orgId, orgCode = null }) {
       setTypes((t) => (t?.some((x) => all.includes(x)) ? t.filter((x) => all.includes(x)) : defaultTypes(all)));
       setEdits(reports.map(() => ({})));
       setDay(reports.length - 1);
-      setRun({ status: 'done', reports });
+      setRun({ status: 'done', reports, heldAt: held?.at ?? null });
     } catch (err) {
       if (id === runId.current) setRun({ status: 'error', message: err?.message ?? String(err) });
     }
   };
   // Opens made for the last hour, unless tables were kept for this organisation.
-  useEffect(() => { if (!saved && orgId) execute(sel); }, [orgId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!saved && orgId) execute(sel, { held: true }); }, [orgId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const reportsAll = run.status === 'done' ? run.reports : null;
   // On screen and in every file: only the picked sites' units (movementsForSite)
@@ -1325,6 +1330,9 @@ function MovementsReport({ orgId, orgCode = null }) {
               </>}
             />
             {preview.state && <PdfPreview state={preview.state} caption={previewCaption} edited={changed} onRetry={preview.retry} onClose={preview.close} />}
+            {Number.isFinite(run.heldAt) && (
+              <p className="rpt-sub" role="note">Built ahead on the server, as of {new Date(run.heldAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}. Run the report again for the latest.</p>
+            )}
             {depots.code === depotOrg && (depots.found.length > 0 || depots.missing.length > 0) && (
               <p className="mvr-depots" role="note">
                 {depots.found.map((d) => (

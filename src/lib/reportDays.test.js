@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { allHeld, heldAsOf, conductFromDays, overspeedFromDays, peakKey, heldRange, dayWindows, distancesFromDays } from './reportDays';
+import { allHeld, heldAsOf, conductFromDays, overspeedFromDays, peakKey, heldRange, dayWindows, distancesFromDays, wholeDays, dayTrips } from './reportDays';
 import { dayStart, nightWindows, NIGHT } from './fleetReports';
 
 const d = (day, data, o = {}) => ({ day, builtAt: 1, through: 1, final: true, data, ...o });
@@ -85,5 +85,21 @@ describe('Report days held on the server', () => {
     expect(distancesFromDays(unitDays, { key: 'night', vehicles, windows: nightWindows(from, to, { start: 20, end: 5 }), from, to, night: { start: 20, end: 5 } })).toBeNull();
     const off = from + 3_600_000;
     expect(distancesFromDays(unitDays, { key: 'utilisation', vehicles, windows: dayWindows(off, to), from: off, to })).toBeNull();
+  });
+});
+
+describe('Movements from held days', () => {
+  const d0 = dayStart('2026-12-09');
+  const now = dayStart('2026-12-10') + 5 * 3_600_000;
+  it('takes whole fleet days one after another, today’s up to now', () => {
+    expect(wholeDays([{ from: d0, to: d0 + 86_400_000 }, { from: d0 + 86_400_000, to: now }], now)).toEqual(['2026-12-09', '2026-12-10']);
+    expect(wholeDays([{ from: d0 + 3_600_000, to: d0 + 86_400_000 }], now)).toBeNull();
+    expect(wholeDays([{ from: d0, to: d0 + 20 * 3_600_000 }], now)).toBeNull();
+  });
+  it('gives each unit the held day’s distance and fuel, a unit not held as nothing', () => {
+    const m = dayTrips({ v1: { day: { km: 12, movingMin: 0, engineOnMin: 0, idleMin: 0, usedL: 3, fuelSeen: true, fuelSensor: true, readings: 9, firstMovingAt: null, latestMovingAt: null, nights: 1, movingNights: 1 } } },
+      [{ vehicleId: 'v1' }, { vehicleId: 'v2' }]);
+    expect(m.get('v1')).toMatchObject({ km: 12, usedL: 3, nights: 1 });
+    expect(m.get('v2')).toMatchObject({ km: 0, readings: 0, nights: 1 });
   });
 });
