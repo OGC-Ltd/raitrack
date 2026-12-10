@@ -1,5 +1,29 @@
 [
   {
+    "date": "2026-12-10",
+    "prompt": "redesign the Dashcam Health report under Reports > Movements: working and not working cameras, filter, preview, PDF, CSV, Excel",
+    "entry": "redesign",
+    "shape": "app screen",
+    "theme": "brand (Driver conduct)",
+    "genre": "modern-minimal",
+    "hero": "none (app screen): Driver conduct stats strip, three cells",
+    "nav": "app shell",
+    "footer": "app shell",
+    "imagery": "none",
+    "photos": [],
+    "sections": [
+      "stats strip",
+      "search + Show switch",
+      "toolbar: Preview, CSV, Excel, PDF",
+      "conduct grid of every fitted camera"
+    ],
+    "signature": "every fitted camera with a working / not-working state you filter by",
+    "waived": [
+      "24b"
+    ],
+    "fingerprint": "dashcam-health-conduct-grid"
+  },
+  {
     "date": "2026-11-28",
     "prompt": "redesign the Monthly report page using the design from the Movements reports",
     "entry": "Reports › Monthly report (redesign after Movements)",
