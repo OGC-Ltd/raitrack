@@ -3,13 +3,15 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { MENU_ROOM_EVENT } from '../../lib/menuRoom';
-import { useAppSelector, useAppActions, useCompanies } from '../../context/AppContext';
+import { useAppSelector, useAppActions, useAppFields, useCompanies } from '../../context/AppContext';
 import { useFleetLiveShared } from '../../context/FleetLiveContext';
 import { usePermissions } from '../../hooks/usePermissions';
 import COMPANIES from '../../data/companyData';
 import { useMapLayers } from '../../context/MapLayersContext';
 import { useBreakpoint } from '../../hooks/useBreakpoint';
 import { STATUS_STATS, FLAGGED_ONLY_HIDDEN, countStatuses } from '../../lib/fleetStatusStats';
+import { useApiData } from '../../hooks/useApiData';
+import { getTrackerCoverage } from '../../api/trackerCoverage';
 import FleetsTree from './FleetsTree';
 import FleetAIInsightCard from '../cards/FleetAIInsightCard';
 import ErrorBoundary from '../shared/ErrorBoundary';
@@ -22,6 +24,7 @@ import { ORG_CODE_BY_COMPANY } from '../../api/org';
 import { REPORT_NODES, reportKeysFor, useCurrentReport, chooseReport, firstReport } from '../../lib/reportNav';
 import './SidePanel.css';
 import { withOrgLabel } from '../../lib/orgLabels';
+import { openFuelAudit } from '../../lib/openFuelAudit';
 
 export const NAV_ITEMS = [
   { key: 'fleet',        label: 'Live Map',     icon: 'map-2',     permission: 'map:read'         },
@@ -39,7 +42,12 @@ export const NAV_ITEMS = [
   { key: 'analytics',    label: 'Analytics',    icon: 'chart-bar', permission: 'analytics:read'   },
   // Reports: harsh acceleration, night driving, overspeeding, utilisation (operator, 2026-11-01).
   { key: 'reports',      label: 'Reports',      icon: 'file-analytics', permission: 'analytics:read' },
-  { key: 'maintenance',  label: 'Maintenance',  icon: 'tool',      permission: 'sensor:read'      },
+  // Either grant opens it since 11 Dec 2026, when Fuel Audit was folded in as
+  // a view (MaintenanceScreen VIEWS). An account holding fuel_audit:read
+  // without sensor:read reached the Audit page from its own sidebar item
+  // before, and would otherwise have lost it with that item; inside the page
+  // each view keeps its own permission, so neither grant leaks the other's.
+  { key: 'maintenance',  label: 'Maintenance',  icon: 'tool',      permission: ['sensor:read', 'fuel_audit:read'] },
   // Work Plan: FactorySuite's plan submissions board, which department sent
   // the day's work plan and whether by 16:00. Was Maintenance › Plan; its own
   // item since 2026-11-20 (operator: "rename to work plan"). Only where
@@ -63,12 +71,11 @@ export const NAV_ITEMS = [
   // 2026-11-21, then back in the sidebar (operator: "return the planner to
   // the side panel").
   { key: 'planner',      label: 'Planner',      icon: 'calendar-time', permission: 'planner:read'     },
-  // Pinned to the foot of the sidebar, and not drawn at all without its
-  // permission. The Cases page that sat here is gone (operator, 2026-09-30):
-  // a deleted alert is removed from the UI for good, and the case work that
-  // matters (faulty probes and their repairs) lives on the Audit page.
-  // Fuel > Audit: cases found to be a faulty probe, and their repairs.
-  { key: 'audit',        label: 'Fuel Audit',   icon: 'clipboard-check', permission: 'fuel_audit:read', section: 'system' },
+  // Fuel Audit is NOT here any more (operator, 11 Dec 2026: "fold it into
+  // maintenance"). Cases found to be a faulty probe, and their repairs, are a
+  // view inside Maintenance — see MaintenanceScreen's VIEWS and
+  // lib/openFuelAudit, which is how anything opens it now. It keeps its own
+  // `fuel_audit:read` grant there, so who can read it has not changed.
   // Fuel > Report: advanced fuel analysis for one unit over a period.
   { key: 'fuelReport',   label: 'Fuel Metrics', icon: 'report-analytics', permission: 'fuel_filling:read', section: 'system' },
   // Logbook (was Highlights): how one unit was used over a period — drive hours, km, fuel,
@@ -267,8 +274,10 @@ export default function SidePanel() {
     return () => window.removeEventListener(MENU_ROOM_EVENT, onRoom);
   }, []);
 
-  const { setDesktopActiveTab } = useAppActions();
+  const { setDesktopActiveTab, setMaintenanceView } = useAppActions();
   const { activeCompany } = useCompanies();
+  // Which view Maintenance is on, so the Fuel Audit link can light up.
+  const { maintenanceView } = useAppFields('maintenanceView');
   const { can, orgCode } = usePermissions();
   const mainNavItems = NAV_ITEMS.filter(item => !item.section && can(item.permission))
     .map(item => withOrgLabel(item, orgCode));
@@ -304,6 +313,23 @@ export default function SidePanel() {
   // all six — see lib/fleetStatusStats.
   const counts  = countStatuses(vehicles);
   const waiting = loading && vehicles.length === 0;
+
+  /* Fleet size and tracker coverage for the units card (operator, 11 Dec
+   * 2026). A separate question from the six status buckets above: those count
+   * what is REPORTING, this counts what is FITTED, and the two disagree by
+   * design — Sukari's 311 factory-register machines have no tracker to be
+   * online with.
+   *
+   * Its own cheap endpoint rather than the live fleet list, because the list
+   * cannot tell a tracker that is silent from a machine that never had one.
+   * Cached per organisation and not polled: a fleet's device fit changes when
+   * somebody installs a tracker, not every few seconds. A failure leaves
+   * `coverage` null and the card simply keeps its old shape. */
+  const { data: coverage } = useApiData(
+    () => getTrackerCoverage({ companyId: activeCompany?.id }),
+    [activeCompany?.id],
+    { cacheKey: activeCompany?.id ? `tracker-coverage:${activeCompany.id}` : null },
+  );
 
   // Fallback to companyData coordinates if server company lacks them
   const companyFallback = COMPANIES?.find(c =>
@@ -412,7 +438,15 @@ export default function SidePanel() {
                       ].join(' ')}
                       style={{ '--stat-color': s.color }}
                       aria-pressed={isActive}
-                      title={`Show ${s.label.toLowerCase()} on the map`}
+                      title={
+                        key === 'all' && coverage
+                          // Says what "no tracker" means, where the card has
+                          // only room for the figures.
+                          ? `${coverage.total} units in the fleet. ${coverage.fitted} have a tracker fitted; `
+                            + `${coverage.notFitted} have none — machines on the factory register, which send no position. `
+                            + `Click to show the whole fleet on the map.`
+                          : `Show ${s.label.toLowerCase()} on the map`
+                      }
                       onClick={() => applyFilter(next)}
                     >
                       <span className="sp-stat-num">{s.value}</span>
@@ -421,12 +455,37 @@ export default function SidePanel() {
                         {s.label}
                       </span>
                       {key === 'all' && (
-                        // The fleet split the way the row beneath it is:
-                        // online, then offline. Only these two, because they
-                        // are the one pair that partitions the total.
-                        <span className="sp-stat-split" aria-hidden="true">
-                          {onShare > 0 && <b style={{ flexGrow: counts.online }} />}
-                          {onShare > 0 && <b style={{ flexGrow: counts.offline }} />}
+                        coverage ? (
+                          /* Fitted vs no tracker (operator, 11 Dec 2026). This
+                           * bar used to split online/offline, which repeated
+                           * the two cards directly beneath it. Fit is the one
+                           * thing the card can say that the rest of the grid
+                           * cannot: a unit with no tracker can never be online,
+                           * so it is absent from every bucket below and the
+                           * total alone never explained the difference. */
+                          <span className="sp-stat-split sp-stat-split--fit" aria-hidden="true">
+                            {coverage.fitted > 0 && <b style={{ flexGrow: coverage.fitted }} />}
+                            {coverage.notFitted > 0 && <b style={{ flexGrow: coverage.notFitted }} />}
+                          </span>
+                        ) : (
+                          // Until coverage lands (or if it fails): the split
+                          // this card has always shown, online then offline.
+                          <span className="sp-stat-split" aria-hidden="true">
+                            {onShare > 0 && <b style={{ flexGrow: counts.online }} />}
+                            {onShare > 0 && <b style={{ flexGrow: counts.offline }} />}
+                          </span>
+                        )
+                      )}
+                      {key === 'all' && coverage && (
+                        /* Wording matters here: "no tracker" is a unit with no
+                         * device fitted, NOT a fault and NOT the same as
+                         * offline. Read as a fault it would send somebody
+                         * chasing 311 machines that were never meant to
+                         * report. "fitted" carries that without a sentence. */
+                        <span className="sp-stat-fit">
+                          {coverage.notFitted === 0
+                            ? `all ${coverage.fitted} fitted`
+                            : `${coverage.fitted} fitted · ${coverage.notFitted} no tracker`}
                         </span>
                       )}
                     </button>
@@ -529,8 +588,11 @@ export default function SidePanel() {
             <div data-tour="fleets" className="sp-trees">
               <FleetsTree
                 audit={can('fuel_audit:read') ? {
-                  active: desktopActiveTab === 'audit',
-                  open:   () => handleNav('audit'),
+                  // Maintenance > Fuel Audit since 11 Dec 2026: a view, not a
+                  // tab, so "active" is both settings and opening it sets both
+                  // (lib/openFuelAudit).
+                  active: desktopActiveTab === 'maintenance' && maintenanceView === 'audit',
+                  open:   () => openFuelAudit(setDesktopActiveTab, setMaintenanceView),
                 } : null}
                 report={can('fuel_filling:read') ? {
                   active: desktopActiveTab === 'fuelReport',

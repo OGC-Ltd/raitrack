@@ -271,6 +271,29 @@
 .sp-stat-split b:first-child { background: var(--sps-online); }
 .sp-stat-split b:last-child { background: var(--sps-offline); }
 
+/* The fit bar (fitted · no tracker) reads on a different axis from the
+   online/offline one it replaced, so it does not borrow those two colours:
+   green here would say "healthy" about a device count, and a reader comparing
+   it with the ONLINE card beneath would expect the segments to match — they
+   do not, and must not. Blue is the token the ALL card already carries for
+   the whole fleet; the remainder stays in the track's own grey, which reads
+   as "not counted" rather than as a fault. */
+.sp-stat-split--fit b:first-child { background: var(--sp-current, #2563eb); }
+.sp-stat-split--fit b:last-child  { background: var(--sps-line-hi); }
+
+.sp-stat-fit {
+  grid-column: 1 / -1;
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--sps-muted);
+  font-variant-numeric: tabular-nums;
+  /* Clipped rather than wrapped: at 260px (the laptop sidebar) a second line
+     pushes the status cards below the fold. */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .sp-stat-num {
   font-size: 20px;
   font-weight: 700;

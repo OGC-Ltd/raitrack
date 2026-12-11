@@ -30,6 +30,7 @@ import "./FuelReportScreen.css";
 import "./AuditScreen.css";
 import "./AlertsScreen.css";
 import { useAppActions, useAppSelector, useCompanies } from "../../context/AppContext";
+import { openFuelAudit } from "../../lib/openFuelAudit";
 import { usePermissions } from "../../hooks/usePermissions";
 import { useApiData } from "../../hooks/useApiData";
 import { decideAlert, fetchAlertHistory, fetchAlerts, markAlertsRead, markAllAlertsRead } from "../../api/alerts";
@@ -559,7 +560,7 @@ export default function AlertsScreen() {
   const { companies } = useCompanies();
   const activeCompanyId = useAppSelector((a) => a.activeCompanyId);
   const {
-    setActiveCompanyId, setDesktopActiveTab, setSelectedVehicleId, setPendingFocusId, setMobileActiveTab, requestIncident,
+    setActiveCompanyId, setDesktopActiveTab, setSelectedVehicleId, setPendingFocusId, setMobileActiveTab, requestIncident, setMaintenanceView,
   } = useAppActions();
   const { canIn, can } = usePermissions();
   const queryClient = useQueryClient();
@@ -1297,7 +1298,8 @@ export default function AlertsScreen() {
           onToast={setToast}
           onShowOnMap={showOnMap}
           onOpenAudit={can("fuel_audit:read") && companyForOrgCode(orgById.get(openAlert.orgId)?.code) === activeCompanyId
-            ? () => setDesktopActiveTab("audit") : null}
+            // Maintenance › Fuel Audit since 11 Dec 2026, not a tab of its own.
+            ? () => openFuelAudit(setDesktopActiveTab, setMaintenanceView) : null}
         />
       )}
     </div>
