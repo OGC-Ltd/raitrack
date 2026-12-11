@@ -280,7 +280,13 @@
    as "not counted" rather than as a fault. */
 .sp-stat-split--fit { height: 8px; border-radius: 4px; cursor: help; }
 .sp-stat-split--fit b { border-radius: 4px; }
-.sp-stat-split--fit b:first-child { background: var(--sp-current, #2563eb); }
+/* Green, the same token the online/offline bar uses (operator, 13 Dec 2026:
+   "this colour should remain green like the current one"). The mock-up drew
+   it blue, but seen beside the bar it replaces, the change of hue read as a
+   change of subject. Keeping the fill green means the bar in this slot always
+   means the same thing — how much of the fleet is accounted for — whichever
+   of the two it is showing. */
+.sp-stat-split--fit b:first-child { background: var(--sps-online); }
 /* Grey, at the operator's call on 13 Dec 2026 ("i think this line could just
    be gray no problem"). The amber tried to say "counted, just a different
    kind"; grey says it more quietly and keeps the one strong colour on the
@@ -318,10 +324,13 @@
   color: var(--sps-muted);
   white-space: nowrap;
 }
+/* Follows the bar. The percentage and the filled segment are the same
+   quantity written twice, so they cannot disagree about colour without one
+   of them looking like a different measure. */
 .sp-fit-pct b {
   font-size: 14px;
   font-weight: 700;
-  color: var(--sp-current, #2563eb);
+  color: var(--sps-online);
 }
 
 .sp-stat-fit {
