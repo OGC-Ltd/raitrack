@@ -12,6 +12,8 @@ import { useBreakpoint } from '../../hooks/useBreakpoint';
 import { STATUS_STATS, FLAGGED_ONLY_HIDDEN, countStatuses } from '../../lib/fleetStatusStats';
 import { useApiData } from '../../hooks/useApiData';
 import { getTrackerCoverage } from '../../api/trackerCoverage';
+// Units whose tracker has reported since local midnight (operator, 13 Dec 2026)
+import { reportedToday } from '../../lib/unitsReportedToday';
 import FleetsTree from './FleetsTree';
 import FleetAIInsightCard from '../cards/FleetAIInsightCard';
 import ErrorBoundary from '../shared/ErrorBoundary';
@@ -590,6 +592,7 @@ export default function SidePanel() {
             // true of it. Uniformity is not worth a card that exists to
             // explain a discrepancy that is not there.
             const showFit = Boolean(coverage && coverage.notFitted > 0);
+            const activeToday = reportedToday(vehicles);
             const fitPct = coverage && coverage.total
               ? Math.round((coverage.fitted / coverage.total) * 100)
               : 0;
@@ -704,6 +707,20 @@ export default function SidePanel() {
                         <span className="sp-stat-fit">
                           <span className="sp-fit-yes">{coverage.fitted} tracked</span>
                           <span className="sp-fit-no">{coverage.notFitted} no tracker</span>
+                        </span>
+                      )}
+                      {key === 'all' && showFit && (
+                        /* Units active today (operator, 13 Dec 2026), counted
+                         * as "reported since midnight" at his word. Distinct
+                         * from ONLINE below: online is reporting NOW, this is
+                         * has reported AT ALL today, so it is the larger of
+                         * the two and does not fall away as units are shut
+                         * down through the evening. The wording says
+                         * "reported" rather than "active" because that is
+                         * what the figure knows — a unit parked all day with
+                         * a live tracker is in it. */
+                        <span className="sp-fit-today">
+                          {activeToday} units reported today
                         </span>
                       )}
                     </button>

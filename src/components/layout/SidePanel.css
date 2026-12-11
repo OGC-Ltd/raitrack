@@ -357,6 +357,19 @@
   text-overflow: ellipsis;
 }
 .sp-fit-yes { color: var(--sps-ink, #0f172a); }
+/* The day's reporting count, under the fit pair. Quietest line on the card:
+   it is context for the figures above it, not a figure to act on. */
+.sp-fit-today {
+  grid-column: 1 / -1;
+  margin-top: 2px;
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--sps-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 /* Grey with the bar. Amber here was earning its keep only by matching the
    bar's second segment; now that the segment is grey, a lone orange figure
    would read as a fault to chase — and a machine with no tracker is not
