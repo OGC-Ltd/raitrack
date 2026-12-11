@@ -755,16 +755,22 @@ select.mvr-edit { min-width: 110px; }
   border-bottom: 1px solid var(--sp4-line);
   background: var(--sp4-surface);
 }
-.rpt-switch__l { flex: none; font-size: var(--sp4-label); color: var(--sp4-text-3); }
+.rpt-switch__l { flex: none; font-size: 13px; color: var(--sp4-text-3); }
+/* Sized to its text, not to the row (operator, 13 Dec 2026: "the drop down
+   icon should be visible, not at the far end"). Stretched full width, the
+   caret ended up a screen away from the report name it belongs to and the
+   pair stopped reading as one control. A min-width keeps the box from
+   resizing every time a longer or shorter report is picked. */
 .rpt-switch__s {
-  flex: 1;
-  min-width: 0;
+  flex: none;
+  min-width: 200px;
   height: 48px;
   margin: 0;
-  padding: 0 28px 0 0;
+  padding: 0 22px 0 0;
   border: 0;
   background: none;
   font: inherit;
+  font-size: 15px;
   font-weight: 600;
   color: var(--sp4-text-1);
   appearance: none;
@@ -773,7 +779,15 @@ select.mvr-edit { min-width: 110px; }
 .rpt-switch__s:hover { color: var(--sp4-accent); }
 .rpt-switch__s:focus-visible { outline: 2px solid var(--sp4-accent); outline-offset: -2px; border-radius: 4px; }
 .rpt-switch__s:disabled { color: var(--sp4-text-3); cursor: default; }
-.rpt-switch__i { position: absolute; right: var(--sp4-gutter); font-size: 16px; color: var(--sp4-text-3); pointer-events: none; }
+/* Pulled back over the select's own right padding, so it sits against the
+   name rather than at the end of the row. */
+.rpt-switch__i {
+  position: static;
+  margin-left: -20px;
+  font-size: 18px;
+  color: var(--sp4-text-3);
+  pointer-events: none;
+}
 @media (max-width: 767px) {
   .rpt-switch {
     position: relative;
