@@ -22,6 +22,7 @@ import { useFollowUpCount } from '../../hooks/useFollowUpCount';
 import ReportIcon from '../shared/ReportIcon';
 import { ORG_CODE_BY_COMPANY } from '../../api/org';
 import { REPORT_NODES, reportKeysFor, useCurrentReport, chooseReport, firstReport } from '../../lib/reportNav';
+import { buildNavRows } from '../../lib/navGroups';
 import './SidePanel.css';
 import { withOrgLabel } from '../../lib/orgLabels';
 import { openFuelAudit } from '../../lib/openFuelAudit';
@@ -284,7 +285,24 @@ export default function SidePanel() {
   const systemItems = NAV_ITEMS.filter(item => item.section === 'system' && can(item.permission));
   const { orgId } = useFleetLiveShared();
   // The end-of-shift report is a tab on the Reports page (operator, 2026-11-01).
-  const navRows = mainNavItems;
+  /* The menu as rows: plain pages, and the operator's two parent groups
+   * (lib/navGroups). Grouping is presentation only — every page keeps its own
+   * tab key and its own permission, so nobody gains or loses access by it.
+   *
+   * Fuel Metrics and Logbook are drawn from the 'system' list too: they are
+   * children of Analytics now, and were previously pinned at the sidebar's
+   * foot in a section of their own. */
+  const groupable = [...mainNavItems, ...systemItems.map((i) => withOrgLabel(i, orgCode))];
+  const navRows = buildNavRows(groupable);
+  /* Which groups the operator has opened by hand. A group not named here
+   * follows the page you are on, so arriving inside one opens it. */
+  const [openGroups, setOpenGroups] = useState({});
+  // Every page the menu above reaches, groups opened out: the folded rail
+  // draws these as tiles, and the foot section below shows only what the
+  // menu did NOT already list.
+  const railItems = navRows.flatMap((r) => (r.type === 'group' ? r.items : [r.item]));
+  const railKeys = new Set(railItems.map((i) => i.key));
+  const footItems = systemItems.filter((i) => !railKeys.has(i.key));
   // Reports is a tree: a node per report the grants allow, each opening the
   // page on that report (operator, 2026-11-02). Open while on the page.
   const reportKeys = reportKeysFor(can, activeCompany?.code ?? ORG_CODE_BY_COMPANY[activeCompany?.id] ?? null);
@@ -350,6 +368,143 @@ export default function SidePanel() {
       // navigated to.
       if (asOverlay) setUserCollapsed(true);
     }
+  };
+
+  /* One nav row. `inGroup` indents it and, for Reports, drops its own tree of
+   * report names: nested inside Analytics that would be a third level, and
+   * fifteen report names under a parent under a parent is the clutter this
+   * grouping exists to remove. The picker on the Reports page itself is
+   * unchanged, so no report became harder to reach than one extra click.
+   * Ungrouped — an account that sees Reports and nothing else in Analytics —
+   * it keeps the tree exactly as before. */
+  const renderNavItem = (item, inGroup) => {
+    if (inGroup) {
+      const on = desktopActiveTab === item.key;
+      return (
+        <button
+          key={item.key}
+          type="button"
+          className={`sp-nav-item sp-nav-sub-item${on ? ' sp-nav-item--active' : ''}${item.key === 'alerts' && fuelAlarm ? ' nav-alarm' : ''}`}
+          onClick={() => handleNav(item.key)}
+          aria-current={on ? 'page' : undefined}
+        >
+          {on && <span className="sp-nav-bar" />}
+          <i className={`ti ti-${item.icon} sp-nav-icon`} aria-hidden="true" />
+          <span className="sp-nav-label">{item.label}</span>
+          {item.key === 'reports' && pendingCases > 0 && (
+            <span className="sp-nav-count" title={`${pendingCases} driver conduct case${pendingCases === 1 ? '' : 's'} waiting for follow-up`}>
+              {badgeText(pendingCases)}
+            </span>
+          )}
+        </button>
+      );
+    }
+              const isActive = desktopActiveTab === item.key;
+              if (item.key === 'reports') {
+                return (
+                  <div key={item.key} className="sp-nav-group">
+                    <button
+                      type="button"
+                      className={`sp-nav-item${isActive ? ' sp-nav-item--active' : ''}`}
+                      onClick={() => { if (isActive) setReportsOpen((o) => !o); else { handleNav('reports'); setReportsOpen(true); } }}
+                      aria-expanded={reportsOpen}
+                      aria-controls="sp-reports"
+                    >
+                      {isActive && !reportsOpen && <span className="sp-nav-bar" />}
+                      <i className={`ti ti-${item.icon} sp-nav-icon`} aria-hidden="true" />
+                      <span className="sp-nav-label">{item.label}</span>
+                      {pendingCases > 0 && (
+                        <span className="sp-nav-count" title={`${pendingCases} driver conduct case${pendingCases === 1 ? '' : 's'} waiting for follow-up`}>
+                          {badgeText(pendingCases)}
+                        </span>
+                      )}
+                      <i className={`ti ti-chevron-down sp-nav-chev${reportsOpen ? ' sp-nav-chev--open' : ''}`} aria-hidden="true" />
+                    </button>
+                    {reportsOpen && (
+                      <div id="sp-reports" className="sp-nav-sub" role="group" aria-label="Reports">
+                        {reportNodes.map((n) => {
+                          const on = isActive && shownReport === n.key;
+                          return (
+                            <button
+                              key={n.key}
+                              type="button"
+                              className={`sp-nav-item sp-nav-sub-item${on ? ' sp-nav-item--active' : ''}`}
+                              onClick={() => { chooseReport(n.key); handleNav('reports'); }}
+                              aria-current={on ? 'page' : undefined}
+                            >
+                              {on && <span className="sp-nav-bar" />}
+                              <span className="sp-nav-icon"><ReportIcon name={n.key} /></span>
+                              <span className="sp-nav-label">{n.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              }
+              return (
+                <button
+                  key={item.key}
+                  className={[
+                    'sp-nav-item',
+                    isActive  ? 'sp-nav-item--active'   : '',
+                    item.key === 'alerts' && fuelAlarm ? 'nav-alarm' : '',
+                  ].join(' ')}
+                  onClick={() => handleNav(item.key)}
+                >
+                  {isActive && <span className="sp-nav-bar" />}
+                  <i className={`ti ti-${item.icon} sp-nav-icon`} aria-hidden="true" />
+                  <span className="sp-nav-label">{item.label}</span>
+                  {item.key === 'alerts' && openAlerts > 0 && (
+                    <span className="sp-nav-count" title={`${openAlerts} open alert${openAlerts === 1 ? '' : 's'} you have not read, last 7 days${fuelAlarm ? ' · a new fuel theft alert' : ''}`}>
+                      {badgeText(openAlerts)}
+                    </span>
+                  )}
+                  {item.key === 'reports' && pendingCases > 0 && (
+                    <span className="sp-nav-count" title={`${pendingCases} driver conduct case${pendingCases === 1 ? '' : 's'} waiting for follow-up`}>
+                      {badgeText(pendingCases)}
+                    </span>
+                  )}
+                </button>
+              );
+  };
+
+  /* A group: its own row, and its pages under it. It opens when the page you
+   * are on is inside it, so arriving by any other route (a deep link, the
+   * map's menu) never leaves the menu looking as though you are nowhere. */
+  const renderGroup = (row) => {
+    const holdsCurrent = row.items.some((i) => i.key === desktopActiveTab);
+    const open = openGroups[row.key] ?? holdsCurrent;
+    const count = row.key === 'g:analytics' && !open && pendingCases > 0 ? pendingCases : 0;
+    return (
+      <div key={row.key} className="sp-nav-group">
+        <button
+          type="button"
+          className={`sp-nav-item${holdsCurrent && !open ? ' sp-nav-item--active' : ''}`}
+          onClick={() => setOpenGroups((g) => ({ ...g, [row.key]: !open }))}
+          aria-expanded={open}
+          aria-controls={`sp-${row.key.replace(':', '-')}`}
+        >
+          {holdsCurrent && !open && <span className="sp-nav-bar" />}
+          <i className={`ti ti-${row.icon} sp-nav-icon`} aria-hidden="true" />
+          <span className="sp-nav-label">{row.label}</span>
+          {/* Shut, the group carries what its pages would have shown, so a
+              waiting case is never hidden by a closed menu. */}
+          {count > 0 && (
+            <span className="sp-nav-count" title={`${count} driver conduct case${count === 1 ? '' : 's'} waiting for follow-up`}>
+              {badgeText(count)}
+            </span>
+          )}
+          <i className={`ti ti-chevron-down sp-nav-chev${open ? ' sp-nav-chev--open' : ''}`} aria-hidden="true" />
+        </button>
+        {open && (
+          <div id={`sp-${row.key.replace(':', '-')}`} className="sp-nav-sub" role="group" aria-label={row.label}>
+            {row.items.map((i) => renderNavItem(i, true))}
+          </div>
+        )}
+      </div>
+    );
   };
 
   return (
@@ -498,76 +653,9 @@ export default function SidePanel() {
           {/* ── Navigation ── */}
           {mainNavItems.length > 0 && (
             <nav className="sp-nav-box" data-tour="nav">
-              {navRows.map(item => {
-                const isActive = desktopActiveTab === item.key;
-                if (item.key === 'reports') {
-                  return (
-                    <div key={item.key} className="sp-nav-group">
-                      <button
-                        type="button"
-                        className={`sp-nav-item${isActive ? ' sp-nav-item--active' : ''}`}
-                        onClick={() => { if (isActive) setReportsOpen((o) => !o); else { handleNav('reports'); setReportsOpen(true); } }}
-                        aria-expanded={reportsOpen}
-                        aria-controls="sp-reports"
-                      >
-                        {isActive && !reportsOpen && <span className="sp-nav-bar" />}
-                        <i className={`ti ti-${item.icon} sp-nav-icon`} aria-hidden="true" />
-                        <span className="sp-nav-label">{item.label}</span>
-                        {pendingCases > 0 && (
-                          <span className="sp-nav-count" title={`${pendingCases} driver conduct case${pendingCases === 1 ? '' : 's'} waiting for follow-up`}>
-                            {badgeText(pendingCases)}
-                          </span>
-                        )}
-                        <i className={`ti ti-chevron-down sp-nav-chev${reportsOpen ? ' sp-nav-chev--open' : ''}`} aria-hidden="true" />
-                      </button>
-                      {reportsOpen && (
-                        <div id="sp-reports" className="sp-nav-sub" role="group" aria-label="Reports">
-                          {reportNodes.map((n) => {
-                            const on = isActive && shownReport === n.key;
-                            return (
-                              <button
-                                key={n.key}
-                                type="button"
-                                className={`sp-nav-item sp-nav-sub-item${on ? ' sp-nav-item--active' : ''}`}
-                                onClick={() => { chooseReport(n.key); handleNav('reports'); }}
-                                aria-current={on ? 'page' : undefined}
-                              >
-                                {on && <span className="sp-nav-bar" />}
-                                <span className="sp-nav-icon"><ReportIcon name={n.key} /></span>
-                                <span className="sp-nav-label">{n.label}</span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  );
-                }
-                return (
-                  <button
-                    key={item.key}
-                    className={[
-                      'sp-nav-item',
-                      isActive  ? 'sp-nav-item--active'   : '',
-                      item.key === 'alerts' && fuelAlarm ? 'nav-alarm' : '',
-                    ].join(' ')}
-                    onClick={() => handleNav(item.key)}
-                  >
-                    {isActive && <span className="sp-nav-bar" />}
-                    <i className={`ti ti-${item.icon} sp-nav-icon`} aria-hidden="true" />
-                    <span className="sp-nav-label">{item.label}</span>
-                    {item.key === 'alerts' && openAlerts > 0 && (
-                      <span className="sp-nav-count" title={`${openAlerts} open alert${openAlerts === 1 ? '' : 's'} you have not read, last 7 days${fuelAlarm ? ' · a new fuel theft alert' : ''}`}>
-                        {badgeText(openAlerts)}
-                      </span>
-                    )}
-                    {item.key === 'reports' && pendingCases > 0 && (
-                      <span className="sp-nav-count" title={`${pendingCases} driver conduct case${pendingCases === 1 ? '' : 's'} waiting for follow-up`}>
-                        {badgeText(pendingCases)}
-                      </span>
-                    )}
-                  </button>
-                );
+              {navRows.map(row => {
+                if (row.type === 'group') return renderGroup(row);
+                return renderNavItem(row.item, false);
               })}
             </nav>
           )}
@@ -635,10 +723,15 @@ export default function SidePanel() {
       {/* ── System resources at the foot ──
           Without map access the fleet tree is absent, so permitted system
           pages remain available here. */}
-      {!collapsed && systemItems.length > 0 && !can('map:read') && (
+      {/* Fuel Metrics and Logbook are children of Analytics since 11 Dec
+          2026 (lib/navGroups), so this foot section would list them a
+          second time. It is kept only for an account whose grants leave
+          them OUT of the menu above — with one such page there is no
+          Analytics group to hold it. */}
+      {!collapsed && footItems.length > 0 && !can('map:read') && (
         <div className="sp-foot">
-          <nav className="sp-nav-box" aria-label="Fuel audit">
-            {systemItems.map(item => {
+          <nav className="sp-nav-box" aria-label="More">
+            {footItems.map(item => {
               const isActive = desktopActiveTab === item.key;
               return (
                 <button
@@ -662,7 +755,10 @@ export default function SidePanel() {
       {collapsed && (
         mainNavItems.length > 0 && (
           <nav className="side-panel__nav" aria-label="Main" data-tour="nav">
-            {navRows.map(item => {
+            {/* Flattened: the rail is icons only, and an icon has nowhere to
+                expand a group into. Every page keeps its own tile here, as
+                before the grouping. */}
+            {railItems.map(item => {
               const isActive = desktopActiveTab === item.key;
               return (
                 <button
@@ -700,9 +796,11 @@ export default function SidePanel() {
       )}
 
       {/* Collapsed Fuel Audit, at the foot of the icon rail like the open one. */}
-      {collapsed && systemItems.length > 0 && (
-        <nav className="side-panel__nav side-panel__nav--foot" aria-label="Fuel audit">
-          {systemItems.map(item => {
+      {/* Same rule as the open menu's foot: only what the rail above has not
+          already drawn, so Fuel Metrics and Logbook get one tile, not two. */}
+      {collapsed && footItems.length > 0 && (
+        <nav className="side-panel__nav side-panel__nav--foot" aria-label="More">
+          {footItems.map(item => {
             const isActive = desktopActiveTab === item.key;
             return (
               <button
