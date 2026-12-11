@@ -64,6 +64,7 @@ import "../body/SensorPanel.css";
 import "./AnalyticsScreen.css";
 import "./WeighbridgesScreen.css";
 import { SORT_COLUMNS, nextSort, sortTickets } from '../../lib/weighbridgeSort';
+import { loadBandClass, loadBand, BAND_TEXT, bandLegend } from "../../lib/weighbridgeLoadBand";
 
 /**
  * The spans the filter bar offers as one click, as buttons beside the date
@@ -879,8 +880,19 @@ export default function WeighbridgesScreen() {
                           <td className="sp4-td--right wb-mono wb-col-full">{stampLabel(r.tareAt, from === to ? from : null)}</td>
                           <td className="sp4-td--right sp4-num wb-col-full">{kilos(r.grossWeightKg)}</td>
                           <td className="sp4-td--right wb-mono wb-col-full">{stampLabel(r.grossAt, from === to ? from : null)}</td>
-                          <td className="sp4-td--right sp4-num wb-td-net">{kilos(r.netWeightKg)}</td>
-                          <td className="sp4-td--right sp4-num">{tonnes(r.netWeightKg)}</td>
+                          {/* Net and Payload are the SAME figure in two
+                              units, so they take the same band — colouring one
+                              and not the other would read as a disagreement.
+                              The band is empty for a lorry that is not ours:
+                              how much a contractor chooses to carry is not
+                              ours to grade. */}
+                          <td className={"sp4-td--right sp4-num wb-td-net" + loadBandClass(r)}
+                              title={loadBand(r) ? BAND_TEXT[loadBand(r)] : undefined}>
+                            {kilos(r.netWeightKg)}
+                          </td>
+                          <td className={"sp4-td--right sp4-num" + loadBandClass(r)}>
+                            {tonnes(r.netWeightKg)}
+                          </td>
                           <td className="sp4-td--right sp4-num wb-col-full">{gapLabel(r.turnaroundMs)}</td>
                           {/* "3 of 4" rather than "3": the position is only
                               meaningful against the lorry's whole day, and that
@@ -916,6 +928,17 @@ export default function WeighbridgesScreen() {
                 )}
                 {/* The count line is the card's foot, so the card can run
                     down to the footer nav with nothing hanging under it. */}
+                {/* The colours are not a code to work out: say what they
+                    mean, and say who they apply to, since most of the traffic
+                    across these scales is not ours and stays uncoloured. */}
+                <div className="wb-band-key">
+                  <span className="wb-band-key__lead">Net, company units:</span>
+                  {bandLegend().map(b => (
+                    <span key={b.band} className={"wb-band-key__item wb-band-key__item--" + b.band}>
+                      <i className="wb-band-key__dot" aria-hidden="true" />{b.text}
+                    </span>
+                  ))}
+                </div>
                 <div className="sp4-grid-footer">
                   {data.matched} of {data.total} ticket{data.total === 1 ? "" : "s"} in {spanLabel(from, to)}
                   {centreName ? ` · ${centreName}` : ""}
