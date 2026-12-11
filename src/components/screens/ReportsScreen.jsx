@@ -79,6 +79,10 @@ import OfflineReport from './OfflineReport';
 import { loadMovementReport, loadMovementEvents, makeReportDoc } from '../../api/reports';
 import { EVENTS, eventKeys, pickedEvents, countByUnit, countCell, eventsFor, eventSections, eventNotes } from '../../lib/movementEvents';
 import ReportIcon from '../shared/ReportIcon';
+// The report-type control at the top of the page (13 Dec 2026). A listbox of
+// our own: a native select's option list is drawn by the browser and cannot
+// be styled.
+import ReportPicker from '../shared/ReportPicker';
 import PdfPreview from '../shared/PdfPreview';
 import { loadZones } from '../../hooks/useEstateZones';
 import { depotsFor, findDepots, depotAt } from '../../lib/movementDepots';
@@ -2159,15 +2163,11 @@ function ReportPage({ only = null, active = true, picker = false } = {}) {
           stuck on its first report: there the report is picked here, from the
           same list (the phone's own picker). Hidden from 768px. */}
       {(picker || !only) && tabs.length > 1 && (
-        <label className="rpt-switch">
-          <span className="rpt-switch__l">Report</span>
-          <select className="rpt-switch__s" value={key} onChange={(e) => chooseReport(e.target.value)}>
-            {REPORT_NODES.filter((n) => tabs.includes(n.key)).map((n) => (
-              <option key={n.key} value={n.key}>{n.label}</option>
-            ))}
-          </select>
-          <i className="ti ti-selector rpt-switch__i" aria-hidden="true" />
-        </label>
+        <ReportPicker
+          value={key}
+          options={REPORT_NODES.filter((n) => tabs.includes(n.key))}
+          onChange={chooseReport}
+        />
       )}
       {key === MONTHLY ? <MonthlyReport key={orgId ?? 'none'} orgId={orgId} orgCode={orgCode} companyName={activeCompany?.name} vehicles={vehicles} can={can} variant="v2" />
         : key === OPSPERF ? <OpsPerformanceReport key={orgId ?? 'none'} orgId={orgId} orgCode={orgCode} companyName={activeCompany?.name} vehicles={vehicles} />
