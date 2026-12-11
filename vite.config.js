@@ -55,6 +55,26 @@ export default defineConfig({
     // Same-origin API in dev: relative /api/* calls (services/api.js) are proxied
     // to the backend, so no CORS and no hardcoded host baked into the build.
     proxy: {
+      // Dev-only escape hatch, off unless you ask for it. A route that exists
+      // only on an unpushed fleet-server branch 404s against the live box, so
+      // the card that calls it renders nothing and the branch looks broken.
+      // Point JUST those paths at a local server, e.g.
+      //
+      //     VITE_LOCAL_API_PATHS=tracker-coverage npm run dev
+      //
+      // Everything else still goes live, so `connectionOnline` and
+      // `movement.state` keep coming from the box that actually polls. The
+      // local server must accept the live server's token.
+      ...Object.fromEntries(
+        (process.env.VITE_LOCAL_API_PATHS || '')
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .map((frag) => [
+            `^/api/.*${frag}`,
+            { target: process.env.VITE_LOCAL_API || 'http://localhost:3000', changeOrigin: true },
+          ])
+      ),
       '/api': {
         // The REMOTE fleet-server, behind nginx. Dev points here rather than at
         // a local backend because only the remote one runs the POLLER, and the
