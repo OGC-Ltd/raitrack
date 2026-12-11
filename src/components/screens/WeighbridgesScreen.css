@@ -27,8 +27,40 @@
    column, so they take the monospace face the plate column already uses.
    `.sp4-num` does that for figures; these are neither figures nor prose. */
 .wb-mono { font-family: var(--font-mono); white-space: nowrap; }
-/* The number the whole ticket exists to state. */
-.wb-td-net { font-weight: 700; color: var(--sp4-text-1); }
+/* The number the whole ticket exists to state.
+
+   The colour goes through `--wb-net-ink` rather than being set outright,
+   because this rule is restated twice further down (the phone layout and the
+   grid-card overrides) at specificities a load-band class could never beat.
+   A custom property sidesteps that fight entirely: the band sets the variable
+   on the cell, and whichever of the three rules wins reads it. Change the ink
+   here and all three follow. */
+.wb-td-net { font-weight: 700; color: var(--wb-net-ink, var(--sp4-text-1)); }
+
+/* ── Load bands: how full a COMPANY unit's load was ───────────────────────
+   Net and payload are the same figure in two units and carry the same band.
+   Only our own units are graded — the plate of a contractor's lorry does not
+   resolve to a vehicle, so the band is empty and the cell reads as before.
+   Colour is never the only signal: the figure itself is right there, the cell
+   carries the band's words as a tooltip, and the key under the grid spells
+   the three out, so nothing here is lost to a colour-blind reader. */
+.wb-load--low,  .sp4-probe-table td.wb-load--low  { --wb-net-ink: var(--sp4-crit); color: var(--sp4-crit); font-weight: 700; }
+.wb-load--mid,  .sp4-probe-table td.wb-load--mid  { --wb-net-ink: var(--sp4-warn); color: var(--sp4-warn); font-weight: 700; }
+.wb-load--good, .sp4-probe-table td.wb-load--good { --wb-net-ink: var(--sp4-ok);   color: var(--sp4-ok);   font-weight: 700; }
+
+/* The key itself: a quiet line between the grid and its count. */
+.wb-band-key {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px;
+  padding: 8px 14px 0; font-size: 11.5px; color: var(--sp4-text-4);
+}
+.wb-band-key__lead { font-weight: 600; }
+.wb-band-key__item { display: inline-flex; align-items: center; gap: 5px; }
+.wb-band-key__dot {
+  width: 8px; height: 8px; border-radius: 50%; background: currentColor;
+}
+.wb-band-key__item--low  { color: var(--sp4-crit); }
+.wb-band-key__item--mid  { color: var(--sp4-warn); }
+.wb-band-key__item--good { color: var(--sp4-ok); }
 /* Drivers' names run long — three names is the norm on this fleet — and a full
    name in every row would push the weights off the side of the screen. */
 .wb-td-driver {
@@ -217,7 +249,7 @@
   /* The type chip was the widest thing in the row; the time is a clock. */
   .wb-grid .sp4-kind-chip { padding: 1px 5px; font-size: 10.5px; }
   .sp4-root.wb-root .wb-grid.sp4-keep-table .sp4-table > tbody > tr > td:first-child { font-size: 11.5px; }
-  .wb-grid .sp4-table > tbody > tr > td.wb-td-net { font-weight: 700; color: var(--sp4-text-1); }
+  .wb-grid .sp4-table > tbody > tr > td.wb-td-net { font-weight: 700; color: var(--wb-net-ink, var(--sp4-text-1)); }
 }
 
 /* ── Breadcrumb ───────────────────────────────────────────────────────────
@@ -554,7 +586,7 @@
   .sp4-root.wb-root .wb-grid-card .wb-grid.sp4-keep-table .sp4-table > tbody > tr > td:last-child { padding-right: var(--wbg-edge); }
   /* The figure the ticket exists for, and the plate, lead the row the way the
      roster's driver name does. */
-  .sp4-root.wb-root .wb-grid-card .wb-grid.sp4-keep-table .sp4-table > tbody > tr > td.wb-td-net { color: var(--sp4-text-1); font-weight: 700; }
+  .sp4-root.wb-root .wb-grid-card .wb-grid.sp4-keep-table .sp4-table > tbody > tr > td.wb-td-net { color: var(--wb-net-ink, var(--sp4-text-1)); font-weight: 700; }
   /* The pinned plate column: the head band's fill in the head, the card's in
      the body, so it stays opaque over what scrolls under it. */
   .sp4-root.wb-root .wb-grid-card .wb-grid.sp4-keep-table .sp4-table > thead > tr > th.sp4-th--pin { background: var(--wbg-head); }
