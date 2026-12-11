@@ -392,6 +392,51 @@
 
 /* Reserves its own line whether or not there is a message, so the button does
    not jump down the card the moment a sign-in fails. */
+/* Hallmark · component: checkbox · genre: modern-minimal · theme: in-project tokens
+ * states: default · hover · focus · checked · disabled
+ *
+ * The browser's own checkbox, recoloured with `accent-color` and nothing else.
+ * A custom control here would have to re-earn the keyboard, the screen reader,
+ * Windows high contrast and the password manager that all come free with the
+ * real one, and the only thing it would buy is a tick of our own drawing.
+ *
+ * The row is a <label> wrapping the input, so the text is part of the hit
+ * target — a 13px checkbox alone is not something to ask a finger to find. */
+.login__remember {
+  display: flex;
+  /* One line of text, so the box centres on it. It was top-aligned when a
+     second line sat underneath. */
+  align-items: center;
+  gap: 9px;
+  /* Negative top margin against the form's own gap: this row belongs to the
+     password field above it more than it does to the button below. */
+  margin-top: -2px;
+  cursor: pointer;
+  /* The hint line below the label would otherwise be selected along with it
+     by the double-click people use to pick a word out of a label. */
+  user-select: none;
+}
+
+.login__check {
+  /* 15px, not the 13px a browser defaults to: the fields are 36px tall and a
+     default checkbox beside them reads as an afterthought. */
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  flex: 0 0 auto;
+  accent-color: var(--accent-ok, #15803d);
+  cursor: pointer;
+}
+
+.login__check:disabled { cursor: not-allowed; }
+.login__remember:has(.login__check:disabled) { cursor: not-allowed; opacity: 0.6; }
+
+.login__remember-text {
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: var(--color-text-sec, #475569);
+}
+
 .login__error {
   min-height: 17px;
   font-size: 12.5px;
@@ -643,6 +688,10 @@
 
 @media (max-width: 420px) {
   .login { padding: 14px; }
+  /* The fields are 44px again below this width — a finger needs the target,
+     and that applies to a checkbox more than to anything else on the form. */
+  .login__check { width: 17px; height: 17px; }
+  .login__remember { gap: 11px; padding: 2px 0; }
   .login__shell { padding: 16px; border-radius: 20px; }
   /* `fixed` on a phone is the one place it misbehaves: iOS paints the picture
      against the viewport rather than the document, so the road jumps as the
@@ -799,6 +848,7 @@
     .login__label      { font-size: calc(12.5px * max(1, var(--lt) / var(--lz))); }
     .login__input      { font-size: calc(14px * max(1, var(--lt) / var(--lz))); }
     .login__error      { font-size: calc(12.5px * max(1, var(--lt) / var(--lz))); }
+    .login__remember-text { font-size: calc(12.5px * max(1, var(--lt) / var(--lz))); }
     .login__submit     { font-size: calc(14px * max(1, var(--lt) / var(--lz))); }
     .login__link       { font-size: calc(12px * max(1, var(--lt) / var(--lz))); }
     .login__foot       { font-size: calc(12px * max(1, var(--lt) / var(--lz))); }

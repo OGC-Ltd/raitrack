@@ -14,6 +14,7 @@ import {
   PULSE_CACHE_KEY, usablePulse, nextPollDelay, mergePulse,
 } from "../../lib/fleetPulse";
 import { versionLabel, copyrightLabel, buildDetail } from "../../lib/version";
+import { readRemember, writeRemember, REMEMBER_DAYS } from "../../lib/rememberMe";
 import "./LoginScreen.css";
 
 /** At or above this share of the fleet, the platform is at its busiest and the
@@ -106,6 +107,11 @@ export default function LoginScreen() {
   const [password, setPassword] = useState("");
   const [showPw, setShowPw] = useState(false);
   const [pending, setPending] = useState(false);
+  // Seeded from this machine's last choice, so somebody who unticks it at a
+  // shared terminal does not find it ticked again tomorrow. `useState(fn)`,
+  // not `useState(readRemember())` — the initialiser must not re-read storage
+  // on every render.
+  const [remember, setRemember] = useState(readRemember);
 
   // The reset panel swaps the body of THIS card rather than being its own
   // screen — there is no router, and a second screen for one email field is a
@@ -136,8 +142,11 @@ export default function LoginScreen() {
     e.preventDefault();
     if (pending || !email || !password) return;
     setPending(true);
+    // Written before the request, not after a success: on failure the person
+    // is still looking at the form, and the box they just set should stay set.
+    writeRemember(remember);
     try {
-      await login(email.trim(), password);
+      await login(email.trim(), password, remember);
     } finally {
       // On success this component unmounts, so the state set is a no-op; on
       // failure it is what re-enables the button.
@@ -257,6 +266,41 @@ export default function LoginScreen() {
                 >
                   <EyeIcon off={showPw} />
                 </button>
+              </span>
+            </label>
+
+            {/* Above the error line and the button, so it is read as part of
+                the form rather than as a footnote to it — and so pressing
+                Enter in the password field never skips past it.
+
+                A real checkbox, styled with accent-color: the control a
+                browser already draws is the one that works with a screen
+                reader, a keyboard, Windows high contrast and a password
+                manager, and a div with a tick drawn in it is a long way to
+                arrive back at this. */}
+            <label className="login__remember">
+              <input
+                className="login__check"
+                type="checkbox"
+                name="remember"
+                checked={remember}
+                onChange={(e) => setRemember(e.target.checked)}
+                disabled={pending}
+              />
+              {/* The label and nothing else.
+
+                  Two lines of explanation sat under this: what unticking does
+                  ("this sign-in will end when you close your browser") and
+                  advice about shared machines. Both are gone at the
+                  operator's instruction (2026-12-11), and the first deserved
+                  to go on its own merits — it was what the cookie ASKS for,
+                  not what happens, since Chrome's "continue where you left
+                  off" and Firefox's "restore previous session" both put
+                  session cookies back on relaunch. What is actually enforced
+                  is the server's twelve hours, and a sign-in form is not
+                  where that gets explained. */}
+              <span className="login__remember-text">
+                Keep me signed in for {REMEMBER_DAYS} days
               </span>
             </label>
 
