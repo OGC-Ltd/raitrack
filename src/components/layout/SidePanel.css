@@ -292,6 +292,10 @@
    kind"; grey says it more quietly and keeps the one strong colour on the
    card for the figure that moves — the tracked share. */
 .sp-stat-split--fit b:last-child  { background: var(--sps-line-hi); }
+/* A fully tracked fleet draws ONE segment, which is both the first child and
+   the last — and the last-child rule above wins on source order, so the bar
+   came out entirely grey at 100%. The single segment is the tracked one. */
+.sp-stat-split--fit b:only-child  { background: var(--sps-online); }
 
 /* ── the ALL card's fit face (operator's drawing, 11 Dec 2026) ────────────
    Reading order top to bottom: what this is, how big, how much of it is
