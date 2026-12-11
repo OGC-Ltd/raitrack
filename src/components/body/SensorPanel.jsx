@@ -1676,7 +1676,7 @@ function SensorDetail({
  * also stay on System's Malfunction tab for now. The same list as Malfunction,
  * asking the server for these kinds only; System's tabs never see the rest.
  */
-export const WIALON_VIEW_KINDS = "fuel_probe_status,fuel_probe_battery,gnss_fault,fuel_probe_fault";
+export const WIALON_VIEW_KINDS = "fuel_probe_status,fuel_probe_battery,gnss_fault,fuel_probe_fault,power_cut";
 const WIALON_WINDOWS = [
   { key: "1",  label: "Today",   days: 1 },
   { key: "7",  label: "7 days",  days: 7 },
