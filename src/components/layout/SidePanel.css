@@ -292,9 +292,9 @@
    kind"; grey says it more quietly and keeps the one strong colour on the
    card for the figure that moves — the tracked share. */
 .sp-stat-split--fit b:last-child  { background: var(--sps-line-hi); }
-/* A fully tracked fleet draws ONE segment, which is both the first child and
-   the last — and the last-child rule above wins on source order, so the bar
-   came out entirely grey at 100%. The single segment is the tracked one. */
+/* Kept although the fit bar is now drawn only where a fleet has both kinds:
+   it costs one rule, and without it a single segment would take the grey
+   last-child colour by source order and read as no coverage at all. */
 .sp-stat-split--fit b:only-child  { background: var(--sps-online); }
 
 /* ── the ALL card's fit face (operator's drawing, 11 Dec 2026) ────────────
@@ -357,9 +357,6 @@
   text-overflow: ellipsis;
 }
 .sp-fit-yes { color: var(--sps-ink, #0f172a); }
-/* The whole-fleet statement. Quiet: it is good news, and good news does not
-   need the reader's attention the way a gap in coverage does. */
-.sp-fit-all { color: var(--sps-muted); }
 /* Grey with the bar. Amber here was earning its keep only by matching the
    bar's second segment; now that the segment is grey, a lone orange figure
    would read as a fault to chase — and a machine with no tracker is not

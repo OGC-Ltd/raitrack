@@ -576,15 +576,20 @@ export default function SidePanel() {
               .filter(key => can('fleet:status_counts') || !FLAGGED_ONLY_HIDDEN.has(key));
             const total = counts.all || 0;
             const onShare = !waiting && total ? counts.online / total : 0;
-            // The fit face of the ALL card, and the share it prints. Shown
-            // for EVERY organisation once the figures arrive (operator, 13
-            // Dec 2026: "for uniformity, can we have this appear in all
-            // organizations"). It was held back on fully tracked fleets when
-            // the card said only "all 189 fitted", which restated the total;
-            // with the caption, share and two figures there is a real card to
-            // show, and a fleet reading 100% tracked / 0 no tracker is worth
-            // stating rather than leaving to be inferred from a missing row.
-            const showFit = Boolean(coverage);
+            // The fit face of the ALL card, and the share it prints. ONLY
+            // where a fleet has both kinds — Sukari's 333 tracked against 311
+            // factory machines (operator, 13 Dec 2026, settling it after
+            // trying it everywhere: "the change on this card should only
+            // apply to organizations that have tracked and untracked units
+            // like sukari. For the rest whose all are tracked, it should just
+            // remain like the one that is in production").
+            //
+            // The card answers "why is the total bigger than the buckets
+            // below it?". A fully tracked fleet has no such gap, so there is
+            // nothing to answer and the plain card already says everything
+            // true of it. Uniformity is not worth a card that exists to
+            // explain a discrepancy that is not there.
+            const showFit = Boolean(coverage && coverage.notFitted > 0);
             const fitPct = coverage && coverage.total
               ? Math.round((coverage.fitted / coverage.total) * 100)
               : 0;
@@ -697,20 +702,8 @@ export default function SidePanel() {
                          * to report. "fitted" carries that without a
                          * sentence. */
                         <span className="sp-stat-fit">
-                          {coverage.notFitted === 0 ? (
-                            /* A fully tracked fleet gets a sentence, not a
-                             * pair (operator, 13 Dec 2026). "189 tracked ·
-                             * 0 no tracker" made the reader do arithmetic to
-                             * reach a fact the card could simply state, and
-                             * printing a zero invites a second look at a row
-                             * that has nothing in it. */
-                            <span className="sp-fit-all">All units fitted with trackers</span>
-                          ) : (
-                            <>
-                              <span className="sp-fit-yes">{coverage.fitted} tracked</span>
-                              <span className="sp-fit-no">{coverage.notFitted} no tracker</span>
-                            </>
-                          )}
+                          <span className="sp-fit-yes">{coverage.fitted} tracked</span>
+                          <span className="sp-fit-no">{coverage.notFitted} no tracker</span>
                         </span>
                       )}
                     </button>
