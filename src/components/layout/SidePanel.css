@@ -278,12 +278,61 @@
    do not, and must not. Blue is the token the ALL card already carries for
    the whole fleet; the remainder stays in the track's own grey, which reads
    as "not counted" rather than as a fault. */
+.sp-stat-split--fit { height: 8px; border-radius: 4px; cursor: help; }
+.sp-stat-split--fit b { border-radius: 4px; }
 .sp-stat-split--fit b:first-child { background: var(--sp-current, #2563eb); }
-.sp-stat-split--fit b:last-child  { background: var(--sps-line-hi); }
+/* The remainder is drawn, not left as empty track: a grey tail reads as "the
+   bar has not finished loading", while a second colour says these units were
+   counted and are simply a different kind. */
+.sp-stat-split--fit b:last-child  { background: #fcd9a4; }
+
+/* ── the ALL card's fit face (operator's drawing, 11 Dec 2026) ────────────
+   Reading order top to bottom: what this is, how big, how much of it is
+   tracked, then the two figures. The share is given as a percentage up top
+   and as counts at the foot on purpose — the percentage is for a glance
+   across fleets, the counts are what somebody acts on. */
+.sp-fit-cap {
+  grid-column: 1 / -1;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--sps-muted);
+}
+.sp-fit-top {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  width: 100%;
+}
+.sp-fit-unit {
+  font-size: 12px;
+  color: var(--sps-muted);
+}
+/* Pushed to the far edge so the eye reads size on the left, share on the
+   right, with nothing to scan in between. */
+.sp-fit-pct {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--sps-muted);
+  white-space: nowrap;
+}
+.sp-fit-pct b {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--sp-current, #2563eb);
+}
 
 .sp-stat-fit {
   grid-column: 1 / -1;
-  font-size: 11px;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  /* A hairline, not a gap: it separates the two figures from the bar they
+     belong to without reading as the end of the card. */
+  padding-top: 6px;
+  border-top: 1px solid var(--sps-line, rgba(15, 23, 42, 0.08));
+  font-size: 12px;
   line-height: 1.3;
   color: var(--sps-muted);
   font-variant-numeric: tabular-nums;
@@ -292,6 +341,16 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.sp-fit-yes { color: var(--sps-ink, #0f172a); }
+/* Amber, not red. A machine with no tracker is not broken — it is a factory
+   unit that was never meant to report — so this must read as "worth knowing"
+   and never as a fault to chase. It matches the bar's second segment, which
+   is the only thing tying the figure to its share. */
+.sp-fit-no {
+  margin-left: auto;
+  font-weight: 600;
+  color: #b45309;
 }
 
 .sp-stat-num {

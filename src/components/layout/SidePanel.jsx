@@ -576,6 +576,13 @@ export default function SidePanel() {
               .filter(key => can('fleet:status_counts') || !FLAGGED_ONLY_HIDDEN.has(key));
             const total = counts.all || 0;
             const onShare = !waiting && total ? counts.online / total : 0;
+            // The fit face of the ALL card, and the share it prints. Only
+            // where a fleet has BOTH kinds: told that every unit is tracked,
+            // the card would just restate the total it already shows.
+            const showFit = Boolean(coverage && coverage.notFitted > 0);
+            const fitPct = coverage && coverage.total
+              ? Math.round((coverage.fitted / coverage.total) * 100)
+              : 0;
             return (
               <div className="sp-stats-grid" data-tour="status">
                 {order.map(key => {
@@ -613,25 +620,53 @@ export default function SidePanel() {
                       }
                       onClick={() => applyFilter(next)}
                     >
-                      <span className="sp-stat-num">{s.value}</span>
-                      <span className="sp-stat-lbl">
-                        {key !== 'all' && <i className="sp-stat-dot" aria-hidden="true" />}
-                        {s.label}
-                      </span>
+                      {/* The ALL card has two faces. Where a fleet is part
+                        * tracked and part not, it is the fit card the operator
+                        * drew on 11 Dec 2026: a caption, the size with the
+                        * tracked share beside it, the split bar, then the two
+                        * figures on one line. Everywhere else it stays the
+                        * plain figure-and-label every other card uses. */}
+                      {key === 'all' && showFit ? (
+                        <>
+                          <span className="sp-fit-cap">Fleet size</span>
+                          <span className="sp-fit-top">
+                            <span className="sp-stat-num">{s.value}</span>
+                            <span className="sp-fit-unit">units</span>
+                            <span className="sp-fit-pct">
+                              <b>{fitPct}%</b> tracked
+                            </span>
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <span className="sp-stat-num">{s.value}</span>
+                          <span className="sp-stat-lbl">
+                            {key !== 'all' && <i className="sp-stat-dot" aria-hidden="true" />}
+                            {s.label}
+                          </span>
+                        </>
+                      )}
                       {key === 'all' && (
                         /* The split only earns its place when there is a split
                          * to show. A fleet with a tracker on every unit gets
                          * the online/offline bar it has always had — see the
                          * note on the line below. */
-                        coverage && coverage.notFitted > 0 ? (
-                          /* Fitted vs no tracker (operator, 11 Dec 2026). This
+                        showFit ? (
+                          /* Tracked vs no tracker (operator, 11 Dec 2026). This
                            * bar used to split online/offline, which repeated
                            * the two cards directly beneath it. Fit is the one
                            * thing the card can say that the rest of the grid
                            * cannot: a unit with no tracker can never be online,
                            * so it is absent from every bucket below and the
-                           * total alone never explained the difference. */
-                          <span className="sp-stat-split sp-stat-split--fit" aria-hidden="true">
+                           * total alone never explained the difference.
+                           *
+                           * The exact pair is on the bar's own tooltip, so the
+                           * percentages are reachable without crowding the
+                           * card with a third number per side. */
+                          <span
+                            className="sp-stat-split sp-stat-split--fit"
+                            title={`Tracked ${coverage.fitted} (${fitPct}%)\nNo tracker ${coverage.notFitted} (${100 - fitPct}%)`}
+                          >
                             {coverage.fitted > 0 && <b style={{ flexGrow: coverage.fitted }} />}
                             {coverage.notFitted > 0 && <b style={{ flexGrow: coverage.notFitted }} />}
                           </span>
@@ -644,7 +679,7 @@ export default function SidePanel() {
                           </span>
                         )
                       )}
-                      {key === 'all' && coverage && coverage.notFitted > 0 && (
+                      {key === 'all' && showFit && (
                         /* Shown ONLY where some units have no tracker
                          * (operator, 11 Dec 2026: "if all are fitted there is
                          * no need for the wording"). "all 189 fitted" restates
@@ -658,7 +693,8 @@ export default function SidePanel() {
                          * to report. "fitted" carries that without a
                          * sentence. */
                         <span className="sp-stat-fit">
-                          {`${coverage.fitted} fitted · ${coverage.notFitted} no tracker`}
+                          <span className="sp-fit-yes">{coverage.fitted} tracked</span>
+                          <span className="sp-fit-no">{coverage.notFitted} no tracker</span>
                         </span>
                       )}
                     </button>
