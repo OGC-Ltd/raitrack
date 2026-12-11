@@ -711,6 +711,8 @@ ${takeaway('n2.take.wb',
 
 const FAULT_KIND_LABELS = {
   gnss_fault: 'GNSS fault',
+  // The vehicle battery feeding the tracker, not the probe's own cell.
+  power_cut: 'Vehicle battery disconnected',
   fuel_probe_status: 'Probe status',
   fuel_probe_battery: 'Probe battery',
   fuel_probe_fault: 'Probe fault',

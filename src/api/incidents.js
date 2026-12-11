@@ -161,6 +161,11 @@ export const FAULT_LABELS = {
   fuel_probe_status:          "Fuel probe status error",
   fuel_probe_battery:         "Fuel probe battery low",
   gnss_fault:                 "GPS without a fix",
+  // The VEHICLE battery feeding the tracker, not the fuel probe's own cell
+  // (which is fuel_probe_battery, two lines up). The wording has to keep the
+  // two apart: one is a wire somebody can reconnect, often deliberately cut;
+  // the other is a coin cell a fitter replaces.
+  power_cut:                  "Vehicle battery disconnected",
 };
 export const faultLabel = (kind) => FAULT_LABELS[kind] ?? kind;
 
@@ -188,6 +193,7 @@ export const FAULT_SENSORS = {
   fuel_probe_status:          "Fuel probe",
   fuel_probe_battery:         "Fuel probe",
   gnss_fault:                 "GPS",
+  power_cut:                  "Vehicle battery",
 };
 export const faultSensor  = (kind) => FAULT_SENSORS[kind] ?? "-";
 export const faultSensors = (kinds) =>

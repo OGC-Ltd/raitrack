@@ -71,7 +71,7 @@ import ReportStrip from './ReportStrip';
 
 /** The months offered: this one (to date) and the eleven before it. */
 const MONTHS_BACK = 12;
-const WIALON_FAULT_KINDS = ['fuel_probe_status', 'fuel_probe_battery', 'gnss_fault', 'fuel_probe_fault'];
+const WIALON_FAULT_KINDS = ['fuel_probe_status', 'fuel_probe_battery', 'gnss_fault', 'fuel_probe_fault', 'power_cut'];
 
 async function faultSummaryRows({ orgId, from, to, kind, signal }) {
   const rows = [];
