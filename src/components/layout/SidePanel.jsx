@@ -709,7 +709,7 @@ export default function SidePanel() {
                           <span className="sp-fit-no">{coverage.notFitted} no tracker</span>
                         </span>
                       )}
-                      {key === 'all' && showFit && (
+                      {key === 'all' && !waiting && (
                         /* Units active today (operator, 13 Dec 2026), counted
                          * as "reported since midnight" at his word. Distinct
                          * from ONLINE below: online is reporting NOW, this is
@@ -718,7 +718,14 @@ export default function SidePanel() {
                          * down through the evening. The wording says
                          * "reported" rather than "active" because that is
                          * what the figure knows — a unit parked all day with
-                         * a live tracker is in it. */
+                         * a live tracker is in it.
+                         *
+                         * On EVERY organisation, unlike the fit figures above
+                         * it ("that last line should apply to all
+                         * organizations"). It answers a question every fleet
+                         * has — how much of this reported at all today —
+                         * where the fit split only answers one a part-tracked
+                         * fleet has. So it hangs under the plain card too. */
                         <span className="sp-fit-today">
                           {activeToday} units reported today
                         </span>
