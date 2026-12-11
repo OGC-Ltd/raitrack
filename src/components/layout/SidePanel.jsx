@@ -576,10 +576,15 @@ export default function SidePanel() {
               .filter(key => can('fleet:status_counts') || !FLAGGED_ONLY_HIDDEN.has(key));
             const total = counts.all || 0;
             const onShare = !waiting && total ? counts.online / total : 0;
-            // The fit face of the ALL card, and the share it prints. Only
-            // where a fleet has BOTH kinds: told that every unit is tracked,
-            // the card would just restate the total it already shows.
-            const showFit = Boolean(coverage && coverage.notFitted > 0);
+            // The fit face of the ALL card, and the share it prints. Shown
+            // for EVERY organisation once the figures arrive (operator, 13
+            // Dec 2026: "for uniformity, can we have this appear in all
+            // organizations"). It was held back on fully tracked fleets when
+            // the card said only "all 189 fitted", which restated the total;
+            // with the caption, share and two figures there is a real card to
+            // show, and a fleet reading 100% tracked / 0 no tracker is worth
+            // stating rather than leaving to be inferred from a missing row.
+            const showFit = Boolean(coverage);
             const fitPct = coverage && coverage.total
               ? Math.round((coverage.fitted / coverage.total) * 100)
               : 0;
