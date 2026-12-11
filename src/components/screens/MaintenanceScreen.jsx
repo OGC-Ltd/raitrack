@@ -18,6 +18,7 @@ import { useAppFields, useAppActions } from "../../context/AppContext";
 import { useFleetLiveShared } from "../../context/FleetLiveContext";
 import MaintenancePage from "../body/MaintenancePage";
 import SensorPanel, { WialonFaultsPanel } from "../body/SensorPanel";
+import AuditScreen from "./AuditScreen";
 import { usePermissions } from "../../hooks/usePermissions";
 import LoadError from "../shared/LoadError";
 import TabEmptyState from "../shared/TabEmptyState";
@@ -71,6 +72,20 @@ export default function MaintenanceScreen() {
     // name, Sensor Monitor (crumb). The key stays "sensors" so a saved view still opens.
     { key: "sensors", label: "System", crumb: "Sensor Monitor", enabled: true },
     { key: "wialon",  label: "Wialon", enabled: can("sensor:read") },
+    /* Fuel Audit, folded in from its own sidebar page (operator, 11 Dec 2026:
+     * "fold it into maintenance", while decluttering the menu).
+     *
+     * It belongs here: a case lands on it when a reviewer decides a fuel theft
+     * was a faulty probe, and it stays open until a technician signs the probe
+     * job off FIXED — and that job is raised and worked in Maintenance ›
+     * Repairs. The two halves of one repair were a tab apart.
+     *
+     * Its own permission, unchanged, so nobody gains the page by holding
+     * sensor:read: `fuel_audit:read` is still exactly who sees it. The reverse
+     * — holding fuel_audit:read WITHOUT sensor:read — is why NAV_ITEMS now
+     * lets either grant open Maintenance; without that, folding the page in
+     * would have taken it away from those accounts. */
+    { key: "audit",   label: "Fuel Audit", enabled: can("fuel_audit:read") },
   ];
   const available = VIEWS.filter((v) => v.enabled);
   const activeTab = available.some((v) => v.key === savedView) ? savedView : available[0].key;
@@ -159,6 +174,10 @@ export default function MaintenanceScreen() {
 
       {activeTab === "wialon" && (
         <WialonFaultsPanel headerStart={crumbs(true)} />
+      )}
+
+      {activeTab === "audit" && (
+        <AuditScreen headerStart={crumbs(true)} />
       )}
     </div>
   );

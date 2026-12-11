@@ -295,7 +295,13 @@ function UnitDetail({ u, st, orgId, canTriage, canWork: canResolve, canWorkAny, 
   );
 }
 
-export default function AuditScreen() {
+/**
+ * `headerStart`: the breadcrumb and view chips, when this page is rendered as
+ * a view INSIDE Maintenance (operator, 11 Dec 2026 — it used to be its own
+ * sidebar page). Omitted, the page draws exactly as it always did, so the
+ * component stays usable on its own.
+ */
+export default function AuditScreen({ headerStart = null }) {
   const ctx = useAppActions();
   const { orgId, can } = usePermissions();
   // Reading the audit (fuel_audit:read, the named roles) and holding a case
@@ -366,6 +372,7 @@ export default function AuditScreen() {
 
   return (
     <div className="sp4-root sys-root aud-root" ref={rootRef}>
+      {headerStart}
       {toast && (
         <div className={`sp4-toast sp4-toast--${toast.tone}`} role="status" aria-live="polite">
           <span className="sp4-toast-text">{toast.text}</span>

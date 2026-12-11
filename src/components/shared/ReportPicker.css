@@ -1,0 +1,98 @@
+/* The Reports page's report-type control. Built 13 Dec 2026 to replace a
+   native select, whose option list the browser draws and no stylesheet can
+   reach.
+
+   It borrows the page's own tokens rather than inventing colours, so it
+   follows the theme with everything else on the screen. */
+.rpk {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 0 var(--sp4-gutter);
+  border-bottom: 1px solid var(--sp4-line);
+  background: var(--sp4-surface);
+}
+.rpk__label {
+  flex: none;
+  font-size: 13px;
+  color: var(--sp4-text-3);
+}
+
+/* A field, not a bare line of text: the border says it can be opened, which
+   the old full-width select never did. */
+.rpk__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 232px;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--sp4-line);
+  border-radius: 8px;
+  background: var(--sp4-bg, #fff);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--sp4-text-1);
+  cursor: pointer;
+  transition: border-color .12s ease, box-shadow .12s ease;
+}
+.rpk__btn:hover { border-color: var(--sp4-accent); }
+.rpk__btn:focus-visible,
+.rpk__btn--open {
+  border-color: var(--sp4-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sp4-accent) 18%, transparent);
+  outline: none;
+}
+.rpk__mark { display: inline-flex; flex: none; font-size: 17px; color: var(--sp4-text-3); }
+.rpk__value { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rpk__chev { flex: none; font-size: 16px; color: var(--sp4-text-3); transition: transform .15s ease; }
+.rpk__chev--open { transform: rotate(180deg); }
+
+/* The panel. Pinned under the button, never wider than the screen, and
+   scrolled rather than grown once the list is long — a dozen reports must not
+   push the page's own controls out of reach. */
+.rpk__list {
+  position: absolute;
+  z-index: 40;
+  top: calc(50% + 22px);
+  left: calc(var(--sp4-gutter) + 76px);
+  min-width: 248px;
+  max-width: calc(100vw - 32px);
+  max-height: min(60vh, 420px);
+  overflow-y: auto;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  border: 1px solid var(--sp4-line);
+  border-radius: 10px;
+  background: var(--sp4-bg, #fff);
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.16), 0 2px 6px rgba(15, 23, 42, 0.08);
+}
+.rpk__opt {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 38px;
+  padding: 0 8px;
+  border-radius: 7px;
+  font-size: 14px;
+  color: var(--sp4-text-1);
+  cursor: pointer;
+}
+/* The keyboard and the mouse share ONE highlight: two of them (a hover tint
+   and a separate focus ring) is how a list starts looking like it has two
+   cursors. */
+.rpk__opt--cursor { background: var(--sp4-hover, rgba(15, 23, 42, 0.06)); }
+.rpk__opt--on { font-weight: 600; color: var(--sp4-accent); }
+.rpk__opt--on .rpk__mark { color: var(--sp4-accent); }
+.rpk__opt-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rpk__tick { flex: none; font-size: 16px; color: var(--sp4-accent); }
+
+/* On a phone the control takes the row, as the select it replaced did. */
+@media (max-width: 767px) {
+  .rpk__btn { flex: 1; min-width: 0; }
+  .rpk__list { left: var(--sp4-gutter); right: var(--sp4-gutter); min-width: 0; }
+}

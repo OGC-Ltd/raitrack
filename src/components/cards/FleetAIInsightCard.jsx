@@ -57,6 +57,9 @@ const riskWord = (r) => (r ? r.charAt(0).toUpperCase() + r.slice(1).toLowerCase(
 // no flicker.
 const REFRESH_MS = 5 * 60_000;
 
+/** Whether the operator has opened the summary. Shut is the default. */
+const OPEN_KEY = "ft-fleet-summary-open";
+
 const clock = (iso) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
 
 /* The head's mark. Sparkles only when the model wrote the brief; the
@@ -66,10 +69,14 @@ function Mark({ ai }) {
   return <i className={`ti ti-${ai ? "sparkles" : "info-circle"} fai-mark`} aria-hidden="true" />;
 }
 
-function Head({ ai, risk, title }) {
+function Head({ ai, risk, title, open, onToggle, bodyId }) {
   const r = RISK_ICON[risk] ? risk : null;
-  return (
-    <header className="fai-head">
+  /* The risk badge stays visible while the card is shut. It is the one thing
+     here worth seeing without reading: a High on a folded card is why you
+     would open it. Hiding it would make folding the card cost information
+     rather than space. */
+  const inner = (
+    <>
       <Mark ai={ai} />
       {/* Only the server's brief is the model's. The local fallback is the
           same counts in fixed sentences, and is titled as what it is. */}
@@ -80,6 +87,22 @@ function Head({ ai, risk, title }) {
           {r}
         </span>
       )}
+    </>
+  );
+  if (!onToggle) return <header className="fai-head">{inner}</header>;
+  return (
+    <header className="fai-head">
+      <button
+        type="button"
+        className="fai-head-btn"
+        onClick={onToggle}
+        aria-expanded={open}
+        aria-controls={bodyId}
+        title={open ? "Hide the fleet summary" : "Show the fleet summary"}
+      >
+        {inner}
+        <i className={`ti ti-chevron-${open ? "up" : "down"} fai-head-chev`} aria-hidden="true" />
+      </button>
     </header>
   );
 }
@@ -163,6 +186,27 @@ function FleetBrief({ companyId, cardClass }) {
   const fold = useFold([msg, loading]);
   const bodyId = `fai-body-${companyId ?? "org"}`;
 
+  /* Shut by default (operator, 11 Dec 2026: declutter the sidebar). The brief
+   * is reference, not a control: it is read when somebody wants the picture,
+   * and it was holding the foot of every sidebar open to four lines of text.
+   *
+   * The choice is remembered across sessions and across organisations — it is
+   * a preference about this card, not about one fleet — so an operator who
+   * works from the brief opens it once.
+   *
+   * It is still FETCHED while shut, deliberately. Asking inside the server's
+   * 15-minute window is what keeps this organisation on the brief's refresh
+   * list (see REFRESH_MS above), so a shut card must not stop the asking, or
+   * opening it later would show a stale brief and start the clock again. */
+  const [open, setOpen] = useState(() => {
+    try { return localStorage.getItem(OPEN_KEY) === "1"; } catch { return false; }
+  });
+  const toggle = () => setOpen((v) => {
+    const next = !v;
+    try { localStorage.setItem(OPEN_KEY, next ? "1" : "0"); } catch { /* private mode */ }
+    return next;
+  });
+
   if (error) {
     return (
       <div className={cardClass}>
@@ -171,6 +215,16 @@ function FleetBrief({ companyId, cardClass }) {
     );
   }
   if (!loading && !insight) return null;
+  /* Shut, the card is its own header and nothing else — so a brief still
+     loading shows the header rather than three placeholder lines inside a
+     card nobody has opened. */
+  if ((loading || !insight) && !open) {
+    return (
+      <section className={`${cardClass} fleet-ai-card--shut`} aria-label="Fleet summary">
+        <Head ai title="Fleet summary" open={false} onToggle={toggle} bodyId={bodyId} />
+      </section>
+    );
+  }
   if (loading || !insight) return <Skeleton cardClass={cardClass} />;
 
   // Not the model's: the browser's own summary (`local`), or the server's
@@ -180,9 +234,14 @@ function FleetBrief({ companyId, cardClass }) {
   const title = notAi ? "Fleet summary" : "Fleet AI Insight";
 
   return (
-    <section className={cardClass} data-local={notAi ? "" : undefined} aria-label={title}>
-      <Head ai={!notAi} risk={riskWord(insight.risk)} title={title} />
+    <section
+      className={`${cardClass}${open ? "" : " fleet-ai-card--shut"}`}
+      data-local={notAi ? "" : undefined}
+      aria-label={title}
+    >
+      <Head ai={!notAi} risk={riskWord(insight.risk)} title={title} open={open} onToggle={toggle} bodyId={bodyId} />
 
+      {!open ? null : <>
       {/* The brief alone. The card used to open with an "N/M active:" ratio
           (engines on over the fleet that reports), but the first sentence of
           the brief already says how the fleet is running — online, in transit,
@@ -199,6 +258,7 @@ function FleetBrief({ companyId, cardClass }) {
           ? <><i className="ti ti-clock" aria-hidden="true" />{`${notAi ? "AI unavailable · " : ""}Updated ${clock(insight.generatedAt)}`}</>
           : notAi ? "AI unavailable" : null}
       />
+      </>}
     </section>
   );
 }

@@ -39,7 +39,6 @@ import OpsRoomAlerts from './components/shared/OpsRoomAlerts';
 import FuelScreen from './components/screens/FuelScreen';
 import PlannerScreen     from './components/screens/PlannerScreen';
 import PlansScreen       from './components/screens/PlansScreen';
-import AuditScreen       from './components/screens/AuditScreen';
 import WorkshopScreen    from './components/screens/WorkshopScreen';
 import FuelReportScreen  from './components/screens/FuelReportScreen';
 import UsageReviewScreen from './components/screens/UsageReviewScreen';
@@ -286,13 +285,11 @@ function AppShell() {
             </div>
           )}
 
-          {show('audit') && (
-            <div className="app-tab-panel app-tab-panel--screen">
-              <ErrorBoundary label="Fuel Audit" fullSection>
-                <AuditScreen />
-              </ErrorBoundary>
-            </div>
-          )}
+          {/* Fuel Audit has no panel of its own since 11 Dec 2026: it is a
+              view inside Maintenance (MaintenanceScreen VIEWS), opened through
+              lib/openFuelAudit. A desktopActiveTab of 'audit' stored by an
+              older session no longer matches a NAV_ITEM, so the allowed-tab
+              guard above moves it to the first tab that account can open. */}
 
           {keptPanel('fuelReport', 'Fuel Metrics', <FuelReportScreen />)}
 

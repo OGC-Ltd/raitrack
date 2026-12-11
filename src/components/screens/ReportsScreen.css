@@ -738,39 +738,7 @@ select.mvr-edit { min-width: 110px; }
  * top names the report and opens the phone's own picker. Under it the period
  * and the category share a row, the secondary actions split the next row in
  * equal parts, and Download PDF, the one primary, takes the last row whole. */
-.rpt-switch { display: none; }
 @media (max-width: 767px) {
-  .rpt-switch {
-    position: relative;
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    min-height: 48px;
-    padding: 0 var(--sp4-gutter);
-    border-bottom: 1px solid var(--sp4-line);
-    background: var(--sp4-surface);
-  }
-  .rpt-switch__l { flex: none; font-size: var(--sp4-label); color: var(--sp4-text-3); }
-  .rpt-switch__s {
-    flex: 1;
-    min-width: 0;
-    height: 48px;
-    margin: 0;
-    padding: 0 28px 0 0;
-    border: 0;
-    background: none;
-    color: var(--sp4-text-1);
-    font: inherit;
-    font-size: var(--sp4-strong);
-    font-weight: 600;
-    appearance: none;
-    -webkit-appearance: none;
-    cursor: pointer;
-  }
-  .rpt-switch__s:hover { color: var(--sp4-accent); }
-  .rpt-switch__s:focus-visible { outline: 2px solid var(--sp4-accent); outline-offset: -2px; border-radius: 4px; }
-  .rpt-switch__s:disabled { color: var(--sp4-text-3); cursor: default; }
-  .rpt-switch__i { position: absolute; right: var(--sp4-gutter); font-size: 16px; color: var(--sp4-text-3); pointer-events: none; }
 
   /* Minimal (19 Nov 2026, "not huge, just minimal, everything fits"): one
      control height, 32px, for the period, the category and the four tools; the
@@ -831,7 +799,7 @@ select.mvr-edit { min-width: 110px; }
   }
 }
 @media (max-width: 767px) {
-  .rpt-root > .rpt-switch { order: -2; }
+  .rpt-root > .rpk { order: -2; }
   .rpt-root > .rpt-filterbar { order: -1; }
   /* A report's own tools (Edit, JPEG, PDF, Preview, CSV) ran off the right
      edge in one line: they wrap under the summary instead */

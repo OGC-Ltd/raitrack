@@ -10,6 +10,10 @@ import COMPANIES from '../../data/companyData';
 import { useMapLayers } from '../../context/MapLayersContext';
 import { useBreakpoint } from '../../hooks/useBreakpoint';
 import { STATUS_STATS, FLAGGED_ONLY_HIDDEN, countStatuses } from '../../lib/fleetStatusStats';
+import { useApiData } from '../../hooks/useApiData';
+import { getTrackerCoverage } from '../../api/trackerCoverage';
+// Units whose tracker has reported since local midnight (operator, 13 Dec 2026)
+import { reportedToday } from '../../lib/unitsReportedToday';
 import FleetsTree from './FleetsTree';
 import FleetAIInsightCard from '../cards/FleetAIInsightCard';
 import ErrorBoundary from '../shared/ErrorBoundary';
@@ -20,6 +24,7 @@ import { useFollowUpCount } from '../../hooks/useFollowUpCount';
 import ReportIcon from '../shared/ReportIcon';
 import { ORG_CODE_BY_COMPANY } from '../../api/org';
 import { REPORT_NODES, reportKeysFor, useCurrentReport, chooseReport, firstReport } from '../../lib/reportNav';
+import { buildNavRows, groupOf, toggleGroup } from '../../lib/navGroups';
 import './SidePanel.css';
 import { withOrgLabel } from '../../lib/orgLabels';
 
@@ -39,7 +44,12 @@ export const NAV_ITEMS = [
   { key: 'analytics',    label: 'Analytics',    icon: 'chart-bar', permission: 'analytics:read'   },
   // Reports: harsh acceleration, night driving, overspeeding, utilisation (operator, 2026-11-01).
   { key: 'reports',      label: 'Reports',      icon: 'file-analytics', permission: 'analytics:read' },
-  { key: 'maintenance',  label: 'Maintenance',  icon: 'tool',      permission: 'sensor:read'      },
+  // Either grant opens it since 11 Dec 2026, when Fuel Audit was folded in as
+  // a view (MaintenanceScreen VIEWS). An account holding fuel_audit:read
+  // without sensor:read reached the Audit page from its own sidebar item
+  // before, and would otherwise have lost it with that item; inside the page
+  // each view keeps its own permission, so neither grant leaks the other's.
+  { key: 'maintenance',  label: 'Maintenance',  icon: 'tool',      permission: ['sensor:read', 'fuel_audit:read'] },
   // Work Plan: FactorySuite's plan submissions board, which department sent
   // the day's work plan and whether by 16:00. Was Maintenance › Plan; its own
   // item since 2026-11-20 (operator: "rename to work plan"). Only where
@@ -63,12 +73,11 @@ export const NAV_ITEMS = [
   // 2026-11-21, then back in the sidebar (operator: "return the planner to
   // the side panel").
   { key: 'planner',      label: 'Planner',      icon: 'calendar-time', permission: 'planner:read'     },
-  // Pinned to the foot of the sidebar, and not drawn at all without its
-  // permission. The Cases page that sat here is gone (operator, 2026-09-30):
-  // a deleted alert is removed from the UI for good, and the case work that
-  // matters (faulty probes and their repairs) lives on the Audit page.
-  // Fuel > Audit: cases found to be a faulty probe, and their repairs.
-  { key: 'audit',        label: 'Fuel Audit',   icon: 'clipboard-check', permission: 'fuel_audit:read', section: 'system' },
+  // Fuel Audit is NOT here any more (operator, 11 Dec 2026: "fold it into
+  // maintenance"). Cases found to be a faulty probe, and their repairs, are a
+  // view inside Maintenance — see MaintenanceScreen's VIEWS and
+  // lib/openFuelAudit, which is how anything opens it now. It keeps its own
+  // `fuel_audit:read` grant there, so who can read it has not changed.
   // Fuel > Report: advanced fuel analysis for one unit over a period.
   { key: 'fuelReport',   label: 'Fuel Metrics', icon: 'report-analytics', permission: 'fuel_filling:read', section: 'system' },
   // Logbook (was Highlights): how one unit was used over a period — drive hours, km, fuel,
@@ -275,7 +284,36 @@ export default function SidePanel() {
   const systemItems = NAV_ITEMS.filter(item => item.section === 'system' && can(item.permission));
   const { orgId } = useFleetLiveShared();
   // The end-of-shift report is a tab on the Reports page (operator, 2026-11-01).
-  const navRows = mainNavItems;
+  /* The menu as rows: plain pages, and the operator's two parent groups
+   * (lib/navGroups). Grouping is presentation only — every page keeps its own
+   * tab key and its own permission, so nobody gains or loses access by it.
+   *
+   * Fuel Metrics and Logbook are drawn from the 'system' list too: they are
+   * children of Analytics now, and were previously pinned at the sidebar's
+   * foot in a section of their own. */
+  const groupable = [...mainNavItems, ...systemItems.map((i) => withOrgLabel(i, orgCode))];
+  const navRows = buildNavRows(groupable);
+  /* ONE group open at a time (operator, 11 Dec 2026: "when i open one, the
+   * other one closes, they should not open both"). An accordion, not a set of
+   * independent folders — with both open the menu is as long as the flat list
+   * it replaced, which defeats the grouping.
+   *
+   * `undefined` means "follow the page you are on", which is the state after
+   * every navigation: arriving anywhere opens the group that holds it and
+   * shuts the other. `null` means the operator shut the open one and wants
+   * nothing open. Anything else is the group they chose. */
+  const [pickedGroup, setPickedGroup] = useState(undefined);
+  const currentGroup = groupOf(desktopActiveTab);
+  const openGroup = pickedGroup === undefined ? currentGroup : pickedGroup;
+  // Changing page hands the choice back to the page, so the menu always shows
+  // where you are rather than where you last clicked.
+  useEffect(() => { setPickedGroup(undefined); }, [desktopActiveTab]);
+  // Every page the menu above reaches, groups opened out: the folded rail
+  // draws these as tiles, and the foot section below shows only what the
+  // menu did NOT already list.
+  const railItems = navRows.flatMap((r) => (r.type === 'group' ? r.items : [r.item]));
+  const railKeys = new Set(railItems.map((i) => i.key));
+  const footItems = systemItems.filter((i) => !railKeys.has(i.key));
   // Reports is a tree: a node per report the grants allow, each opening the
   // page on that report (operator, 2026-11-02). Open while on the page.
   const reportKeys = reportKeysFor(can, activeCompany?.code ?? ORG_CODE_BY_COMPANY[activeCompany?.id] ?? null);
@@ -305,6 +343,23 @@ export default function SidePanel() {
   const counts  = countStatuses(vehicles);
   const waiting = loading && vehicles.length === 0;
 
+  /* Fleet size and tracker coverage for the units card (operator, 11 Dec
+   * 2026). A separate question from the six status buckets above: those count
+   * what is REPORTING, this counts what is FITTED, and the two disagree by
+   * design — Sukari's 311 factory-register machines have no tracker to be
+   * online with.
+   *
+   * Its own cheap endpoint rather than the live fleet list, because the list
+   * cannot tell a tracker that is silent from a machine that never had one.
+   * Cached per organisation and not polled: a fleet's device fit changes when
+   * somebody installs a tracker, not every few seconds. A failure leaves
+   * `coverage` null and the card simply keeps its old shape. */
+  const { data: coverage } = useApiData(
+    () => getTrackerCoverage({ companyId: activeCompany?.id }),
+    [activeCompany?.id],
+    { cacheKey: activeCompany?.id ? `tracker-coverage:${activeCompany.id}` : null },
+  );
+
   // Fallback to companyData coordinates if server company lacks them
   const companyFallback = COMPANIES?.find(c =>
     c.id === activeCompany?.id ||
@@ -324,6 +379,143 @@ export default function SidePanel() {
       // navigated to.
       if (asOverlay) setUserCollapsed(true);
     }
+  };
+
+  /* One nav row. `inGroup` indents it and, for Reports, drops its own tree of
+   * report names: nested inside Analytics that would be a third level, and
+   * fifteen report names under a parent under a parent is the clutter this
+   * grouping exists to remove. The picker on the Reports page itself is
+   * unchanged, so no report became harder to reach than one extra click.
+   * Ungrouped — an account that sees Reports and nothing else in Analytics —
+   * it keeps the tree exactly as before. */
+  const renderNavItem = (item, inGroup) => {
+    if (inGroup) {
+      const on = desktopActiveTab === item.key;
+      return (
+        <button
+          key={item.key}
+          type="button"
+          className={`sp-nav-item sp-nav-sub-item${on ? ' sp-nav-item--active' : ''}${item.key === 'alerts' && fuelAlarm ? ' nav-alarm' : ''}`}
+          onClick={() => handleNav(item.key)}
+          aria-current={on ? 'page' : undefined}
+        >
+          {on && <span className="sp-nav-bar" />}
+          <i className={`ti ti-${item.icon} sp-nav-icon`} aria-hidden="true" />
+          <span className="sp-nav-label">{item.label}</span>
+          {item.key === 'reports' && pendingCases > 0 && (
+            <span className="sp-nav-count" title={`${pendingCases} driver conduct case${pendingCases === 1 ? '' : 's'} waiting for follow-up`}>
+              {badgeText(pendingCases)}
+            </span>
+          )}
+        </button>
+      );
+    }
+              const isActive = desktopActiveTab === item.key;
+              if (item.key === 'reports') {
+                return (
+                  <div key={item.key} className="sp-nav-group">
+                    <button
+                      type="button"
+                      className={`sp-nav-item${isActive ? ' sp-nav-item--active' : ''}`}
+                      onClick={() => { if (isActive) setReportsOpen((o) => !o); else { handleNav('reports'); setReportsOpen(true); } }}
+                      aria-expanded={reportsOpen}
+                      aria-controls="sp-reports"
+                    >
+                      {isActive && !reportsOpen && <span className="sp-nav-bar" />}
+                      <i className={`ti ti-${item.icon} sp-nav-icon`} aria-hidden="true" />
+                      <span className="sp-nav-label">{item.label}</span>
+                      {pendingCases > 0 && (
+                        <span className="sp-nav-count" title={`${pendingCases} driver conduct case${pendingCases === 1 ? '' : 's'} waiting for follow-up`}>
+                          {badgeText(pendingCases)}
+                        </span>
+                      )}
+                      <i className={`ti ti-chevron-down sp-nav-chev${reportsOpen ? ' sp-nav-chev--open' : ''}`} aria-hidden="true" />
+                    </button>
+                    {reportsOpen && (
+                      <div id="sp-reports" className="sp-nav-sub" role="group" aria-label="Reports">
+                        {reportNodes.map((n) => {
+                          const on = isActive && shownReport === n.key;
+                          return (
+                            <button
+                              key={n.key}
+                              type="button"
+                              className={`sp-nav-item sp-nav-sub-item${on ? ' sp-nav-item--active' : ''}`}
+                              onClick={() => { chooseReport(n.key); handleNav('reports'); }}
+                              aria-current={on ? 'page' : undefined}
+                            >
+                              {on && <span className="sp-nav-bar" />}
+                              <span className="sp-nav-icon"><ReportIcon name={n.key} /></span>
+                              <span className="sp-nav-label">{n.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              }
+              return (
+                <button
+                  key={item.key}
+                  className={[
+                    'sp-nav-item',
+                    isActive  ? 'sp-nav-item--active'   : '',
+                    item.key === 'alerts' && fuelAlarm ? 'nav-alarm' : '',
+                  ].join(' ')}
+                  onClick={() => handleNav(item.key)}
+                >
+                  {isActive && <span className="sp-nav-bar" />}
+                  <i className={`ti ti-${item.icon} sp-nav-icon`} aria-hidden="true" />
+                  <span className="sp-nav-label">{item.label}</span>
+                  {item.key === 'alerts' && openAlerts > 0 && (
+                    <span className="sp-nav-count" title={`${openAlerts} open alert${openAlerts === 1 ? '' : 's'} you have not read, last 7 days${fuelAlarm ? ' · a new fuel theft alert' : ''}`}>
+                      {badgeText(openAlerts)}
+                    </span>
+                  )}
+                  {item.key === 'reports' && pendingCases > 0 && (
+                    <span className="sp-nav-count" title={`${pendingCases} driver conduct case${pendingCases === 1 ? '' : 's'} waiting for follow-up`}>
+                      {badgeText(pendingCases)}
+                    </span>
+                  )}
+                </button>
+              );
+  };
+
+  /* A group: its own row, and its pages under it. It opens when the page you
+   * are on is inside it, so arriving by any other route (a deep link, the
+   * map's menu) never leaves the menu looking as though you are nowhere. */
+  const renderGroup = (row) => {
+    const holdsCurrent = row.items.some((i) => i.key === desktopActiveTab);
+    const open = openGroup === row.key;
+    const count = row.key === 'g:analytics' && !open && pendingCases > 0 ? pendingCases : 0;
+    return (
+      <div key={row.key} className="sp-nav-group">
+        <button
+          type="button"
+          className={`sp-nav-item${holdsCurrent && !open ? ' sp-nav-item--active' : ''}`}
+          onClick={() => setPickedGroup(toggleGroup(openGroup, row.key))}
+          aria-expanded={open}
+          aria-controls={`sp-${row.key.replace(':', '-')}`}
+        >
+          {holdsCurrent && !open && <span className="sp-nav-bar" />}
+          <i className={`ti ti-${row.icon} sp-nav-icon`} aria-hidden="true" />
+          <span className="sp-nav-label">{row.label}</span>
+          {/* Shut, the group carries what its pages would have shown, so a
+              waiting case is never hidden by a closed menu. */}
+          {count > 0 && (
+            <span className="sp-nav-count" title={`${count} driver conduct case${count === 1 ? '' : 's'} waiting for follow-up`}>
+              {badgeText(count)}
+            </span>
+          )}
+          <i className={`ti ti-chevron-down sp-nav-chev${open ? ' sp-nav-chev--open' : ''}`} aria-hidden="true" />
+        </button>
+        {open && (
+          <div id={`sp-${row.key.replace(':', '-')}`} className="sp-nav-sub" role="group" aria-label={row.label}>
+            {row.items.map((i) => renderNavItem(i, true))}
+          </div>
+        )}
+      </div>
+    );
   };
 
   return (
@@ -386,6 +578,24 @@ export default function SidePanel() {
               .filter(key => can('fleet:status_counts') || !FLAGGED_ONLY_HIDDEN.has(key));
             const total = counts.all || 0;
             const onShare = !waiting && total ? counts.online / total : 0;
+            // The fit face of the ALL card, and the share it prints. ONLY
+            // where a fleet has both kinds — Sukari's 333 tracked against 311
+            // factory machines (operator, 13 Dec 2026, settling it after
+            // trying it everywhere: "the change on this card should only
+            // apply to organizations that have tracked and untracked units
+            // like sukari. For the rest whose all are tracked, it should just
+            // remain like the one that is in production").
+            //
+            // The card answers "why is the total bigger than the buckets
+            // below it?". A fully tracked fleet has no such gap, so there is
+            // nothing to answer and the plain card already says everything
+            // true of it. Uniformity is not worth a card that exists to
+            // explain a discrepancy that is not there.
+            const showFit = Boolean(coverage && coverage.notFitted > 0);
+            const activeToday = reportedToday(vehicles);
+            const fitPct = coverage && coverage.total
+              ? Math.round((coverage.fitted / coverage.total) * 100)
+              : 0;
             return (
               <div className="sp-stats-grid" data-tour="status">
                 {order.map(key => {
@@ -412,21 +622,112 @@ export default function SidePanel() {
                       ].join(' ')}
                       style={{ '--stat-color': s.color }}
                       aria-pressed={isActive}
+                      /* Short on purpose. This card used to explain the fit
+                       * split in a paragraph, from when the figures had no
+                       * room on the card; now that they are drawn, the
+                       * paragraph only covered them up — it landed over the
+                       * bar and swallowed the bar's own tooltip with it.
+                       * Every card says the same thing here: what the click
+                       * does. */
                       title={`Show ${s.label.toLowerCase()} on the map`}
                       onClick={() => applyFilter(next)}
                     >
-                      <span className="sp-stat-num">{s.value}</span>
-                      <span className="sp-stat-lbl">
-                        {key !== 'all' && <i className="sp-stat-dot" aria-hidden="true" />}
-                        {s.label}
-                      </span>
+                      {/* The ALL card has two faces. Where a fleet is part
+                        * tracked and part not, it is the fit card the operator
+                        * drew on 11 Dec 2026: a caption, the size with the
+                        * tracked share beside it, the split bar, then the two
+                        * figures on one line. Everywhere else it stays the
+                        * plain figure-and-label every other card uses. */}
+                      {key === 'all' && showFit ? (
+                        <>
+                          <span className="sp-fit-cap">Fleet size</span>
+                          <span className="sp-fit-top">
+                            <span className="sp-stat-num">{s.value}</span>
+                            <span className="sp-fit-unit">units</span>
+                            <span className="sp-fit-pct">
+                              <b>{fitPct}%</b> tracked
+                            </span>
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <span className="sp-stat-num">{s.value}</span>
+                          <span className="sp-stat-lbl">
+                            {key !== 'all' && <i className="sp-stat-dot" aria-hidden="true" />}
+                            {s.label}
+                          </span>
+                        </>
+                      )}
                       {key === 'all' && (
-                        // The fleet split the way the row beneath it is:
-                        // online, then offline. Only these two, because they
-                        // are the one pair that partitions the total.
-                        <span className="sp-stat-split" aria-hidden="true">
-                          {onShare > 0 && <b style={{ flexGrow: counts.online }} />}
-                          {onShare > 0 && <b style={{ flexGrow: counts.offline }} />}
+                        /* The split only earns its place when there is a split
+                         * to show. A fleet with a tracker on every unit gets
+                         * the online/offline bar it has always had — see the
+                         * note on the line below. */
+                        showFit ? (
+                          /* Tracked vs no tracker (operator, 11 Dec 2026). This
+                           * bar used to split online/offline, which repeated
+                           * the two cards directly beneath it. Fit is the one
+                           * thing the card can say that the rest of the grid
+                           * cannot: a unit with no tracker can never be online,
+                           * so it is absent from every bucket below and the
+                           * total alone never explained the difference.
+                           *
+                           * The exact pair is on the bar's own tooltip, so the
+                           * percentages are reachable without crowding the
+                           * card with a third number per side. */
+                          <span
+                            className="sp-stat-split sp-stat-split--fit"
+                            title={`Tracked ${coverage.fitted} (${fitPct}%)\nNo tracker ${coverage.notFitted} (${100 - fitPct}%)`}
+                          >
+                            {coverage.fitted > 0 && <b style={{ flexGrow: coverage.fitted }} />}
+                            {coverage.notFitted > 0 && <b style={{ flexGrow: coverage.notFitted }} />}
+                          </span>
+                        ) : (
+                          // Until coverage lands (or if it fails): the split
+                          // this card has always shown, online then offline.
+                          <span className="sp-stat-split" aria-hidden="true">
+                            {onShare > 0 && <b style={{ flexGrow: counts.online }} />}
+                            {onShare > 0 && <b style={{ flexGrow: counts.offline }} />}
+                          </span>
+                        )
+                      )}
+                      {key === 'all' && showFit && (
+                        /* Shown ONLY where some units have no tracker
+                         * (operator, 11 Dec 2026: "if all are fitted there is
+                         * no need for the wording"). "all 189 fitted" restates
+                         * the 189 already above it, so on a fully fitted fleet
+                         * the card says nothing new and the line is noise.
+                         *
+                         * Wording matters when it IS shown: "no tracker" is a
+                         * unit with no device fitted, NOT a fault and NOT the
+                         * same as offline. Read as a fault it would send
+                         * somebody chasing 311 machines that were never meant
+                         * to report. "fitted" carries that without a
+                         * sentence. */
+                        <span className="sp-stat-fit">
+                          <span className="sp-fit-yes">{coverage.fitted} tracked</span>
+                          <span className="sp-fit-no">{coverage.notFitted} no tracker</span>
+                        </span>
+                      )}
+                      {key === 'all' && !waiting && (
+                        /* Units active today (operator, 13 Dec 2026), counted
+                         * as "reported since midnight" at his word. Distinct
+                         * from ONLINE below: online is reporting NOW, this is
+                         * has reported AT ALL today, so it is the larger of
+                         * the two and does not fall away as units are shut
+                         * down through the evening. The wording says
+                         * "reported" rather than "active" because that is
+                         * what the figure knows — a unit parked all day with
+                         * a live tracker is in it.
+                         *
+                         * On EVERY organisation, unlike the fit figures above
+                         * it ("that last line should apply to all
+                         * organizations"). It answers a question every fleet
+                         * has — how much of this reported at all today —
+                         * where the fit split only answers one a part-tracked
+                         * fleet has. So it hangs under the plain card too. */
+                        <span className="sp-fit-today">
+                          {activeToday} units reported today
                         </span>
                       )}
                     </button>
@@ -439,76 +740,9 @@ export default function SidePanel() {
           {/* ── Navigation ── */}
           {mainNavItems.length > 0 && (
             <nav className="sp-nav-box" data-tour="nav">
-              {navRows.map(item => {
-                const isActive = desktopActiveTab === item.key;
-                if (item.key === 'reports') {
-                  return (
-                    <div key={item.key} className="sp-nav-group">
-                      <button
-                        type="button"
-                        className={`sp-nav-item${isActive ? ' sp-nav-item--active' : ''}`}
-                        onClick={() => { if (isActive) setReportsOpen((o) => !o); else { handleNav('reports'); setReportsOpen(true); } }}
-                        aria-expanded={reportsOpen}
-                        aria-controls="sp-reports"
-                      >
-                        {isActive && !reportsOpen && <span className="sp-nav-bar" />}
-                        <i className={`ti ti-${item.icon} sp-nav-icon`} aria-hidden="true" />
-                        <span className="sp-nav-label">{item.label}</span>
-                        {pendingCases > 0 && (
-                          <span className="sp-nav-count" title={`${pendingCases} driver conduct case${pendingCases === 1 ? '' : 's'} waiting for follow-up`}>
-                            {badgeText(pendingCases)}
-                          </span>
-                        )}
-                        <i className={`ti ti-chevron-down sp-nav-chev${reportsOpen ? ' sp-nav-chev--open' : ''}`} aria-hidden="true" />
-                      </button>
-                      {reportsOpen && (
-                        <div id="sp-reports" className="sp-nav-sub" role="group" aria-label="Reports">
-                          {reportNodes.map((n) => {
-                            const on = isActive && shownReport === n.key;
-                            return (
-                              <button
-                                key={n.key}
-                                type="button"
-                                className={`sp-nav-item sp-nav-sub-item${on ? ' sp-nav-item--active' : ''}`}
-                                onClick={() => { chooseReport(n.key); handleNav('reports'); }}
-                                aria-current={on ? 'page' : undefined}
-                              >
-                                {on && <span className="sp-nav-bar" />}
-                                <span className="sp-nav-icon"><ReportIcon name={n.key} /></span>
-                                <span className="sp-nav-label">{n.label}</span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  );
-                }
-                return (
-                  <button
-                    key={item.key}
-                    className={[
-                      'sp-nav-item',
-                      isActive  ? 'sp-nav-item--active'   : '',
-                      item.key === 'alerts' && fuelAlarm ? 'nav-alarm' : '',
-                    ].join(' ')}
-                    onClick={() => handleNav(item.key)}
-                  >
-                    {isActive && <span className="sp-nav-bar" />}
-                    <i className={`ti ti-${item.icon} sp-nav-icon`} aria-hidden="true" />
-                    <span className="sp-nav-label">{item.label}</span>
-                    {item.key === 'alerts' && openAlerts > 0 && (
-                      <span className="sp-nav-count" title={`${openAlerts} open alert${openAlerts === 1 ? '' : 's'} you have not read, last 7 days${fuelAlarm ? ' · a new fuel theft alert' : ''}`}>
-                        {badgeText(openAlerts)}
-                      </span>
-                    )}
-                    {item.key === 'reports' && pendingCases > 0 && (
-                      <span className="sp-nav-count" title={`${pendingCases} driver conduct case${pendingCases === 1 ? '' : 's'} waiting for follow-up`}>
-                        {badgeText(pendingCases)}
-                      </span>
-                    )}
-                  </button>
-                );
+              {navRows.map(row => {
+                if (row.type === 'group') return renderGroup(row);
+                return renderNavItem(row.item, false);
               })}
             </nav>
           )}
@@ -527,20 +761,12 @@ export default function SidePanel() {
               kinds of thing. */}
           {can('map:read') && (
             <div data-tour="fleets" className="sp-trees">
-              <FleetsTree
-                audit={can('fuel_audit:read') ? {
-                  active: desktopActiveTab === 'audit',
-                  open:   () => handleNav('audit'),
-                } : null}
-                report={can('fuel_filling:read') ? {
-                  active: desktopActiveTab === 'fuelReport',
-                  open:   () => handleNav('fuelReport'),
-                } : null}
-                review={can('logbook:read') ? {
-                  active: desktopActiveTab === 'usageReview',
-                  open:   () => handleNav('usageReview'),
-                } : null}
-              />
+              {/* No page links here since 11 Dec 2026. This block used to
+                  carry Logbook, and Fuel > Audit and Metrics, as a second way
+                  into three pages — which is exactly the duplication the
+                  Analytics group and the Maintenance fold were made to end.
+                  Units stays: it opens the map's own unit list, not a page. */}
+              <FleetsTree />
               {/* No Map layers here since 2026-10-07: base map and layers are in
                   the map rail's Maps panel, live traffic is its own rail button. */}
             </div>
@@ -573,10 +799,15 @@ export default function SidePanel() {
       {/* ── System resources at the foot ──
           Without map access the fleet tree is absent, so permitted system
           pages remain available here. */}
-      {!collapsed && systemItems.length > 0 && !can('map:read') && (
+      {/* Fuel Metrics and Logbook are children of Analytics since 11 Dec
+          2026 (lib/navGroups), so this foot section would list them a
+          second time. It is kept only for an account whose grants leave
+          them OUT of the menu above — with one such page there is no
+          Analytics group to hold it. */}
+      {!collapsed && footItems.length > 0 && !can('map:read') && (
         <div className="sp-foot">
-          <nav className="sp-nav-box" aria-label="Fuel audit">
-            {systemItems.map(item => {
+          <nav className="sp-nav-box" aria-label="More">
+            {footItems.map(item => {
               const isActive = desktopActiveTab === item.key;
               return (
                 <button
@@ -600,7 +831,10 @@ export default function SidePanel() {
       {collapsed && (
         mainNavItems.length > 0 && (
           <nav className="side-panel__nav" aria-label="Main" data-tour="nav">
-            {navRows.map(item => {
+            {/* Flattened: the rail is icons only, and an icon has nowhere to
+                expand a group into. Every page keeps its own tile here, as
+                before the grouping. */}
+            {railItems.map(item => {
               const isActive = desktopActiveTab === item.key;
               return (
                 <button
@@ -638,9 +872,11 @@ export default function SidePanel() {
       )}
 
       {/* Collapsed Fuel Audit, at the foot of the icon rail like the open one. */}
-      {collapsed && systemItems.length > 0 && (
-        <nav className="side-panel__nav side-panel__nav--foot" aria-label="Fuel audit">
-          {systemItems.map(item => {
+      {/* Same rule as the open menu's foot: only what the rail above has not
+          already drawn, so Fuel Metrics and Logbook get one tile, not two. */}
+      {collapsed && footItems.length > 0 && (
+        <nav className="side-panel__nav side-panel__nav--foot" aria-label="More">
+          {footItems.map(item => {
             const isActive = desktopActiveTab === item.key;
             return (
               <button
