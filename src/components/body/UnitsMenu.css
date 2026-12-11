@@ -170,6 +170,119 @@
   outline-offset: -1px;
 }
 
+/* ── the filter (moved here from the sidebar, 11 Dec 2026) ────────────────
+   Dark like the rest of this window, and quieter than the table it sits over:
+   the rows are the content, this is the control. */
+.units-menu__filter {
+  flex: 0 0 auto;
+  margin-bottom: 6px;
+}
+.units-menu__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+.units-menu__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  background: rgba(2, 6, 23, 0.6);
+  color: #cbd5e1;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+.units-menu__chip:hover { border-color: rgba(255, 255, 255, 0.3); }
+.units-menu__chip--on {
+  background: rgba(37, 99, 235, 0.25);
+  border-color: rgba(96, 165, 250, 0.7);
+  color: #e2e8f0;
+}
+.units-menu__chip-count { color: #94a3b8; font-variant-numeric: tabular-nums; }
+.units-menu__chip--on .units-menu__chip-count { color: #bfdbfe; }
+.units-menu__chip--more { color: #94a3b8; }
+
+.units-menu__switches {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.units-menu__switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #cbd5e1;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.units-menu__track {
+  position: relative;
+  width: 26px;
+  height: 14px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.35);
+  transition: background-color 140ms ease;
+}
+.units-menu__thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #e2e8f0;
+  transition: transform 140ms ease;
+}
+.units-menu__switch--on .units-menu__track { background: rgba(37, 99, 235, 0.85); }
+.units-menu__switch--on .units-menu__thumb { transform: translateX(12px); }
+.units-menu__switch-sub { color: #64748b; font-variant-numeric: tabular-nums; }
+
+.units-menu__onmap {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #cbd5e1;
+  font-size: 12px;
+  cursor: pointer;
+}
+.units-menu__onmap input { accent-color: #2563eb; cursor: pointer; }
+
+.units-menu__clear {
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #93c5fd;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.units-menu__clear:hover { text-decoration: underline; }
+
+/* The two counts differ on purpose while the map is not filtered, so the line
+   says which is which rather than leaving the reader to guess. */
+.units-menu__filter-note {
+  margin: 6px 0 0;
+  color: #64748b;
+  font-size: 11px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .units-menu__track, .units-menu__thumb { transition: none; }
+}
+
 /* ── the table ─────────────────────────────────────────────────────────────
  *
  * One grid template shared by the header row and every data row, declared once

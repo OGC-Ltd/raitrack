@@ -34,18 +34,12 @@
  * stranded needs the estate's zone geometry, and only FleetMap has loaded it.
  */
 
-import { useContext, useMemo, useState } from 'react';
-import { useAppFields, useAppActions } from '../../context/AppContext';
+import { useContext } from 'react';
 import { useFleetLiveShared } from '../../context/FleetLiveContext';
 import { useMapLayers } from '../../context/MapLayersContext';
 import { usePermissions } from '../../hooks/usePermissions';
-import { fleetTypeOptions, isInTransit } from '../../lib/vehicleMap';
 import { TreeCountsMasked, MASKED_COUNT } from './SideTree';
 import './FleetsTree.css';
-
-/** Chips shown before "N more" (operator, 2026-10-13: "on the Fleets we only
- *  show 3, the rest should be under more"). */
-const CHIP_FOLD = 3;
 
 /** A place this block opens: icon, label, count. No chevron — nothing
  *  unfolds beneath these rows, so an arrow promised children they lack. */
@@ -80,120 +74,26 @@ function OpenRow({ icon, label, count = null, tone = 'plain', current = false, o
  * account may open them: { active, open }. Null hides the row.
  */
 export default function FleetsTree({ audit = null, report = null, review = null }) {
-  const { fleetTypes = [], inTransitOnly } = useAppFields("fleetTypes", "inTransitOnly");
-  const { setFleetTypes, setInTransitOnly } = useAppActions();
-  const { vehicles = [] } = useFleetLiveShared();
   const { setUnitsOpen, revealMap } = useMapLayers() ?? {};
-  const { can, flaggedOnly } = usePermissions();
+  const { flaggedOnly } = usePermissions();
+  const { vehicles = [] } = useFleetLiveShared();
   const masked = useContext(TreeCountsMasked);
-  const [allTypes, setAllTypes] = useState(false);
-  const options  = useMemo(() => fleetTypeOptions(vehicles), [vehicles]);
-  const selected = useMemo(() => new Set(fleetTypes), [fleetTypes]);
-
-  /* How many units are actually moving — isInTransit, the predicate the map
-     marker, the vehicle card and the topbar's IN TRANSIT button use, so this
-     number cannot disagree with them. ONLINE and moving under power, not
-     `status !== 'parked'`, which would count a yard of idling units. */
-  const inTransitCount = useMemo(() => vehicles.filter(isInTransit).length, [vehicles]);
-
-  // A fleet of one machine type has nothing to narrow — the map funnel's rule.
-  // map:filter decides for everyone; technicians hold it since 2026-11-14
-  // (a fixed rule gave it to them before, operator 2026-10-27).
-  const canFilter = can('map:filter');
-  const showTypes = canFilter && options.length > 1;
-  const filtered  = selected.size > 0 || Boolean(inTransitOnly);
-
-  /* Folded to the first CHIP_FOLD chips — but a ticked type is never hidden
-     by the fold: a filter you cannot see is a filter you cannot undo. */
-  const folds = options.length > CHIP_FOLD;
-  const shownTypes = allTypes || !folds
-    ? options
-    : options.filter((o, i) => i < CHIP_FOLD || selected.has(o.kind));
-  const hiddenTypes = options.length - shownTypes.length;
-
-  /* Every control here narrows what the MAP draws, and this block is on
-     screen from every page. Narrowing the map from Drivers and staying on
-     Drivers shows nothing, so acting on one is taken as a request to see the
-     map. */
-  /* Any change here also ends tracking and closes the pinned unit card
-     (operator, 2026-10-15). FleetMap does that when it sees the types or
-     In transit change, so the chips and these share one rule. */
-  const toggleType = (kind) => {
-    revealMap?.();
-    setFleetTypes(selected.has(kind)
-      ? fleetTypes.filter(k => k !== kind)
-      : [...fleetTypes, kind]);
-  };
-  const clearAll = () => {
-    revealMap?.();
-    setFleetTypes([]);
-    if (inTransitOnly) setInTransitOnly(false);
-  };
 
   return (
     <div className="side-tree fleets">
       <div className="side-tree__section-title fleets__title">
         <i className="ti ti-truck" aria-hidden="true" /> Fleets
-        {/* One clear for everything in the block: it belongs to no single
-            control, so it sits on the block's own heading. */}
-        {filtered && (
-          <button type="button" className="fleets__clear" onClick={clearAll}
-                  title="Show the whole fleet again">
-            Clear filters
-          </button>
-        )}
+        {/* No Clear here any more: the controls it cleared are in the Units
+            window, and so is their own Clear. */}
       </div>
 
-      {showTypes && (
-        <div className="fleets__types" role="group" aria-label="Machine types">
-          {shownTypes.map(o => {
-            const on = selected.has(o.kind);
-            return (
-              <button
-                key={o.kind}
-                type="button"
-                className={`fleets__chip${on ? ' fleets__chip--on' : ''}`}
-                aria-pressed={on}
-                onClick={() => toggleType(o.kind)}
-                title={on
-                  ? `Stop narrowing the map to ${o.label.toLowerCase()}`
-                  : `Show only ${o.label.toLowerCase()} on the map`}
-              >
-                <span className="fleets__chip-label">{o.label}</span>
-                <span className="fleets__chip-count">{masked ? MASKED_COUNT : o.count}</span>
-              </button>
-            );
-          })}
-          {folds && (
-            <button
-              type="button"
-              className="fleets__chip fleets__chip--more"
-              aria-expanded={allTypes}
-              onClick={() => setAllTypes(v => !v)}
-            >
-              {allTypes ? 'Less' : `${hiddenTypes} more`}
-            </button>
-          )}
-        </div>
-      )}
-
-      {/* On the map alone, not map:filter: technicians get In transit only
-          over their flagged units without the machine-type chips (operator,
-          2026-10-27). */}
-      <button
-        type="button"
-        role="switch"
-        aria-checked={Boolean(inTransitOnly)}
-        className={`fleets__switch${inTransitOnly ? ' fleets__switch--on' : ''}`}
-        onClick={() => { revealMap?.(); setInTransitOnly(v => !v); }}
-        title="Draw only the units that are moving"
-      >
-        <span className="fleets__switch-text">
-          <span className="fleets__switch-label">In transit only</span>
-          <span className="fleets__switch-sub">{masked ? MASKED_COUNT : inTransitCount} moving now</span>
-        </span>
-        <span className="fleets__track" aria-hidden="true"><span className="fleets__thumb" /></span>
-      </button>
+      {/* The machine-type chips and the In-transit switch left here on 11 Dec
+          2026 (operator: "i want us to remove it and put it under units,
+          there we should be able to filter there"). They are in the Units
+          window now, where they narrow the LIST, and a checkbox there decides
+          whether they narrow the map as well — which is what they always did
+          from here, invisibly, while the list beside them showed the whole
+          fleet whatever they said. */}
 
       <nav className="fleets__list" aria-label="Fleet lists">
         {/* The map's units panel (search, sort, recency, route toggle) — the
@@ -203,7 +103,7 @@ export default function FleetsTree({ audit = null, report = null, review = null 
           <OpenRow
             icon="list-details"
             label="Units"
-            count={vehicles.length}
+            count={masked ? MASKED_COUNT : vehicles.length}
             onClick={() => { revealMap?.(); setUnitsOpen?.(true); }}
             title="Every unit, pick which ones the map is about"
           />
