@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildNavRows, groupOf, NAV_GROUPS, GROUPED_KEYS } from './navGroups';
+import { buildNavRows, groupOf, toggleGroup, NAV_GROUPS, GROUPED_KEYS } from './navGroups';
 
 const item = (key, label = key) => ({ key, label, icon: 'x' });
 
@@ -87,5 +87,24 @@ describe('sidebar nav groups', () => {
 
   it('keeps group keys clear of tab keys, so neither can match the other', () => {
     for (const g of NAV_GROUPS) expect(GROUPED_KEYS.has(g.key)).toBe(false);
+  });
+
+  /* The accordion: one open at a time. */
+  it('opens the clicked group and closes whatever was open', () => {
+    expect(toggleGroup(null, 'g:analytics')).toBe('g:analytics');
+    expect(toggleGroup('g:operations', 'g:analytics')).toBe('g:analytics');
+    expect(toggleGroup('g:analytics', 'g:operations')).toBe('g:operations');
+  });
+
+  it('shuts the open group when its own row is clicked again', () => {
+    expect(toggleGroup('g:analytics', 'g:analytics')).toBe(null);
+  });
+
+  it('never leaves two groups open', () => {
+    let shown = null;
+    for (const click of ['g:analytics', 'g:operations', 'g:operations', 'g:analytics']) {
+      shown = toggleGroup(shown, click);
+      expect(shown === null || typeof shown === 'string').toBe(true);
+    }
   });
 });

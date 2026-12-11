@@ -22,7 +22,7 @@ import { useFollowUpCount } from '../../hooks/useFollowUpCount';
 import ReportIcon from '../shared/ReportIcon';
 import { ORG_CODE_BY_COMPANY } from '../../api/org';
 import { REPORT_NODES, reportKeysFor, useCurrentReport, chooseReport, firstReport } from '../../lib/reportNav';
-import { buildNavRows } from '../../lib/navGroups';
+import { buildNavRows, groupOf, toggleGroup } from '../../lib/navGroups';
 import './SidePanel.css';
 import { withOrgLabel } from '../../lib/orgLabels';
 
@@ -291,9 +291,21 @@ export default function SidePanel() {
    * foot in a section of their own. */
   const groupable = [...mainNavItems, ...systemItems.map((i) => withOrgLabel(i, orgCode))];
   const navRows = buildNavRows(groupable);
-  /* Which groups the operator has opened by hand. A group not named here
-   * follows the page you are on, so arriving inside one opens it. */
-  const [openGroups, setOpenGroups] = useState({});
+  /* ONE group open at a time (operator, 11 Dec 2026: "when i open one, the
+   * other one closes, they should not open both"). An accordion, not a set of
+   * independent folders — with both open the menu is as long as the flat list
+   * it replaced, which defeats the grouping.
+   *
+   * `undefined` means "follow the page you are on", which is the state after
+   * every navigation: arriving anywhere opens the group that holds it and
+   * shuts the other. `null` means the operator shut the open one and wants
+   * nothing open. Anything else is the group they chose. */
+  const [pickedGroup, setPickedGroup] = useState(undefined);
+  const currentGroup = groupOf(desktopActiveTab);
+  const openGroup = pickedGroup === undefined ? currentGroup : pickedGroup;
+  // Changing page hands the choice back to the page, so the menu always shows
+  // where you are rather than where you last clicked.
+  useEffect(() => { setPickedGroup(undefined); }, [desktopActiveTab]);
   // Every page the menu above reaches, groups opened out: the folded rail
   // draws these as tiles, and the foot section below shows only what the
   // menu did NOT already list.
@@ -472,14 +484,14 @@ export default function SidePanel() {
    * map's menu) never leaves the menu looking as though you are nowhere. */
   const renderGroup = (row) => {
     const holdsCurrent = row.items.some((i) => i.key === desktopActiveTab);
-    const open = openGroups[row.key] ?? holdsCurrent;
+    const open = openGroup === row.key;
     const count = row.key === 'g:analytics' && !open && pendingCases > 0 ? pendingCases : 0;
     return (
       <div key={row.key} className="sp-nav-group">
         <button
           type="button"
           className={`sp-nav-item${holdsCurrent && !open ? ' sp-nav-item--active' : ''}`}
-          onClick={() => setOpenGroups((g) => ({ ...g, [row.key]: !open }))}
+          onClick={() => setPickedGroup(toggleGroup(openGroup, row.key))}
           aria-expanded={open}
           aria-controls={`sp-${row.key.replace(':', '-')}`}
         >

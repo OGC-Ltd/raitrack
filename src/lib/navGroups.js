@@ -122,3 +122,20 @@ export function buildNavRows(items, groups = NAV_GROUPS) {
 export function groupOf(tabKey, groups = NAV_GROUPS) {
   return groups.find((g) => g.children.some((c) => c.key === tabKey))?.key ?? null;
 }
+
+/**
+ * Which group a click should leave open — the accordion rule (operator, 11
+ * Dec 2026: "when i open one, the other one closes, they should not open
+ * both").
+ *
+ * Kept here, beside the groups themselves, because it is the rule and not the
+ * rendering: with both groups open the menu is as long as the flat list it
+ * replaced, which is the whole point of grouping undone.
+ *
+ * @param shown   the group open now (a key, or null for none)
+ * @param clicked the group whose row was clicked
+ * @returns the group to show, or null for none
+ */
+export function toggleGroup(shown, clicked) {
+  return shown === clicked ? null : clicked;
+}
