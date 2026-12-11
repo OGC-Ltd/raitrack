@@ -603,7 +603,7 @@ export default function SidePanel() {
                       style={{ '--stat-color': s.color }}
                       aria-pressed={isActive}
                       title={
-                        key === 'all' && coverage
+                        key === 'all' && coverage && coverage.notFitted > 0
                           // Says what "no tracker" means, where the card has
                           // only room for the figures.
                           ? `${coverage.total} units in the fleet. ${coverage.fitted} have a tracker fitted; `
@@ -619,7 +619,11 @@ export default function SidePanel() {
                         {s.label}
                       </span>
                       {key === 'all' && (
-                        coverage ? (
+                        /* The split only earns its place when there is a split
+                         * to show. A fleet with a tracker on every unit gets
+                         * the online/offline bar it has always had — see the
+                         * note on the line below. */
+                        coverage && coverage.notFitted > 0 ? (
                           /* Fitted vs no tracker (operator, 11 Dec 2026). This
                            * bar used to split online/offline, which repeated
                            * the two cards directly beneath it. Fit is the one
@@ -640,16 +644,21 @@ export default function SidePanel() {
                           </span>
                         )
                       )}
-                      {key === 'all' && coverage && (
-                        /* Wording matters here: "no tracker" is a unit with no
-                         * device fitted, NOT a fault and NOT the same as
-                         * offline. Read as a fault it would send somebody
-                         * chasing 311 machines that were never meant to
-                         * report. "fitted" carries that without a sentence. */
+                      {key === 'all' && coverage && coverage.notFitted > 0 && (
+                        /* Shown ONLY where some units have no tracker
+                         * (operator, 11 Dec 2026: "if all are fitted there is
+                         * no need for the wording"). "all 189 fitted" restates
+                         * the 189 already above it, so on a fully fitted fleet
+                         * the card says nothing new and the line is noise.
+                         *
+                         * Wording matters when it IS shown: "no tracker" is a
+                         * unit with no device fitted, NOT a fault and NOT the
+                         * same as offline. Read as a fault it would send
+                         * somebody chasing 311 machines that were never meant
+                         * to report. "fitted" carries that without a
+                         * sentence. */
                         <span className="sp-stat-fit">
-                          {coverage.notFitted === 0
-                            ? `all ${coverage.fitted} fitted`
-                            : `${coverage.fitted} fitted · ${coverage.notFitted} no tracker`}
+                          {`${coverage.fitted} fitted · ${coverage.notFitted} no tracker`}
                         </span>
                       )}
                     </button>
