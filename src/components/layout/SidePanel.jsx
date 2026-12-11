@@ -697,8 +697,20 @@ export default function SidePanel() {
                          * to report. "fitted" carries that without a
                          * sentence. */
                         <span className="sp-stat-fit">
-                          <span className="sp-fit-yes">{coverage.fitted} tracked</span>
-                          <span className="sp-fit-no">{coverage.notFitted} no tracker</span>
+                          {coverage.notFitted === 0 ? (
+                            /* A fully tracked fleet gets a sentence, not a
+                             * pair (operator, 13 Dec 2026). "189 tracked ·
+                             * 0 no tracker" made the reader do arithmetic to
+                             * reach a fact the card could simply state, and
+                             * printing a zero invites a second look at a row
+                             * that has nothing in it. */
+                            <span className="sp-fit-all">All units fitted with trackers</span>
+                          ) : (
+                            <>
+                              <span className="sp-fit-yes">{coverage.fitted} tracked</span>
+                              <span className="sp-fit-no">{coverage.notFitted} no tracker</span>
+                            </>
+                          )}
                         </span>
                       )}
                     </button>

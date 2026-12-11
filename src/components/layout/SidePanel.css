@@ -344,6 +344,9 @@
   text-overflow: ellipsis;
 }
 .sp-fit-yes { color: var(--sps-ink, #0f172a); }
+/* The whole-fleet statement. Quiet: it is good news, and good news does not
+   need the reader's attention the way a gap in coverage does. */
+.sp-fit-all { color: var(--sps-muted); }
 /* Grey with the bar. Amber here was earning its keep only by matching the
    bar's second segment; now that the segment is grey, a lone orange figure
    would read as a fault to chase — and a machine with no tracker is not
