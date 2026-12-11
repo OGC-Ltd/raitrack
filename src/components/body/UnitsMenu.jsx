@@ -53,7 +53,9 @@
  */
 
 import { useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState } from "react";
-import { ACTIVITY_COLORS, fleetTypeLabel, fleetType, spriteKind, vehicleActivity } from "../../lib/vehicleMap";
+import { ACTIVITY_COLORS, fleetTypeLabel, fleetType, fleetTypeOptions, spriteKind, vehicleActivity, isInTransit } from "../../lib/vehicleMap";
+import { filterUnits, hasUnitsFilter, mapFilterFor } from "../../lib/unitsFilter";
+import { usePermissions } from "../../hooks/usePermissions";
 import { useAppSelector, useAppActions, useCompanies } from "../../context/AppContext";
 import { useCrossOrgUnitHandoff } from "../../hooks/useCrossOrgUnits";
 import { useFloatingWindow } from "../../hooks/useFloatingWindow";
@@ -318,6 +320,43 @@ export default function UnitsMenu({
     initial: initialPos,
   });
   const [query, setQuery] = useState("");
+
+  /* The machine-type and In-transit filter, moved here from the sidebar's
+   * Fleets block (operator, 11 Dec 2026). See lib/unitsFilter for why it has
+   * two audiences and what the checkbox decides.
+   *
+   * The filter lives HERE and is pushed to the map, rather than living in the
+   * store and being read back: unticked, the map must be carrying no
+   * narrowing of ours at all, and a window that owns its own state can say
+   * that without having to tell its filter apart from the map funnel's. */
+  const [fTypes, setFTypes] = useState([]);
+  const [fTransit, setFTransit] = useState(false);
+  const [onMap, setOnMap] = useState(false);
+  const [allTypes, setAllTypes] = useState(false);
+  const { setFleetTypes, setInTransitOnly } = useAppActions();
+  const { can } = usePermissions();
+  // map:filter decides who may narrow the map, exactly as the sidebar block did.
+  const canFilter = can("map:filter");
+
+  /* Push to the map whenever the filter or the checkbox changes — one place,
+   * so the map can never be left narrowed by a window that has since been
+   * cleared or closed. */
+  const pushToMap = useCallback((on, types, transit) => {
+    const next = mapFilterFor(on, { types, inTransitOnly: transit });
+    setFleetTypes(next.types);
+    setInTransitOnly(next.inTransitOnly);
+  }, [setFleetTypes, setInTransitOnly]);
+
+  const applyFilter = useCallback((types, transit) => {
+    setFTypes(types);
+    setFTransit(transit);
+    if (onMap) pushToMap(true, types, transit);
+  }, [onMap, pushToMap]);
+
+  /* Closing or unmounting the window takes its narrowing off the map. A
+   * filter you cannot see is a filter you cannot undo, and this one is only
+   * visible while the window is open. */
+  useEffect(() => () => { if (onMap) pushToMap(false, [], false); }, [onMap, pushToMap]);
   // Plate ascending is the default because it is the only column whose order
   // an operator can predict before they look at it.
   const [sort, setSort] = useState({ key: "plate", dir: "asc" });
@@ -359,13 +398,27 @@ export default function UnitsMenu({
    */
   const deferredQuery = useDeferredValue(query);
 
+  // The kinds this fleet actually has, and how many of each — the same
+  // options the sidebar block offered.
+  const typeOptions = useMemo(() => fleetTypeOptions(vehicles), [vehicles]);
+  const TYPE_FOLD = 3;
+  const typeFolds = typeOptions.length > TYPE_FOLD;
+  const shownTypeOptions = allTypes || !typeFolds
+    ? typeOptions
+    : typeOptions.filter((o, i) => i < TYPE_FOLD || fTypes.includes(o.kind));
+  // Counted with isInTransit, the predicate the marker and the topbar use, so
+  // this number cannot disagree with them.
+  const movingCount = useMemo(() => (vehicles ?? []).filter(isInTransit).length, [vehicles]);
+
   /* One clock for both the recency COLUMN and the recency SORT, so a row can
      never be ordered by an age different from the one it prints. */
   const sortClock = Number.isFinite(nowTick) ? nowTick : Date.now();
 
   const rows = useMemo(() => {
     const q = norm(deferredQuery).trim();
-    const list = (vehicles ?? []).filter(
+    // The filter narrows first, then the search runs over what is left — so
+    // "no unit matches that search" is about the units the filter admits.
+    const list = filterUnits(vehicles, { types: fTypes, inTransitOnly: fTransit }).filter(
       (v) => !q || norm(v.id).includes(q) || norm(v.name).includes(q)
     );
     const value = SORT_VALUE[sort.key] ?? SORT_VALUE.plate;
@@ -376,7 +429,7 @@ export default function UnitsMenu({
       const r = compareBy(value(a, sortClock), value(b, sortClock), sort.dir);
       return r !== 0 ? r : String(a?.id ?? "").localeCompare(String(b?.id ?? ""));
     });
-  }, [vehicles, deferredQuery, sort, sortClock]);
+  }, [vehicles, deferredQuery, sort, sortClock, fTypes, fTransit]);
 
   const shownIds = useMemo(() => rows.map((v) => v.id), [rows]);
 
@@ -520,6 +573,93 @@ export default function UnitsMenu({
             placeholder="Search plate or name"
             aria-label="Search units"
           />
+
+          {/* The filter the sidebar used to carry (operator, 11 Dec 2026).
+              Chips fold past the first few, but a CHOSEN type is never hidden
+              by the fold — a filter you cannot see is a filter you cannot
+              undo. */}
+          <div className="units-menu__filter">
+            {canFilter && typeOptions.length > 1 && (
+              <div className="units-menu__chips" role="group" aria-label="Machine types">
+                {shownTypeOptions.map((o) => {
+                  const on = fTypes.includes(o.kind);
+                  return (
+                    <button
+                      key={o.kind}
+                      type="button"
+                      className={`units-menu__chip${on ? " units-menu__chip--on" : ""}`}
+                      aria-pressed={on}
+                      onClick={() => applyFilter(
+                        on ? fTypes.filter((k) => k !== o.kind) : [...fTypes, o.kind],
+                        fTransit,
+                      )}
+                      title={on ? `Stop showing only ${o.label.toLowerCase()}` : `Show only ${o.label.toLowerCase()}`}
+                    >
+                      <span className="units-menu__chip-label">{o.label}</span>
+                      <span className="units-menu__chip-count">{o.count}</span>
+                    </button>
+                  );
+                })}
+                {typeFolds && (
+                  <button
+                    type="button"
+                    className="units-menu__chip units-menu__chip--more"
+                    aria-expanded={allTypes}
+                    onClick={() => setAllTypes((v) => !v)}
+                  >
+                    {allTypes ? "Less" : `${typeOptions.length - shownTypeOptions.length} more`}
+                  </button>
+                )}
+              </div>
+            )}
+
+            <div className="units-menu__switches">
+              <button
+                type="button"
+                role="switch"
+                aria-checked={fTransit}
+                className={`units-menu__switch${fTransit ? " units-menu__switch--on" : ""}`}
+                onClick={() => applyFilter(fTypes, !fTransit)}
+                title="Show only the units that are moving"
+              >
+                <span className="units-menu__track" aria-hidden="true"><span className="units-menu__thumb" /></span>
+                <span className="units-menu__switch-label">In transit only</span>
+                <span className="units-menu__switch-sub">{movingCount} moving</span>
+              </button>
+
+              {canFilter && (
+                /* The operator's checkbox: "so when we check it, the filter is
+                   applied on the maps". Off, this window narrows itself alone
+                   and the map keeps the whole fleet. */
+                <label className="units-menu__onmap">
+                  <input
+                    type="checkbox"
+                    checked={onMap}
+                    onChange={(e) => { const on = e.target.checked; setOnMap(on); pushToMap(on, fTypes, fTransit); }}
+                  />
+                  <span>Filter the map too</span>
+                </label>
+              )}
+
+              {hasUnitsFilter({ types: fTypes, inTransitOnly: fTransit }) && (
+                <button
+                  type="button"
+                  className="units-menu__clear"
+                  onClick={() => applyFilter([], false)}
+                  title="Show every unit again"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+
+            {/* Said plainly, because the two counts differ on purpose. */}
+            <p className="units-menu__filter-note">
+              {hasUnitsFilter({ types: fTypes, inTransitOnly: fTransit })
+                ? `${rows.length} of ${vehicles?.length ?? 0} units${onMap ? " · the map shows these too" : " · the map still shows every unit"}`
+                : `${vehicles?.length ?? 0} units`}
+            </p>
+          </div>
 
           <div className="units-menu__table" role="table" aria-label="Units">
             {/* Icons, not words — see the note at the top of this file. The

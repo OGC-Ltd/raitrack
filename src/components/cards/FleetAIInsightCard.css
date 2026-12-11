@@ -51,6 +51,43 @@
   gap: 6px;
   min-width: 0;
 }
+
+/* The whole header is the control that opens the card: a 12px chevron alone
+   is below the 44px tap floor this app holds to elsewhere, and the header is
+   already the full width of the card. Unstyled button, so it inherits the
+   head's layout rather than fighting it. */
+.fai-head-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.fai-head-btn:focus-visible {
+  outline: 2px solid var(--sp-current, #2563eb);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+.fai-head-chev {
+  margin-left: auto;
+  flex-shrink: 0;
+  font-size: 14px;
+  line-height: 1;
+  color: var(--fai-muted, #64748b);
+}
+
+/* Shut: the header is the card. No body, so no padding below it either. */
+.fleet-ai-card--shut {
+  padding-bottom: 8px;
+}
 .fai-mark {
   flex-shrink: 0;
   font-size: 14px;

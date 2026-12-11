@@ -271,6 +271,124 @@
 .sp-stat-split b:first-child { background: var(--sps-online); }
 .sp-stat-split b:last-child { background: var(--sps-offline); }
 
+/* The fit bar (fitted · no tracker) reads on a different axis from the
+   online/offline one it replaced, so it does not borrow those two colours:
+   green here would say "healthy" about a device count, and a reader comparing
+   it with the ONLINE card beneath would expect the segments to match — they
+   do not, and must not. Blue is the token the ALL card already carries for
+   the whole fleet; the remainder stays in the track's own grey, which reads
+   as "not counted" rather than as a fault. */
+.sp-stat-split--fit { height: 8px; border-radius: 4px; cursor: help; }
+.sp-stat-split--fit b { border-radius: 4px; }
+/* Green, the same token the online/offline bar uses (operator, 13 Dec 2026:
+   "this colour should remain green like the current one"). The mock-up drew
+   it blue, but seen beside the bar it replaces, the change of hue read as a
+   change of subject. Keeping the fill green means the bar in this slot always
+   means the same thing — how much of the fleet is accounted for — whichever
+   of the two it is showing. */
+.sp-stat-split--fit b:first-child { background: var(--sps-online); }
+/* Grey, at the operator's call on 13 Dec 2026 ("i think this line could just
+   be gray no problem"). The amber tried to say "counted, just a different
+   kind"; grey says it more quietly and keeps the one strong colour on the
+   card for the figure that moves — the tracked share. */
+.sp-stat-split--fit b:last-child  { background: var(--sps-line-hi); }
+/* Kept although the fit bar is now drawn only where a fleet has both kinds:
+   it costs one rule, and without it a single segment would take the grey
+   last-child colour by source order and read as no coverage at all. */
+.sp-stat-split--fit b:only-child  { background: var(--sps-online); }
+
+/* ── the ALL card's fit face (operator's drawing, 11 Dec 2026) ────────────
+   Reading order top to bottom: what this is, how big, how much of it is
+   tracked, then the two figures. The share is given as a percentage up top
+   and as counts at the foot on purpose — the percentage is for a glance
+   across fleets, the counts are what somebody acts on. */
+.sp-fit-cap {
+  grid-column: 1 / -1;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--sps-muted);
+}
+.sp-fit-top {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  width: 100%;
+}
+.sp-fit-unit {
+  font-size: 12px;
+  color: var(--sps-muted);
+}
+/* Pushed to the far edge so the eye reads size on the left, share on the
+   right, with nothing to scan in between. */
+.sp-fit-pct {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--sps-muted);
+  white-space: nowrap;
+}
+/* Follows the bar. The percentage and the filled segment are the same
+   quantity written twice, so they cannot disagree about colour without one
+   of them looking like a different measure. */
+.sp-fit-pct b {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--sps-online);
+}
+
+.sp-stat-fit {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  /* A hairline, not a gap: it separates the two figures from the bar they
+     belong to without reading as the end of the card. */
+  padding-top: 6px;
+  border-top: 1px solid var(--sps-line, rgba(15, 23, 42, 0.08));
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--sps-muted);
+  font-variant-numeric: tabular-nums;
+  /* Clipped rather than wrapped: at 260px (the laptop sidebar) a second line
+     pushes the status cards below the fold. */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sp-fit-yes { color: var(--sps-ink, #0f172a); }
+/* Directly under the fit pair there are already two rules' worth of
+   separation; the second one reads as a boxed-in row. */
+.sp-stat-fit + .sp-fit-today { padding-top: 2px; border-top: 0; }
+/* The day's reporting count, under the fit pair. Quietest line on the card:
+   it is context for the figures above it, not a figure to act on. */
+.sp-fit-today {
+  grid-column: 1 / -1;
+  margin-top: 2px;
+  /* On a fully tracked fleet there is no fit line above to carry the rule,
+     so this line draws its own and the card keeps the same shape either
+     way. */
+  padding-top: 6px;
+  border-top: 1px solid var(--sps-line, rgba(15, 23, 42, 0.08));
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--sps-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Grey with the bar. Amber here was earning its keep only by matching the
+   bar's second segment; now that the segment is grey, a lone orange figure
+   would read as a fault to chase — and a machine with no tracker is not
+   broken, it is a factory unit that was never meant to report. The weight
+   alone separates it from the tracked count beside it. */
+.sp-fit-no {
+  margin-left: auto;
+  font-weight: 600;
+  color: var(--sps-muted);
+}
+
 .sp-stat-num {
   font-size: 20px;
   font-weight: 700;

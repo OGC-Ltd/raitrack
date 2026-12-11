@@ -13,6 +13,8 @@ const KBE = row('KBE 726E', 546, 95.44, 37.03, 33.41);
 const KDA = row('KDA 258J', 958, 80.85, 364.76, 109.44);
 const KCP = row('KCP 145P', 776, 132.3, 315.38, 176.44, 0, 2.5);
 const THEFT = row('KCH 467T', 838, 96.25, 144.25, 45.38, 20);
+// 650 km at 6.5 is 100 L expected; 106 L used is 6 L over - over 5 L but under 10%, so Within
+const WITHIN_ROW = row('KDX 001A', 650, 200, 0, 94);
 
 describe("Menengai's fuel consumption sheet (operator, 13 Nov 2026)", () => {
   it('for Menengai only', () => {
@@ -22,23 +24,48 @@ describe("Menengai's fuel consumption sheet (operator, 13 Nov 2026)", () => {
   });
   it('their columns, in their order, with Expected before the Comment (25 Nov 2026)', () => {
     expect(MORL_FCR_HEADS).toEqual(['Reg', 'Target Consumption', 'Missed Fillings', 'Missing (Recorded by MORL, Missing on Track3)',
-      'Actual Theft', 'Return Pipe Theft', 'Total Distance Covered', 'Initial Level', 'Amount Filled', 'Final Level',
-      'Amnt Consumed (With Thefts)', 'Consumption Rate (With Thefts)', 'Amnt Consumed (Minus Thefts)', 'Consumption Rate (Minus Thefts)', 'Expected Consumption (L)', 'Expected', 'Possible Theft (L)', 'Comment']);
+      'Possible Theft (L)', 'Return Pipe Theft', 'Total Distance Covered', 'Initial Level', 'Amount Filled', 'Final Level',
+      'Amnt Consumed (With Thefts)', 'Consumption Rate (With Thefts)', 'Amnt Consumed (Minus Thefts)', 'Consumption Rate (Minus Thefts)', 'Expected Consumption (L)', 'Expected', 'Comment']);
   });
   it('a row as their sheet has it: KBE 726E', () => {
     const [r] = morlFcrRows([KBE]);
-    // 546 km at 6.5 km/L is 84 L expected; 99.06 L used is 15.06 L over (more than 10% and 5 L)
-    expect(morlFcrCells(r)).toEqual(['KBE 726E', '6.5', '', '', '0', '', '546', '95.44', '37.03', '33.41', '99.06', '5.51', '99.06', '5.51', '84', 'Above expected', '15.06', 'PROBE OK']);
+    /* 546 km at 6.5 km/L is 84 L expected; 99.06 L used is 15.06 L over (more
+       than 10% and 5 L). With Thefts is the 99.06 the tank lost; Minus Thefts
+       is 84 — what the target explains — and its rate is 546/84 = 6.5. */
+    expect(morlFcrCells(r)).toEqual(['KBE 726E', '6.5', '', '', '15.06', '', '546', '95.44', '37.03', '33.41', '99.06', '5.51', '84', '6.50', '84', 'Above expected', 'PROBE OK']);
   });
-  it('with thefts counts the theft in, minus thefts leaves it out', () => {
-    const [r] = morlFcrRows([THEFT]);
-    expect(r.withL).toBeCloseTo(195.12, 2);
-    expect(r.minusL).toBeCloseTo(175.12, 2);
+  it('minus thefts takes the POSSIBLE theft out, since those litres are inside what was used', () => {
+    /* The operator's question of 11 Dec 2026: the pairs used to move on
+       ADJUDICATED siphons, which are 0 on nearly every row, so both printed
+       the same figure while the row was flagged on possible theft. */
+    const [r] = morlFcrRows([KBE]);
+    expect(r.withL).toBeCloseTo(99.06, 2);
+    expect(r.possibleTheftL).toBeCloseTo(15.06, 2);
+    expect(r.minusL).toBeCloseTo(84, 2);
+    // Fewer litres for the same distance, so the minus rate is the better one.
     expect(r.withRate).toBeLessThan(r.minusRate);
   });
+  it('leaves the pair alone where nothing is suspected', () => {
+    const [r] = morlFcrRows([WITHIN_ROW]);
+    expect(r.possibleTheftL).toBeNull();
+    expect(r.minusL).toBeCloseTo(r.withL, 2);
+    expect(r.minusRate).toBeCloseTo(r.withRate, 2);
+  });
+  it('an adjudicated siphon no longer moves the pair, only the ledger it already left', () => {
+    // THEFT's 20 L siphon is out of consumedL already; the columns say nothing of it.
+    const [r] = morlFcrRows([THEFT]);
+    expect(r.withL).toBeCloseTo(175.12, 2);
+  });
+  it('never takes out more than was used', () => {
+    const [r] = morlFcrRows([{ ...KBE, consumedL: 10, kmPerL: null, distanceKm: 546, possibleTheftL: 999 }]);
+    expect(r.minusL).toBeGreaterThanOrEqual(0);
+  });
   it('best rate first; the last rate green at the best, yellow at the lowest', () => {
-    const { list, body } = morlFcrTable([KCP, KDA, KBE]);
-    expect(list.map((r) => r.plate)).toEqual(['KBE 726E', 'KCP 145P', 'KDA 258J']);
+    /* WITHIN_ROW keeps its own rate (6.13); KBE and KCP are both flagged, so
+       their minus rate lands exactly on their target - see the note on
+       morlFcrRows about what that means. */
+    const { list, body } = morlFcrTable([KCP, WITHIN_ROW, KBE]);
+    expect(list.map((r) => r.plate)).toEqual(['KBE 726E', 'KDX 001A', 'KCP 145P']);
     expect(body[0][RATE_COL].fill).toBe('#63be7b');
     expect(body[2][RATE_COL].fill).toBe('#ffeb84');
     expect(body[1][RATE_COL].fill).not.toBe(body[0][RATE_COL].fill);
@@ -64,27 +91,28 @@ describe("Menengai's fuel consumption sheet (operator, 13 Nov 2026)", () => {
     expect(body[0][RATE_COL].fill).toBe('#63be7b');
   });
   it('probe status: the server\u2019s reason first; twice the target, 15 km/L without one, or moved and used none', () => {
-    expect(probeStatus({ note: 'No fuel probe', minusRate: 5 })).toBe('No fuel probe');
-    expect(probeStatus({ minusRate: 13, targetKmPerL: 6.5 })).toBe('PROBE OK');
-    expect(probeStatus({ minusRate: 13.1, targetKmPerL: 6.5 })).toBe('PROBE ISSUE');
-    expect(probeStatus({ minusRate: 63.27, targetKmPerL: 2.5 })).toBe('PROBE ISSUE');
-    expect(probeStatus({ minusRate: 14, targetKmPerL: null })).toBe('PROBE OK');
-    expect(probeStatus({ minusRate: 16, targetKmPerL: null })).toBe('PROBE ISSUE');
-    expect(probeStatus({ minusRate: null, minusL: 0, distanceKm: 120 })).toBe('PROBE ISSUE');
-    expect(probeStatus({ minusRate: null, minusL: null, distanceKm: 0 })).toBe('');
+    // Judged on the LEDGER's figure, which is what the probe actually read.
+    expect(probeStatus({ note: 'No fuel probe', usedRate: 5 })).toBe('No fuel probe');
+    expect(probeStatus({ usedRate: 13, targetKmPerL: 6.5 })).toBe('PROBE OK');
+    expect(probeStatus({ usedRate: 13.1, targetKmPerL: 6.5 })).toBe('PROBE ISSUE');
+    expect(probeStatus({ usedRate: 63.27, targetKmPerL: 2.5 })).toBe('PROBE ISSUE');
+    expect(probeStatus({ usedRate: 14, targetKmPerL: null })).toBe('PROBE OK');
+    expect(probeStatus({ usedRate: 16, targetKmPerL: null })).toBe('PROBE ISSUE');
+    expect(probeStatus({ usedRate: null, usedL: 0, distanceKm: 120 })).toBe('PROBE ISSUE');
+    expect(probeStatus({ usedRate: null, usedL: null, distanceKm: 0 })).toBe('');
   });
   it('Expected: below the target\u2019s km/L is Above expected, in red; at or over it, Within; nothing without a believed rate or a target', () => {
     // KDE 126E, 17-24 Nov: 551.9 km at 6.5 is 84.9 L expected; 103.6 L used is 18.7 L over: above, and that is the possible theft
-    expect(expectedFigures({ words: 'PROBE OK', minusL: 103.6, distanceKm: 551.9, targetKmPerL: 6.5 })).toMatchObject({ expected: 'Above expected' });
-    expect(expectedFigures({ words: 'PROBE OK', minusL: 103.6, distanceKm: 551.9, targetKmPerL: 6.5 }).possibleTheftL).toBeCloseTo(18.69, 2);
+    expect(expectedFigures({ words: 'PROBE OK', usedL: 103.6, distanceKm: 551.9, targetKmPerL: 6.5 })).toMatchObject({ expected: 'Above expected' });
+    expect(expectedFigures({ words: 'PROBE OK', usedL: 103.6, distanceKm: 551.9, targetKmPerL: 6.5 }).possibleTheftL).toBeCloseTo(18.69, 2);
     // KCB 234J: 100.3 km at 7.5 is 13.4 L expected; 14.3 L used is 0.9 L over: within (under 5 L and 10%)
-    expect(expectedFigures({ words: 'PROBE OK', minusL: 14.3, distanceKm: 100.3, targetKmPerL: 7.5 })).toMatchObject({ expected: 'Within expected', possibleTheftL: null });
+    expect(expectedFigures({ words: 'PROBE OK', usedL: 14.3, distanceKm: 100.3, targetKmPerL: 7.5 })).toMatchObject({ expected: 'Within expected', possibleTheftL: null });
     // 6 L over 100 L expected: over 5 L but under 10%, within
-    expect(expectedFigures({ words: 'PROBE OK', minusL: 106, distanceKm: 650, targetKmPerL: 6.5 }).expected).toBe('Within expected');
+    expect(expectedFigures({ words: 'PROBE OK', usedL: 106, distanceKm: 650, targetKmPerL: 6.5 }).expected).toBe('Within expected');
     // KDE 133E used less than expected
-    expect(expectedFigures({ words: 'PROBE OK', minusL: 197.6, distanceKm: 1401, targetKmPerL: 6.5 }).expected).toBe('Within expected');
-    expect(expectedFigures({ words: 'PROBE ISSUE', minusL: 0.1, distanceKm: 48, targetKmPerL: 6.5 })).toMatchObject({ expected: '', possibleTheftL: null });
-    expect(expectedFigures({ words: 'PROBE OK', minusL: 50, distanceKm: 300, targetKmPerL: null })).toEqual({ expectedL: null, expected: '', possibleTheftL: null });
+    expect(expectedFigures({ words: 'PROBE OK', usedL: 197.6, distanceKm: 1401, targetKmPerL: 6.5 }).expected).toBe('Within expected');
+    expect(expectedFigures({ words: 'PROBE ISSUE', usedL: 0.1, distanceKm: 48, targetKmPerL: 6.5 })).toMatchObject({ expected: '', possibleTheftL: null });
+    expect(expectedFigures({ words: 'PROBE OK', usedL: 50, distanceKm: 300, targetKmPerL: null })).toEqual({ expectedL: null, expected: '', possibleTheftL: null });
     const { body } = morlFcrTable([KBE, KDA]);
     const kbe = body.find((c) => c[0].text === 'KBE 726E');
     expect(kbe[EXPECT_COL]).toEqual({ text: 'Above expected', fill: ABOVE_FILL });
@@ -111,7 +139,7 @@ describe("Menengai's fuel consumption sheet (operator, 13 Nov 2026)", () => {
     expect(t.rows[0][10].fill).toBe('#ffc000');
     expect(t.rows[0][12].fill).toBe('#00b050');
     expect(t.rows[0][14].fill).toBe('#9dc3e6');
-    expect(t.rows[0][16].fill).toBe('#9dc3e6');
+    expect(t.rows[0][THEFT_COL].fill).toBe('#9dc3e6');
     expect(t.rows[0][COMMENT_COL].fill).toBeUndefined();
     expect(Math.round(t.cols.reduce((n, c) => n + c.w, 0))).toBe(271);
     expect(d.landscape).toBe(true);

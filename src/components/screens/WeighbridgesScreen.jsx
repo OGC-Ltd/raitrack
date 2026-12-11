@@ -64,32 +64,7 @@ import "../body/SensorPanel.css";
 import "./AnalyticsScreen.css";
 import "./WeighbridgesScreen.css";
 import { SORT_COLUMNS, nextSort, sortTickets } from '../../lib/weighbridgeSort';
-
-/**
- * The spans the filter bar offers as one click, as buttons beside the date
- * field (operator, 2026-10-08: outside the calendar, not inside it).
- *
- * Deliberately short. The provider serves a rolling two days and cannot be
- * backfilled, so anything past a week is mostly days we hold nothing for —
- * these three are the ones that return tickets today, and the calendar beside
- * them reaches everything else.
- */
-const SPANS = [
-  { label: "Today",       range: () => [fleetDayKey(), fleetDayKey()] },
-  { label: "Yesterday",   range: () => { const d = backDays(1); return [d, d]; } },
-  { label: "Last 7 days", range: () => [backDays(6), fleetDayKey()] },
-  // A month at a time (operator, 17 Nov 2026: "the whole month or even longer")
-  { label: "This month",  range: () => { const t = fleetDayKey(); return [`${t.slice(0, 8)}01`, t]; } },
-  { label: "Last month",  range: () => monthBefore(fleetDayKey()) },
-];
-
-/** The calendar month before the one `day` is in: its first and last day. */
-function monthBefore(day) {
-  const [y, m] = day.split("-").map(Number);
-  const first = new Date(Date.UTC(y, m - 2, 1));
-  const last = new Date(Date.UTC(y, m - 1, 0));
-  return [first.toISOString().slice(0, 10), last.toISOString().slice(0, 10)];
-}
+import { loadBandClass, loadBand, BAND_TEXT, bandLegend, OWNER_FILTERS, filterByOwner } from "../../lib/weighbridgeLoadBand";
 
 /**
  * A date with its calendar (operator, 17 Nov 2026: "on the date part it has
@@ -113,11 +88,6 @@ function DateField({ label, value, min, max, onChange }) {
       </span>
     </label>
   );
-}
-
-/** The fleet day N days before today. */
-function backDays(n) {
-  return fleetDayKey(new Date(Date.now() - n * 86_400_000));
 }
 
 /** The bridge the page opens on: all of them (operator, 2026-11-25: "All
@@ -382,7 +352,13 @@ export default function WeighbridgesScreen() {
   const [view,     setView]     = useState(VIEWS[0].key);
   /* The range, both ends inclusive. It opens on the previous day through today
      (operator, 2026-11-25: "the default from date is the previous date"). */
-  const [from,     setFrom]     = useState(() => backDays(1));
+  /* The page opens on TODAY, both ends (operator, 11 Dec 2026: "the page
+     should default to the current date"). It used to open on yesterday-to-
+     today, which was there to guarantee the grid had rows before the bridges
+     had weighed anything this morning; the From field is one click away for
+     anyone who wants yesterday back, and the quick-span chips that used to
+     sit beside it have gone, since the range picker already says it all. */
+  const [from,     setFrom]     = useState(fleetDayKey);
   const [to,       setTo]       = useState(fleetDayKey());
   const [centre,   setCentre]   = useState(DEFAULT_CENTRE);
   const [search,   setSearch]   = useState("");
@@ -421,7 +397,17 @@ export default function WeighbridgesScreen() {
   // (operator, 10 Dec 2026; lib/weighbridgeSort). The grid, its pages, the
   // ticket a pop-up opens and the files all follow the order on screen.
   const [sort, setSort] = useState(null);
-  const rows    = useMemo(() => sortTickets(data?.rows ?? [], sort), [data, sort]);
+  /* Ours or somebody else's (operator, 11 Dec 2026: "a drop down filter to
+     filter companies and non companies units"). Filtered BEFORE the sort, so
+     the order is the order of what is actually on screen, and before the page
+     split, the ticket count, the tonnage line and every download — all of
+     which read `rows`. The KPI strip above the bar does NOT follow it: those
+     figures are the server's for the whole day, and the bar says so. */
+  const [owner, setOwner] = useState("all");
+  const rows    = useMemo(
+    () => sortTickets(filterByOwner(data?.rows ?? [], owner), sort),
+    [data, sort, owner],
+  );
   // Same reason, one step further: the board derives a whole day from these
   // two, and a new array identity on every render would rebuild it on every
   // render — including the elapsed times, which would then jump about.
@@ -450,7 +436,7 @@ export default function WeighbridgesScreen() {
   // whenever the set behind the grid changes; clamped too, so a refresh that
   // returns fewer tickets can never leave the grid on a page past the end.
   const [page, setPage] = useState(0);
-  useEffect(() => { setPage(0); }, [from, to, centre, search, sort]);
+  useEffect(() => { setPage(0); }, [from, to, centre, search, sort, owner]);
 
   const openRow = useCallback((row) => setSelected(row), []);
   // The heaviest or lightest ticket, from the strip: its side panel opens
@@ -474,11 +460,11 @@ export default function WeighbridgesScreen() {
   useEffect(() => {
     if (!rowReq) return;
     setView("tickets"); setCoverage(false); setCentre(null); setSearch("");
-    setFrom(backDays(1)); setTo(fleetDayKey());
+    setFrom(fleetDayKey()); setTo(fleetDayKey());
   }, [rowReq?.n]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!rowReq || loading || !data) return;
-    if (view !== "tickets" || coverage || centre != null || search || from !== backDays(1) || to !== fleetDayKey()) return;
+    if (view !== "tickets" || coverage || centre != null || search || from !== fleetDayKey() || to !== fleetDayKey()) return;
     const i = rows.findIndex((r) => r.id === rowReq.id);
     clearRowRequest(rowReq);
     if (i < 0) return;
@@ -503,6 +489,11 @@ export default function WeighbridgesScreen() {
   // Weighed in the rows ON SCREEN — not the day's total, which the strip above
   // already states. The bar describes what it would export.
   const shownNetKg = rows.reduce((sum, r) => sum + (r.netWeightKg ?? 0), 0);
+  /* The ticket count beside that tonnage. `data.matched` is the server's
+     count for the search, which is right until the Units filter hides some of
+     them — then the only honest number is what is left on screen. */
+  const shownTickets = owner === "all" ? data?.matched ?? rows.length : rows.length;
+  const ownerWords = OWNER_FILTERS.find((o) => o.value === owner)?.label ?? "";
   // All weighbridges: the Excel file's sheet 1 holds every ticket, then a sheet
   // for each weighbridge (operator, 17 Nov 2026). The CSV stays one table.
   const exportCsv = () => downloadTableCsv({
@@ -612,9 +603,10 @@ export default function WeighbridgesScreen() {
               today, nor before the first day we hold tickets for (the
               provider keeps about two days and everything earlier is outside
               the record rather than quiet), nor further than the span the
-              hook will fetch. Today, Yesterday and Last 7 days are buttons
-              beside it rather than inside the calendar, so the common spans
-              stay one click away. */}
+              hook will fetch. The quick-span chips that used to sit beside it
+              (Today, Yesterday, Last 7 days, This month, Last month) were
+              removed on 11 Dec 2026 — the two fields do the same job and the
+              row was crowded. */}
           {/* From and To as two plain dates (operator, 17 Nov 2026: "a custom
               picker that can take to and from ... the whole month or even
               longer"), up to MAX_DAYS. Not before the first day we hold
@@ -636,6 +628,20 @@ export default function WeighbridgesScreen() {
               </select>
             </label>
           )}
+          {/* Our own units, or everybody else's. Most of the traffic over
+              these scales is contractors' lorries and farmers' tractors, and
+              the two are different questions: one is fleet performance, the
+              other is cane arriving. */}
+          {view === "tickets" && (
+            <label className="wb-date wb-bridge">
+              <span>Units</span>
+              <select value={owner} onChange={(e) => setOwner(e.target.value)}>
+                {OWNER_FILTERS.map((o) => (
+                  <option key={o.value} value={o.value}>{o.label}</option>
+                ))}
+              </select>
+            </label>
+          )}
           {view === "tickets" && (
             <button
               type="button"
@@ -654,20 +660,6 @@ export default function WeighbridgesScreen() {
               onClick={() => setConsolidate((c) => !c)}
             >Consolidate</button>
           )}
-          {SPANS.map(sp => {
-            const [a, b] = sp.range();
-            const on = from === a && to === b;
-            return (
-              <button
-                key={sp.label}
-                type="button"
-                className={"sp4-filter-chip" + (on ? " sp4-filter-chip--on" : "")}
-                aria-pressed={on}
-                onClick={() => { setFrom(a); setTo(b); }}
-              >{sp.label}</button>
-            );
-          })}
-
           {/* What a long range actually fetched. The hook caps the number of
               days it will ask for, and a strip of figures under a heading
               naming a span it does not cover is the worst way for this screen
@@ -810,8 +802,9 @@ export default function WeighbridgesScreen() {
                   title="Weighbridge tickets"
                   summary={
                     <>
-                      <b>{data.matched}</b> ticket{data.matched === 1 ? "" : "s"} ·{" "}
+                      <b>{shownTickets}</b> ticket{shownTickets === 1 ? "" : "s"} ·{" "}
                       {tonnes(shownNetKg)} weighed
+                      {owner !== "all" && <> · {ownerWords.toLowerCase()}</>}
                     </>
                   }
                   loading={loading}
@@ -879,8 +872,19 @@ export default function WeighbridgesScreen() {
                           <td className="sp4-td--right wb-mono wb-col-full">{stampLabel(r.tareAt, from === to ? from : null)}</td>
                           <td className="sp4-td--right sp4-num wb-col-full">{kilos(r.grossWeightKg)}</td>
                           <td className="sp4-td--right wb-mono wb-col-full">{stampLabel(r.grossAt, from === to ? from : null)}</td>
-                          <td className="sp4-td--right sp4-num wb-td-net">{kilos(r.netWeightKg)}</td>
-                          <td className="sp4-td--right sp4-num">{tonnes(r.netWeightKg)}</td>
+                          {/* Net and Payload are the SAME figure in two
+                              units, so they take the same band — colouring one
+                              and not the other would read as a disagreement.
+                              The band is empty for a lorry that is not ours:
+                              how much a contractor chooses to carry is not
+                              ours to grade. */}
+                          <td className={"sp4-td--right sp4-num wb-td-net" + loadBandClass(r)}
+                              title={loadBand(r) ? BAND_TEXT[loadBand(r)] : undefined}>
+                            {kilos(r.netWeightKg)}
+                          </td>
+                          <td className={"sp4-td--right sp4-num" + loadBandClass(r)}>
+                            {tonnes(r.netWeightKg)}
+                          </td>
                           <td className="sp4-td--right sp4-num wb-col-full">{gapLabel(r.turnaroundMs)}</td>
                           {/* "3 of 4" rather than "3": the position is only
                               meaningful against the lorry's whole day, and that
@@ -916,8 +920,20 @@ export default function WeighbridgesScreen() {
                 )}
                 {/* The count line is the card's foot, so the card can run
                     down to the footer nav with nothing hanging under it. */}
+                {/* The colours are not a code to work out: say what they
+                    mean, and say who they apply to, since most of the traffic
+                    across these scales is not ours and stays uncoloured. */}
+                <div className="wb-band-key">
+                  <span className="wb-band-key__lead">Net, company units:</span>
+                  {bandLegend().map(b => (
+                    <span key={b.band} className={"wb-band-key__item wb-band-key__item--" + b.band}>
+                      <i className="wb-band-key__dot" aria-hidden="true" />{b.text}
+                    </span>
+                  ))}
+                </div>
                 <div className="sp4-grid-footer">
-                  {data.matched} of {data.total} ticket{data.total === 1 ? "" : "s"} in {spanLabel(from, to)}
+                  {shownTickets} of {data.total} ticket{data.total === 1 ? "" : "s"} in {spanLabel(from, to)}
+                  {owner !== "all" ? ` · ${ownerWords.toLowerCase()} only` : ""}
                   {centreName ? ` · ${centreName}` : ""}
                   {loading && <span className="sp4-muted"> · refreshing…</span>}
                 </div>

@@ -17,6 +17,7 @@ import { usePermissions } from "../../hooks/usePermissions";
 import { useAlertSummary, badgeText } from "../../hooks/useAlertSummary";
 import { useFuelAlarm } from "../../hooks/useFuelAlarm";
 import { NAV_ITEMS } from "../layout/SidePanel";
+import { openFuelAudit } from "../../lib/openFuelAudit";
 import "./MapMoreMenu.css";
 
 const PAGES = [
@@ -37,7 +38,13 @@ const GROUPS = [
   { id: "fleet", label: "Fleet", keys: ["alerts", "usageReview", "reports", "plans"] },
 ];
 
-const permissionFor = (key) => NAV_ITEMS.find((n) => n.key === key)?.permission;
+/* Fuel Audit is no longer a NAV_ITEM — it is a view inside Maintenance since
+   11 Dec 2026 (lib/openFuelAudit) — so its grant is named here. Without this
+   the lookup below returned undefined and the entry silently vanished from
+   this menu, which is a worse outcome than the sidebar item it replaced. */
+const EXTRA_PERMISSION = { audit: 'fuel_audit:read' };
+
+const permissionFor = (key) => NAV_ITEMS.find((n) => n.key === key)?.permission ?? EXTRA_PERMISSION[key];
 
 /** The pages this person may open from the ☰, in order. Pure, for test. */
 export function morePages(can) {
@@ -49,7 +56,7 @@ export function morePages(can) {
  *  passes it: the menu may be opened from any page). */
 export default function MapMoreMenu({ workPlans, account = null }) {
   const [open, setOpen] = useState(false);
-  const { setDesktopActiveTab } = useAppActions();
+  const { setDesktopActiveTab, setMaintenanceView } = useAppActions();
   const { can } = usePermissions();
   const box = useRef(null);
   const btn = useRef(null);
@@ -82,7 +89,13 @@ export default function MapMoreMenu({ workPlans, account = null }) {
 
   if (!workPlans && pages.length === 0 && !account) return null;
 
-  const go = (key) => { setOpen(false); setDesktopActiveTab(key); };
+  // 'audit' is a view of Maintenance, not a tab: setting it as one would land
+  // on Maintenance's first view instead (see lib/openFuelAudit).
+  const go = (key) => {
+    setOpen(false);
+    if (key === 'audit') openFuelAudit(setDesktopActiveTab, setMaintenanceView);
+    else setDesktopActiveTab(key);
+  };
 
   // Open, the menu is a drawer from the right edge, the screen's full height
   // and about a third of its width (operator, 19 Nov 2026), over a dimmed
