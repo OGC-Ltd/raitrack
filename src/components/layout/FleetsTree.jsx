@@ -68,6 +68,13 @@ function OpenRow({ icon, label, count = null, tone = 'plain', current = false, o
 }
 
 /**
+ * NOTE (11 Dec 2026): the sidebar no longer passes `audit`, `report` or
+ * `review`. Those rows were a second way into three pages that the
+ * Analytics group and the Maintenance fold now hold, and the operator asked
+ * why they were still here. The props stay so the block can carry a page
+ * link again without being rewritten; passing none leaves Units alone,
+ * which opens the map's unit list rather than a page.
+ *
  * `audit` is the Fuel Audit page, `report` the Fuel Report and `review` the
  * Logbook page (was Highlights), where this
  * account may open them: { active, open }. Null hides the row.

@@ -3,7 +3,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { MENU_ROOM_EVENT } from '../../lib/menuRoom';
-import { useAppSelector, useAppActions, useAppFields, useCompanies } from '../../context/AppContext';
+import { useAppSelector, useAppActions, useCompanies } from '../../context/AppContext';
 import { useFleetLiveShared } from '../../context/FleetLiveContext';
 import { usePermissions } from '../../hooks/usePermissions';
 import COMPANIES from '../../data/companyData';
@@ -25,7 +25,6 @@ import { REPORT_NODES, reportKeysFor, useCurrentReport, chooseReport, firstRepor
 import { buildNavRows } from '../../lib/navGroups';
 import './SidePanel.css';
 import { withOrgLabel } from '../../lib/orgLabels';
-import { openFuelAudit } from '../../lib/openFuelAudit';
 
 export const NAV_ITEMS = [
   { key: 'fleet',        label: 'Live Map',     icon: 'map-2',     permission: 'map:read'         },
@@ -275,10 +274,8 @@ export default function SidePanel() {
     return () => window.removeEventListener(MENU_ROOM_EVENT, onRoom);
   }, []);
 
-  const { setDesktopActiveTab, setMaintenanceView } = useAppActions();
+  const { setDesktopActiveTab } = useAppActions();
   const { activeCompany } = useCompanies();
-  // Which view Maintenance is on, so the Fuel Audit link can light up.
-  const { maintenanceView } = useAppFields('maintenanceView');
   const { can, orgCode } = usePermissions();
   const mainNavItems = NAV_ITEMS.filter(item => !item.section && can(item.permission))
     .map(item => withOrgLabel(item, orgCode));
@@ -674,23 +671,12 @@ export default function SidePanel() {
               kinds of thing. */}
           {can('map:read') && (
             <div data-tour="fleets" className="sp-trees">
-              <FleetsTree
-                audit={can('fuel_audit:read') ? {
-                  // Maintenance > Fuel Audit since 11 Dec 2026: a view, not a
-                  // tab, so "active" is both settings and opening it sets both
-                  // (lib/openFuelAudit).
-                  active: desktopActiveTab === 'maintenance' && maintenanceView === 'audit',
-                  open:   () => openFuelAudit(setDesktopActiveTab, setMaintenanceView),
-                } : null}
-                report={can('fuel_filling:read') ? {
-                  active: desktopActiveTab === 'fuelReport',
-                  open:   () => handleNav('fuelReport'),
-                } : null}
-                review={can('logbook:read') ? {
-                  active: desktopActiveTab === 'usageReview',
-                  open:   () => handleNav('usageReview'),
-                } : null}
-              />
+              {/* No page links here since 11 Dec 2026. This block used to
+                  carry Logbook, and Fuel > Audit and Metrics, as a second way
+                  into three pages — which is exactly the duplication the
+                  Analytics group and the Maintenance fold were made to end.
+                  Units stays: it opens the map's own unit list, not a page. */}
+              <FleetsTree />
               {/* No Map layers here since 2026-10-07: base map and layers are in
                   the map rail's Maps panel, live traffic is its own rail button. */}
             </div>
