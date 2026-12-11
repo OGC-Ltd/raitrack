@@ -864,8 +864,14 @@ select.mvr-edit { min-width: 110px; }
   background: var(--rpt-grey-94);
   color: var(--rpt-grey-46);
 }
+/* Fleet Register: online / working */
+.dch-badge--ok {
+  background: #f0fdf4;
+  color: #15803d;
+}
 @media (prefers-color-scheme: dark) {
   .dch-badge--critical { background: #450a0a; color: #fca5a5; }
   .dch-badge--warn     { background: #431407; color: #fdba74; }
   .dch-badge--silent   { background: var(--rpt-grey-10); color: var(--rpt-grey-50); }
+  .dch-badge--ok       { background: #052e16; color: #86efac; }
 }

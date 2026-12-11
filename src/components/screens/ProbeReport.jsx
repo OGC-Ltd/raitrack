@@ -10,6 +10,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useReportOrgs } from '../../hooks/useReportOrgs';
 import { loadProbeReport, makeReportDoc } from '../../api/reports';
+import { weekOr } from '../../api/reportDays';
 import { saveFile } from '../../api/tripReport';
 import { savePdfAsJpeg } from '../../api/pdfJpeg';
 import { MAX_DAYS, PLACE_COLUMN, RUN_FIGURES, RUN_HEADS, UNIT_FIGURES, UNIT_HEADS, byUnit, mapUrl, mergeRows, periodWords, runCells, summary, unitCells, yesterday } from '../../lib/probeReport';
@@ -25,31 +26,25 @@ import ReportIcon from '../shared/ReportIcon';
 import CheckPicker from './CheckPicker';
 import { useReportEditor } from './ReportEditor';
 import DateRangePicker from '../layout/DateRangePicker';
+import ReportStrip, { topRows, daySeries, trendWords } from './ReportStrip';
+import { lastSevenDays } from '../../lib/fleetReports';
 
-function Kpi({ value, label }) {
-  return (
-    <div className="sp4-kpi">
-      <span className="sp4-kpi-n">{value}</span>
-      <span className="sp4-kpi-l">{label}</span>
-    </div>
-  );
-}
 
 const fmt = (n) => n.toLocaleString('en-GB');
-const KPI_LABELS = ['Units', 'Disconnections', 'Alerts'];
 const plural = (n, one) => `${fmt(n)} ${one}${n === 1 ? '' : 's'}`;
 
 export default function ProbeReport({ orgId, orgCode, companyName, active = true }) {
   const { picked, several, orgIdOf, nameOf, keepUnit, pickedWords, picker, typePicker } = useReportOrgs('probeReport', { orgId, orgCode, companyName });
   // Today until another day is picked (operator, 13 Nov 2026)
-  const [days, setDays] = useState(() => ({ from: yesterday(Date.now() + 86_400_000), to: yesterday(Date.now() + 86_400_000) }));
+  // The last 7 days, today included (operator, 10 Dec 2026: every report opens on them)
+  const [days, setDays] = useState(() => lastSevenDays());
   const [run, setRun] = useState({ status: 'idle' });
   const [file, setFile] = useState({ busy: false, error: null });
   const runId = useRef(0);
   const today = yesterday(Date.now() + 86_400_000);
   const problem = !orgId ? 'Waiting for the organisation to load' : !days.from ? 'Pick a day' : days.to > today ? 'That day has not happened yet' : null;
 
-  const execute = async () => {
+  const execute = async (over) => {
     if (problem) return;
     const id = ++runId.current;
     setRun({ status: 'loading' });
@@ -59,7 +54,9 @@ export default function ProbeReport({ orgId, orgCode, companyName, active = true
       for (const c of picked) {
         const oid = await orgIdOf(c);
         if (!oid) { unread.push(nameOf(c)); continue; }
-        const rep = await loadProbeReport({ orgId: oid, from: days.from, to: days.to });
+        // Opening: the last 7 days as held on the server (fleet-server report-days), else read now
+        const [rep] = await weekOr({ orgId: oid, report: 'probes', from: days.from, to: days.to, open: over?.open === true },
+          () => loadProbeReport({ orgId: oid, from: days.from, to: days.to }));
         reports.push({ ...rep, rows: rep.rows.filter((r) => keepUnit(c, r.name)) });
       }
       if (id !== runId.current) return;
@@ -74,7 +71,7 @@ export default function ProbeReport({ orgId, orgCode, companyName, active = true
     }
   };
   // A tab under Movements: it runs when first opened, not with the page.
-  useEffect(() => { if (active && orgId && run.status === 'idle') execute(); }, [active, orgId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (active && orgId && run.status === 'idle') execute({ open: true }); }, [active, orgId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const done = run.status === 'done' ? run : null;
   const rows = useMemo(() => done?.rows ?? [], [done]);
@@ -83,9 +80,6 @@ export default function ProbeReport({ orgId, orgCode, companyName, active = true
   const fleet = done ? done.fleet : (companyName ?? orgCode ?? '');
   const words = done ? periodWords(done.from, done.to) : '';
 
-  const values = s
-    ? [fmt(s.units), fmt(s.runs), fmt(s.alerts)]
-    : KPI_LABELS.map((label) => <span key={label} className="frp-kpi-none">-</span>);
 
   const sheet = () => probeDoc(rows, { from: done.from, to: done.to, fleet, orgCode });
   const editor = useReportEditor({ orgId, source: rows, build: sheet });
@@ -107,13 +101,26 @@ export default function ProbeReport({ orgId, orgCode, companyName, active = true
   };
   const saveCsv = () => { if (done) { const d = sheet(); downloadTableCsv({ ...docCsv(d), filenameSlug: docSlug(d) }); } };
 
+  // Driver conduct's cards (operator, 10 Dec 2026): the disconnections, a day each, the units that lost their probe most
+  const probeDays = done ? daySeries(done.from, done.to, ['runs']) : [];
+  const probeDay = new Map(probeDays.map((d) => [d.day, d]));
+  for (const r of rows) { const d = probeDay.get(new Date(r.at + 3 * 3_600_000).toISOString().slice(0, 10)); if (d) d.runs += 1; }
+  const cells = s ? [
+    { kind: 'lead', title: 'Disconnections', figure: s.runs, caption: <>in the period,<br />{plural(s.units, 'unit')}</>,
+      facts: [
+        { label: 'Alerts', value: s.alerts },
+        { label: 'Units', value: s.units },
+        { label: 'Alerts a disconnection', value: s.runs ? (s.alerts / s.runs).toFixed(1) : '-' },
+      ] },
+    { kind: 'trend', title: 'Disconnections a day', series: probeDays, valueKey: 'runs', value: fmt(s.runs), unit: s.runs === 1 ? 'disconnection' : 'disconnections',
+      tone: 'theft', type: 'bar', upIsBad: true, sub: trendWords(probeDays, 'all units'), pointWords: (d) => `${d.day}: ${plural(d.runs, 'disconnection')}` },
+    { kind: 'list', title: 'Most disconnections', figure: s.units, caption: <>units with<br />a disconnection</>,
+      rows: topRows(byUnit(rows), { name: (u) => u.name, n: (u) => u.runs, note: (u) => plural(u.alerts, 'alert'), tone: 'crit' }) },
+  ] : null;
+
   return (
     <>
-      <div className="sp4-header rpt-header">
-        <div className="sp4-header-kpis">
-          {KPI_LABELS.map((label, i) => <Kpi key={label} label={label} value={values[i]} />)}
-        </div>
-      </div>
+      <ReportStrip label="Probe disconnections in the period" status={run.status} cells={cells} empty={['Disconnections', 'Disconnections a day', 'Most disconnections']} />
 
       <div className="sp4-filterbar frp-filterbar rpt-filterbar">
         <DateRangePicker from={days.from} to={days.to} today={today} maxDays={MAX_DAYS} spans={[]} label="Days" on onChange={(from, to) => setDays({ from, to: to ?? from })} />

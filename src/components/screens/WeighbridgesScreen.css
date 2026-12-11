@@ -788,3 +788,50 @@
 .wb-root .sp4-filterbar { flex-wrap: wrap; row-gap: 8px; align-items: center; }
 
 /* Coverage › Consolidate: the unit's panel is CoverageUnitPanel.css */
+
+/* ── Tickets: column heads that sort ─────────────────────────────────────────
+ * A click on a head sorts the tickets by that column, a second turns the order
+ * round (operator, 10 Dec 2026). The button is the head's whole label: the
+ * Drivers roster's sort head (DriversScreen.css .dr-grid__sort / .dr-caret),
+ * a caret drawn in CSS, faint on hover, the accent once the column sorts.
+ * states: default · hover · active · focus-visible · sorted asc · sorted desc */
+.wb-root .wb-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  color: inherit;
+  text-align: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 120ms ease-out;
+}
+.wb-root .sp4-th--right .wb-sort { justify-content: flex-end; }
+.wb-root .wb-sort:hover,
+.wb-root .wb-sort--on { color: var(--sp4-text-1); }
+.wb-root .wb-sort:active { opacity: 0.8; }
+.wb-root .wb-sort:focus-visible { outline: 2px solid var(--sp4-accent); outline-offset: 2px; border-radius: 3px; transition: none; }
+.wb-root .wb-caret {
+  flex: none;
+  width: 0;
+  height: 0;
+  border-left: 3.5px solid transparent;
+  border-right: 3.5px solid transparent;
+  opacity: 0;
+  transition: opacity 120ms ease-out;
+}
+.wb-root .wb-sort:hover .wb-caret { opacity: 0.35; border-top: 4px solid currentColor; }
+.wb-root .wb-caret--asc,
+.wb-root .wb-sort:hover .wb-caret--asc  { opacity: 1; border-top: 0; border-bottom: 4px solid var(--sp4-accent); }
+.wb-root .wb-caret--desc,
+.wb-root .wb-sort:hover .wb-caret--desc { opacity: 1; border-bottom: 0; border-top: 4px solid var(--sp4-accent); }
+@media (prefers-reduced-motion: reduce) {
+  .wb-root .wb-sort, .wb-root .wb-caret { transition: none; }
+}

@@ -26,8 +26,7 @@ import { reportGroupsFor, scopeUnits } from '../../lib/fleetGroups';
 import {
   presetRange, nightWindows, behaviourRows, cornerAsHarsh, overspeedRows, overspeedEvents, nightRows, utilisationRows, sections, RATED_SECTIONS,
   machineKind, machineryRowsSliced, machineWindows, MACHINE_SECTIONS,
-  NIGHT, shiftPeriod, periodWords as periodText, fleetDay, dayStart, toLocalInput, fromLocalInput,
-} from '../../lib/fleetReports';
+  NIGHT, shiftPeriod, periodWords as periodText, fleetDay, dayStart, toLocalInput, fromLocalInput, lastSevenDays } from '../../lib/fleetReports';
 import { addDays } from '../../lib/dayRange';
 import { REPORTS, csvTable, RATES, DEFAULT_RATE, isFigure, shownColumns, overStandard, overspeedEventTable, SHOW_FOLLOW_UP, conductMatch, noDispatchDriver, noDispatchKey, dashcamReachWords, dashcamWindowWords, CORNER_SKIPPED_WORDS, CORNER_MAX_MS } from '../../lib/reportTables';
 import { reportHtml } from '../../lib/reportLetterhead';
@@ -37,6 +36,7 @@ import { docCsv, docSlug } from '../../lib/docCsv';
 import TableToolbar from '../body/TableToolbar';
 import EmptyNote from '../shared/EmptyNote';
 import ConductStrip from './ConductStrip';
+import ReportStrip from './ReportStrip';
 import { IncidentDialog, LoggedIncidents } from './OperatorIncidents';
 import { upsert, remove } from '../../lib/operatorLog';
 import * as conductApi from '../../api/driverConduct';
@@ -72,6 +72,7 @@ import RecoveryReport from './RecoveryReport';
 import SpeedReport from './SpeedReport';
 import ProbeReport from './ProbeReport';
 import DashcamHealthReport from './DashcamHealthReport';
+import FleetRegisterReport from './FleetRegisterReport';
 import FuelFilledReport from './FuelFilledReport';
 import FuellingPlanReport from './FuellingPlanReport';
 import OfflineReport from './OfflineReport';
@@ -88,11 +89,14 @@ import JpegButton, { PreviewButton } from '../shared/JpegButton';
 import { usePdfPreview } from '../../hooks/usePdfPreview';
 import CheckPicker from './CheckPicker';
 import DateRangePicker, { pickedText } from '../layout/DateRangePicker';
-import { REPORT_NODES, chooseReport, currentReport, reportKeysFor, useCurrentReport, firstReport, hasDeliveriesTab, hasTankersTab, hasDormantTab, hasGeofencesTab, hasTatFuelTab, hasRecoveryTab, hasSpeedTab, hasProbeTab, hasAlarmDistTab, hasUnauthorizedPassengersTab, hasFuelConsumptionTab, hasFuelFilledTab, hasFuellingPlanTab, hasMachineryTab, hasShiftHoursTab, hasDashcamHealthTab, groupMovementsTabs, groupOfTab, isSoloGroup } from '../../lib/reportNav';
+import { REPORT_NODES, chooseReport, currentReport, reportKeysFor, useCurrentReport, firstReport, hasDeliveriesTab, hasTankersTab, hasDormantTab, hasGeofencesTab, hasTatFuelTab, hasRecoveryTab, hasSpeedTab, hasProbeTab, hasAlarmDistTab, hasUnauthorizedPassengersTab, hasFuelConsumptionTab, hasFuelFilledTab, hasFuellingPlanTab, hasMachineryTab, hasShiftHoursTab, hasDashcamHealthTab, hasFleetRegisterTab, groupMovementsTabs, groupOfTab, isSoloGroup } from '../../lib/reportNav';
 // Shift hours: the day's approved shifts (FactorySuite) against the engine hours run in them
 import { dayShifts, shiftHoursRows } from '../../lib/shiftHours';
 import { getFactoryFuel } from '../../api/factoryFuel';
 import { placeNameAt } from '../../hooks/usePlaceName';
+import { loadHeldDays, movementsHeld } from '../../api/reportDays';
+import { fetchVssCameraCount } from '../../api/vssAlarms';
+import { HELD_AS, HELD_REPORTS, allHeld, heldAsOf, conductFromDays, overspeedFromDays, peakKey, dayWindows, distancesFromDays, dayTrips } from '../../lib/reportDays';
 import { directionWords, byFleetList, splitsByType, statesFor, TINT, stamp, applyEdits, pdfRequests, isEdited, isMoving, isLoading, locationChanged, distanceText, fuelText, consumptionText, SHOW_CONSUMPTION, SHOW_FUEL_USED, withTrips, withPlaceSwaps, withEventPlaceSwaps, LAST_HOURS, MAX_MOVEMENT_DAYS, movementWindows, windowsProblem, vehicleTypes, defaultTypes, onlyTypes, bySiteKind } from '../../lib/movementReport';
 import { SITE_KINDS, siteKind } from '../../lib/siteLists';
 import '../body/SensorPanel.css';
@@ -101,6 +105,7 @@ import './ReportsScreen.css';
 import './OperatorIncidents.css';
 // The Driver conduct tables, on the Drivers roster's grid (Hallmark redesign, 25 Nov 2026)
 import './DriverConduct.css';
+import './ReportStats.css';
 
 const DAY = 86_400_000;
 /** One unit's overspeeds, each on its own row, under its totals. */
@@ -202,7 +207,8 @@ const SHIFT_PRESETS = [
  * Today, midnight to midnight (operator, 13 Nov 2026: every picker opens on the
  * current day at midnight; it was the 07:30-19:30 day shift). Day and Night stay one click away.
  */
-const SHIFT_TODAY = (today) => ({ fromDay: today, toDay: today, start: 0, end: 24 });
+// Every report opens on the last 7 days, today included (operator, 10 Dec 2026)
+const SHIFT_TODAY = () => { const w = lastSevenDays(); return { fromDay: w.from, toDay: w.to, start: 0, end: 24 }; };
 const HOUR_MS = 3_600_000;
 
 /** Why a period cannot be made, or null. */
@@ -346,8 +352,8 @@ function ShiftReport({ orgId, vehicles, groups }) {
   // The live list fills after the page opens: wait for it before a category's first run
   const vehiclesReady = !groups || vehicles.length > 0;
   const today = fleetDay(Date.now());
-  const [draft, setDraft] = useState(() => saved?.draft ?? SHIFT_TODAY(today));   // the days and hours on the picker
-  const [span, setSpan] = useState(() => saved?.span ?? shiftPeriod(saved?.draft ?? SHIFT_TODAY(today)));
+  const [draft, setDraft] = useState(() => saved?.draft ?? SHIFT_TODAY());   // the days and hours on the picker
+  const [span, setSpan] = useState(() => saved?.span ?? shiftPeriod(saved?.draft ?? SHIFT_TODAY()));
   const [run, setRun] = useState(() => (saved ? { status: 'done', original: saved.original } : { status: 'idle' }));
   const [doc, setDoc] = useState(saved?.doc ?? null);
   const [version, setVersion] = useState(0);              // a new sheet: the editable texts start over
@@ -745,10 +751,10 @@ function TypePicker({ types, picked, counts, onChange }) {
  * one survives a look at another.
  */
 function MovementsPage(props) {
-  const { orgId, orgCode, tankers, deliveries, geofences, tatFuel, recovery, speed, probes, dormant, alarmDist, unauthorizedPassengers, fuelConsumption, fuelFilled, fuellingPlan, machinery, shiftHours, dashcamHealth } = props;
+  const { orgId, orgCode, tankers, deliveries, geofences, tatFuel, recovery, speed, probes, dormant, alarmDist, unauthorizedPassengers, fuelConsumption, fuelFilled, fuellingPlan, machinery, shiftHours, dashcamHealth, fleetRegister } = props;
   const [tab, setTab] = useState('hourly');
   const [lastTab, setLastTab] = useState({});
-  if (!tankers && !deliveries && !geofences && !tatFuel && !recovery && !speed && !probes && !dormant && !alarmDist && !unauthorizedPassengers && !fuelConsumption && !fuelFilled && !fuellingPlan && !machinery && !shiftHours && !dashcamHealth) return <MovementsReport orgId={orgId} orgCode={orgCode} />;
+  if (!tankers && !deliveries && !geofences && !tatFuel && !recovery && !speed && !probes && !dormant && !alarmDist && !unauthorizedPassengers && !fuelConsumption && !fuelFilled && !fuellingPlan && !machinery && !shiftHours && !dashcamHealth && !fleetRegister) return <MovementsReport orgId={orgId} orgCode={orgCode} />;
   const TABS = [
     { key: 'hourly', label: 'Movements' },
     tankers && { key: 'tankers', label: 'Tankers' },
@@ -774,6 +780,7 @@ function MovementsPage(props) {
     // Each machine's engine hours against its shift so far, after Machinery (operator, 17 Nov 2026)
     shiftHours && { key: 'shiftHours', label: 'Work Plans Updates' },
     dashcamHealth && { key: 'dashcamHealth', label: 'Dashcam Health' },
+    fleetRegister && { key: 'fleetRegister', label: 'Fleet Register' },
   ].filter(Boolean);
   // A row of headings over a row of the picked heading's tabs (operator, 18 Nov 2026). Going back to
   // a heading opens the tab last looked at under it.
@@ -820,7 +827,7 @@ function MovementsPage(props) {
 }
 
 /** Movements' panels, one a tab, every one mounted; MovementsPage shows the picked one. */
-function MovementsPanels({ tab, orgId, vehicles, orgCode, companyName, tankers, deliveries, geofences, tatFuel, recovery, speed, probes, dormant, alarmDist, unauthorizedPassengers, fuelConsumption, fuelFilled, fuellingPlan, machinery, shiftHours, dashcamHealth, whoAmI }) {
+function MovementsPanels({ tab, orgId, vehicles, orgCode, companyName, tankers, deliveries, geofences, tatFuel, recovery, speed, probes, dormant, alarmDist, unauthorizedPassengers, fuelConsumption, fuelFilled, fuellingPlan, machinery, shiftHours, dashcamHealth, fleetRegister, whoAmI }) {
   return (
     <>
       <div className="mvt-panel" role="tabpanel" id="mvt-hourly-panel" aria-labelledby="mvt-hourly" hidden={tab !== 'hourly'}>
@@ -883,7 +890,7 @@ function MovementsPanels({ tab, orgId, vehicles, orgCode, companyName, tankers, 
       )}
       {fuelConsumption && (
       <div className="mvt-panel" role="tabpanel" id="mvt-fuelGraphs-panel" aria-labelledby="mvt-fuelGraphs" hidden={tab !== 'fuelGraphs'}>
-        <FuelGraphReport orgId={orgId} orgCode={orgCode} companyName={companyName} />
+        <FuelGraphReport orgId={orgId} orgCode={orgCode} companyName={companyName} active={tab === 'fuelGraphs'} />
       </div>
       )}
       {fuelFilled && (
@@ -909,6 +916,11 @@ function MovementsPanels({ tab, orgId, vehicles, orgCode, companyName, tankers, 
       {dashcamHealth && (
       <div className="mvt-panel" role="tabpanel" id="mvt-dashcamHealth-panel" aria-labelledby="mvt-dashcamHealth" hidden={tab !== 'dashcamHealth'}>
         <DashcamHealthReport orgId={orgId} active={tab === 'dashcamHealth'} />
+      </div>
+      )}
+      {fleetRegister && (
+      <div className="mvt-panel" role="tabpanel" id="mvt-fleetRegister-panel" aria-labelledby="mvt-fleetRegister" hidden={tab !== 'fleetRegister'}>
+        <FleetRegisterReport orgId={orgId} active={tab === 'fleetRegister'} />
       </div>
       )}
     </>
@@ -938,10 +950,10 @@ function MovementsReport({ orgId, orgCode = null }) {
   // The site picked is kept with the tables, so coming back shows them as they were.
   const sitePick = useSitePick(orgCode, saved?.site ?? null);
   const today = fleetDay(Date.now());
-  const [sel, setSel] = useState(saved?.sel ?? { mode: 'last', hours: LAST_HOURS[0] });
-  // Today, midnight to midnight (operator, 13 Nov 2026)
-  const [draft, setDraft] = useState(saved?.draft ?? { fromDay: today, toDay: today, start: 0, end: 24 });
-  const [daysOpen, setDaysOpen] = useState(saved?.sel?.mode === 'days');
+  // The last 7 days, today included, midnight to midnight (operator, 10 Dec 2026: every report opens on them)
+  const [draft, setDraft] = useState(() => saved?.draft ?? SHIFT_TODAY());
+  const [sel, setSel] = useState(() => saved?.sel ?? { mode: 'days', ...draft });
+  const [daysOpen, setDaysOpen] = useState(saved ? saved.sel?.mode === 'days' : true);
   const [run, setRun] = useState(saved ? { status: 'done', reports: saved.reports } : { status: 'idle' });
   const [edits, setEdits] = useState(saved?.edits ?? []);   // per day: by vehicleId { location?, state?, removed? }
   const [day, setDay] = useState(saved?.day ?? 0);
@@ -965,7 +977,7 @@ function MovementsReport({ orgId, orgCode = null }) {
     else movementsKept.delete(orgId);
   }, [orgId, sel, draft, run, edits, day, types, eventKinds, sitePick.site]);
 
-  const execute = async (next) => {
+  const execute = async (next, { held: openHeld = false } = {}) => {
     if (!orgId) return;
     const windows = movementWindows(next);
     if (!windows.length) return;
@@ -973,9 +985,13 @@ function MovementsReport({ orgId, orgCode = null }) {
     setSel(next);
     setRun({ status: 'loading', done: 0, of: windows.length });
     try {
+      // Opening: each whole day's sheet and its units' distance and fuel, built ahead on the
+      // server, when every day is held (lib/reportDays); otherwise each day is read as before
+      const held = openHeld ? await movementsHeld(orgId, windows) : null;
+      if (id !== runId.current) return;
       const reports = [];
-      for (const w of windows) {
-        const r = await loadMovementReport({ orgId, from: w.from, to: w.to });
+      for (const [i, w] of windows.entries()) {
+        const r = held ? held.sheets[i] : await loadMovementReport({ orgId, from: w.from, to: w.to });
         // Menengai by its fleet list (Tankers, Finished Goods, …); the others come by vehicle type
         // Aquamist: Mvita / Liwatoni read "Aquamist Mombasa" (lib/movementReport PLACE_SWAPS)
         reports.push(withPlaceSwaps(splitsByType(r) ? r : byFleetList(r, reportGroupsFor(r.orgCode))));
@@ -995,6 +1011,7 @@ function MovementsReport({ orgId, orgCode = null }) {
       for (let i = 0; i < reports.length; i++) {
         const vehicles = reports[i].groups.flatMap((g) => g.rows).map((r) => ({ vehicleId: r.vehicleId }));
         if (!vehicles.length) continue;
+        if (held) { reports[i] = withTrips(reports[i], dayTrips(held.units[i], vehicles)); continue; }
         const words = 'Reading each unit’s distance and fuel';
         const got = await loadDistances({
           orgId, vehicles, windows: [[reports[i].from, reports[i].to]],
@@ -1007,13 +1024,13 @@ function MovementsReport({ orgId, orgCode = null }) {
       setTypes((t) => (t?.some((x) => all.includes(x)) ? t.filter((x) => all.includes(x)) : defaultTypes(all)));
       setEdits(reports.map(() => ({})));
       setDay(reports.length - 1);
-      setRun({ status: 'done', reports });
+      setRun({ status: 'done', reports, heldAt: held?.at ?? null });
     } catch (err) {
       if (id === runId.current) setRun({ status: 'error', message: err?.message ?? String(err) });
     }
   };
   // Opens made for the last hour, unless tables were kept for this organisation.
-  useEffect(() => { if (!saved && orgId) execute(sel); }, [orgId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!saved && orgId) execute(sel, { held: true }); }, [orgId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const reportsAll = run.status === 'done' ? run.reports : null;
   // On screen and in every file: only the picked sites' units (movementsForSite)
@@ -1173,13 +1190,20 @@ function MovementsReport({ orgId, orgCode = null }) {
 
   return (
     <>
-      <div className="sp4-header rpt-header">
-        <div className="sp4-header-kpis">
-          {kpis.map((k) => (
-            <Kpi key={k.label} label={k.label} tone={k.tone} value={n ? k.value.toLocaleString('en-GB') : <span className="frp-kpi-none">-</span>} />
-          ))}
-        </div>
-      </div>
+      <ReportStrip label="Vehicles and their direction" status={n ? 'done' : 'idle'} empty={['Vehicles', 'Not reporting']}
+                   cells={n ? [
+                     { kind: 'lead', title: 'Vehicles', figure: n.total, caption: <>{site} and<br />its roads</>,
+                       facts: kpis.slice(1, 4).map((k) => ({ label: k.label, value: k.value, tone: k.tone === 'live' ? 'ok' : undefined })),
+                       mix: { label: 'Direction', unit: ['vehicle', 'vehicles'], parts: [
+                         { label: `To ${site}`, n: n.to, tone: 'good' },
+                         { label: `From ${site}`, n: n.from, tone: 'done' },
+                         { label: `At ${site}`, n: n.at, tone: 'fair' },
+                         { label: 'Not reporting', n: silentCount, tone: 'low' },
+                       ] } },
+                     { kind: 'figure', title: 'Not reporting', figure: silentCount, unit: silentCount === 1 ? 'vehicle' : 'vehicles', caption: 'no recent position',
+                       tone: silentCount ? 'warn' : undefined,
+                       facts: [{ label: 'Stale', value: n.stale }, { label: 'No GPS fix', value: n['no-fix'] }] },
+                   ] : null} />
 
       <div className="sp4-filterbar frp-filterbar rpt-filterbar">
         <div className="sp4-filter-group" role="group" aria-label="Window">
@@ -1306,6 +1330,9 @@ function MovementsReport({ orgId, orgCode = null }) {
               </>}
             />
             {preview.state && <PdfPreview state={preview.state} caption={previewCaption} edited={changed} onRetry={preview.retry} onClose={preview.close} />}
+            {Number.isFinite(run.heldAt) && (
+              <p className="rpt-sub" role="note">Built ahead on the server, as of {new Date(run.heldAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}. Run the report again for the latest.</p>
+            )}
             {depots.code === depotOrg && (depots.found.length > 0 || depots.missing.length > 0) && (
               <p className="mvr-depots" role="note">
                 {depots.found.map((d) => (
@@ -1444,14 +1471,17 @@ function MovementsReport({ orgId, orgCode = null }) {
   );
 }
 
-function Kpi({ value, label, tone }) {
-  return (
-    <div className={`sp4-kpi${tone ? ` sp4-kpi--${tone}` : ''}`}>
-      <span className="sp4-kpi-n">{value}</span>
-      <span className="sp4-kpi-l">{label}</span>
-    </div>
-  );
+/** A report with no strip of its own: its first figure leads, the next three under it, the rest a cell each. */
+function kpiCells(kpis) {
+  const tone = (t) => (t === 'speed' ? 'crit' : t === 'fuel' ? 'warn' : t === 'live' ? 'ok' : undefined);
+  const [first, ...rest] = kpis;
+  if (!first) return [];
+  return [
+    { kind: 'lead', title: first.label, figure: first.value, facts: rest.slice(0, 3).map((k) => ({ label: k.label, value: k.value, tone: tone(k.tone) })) },
+    ...rest.slice(3, 6).map((k) => ({ kind: 'figure', title: k.label, figure: k.value, tone: tone(k.tone) })),
+  ];
 }
+
 
 /**
  * A report's key under its table (operator, 17 Nov 2026): a swatch for each
@@ -1811,12 +1841,28 @@ function ReportPage({ only = null, active = true, picker = false } = {}) {
       setRun({ status: 'loading', lines });
     };
     setRun({ status: 'loading', words: 'Starting', done: 0, total: 0 });
+    // Every day of the period as held on the server, or null to read it live; when today's was built goes in ctx
+    const heldFor = async (c, sig) => {
+      if (!HELD_REPORTS.has(key)) return null;
+      step('Reading the days already built')({ done: 0, total: 0 });
+      const all = allHeld(await loadHeldDays({ orgId, report: HELD_AS[key], from: c.from, to: c.to, signal: sig }), c.from, c.to);
+      if (all) c.heldAt = heldAsOf(all);
+      return all;
+    };
     try {
       let rows;
       let failed = 0;
       if (key === 'behaviour') {
         const cornerSkipped = ctx.to - ctx.from > CORNER_MAX_MS;
-        const [{ harsh: h, cam }, turns, runs] = await Promise.all([
+        // Opening: the days built ahead on the server, when every day of the period is held
+        // (lib/reportDays); harsh cornering is only read for a day or less, so not held
+        const held = over.held && cornerSkipped ? await heldFor(ctx, signal) : null;
+        if (!live()) return;
+        const [{ harsh: h, cam }, turns, runs] = held ? await Promise.all([
+          fetchVssCameraCount(orgId).then((cameras) => conductFromDays(held, { from: ctx.from, to: ctx.to, cameras })),
+          null,
+          loadDispatchRuns({ orgId, from: ctx.from, to: ctx.to, signal }),
+        ]) : await Promise.all([
           // The days built on the server in one request, the rest live (api/fleetReports loadConductPeriod)
           loadConductPeriod({ orgId, from: ctx.from, to: ctx.to, signal,
             onBuilt: line('built', 'Reading the days already built'),
@@ -1849,7 +1895,12 @@ function ReportPage({ only = null, active = true, picker = false } = {}) {
         return;
       } else if (key === 'overspeed') {
         const ids = units.flatMap((u) => u.vehicles.map((v) => v.vehicleId));
-        const r = await loadOverspeeds({ orgId, from: ctx.from, to: ctx.to, vehicleIds: ids, onProgress: step('Reading overspeeds, vehicle') });
+        // Opening: the days built ahead on the server, with when and where each peaked (lib/reportDays)
+        const held = over.held ? await heldFor(ctx, signal) : null;
+        if (!live()) return;
+        const kept = held ? overspeedFromDays(held, { from: ctx.from, to: ctx.to }) : null;
+        const r = kept ? { byVehicle: new Map(ids.filter((id) => kept.byVehicle.has(id)).map((id) => [id, kept.byVehicle.get(id)])), failed: 0 }
+          : await loadOverspeeds({ orgId, from: ctx.from, to: ctx.to, vehicleIds: ids, onProgress: step('Reading overspeeds, vehicle') });
         rows = overspeedRows(units, r.byVehicle); failed = r.failed;
         // One unit: each overspeed too
         if (one) ctx.events = overspeedEvents(one.vehicles.map((v) => (r.byVehicle.get(v.vehicleId) ?? []).map((e) => ({ ...e, vehicleId: v.vehicleId }))));
@@ -1857,7 +1908,9 @@ function ReportPage({ only = null, active = true, picker = false } = {}) {
         // read on (Mufindi, 10 Nov 2026: the report may back a disciplinary case)
         if (!live()) return;
         const tops = rows.map((row) => row.peak).filter(Boolean);
-        const found = await loadPeakTimes({ orgId, items: [...tops, ...(ctx.events ?? [])], onProgress: step('Finding when each top speed was reached, vehicle') });
+        const found = kept
+          ? { peaks: new Map([...tops, ...(ctx.events ?? [])].map((it) => [it, kept.peaks.get(peakKey(it.vehicleId, it.startedAt)) ?? null])), failed: 0 }
+          : await loadPeakTimes({ orgId, items: [...tops, ...(ctx.events ?? [])], onProgress: step('Finding when each top speed was reached, vehicle') });
         rows = rows.map((row) => (row.peak ? { ...row, peakAt: found.peaks.get(row.peak)?.at ?? null } : row));
         if (ctx.events) ctx.events = ctx.events.map((e) => ({ ...e, peakAt: found.peaks.get(e)?.at ?? null }));
         ctx.peaksFailed = found.failed;
@@ -1870,7 +1923,9 @@ function ReportPage({ only = null, active = true, picker = false } = {}) {
         const onPlace = step('Finding where each top speed was reached, vehicle');
         let placed = 0;
         onPlace({ done: 0, total: fixed.length });
-        const names = await Promise.all(fixed.map((row) => placeNameAt(row.peak.lat, row.peak.lng)
+        const names = await Promise.all(fixed.map((row) => (kept?.places.get(peakKey(row.peak.vehicleId, row.peak.startedAt))
+          ? Promise.resolve(kept.places.get(peakKey(row.peak.vehicleId, row.peak.startedAt)))
+          : placeNameAt(row.peak.lat, row.peak.lng))
           .catch(() => null)
           .finally(() => onPlace({ done: ++placed, total: fixed.length }))));
         const placeOf = new Map(fixed.map((row, i) => [row, names[i]]));
@@ -1912,9 +1967,17 @@ function ReportPage({ only = null, active = true, picker = false } = {}) {
         // A machine whose day could not be read is counted in `failed`, not said to have stood idle
         ctx.idle = made.idle.filter((u) => !u.vehicles.some((v) => p.failed.has(v.vehicleId))).map((u) => u.plate).sort((x, y) => x.localeCompare(y, 'en', { numeric: true }));
       } else {
-        const windows = key === 'night' ? nightWindows(ctx.from, ctx.to, ctx.night) : [[ctx.from, ctx.to]];
+        // Utilization a fleet day at a time, as the night report a night at a time, so the
+        // days held on the server give the same as reading them (lib/reportDays dayWindows)
+        const windows = key === 'night' ? nightWindows(ctx.from, ctx.to, ctx.night) : dayWindows(ctx.from, ctx.to);
         ctx.windows = windows;
-        const r = await loadDistances({ orgId, vehicles: units.flatMap((u) => u.vehicles), windows, onProgress: step('Reading each vehicle’s day') });
+        const vs = units.flatMap((u) => u.vehicles);
+        // Opening: the days built ahead on the server, when the period is made of their parts
+        const held = over.held ? await heldFor(ctx, signal) : null;
+        if (!live()) return;
+        const kept = held ? distancesFromDays(held, { key, vehicles: vs, windows, from: ctx.from, to: ctx.to, night: ctx.night }) : null;
+        if (!kept) delete ctx.heldAt;
+        const r = kept ?? await loadDistances({ orgId, vehicles: vs, windows, onProgress: step('Reading each vehicle’s day') });
         rows = key === 'night' ? nightRows(units, r.perVehicle) : utilisationRows(units, r.perVehicle, { rated: ctx.rated });
         failed = r.failed;
       }
@@ -1939,7 +2002,7 @@ function ReportPage({ only = null, active = true, picker = false } = {}) {
     if (isServer || !active || !orgId || !vehicles.length || run.status !== 'idle') return;
     const fresh = opened.current !== key;
     opened.current = key;
-    execute(fresh ? { span: spanFor(key, night, orgCode), night } : {});
+    execute(fresh ? { span: spanFor(key, night, orgCode), night, held: true } : { held: true });
   }, [isServer, active, key, orgId, vehicles.length, run.status, group, unit, rate]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A behaviour run (and any new operator entry) opens the cases it finds;
@@ -2108,7 +2171,7 @@ function ReportPage({ only = null, active = true, picker = false } = {}) {
       )}
       {key === MONTHLY ? <MonthlyReport key={orgId ?? 'none'} orgId={orgId} orgCode={orgCode} companyName={activeCompany?.name} vehicles={vehicles} can={can} variant="v2" />
         : key === OPSPERF ? <OpsPerformanceReport key={orgId ?? 'none'} orgId={orgId} orgCode={orgCode} companyName={activeCompany?.name} vehicles={vehicles} />
-        : key === SHIFT ? <ShiftReport key={orgId ?? 'none'} orgId={orgId} vehicles={vehicles} groups={groups} /> : key === MOVEMENTS ? <MovementsPage key={orgId ?? 'none'} orgId={orgId} vehicles={vehicles} orgCode={orgCode} companyName={activeCompany?.name} tankers={hasTankersTab(can, orgCode)} deliveries={hasDeliveriesTab(can, orgCode)} geofences={hasGeofencesTab(can, orgCode)} tatFuel={hasTatFuelTab(can, orgCode)} recovery={hasRecoveryTab(can, orgCode)} speed={hasSpeedTab(can, orgCode)} probes={hasProbeTab(can, orgCode)} dormant={hasDormantTab(can, orgCode)} alarmDist={hasAlarmDistTab(can)} unauthorizedPassengers={hasUnauthorizedPassengersTab(can)} fuelConsumption={hasFuelConsumptionTab(can, orgCode)} fuelFilled={hasFuelFilledTab(can)} fuellingPlan={hasFuellingPlanTab(can, orgCode)} machinery={hasMachineryTab(can, orgCode)} shiftHours={hasShiftHoursTab(can, orgCode)} dashcamHealth={hasDashcamHealthTab(can)} whoAmI={by} />
+        : key === SHIFT ? <ShiftReport key={orgId ?? 'none'} orgId={orgId} vehicles={vehicles} groups={groups} /> : key === MOVEMENTS ? <MovementsPage key={orgId ?? 'none'} orgId={orgId} vehicles={vehicles} orgCode={orgCode} companyName={activeCompany?.name} tankers={hasTankersTab(can, orgCode)} deliveries={hasDeliveriesTab(can, orgCode)} geofences={hasGeofencesTab(can, orgCode)} tatFuel={hasTatFuelTab(can, orgCode)} recovery={hasRecoveryTab(can, orgCode)} speed={hasSpeedTab(can, orgCode)} probes={hasProbeTab(can, orgCode)} dormant={hasDormantTab(can, orgCode)} alarmDist={hasAlarmDistTab(can)} unauthorizedPassengers={hasUnauthorizedPassengersTab(can)} fuelConsumption={hasFuelConsumptionTab(can, orgCode)} fuelFilled={hasFuelFilledTab(can)} fuellingPlan={hasFuellingPlanTab(can, orgCode)} machinery={hasMachineryTab(can, orgCode)} shiftHours={hasShiftHoursTab(can, orgCode)} dashcamHealth={hasDashcamHealthTab(can)} fleetRegister={hasFleetRegisterTab(can)} whoAmI={by} />
         : (<>
 
       {conduct ? (
@@ -2118,13 +2181,10 @@ function ReportPage({ only = null, active = true, picker = false } = {}) {
                         scope={done?.ctx.find ? `matching “${done.ctx.find}”` : 'all vehicles'} />
         </div>
       ) : (
-        <div className="sp4-header rpt-header">
-          <div className="sp4-header-kpis">
-            {kpis.map((k) => (
-              <Kpi key={k.label} label={k.label} tone={k.tone} value={done ? k.value : <span className="frp-kpi-none">-</span>} />
-            ))}
-          </div>
-        </div>
+        // Driver conduct's cards for the table reports (operator, 10 Dec 2026): the report's own strip, or its figures as one
+        <ReportStrip label={`${def.label}: the figures`} status={run.status}
+                     cells={done ? (def.strip ? def.strip(done.rows, done.ctx) : kpiCells(kpis)) : null}
+                     empty={def.strip ? def.strip([], ctx).map((c) => c.title) : kpis.slice(0, 1).map((k) => k.label)} />
       )}
 
       <div className="sp4-filterbar frp-filterbar rpt-filterbar">
@@ -2265,6 +2325,7 @@ function ReportPage({ only = null, active = true, picker = false } = {}) {
                   : key === 'utilisation' || key === 'night' ? ` of ${done.units.toLocaleString('en-GB')}` : key === 'machinery' ? ` ran, of ${done.units.toLocaleString('en-GB')}` : ''}
                 <span className="rpt-sub"> · {periodWords} · {groupWords}{done.ctx.unit ? ` · ${done.ctx.unit}` : ''}{nightWords ? ` · ${nightWords}` : ''}</span>
                 {done.failed > 0 && <span className="rpt-warn"> · {done.failed} could not be read</span>}
+                {Number.isFinite(done.ctx.heldAt) && <span className="rpt-sub"> · as of {new Date(done.ctx.heldAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}; Run report for the latest</span>}
                 {key === 'behaviour' && done.ctx.cornerFailed && <span className="rpt-warn"> · harsh cornering could not be read</span>}
                 {key === 'behaviour' && done.ctx.cornerSkipped && <span className="rpt-warn"> · {CORNER_SKIPPED_WORDS}</span>}
                 {key === 'behaviour' && dashcamReachWords(done.ctx) && <span className="rpt-warn"> · {dashcamReachWords(done.ctx)}</span>}

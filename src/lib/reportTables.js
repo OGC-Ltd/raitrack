@@ -194,6 +194,26 @@ export const NO_RUNS_KEY = 'Rows shaded grey: no driver on record for these inci
 export const noDispatchKey = (ctx) => (ctx?.runsFailed ? NO_RUNS_KEY : NO_DISPATCH_KEY);
 export const noDispatchDriver = (r) => (r?.total ?? 0) > 0 && isBlank(r.driver);
 
+
+// ── The stats strip (components/screens/ReportStrip): Driver conduct's cards
+// for each table report (operator, 10 Dec 2026). Each report's `strip(rows)`
+// gives its cells; they are counted from the rows on screen, as its figures are.
+const plural = (x, one, many = `${one}s`) => `${n(x)} ${x === 1 ? one : many}`;
+/** The top `top` of the rows by a count, as list rows, largest first (or smallest with asc). */
+function ranked(rows, { name, of, show = n, note, tone, asc = false, keep = (v) => v > 0, top = 6 }) {
+  return rows.map((r) => ({ r, v: of(r) }))
+    .filter(({ v }) => v != null && Number.isFinite(v) && keep(v))
+    .sort((a, b) => (asc ? a.v - b.v : b.v - a.v) || String(name(a.r)).localeCompare(String(name(b.r))))
+    .slice(0, top)
+    .map(({ r, v }) => ({ name: name(r), n: show(v, r), note: note?.(r), tone: typeof tone === 'function' ? tone(r) : tone }));
+}
+/** Rows of one machine together: its key, plate and the rows. */
+function byUnit(rows) {
+  const m = new Map();
+  for (const r of rows) m.set(r.unit.key, [...(m.get(r.unit.key) ?? []), r]);
+  return [...m.values()].map((list) => ({ plate: list[0].unit.plate, list }));
+}
+
 export const REPORTS = {
   behaviour: {
     key: 'behaviour',
@@ -202,7 +222,7 @@ export const REPORTS = {
     // Driver conduct, was Driver behaviour (operator, 2 Nov: "rename it to driver conduct")
     label: 'Driver conduct',
     title: 'Driver Conduct Report',
-    preset: 'today',
+    preset: 'week',   // the last 7 days, today included (operator, 10 Dec 2026)
     // A month (operator, 24 Nov 2026: "a drivers conduct report for the whole month")
     maxDays: 31,
     /**
@@ -251,7 +271,8 @@ export const REPORTS = {
     text: ['Moving between'],
     label: 'Night driving',
     title: 'Night Driving Report',
-    preset: 'lastNight',
+    // The nights of the last 7 days (operator, 10 Dec 2026: every report opens on them)
+    preset: 'week',
     maxDays: 7,
     columns: () => ['Vehicle', 'Type', 'Night distance, km', 'Time moving', 'Moving between'],
     cells: (r) => [vehicleCell(r), typeOf(r), km1(r.km), minutesWords(r.movingMin), movingRange(r)],
@@ -262,6 +283,20 @@ export const REPORTS = {
       { label: 'Farthest', value: rows[0] ? `${km1(rows[0].km)} km` : '-' },
       { label: 'Night distance', value: `${km1(rows.reduce((s, r) => s + r.km, 0))} km` },
     ],
+    strip: (rows) => {
+      const km = rows.reduce((s, r) => s + r.km, 0);
+      const min = rows.reduce((s, r) => s + (r.movingMin ?? 0), 0);
+      return [
+        { kind: 'lead', title: 'Night distance', figure: `${km1(km)} km`, caption: `${plural(rows.length, 'vehicle')} at night`,
+          facts: [
+            { label: 'Vehicles', value: n(rows.length) },
+            { label: 'Time moving', value: minutesWords(min) },
+            { label: 'Farthest', value: rows[0] ? `${km1(Math.max(...rows.map((r) => r.km)))} km` : '-' },
+          ] },
+        { kind: 'list', title: 'Farthest at night', figure: n(rows.length), caption: 'vehicles moving',
+          rows: ranked(rows, { name: vehicleCell, of: (r) => r.km, show: (v) => `${km1(v)} km`, note: (r) => minutesWords(r.movingMin), tone: 'warn' }) },
+      ];
+    },
     empty: 'No vehicle drove during the night hours in this period.',
   },
 
@@ -271,9 +306,8 @@ export const REPORTS = {
     num: 3,
     label: 'Overspeeding',
     title: 'Overspeeding Report',
-    preset: 'today',
-    // Mufindi reads it weekly (10 Nov 2026): its daily figures are on the end of shift sheet
-    presetFor: { KASULU: 'lastWeek' },
+    // The last 7 days, today included, like every report (operator, 10 Dec 2026)
+    preset: 'week',
     spans: [7, 31],
     maxDays: 31,
     columns: () => ['Vehicle', 'Type', 'Driver', 'Overspeeds', 'Time over', 'Distance, km', 'Top / limit', 'Top speed at', 'Location'],
@@ -293,6 +327,23 @@ export const REPORTS = {
       { label: 'Time over', value: minutesWords(rows.reduce((s, r) => s + r.seconds, 0) / 60) },
       { label: 'Distance overspeeding', value: `${km2(rows.reduce((s, r) => s + r.km, 0))} km` },
     ],
+    strip: (rows) => {
+      const count = rows.reduce((s, r) => s + r.count, 0);
+      const top = Math.max(0, ...rows.map((r) => (Number.isFinite(r.peakKmh) ? r.peakKmh : 0)));
+      return [
+        { kind: 'lead', title: 'Overspeeds', figure: n(count), caption: `over ${OVERSPEED_MIN_SEC} s, ${plural(rows.length, 'vehicle')}`,
+          facts: [
+            { label: 'Time over', value: minutesWords(rows.reduce((s, r) => s + r.seconds, 0) / 60) },
+            { label: 'Distance, km', value: km2(rows.reduce((s, r) => s + r.km, 0)) },
+            { label: 'Top speed', value: top ? `${Math.round(top)} km/h` : '-', tone: top ? 'crit' : undefined },
+          ] },
+        { kind: 'list', title: 'Most overspeeds', figure: n(rows.length), caption: 'vehicles over the limit',
+          rows: ranked(rows, { name: vehicleCell, of: (r) => r.count, note: (r) => clean(r.driver) || undefined, tone: 'warn' }) },
+        { kind: 'list', title: 'Fastest', figure: top ? `${Math.round(top)} km/h` : '-', caption: 'the period’s highest',
+          rows: ranked(rows, { name: vehicleCell, of: (r) => (Number.isFinite(r.peakKmh) ? r.peakKmh : null), show: (v) => `${Math.round(v)} km/h`,
+            note: (r) => `limit ${Math.round(r.limitKmh)}`, tone: 'crit' }) },
+      ];
+    },
     empty: `No overspeeding longer than ${OVERSPEED_MIN_SEC} seconds in this period.`,
   },
 
@@ -302,7 +353,7 @@ export const REPORTS = {
     num: 2,
     label: 'Vehicle utilization',
     title: 'Vehicle Utilization Report',
-    preset: 'today',
+    preset: 'week',   // the last 7 days, today included (operator, 10 Dec 2026)
     maxDays: 7,
     // Mufindi (ctx.rated): each unit against the register, in its own basis.
     columns: (ctx) => (ctx?.rated
@@ -342,6 +393,35 @@ export const REPORTS = {
         { label: 'Total distance', value: `${km1(rows.reduce((s, r) => s + r.km, 0))} km` },
       ];
     },
+    strip: (rows) => {
+      const moved = rows.filter((r) => r.km >= 1).length;
+      const noData = rows.filter((r) => r.noData).length;
+      const still = rows.length - moved - noData;
+      const rated = rows.some((r) => r.basis);
+      return [
+        { kind: 'lead', title: 'Vehicles', figure: n(rows.length), caption: 'in the period',
+          facts: [
+            { label: 'Moved', value: n(moved) },
+            { label: 'Remained stationary', value: n(still), tone: still ? 'warn' : undefined },
+            { label: 'Total distance', value: `${km1(rows.reduce((s, r) => s + (r.km ?? 0), 0))} km` },
+          ],
+          mix: { label: 'Use', unit: ['vehicle', 'vehicles'], parts: [
+            { label: 'Moved', n: moved, tone: 'good' },
+            { label: 'Stationary', n: still, tone: 'fair' },
+            { label: 'No data', n: noData, tone: 'new' },
+          ] } },
+        { kind: 'list', title: 'Furthest', figure: n(moved), caption: 'vehicles moved',
+          rows: ranked(rows.filter((r) => !r.noData), { name: vehicleCell, of: (r) => r.km, show: (v) => `${km1(v)} km`,
+            note: (r) => (r.movingMin != null ? minutesWords(r.movingMin) : undefined) }) },
+        rated
+          ? { kind: 'list', title: 'Over standard', figure: n(rows.filter(overStandard).length), caption: 'over the register’s rate',
+            clear: rows.some(overStandard) ? undefined : 'None',
+            rows: ranked(rows.filter(overStandard), { name: vehicleCell, of: (r) => r.over, show: (v) => `+${Math.round(v * 100)}%`, tone: 'crit' }) }
+          : { kind: 'list', title: 'Fuel used', figure: `${km1(rows.reduce((s, r) => s + (r.usedL ?? 0), 0))} L`, caption: 'over the period',
+            rows: ranked(rows.filter((r) => !r.noData), { name: vehicleCell, of: (r) => r.usedL, show: (v) => `${km1(v)} L`,
+              tone: (r) => (fuelSuspect(r) ? 'warn' : undefined), note: (r) => (fuelSuspect(r) ? 'check fuel sensor' : undefined) }) },
+      ];
+    },
     empty: 'No vehicles to report.',
   },
 
@@ -355,7 +435,7 @@ export const REPORTS = {
     num: 3,
     label: 'Machinery',
     title: 'Machinery Report',
-    preset: 'today',
+    preset: 'week',   // the last 7 days, today included (operator, 10 Dec 2026)
     maxDays: 7,
     columns: (ctx) => ['Machine', 'Type', ctx?.byDay ? 'Day' : 'Hour', 'Engine hours', 'Fuel used, L', 'Burn rate, L/h', 'Actual, L/h'],
     cells: (r, ctx) => [
@@ -397,6 +477,33 @@ export const REPORTS = {
         { label: 'Above burn rate', value: n(rows.filter((r) => r.vsStd === 'above').length), tone: rows.some((r) => r.vsStd === 'above') ? 'speed' : undefined },
       ];
     },
+    strip: (rows) => {
+      const hours = rows.reduce((s, r) => s + r.hours, 0);
+      const fuelled = rows.filter((r) => r.fuelSeen);
+      const fH = fuelled.reduce((s, r) => s + r.hours, 0);
+      const fL = fuelled.reduce((s, r) => s + r.usedL, 0);
+      const units = byUnit(rows);
+      const of = (v) => rows.filter((r) => r.vsStd === v).length;
+      return [
+        { kind: 'lead', title: 'Machines', figure: n(units.length), caption: `ran, ${fixed(hours, 1)} engine hours`,
+          facts: [
+            { label: 'Engine hours', value: `${fixed(hours, 1)} h` },
+            { label: 'Fuel used', value: `${km1(fL)} L` },
+            { label: 'Average burn', value: fH > 0 ? `${fixed(fL / fH, 1)} L/h` : '-' },
+          ],
+          mix: { label: 'Against the burn rate', unit: ['row', 'rows'], parts: [
+            { label: 'Within', n: of('within'), tone: 'good' },
+            { label: 'Above', n: of('above'), tone: 'low' },
+            { label: 'No rate', n: rows.length - of('within') - of('above'), tone: 'new' },
+          ] } },
+        { kind: 'list', title: 'Most hours', figure: `${fixed(hours, 1)} h`, caption: 'engine hours',
+          rows: ranked(units, { name: (u) => u.plate, of: (u) => u.list.reduce((s, r) => s + r.hours, 0), show: (v) => `${fixed(v, 1)} h`,
+            note: (u) => `${km1(u.list.filter((r) => r.fuelSeen).reduce((s, r) => s + r.usedL, 0))} L` }) },
+        { kind: 'list', title: 'Above burn rate', figure: n(of('above')), caption: 'rows over the rate', clear: of('above') ? undefined : 'None',
+          rows: ranked(rows.filter((r) => r.vsStd === 'above'), { name: vehicleCell, of: (r) => r.actual, show: (v) => `${fixed(v, 1)} L/h`,
+            note: (r) => `rate ${fixed(r.std, 1)}`, tone: 'crit' }) },
+      ];
+    },
     empty: 'No excavator or dozer ran in this period.',
   },
 
@@ -436,6 +543,29 @@ export const REPORTS = {
         { label: 'Red, under 50%', value: n(of('bad')), tone: of('bad') ? 'speed' : undefined },
         { label: 'Engine hours', value: `${fixed(rows.reduce((s, r) => s + (r.hours ?? 0), 0), 1)} h` },
         { label: 'Fuel used', value: `${km1(rows.reduce((s, r) => s + (r.usedL ?? 0), 0))} L` },
+      ];
+    },
+    strip: (rows) => {
+      const of = (t) => rows.filter((r) => r.tone === t).length;
+      const toned = rows.filter((r) => r.tone && r.elapsed > 0 && r.hours != null);
+      return [
+        { kind: 'lead', title: 'Shifts', figure: n(rows.length), caption: 'on approved work plans',
+          facts: [
+            { label: 'Engine hours', value: `${fixed(rows.reduce((s, r) => s + (r.hours ?? 0), 0), 1)} h` },
+            { label: 'Fuel used', value: `${km1(rows.reduce((s, r) => s + (r.usedL ?? 0), 0))} L` },
+            { label: 'Red, under 50%', value: n(of('bad')), tone: of('bad') ? 'crit' : undefined },
+          ],
+          mix: { label: 'Engine hours against the shift so far', unit: ['shift', 'shifts'], parts: [
+            { label: '70% and over', n: of('good'), tone: 'good' },
+            { label: '50 to 69%', n: of('warn'), tone: 'fair' },
+            { label: 'Under 50%', n: of('bad'), tone: 'low' },
+            { label: 'No colour', n: rows.length - of('good') - of('warn') - of('bad'), tone: 'new' },
+          ] } },
+        { kind: 'list', title: 'Furthest behind', figure: n(of('bad')), caption: 'under half the shift', clear: of('bad') ? undefined : 'None',
+          rows: ranked(toned, { name: vehicleCell, of: (r) => r.hours / r.elapsed, asc: true, keep: (v) => v < 0.7, show: (v) => `${Math.round(v * 100)}%`,
+            note: (r) => `${fixed(r.hours, 1)} of ${fixed(r.elapsed, 1)} h`, tone: (r) => (r.tone === 'bad' ? 'crit' : 'warn') }) },
+        { kind: 'list', title: 'Fuel used', figure: `${km1(rows.reduce((s, r) => s + (r.usedL ?? 0), 0))} L`, caption: 'in the shifts so far',
+          rows: ranked(rows, { name: vehicleCell, of: (r) => r.usedL, show: (v) => `${km1(v)} L` }) },
       ];
     },
     empty: 'No machine on an approved work plan for this day.',

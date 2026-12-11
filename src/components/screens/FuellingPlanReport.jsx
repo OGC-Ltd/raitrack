@@ -25,6 +25,8 @@ import ReportIcon from '../shared/ReportIcon';
 import PlateFind from './PlateFind';
 import DateRangePicker from '../layout/DateRangePicker';
 import './FuellingPlanReport.css';
+import ReportStrip, { topRows } from './ReportStrip';
+import { lastSevenDays } from '../../lib/fleetReports';
 
 const fmt = (n) => Math.round(n).toLocaleString('en-GB');
 const fmtL = (n) => n.toLocaleString('en-GB', { maximumFractionDigits: 2 });
@@ -49,14 +51,6 @@ const HEADS = ['Machine', 'Type', 'Site', 'Department', 'Plan', 'Planned L', 'Fu
 const FIGURES = new Set([5, 6, 7]);
 const titleCase = (s) => String(s ?? '').toLowerCase().replace(/(^|[\s(/-])([a-z])/g, (_, a, b) => a + b.toUpperCase());
 
-function Kpi({ value, label, tone }) {
-  return (
-    <div className="sp4-kpi">
-      <span className={`sp4-kpi-n${tone ? ` fpr-n--${tone}` : ''}`}>{value}</span>
-      <span className="sp4-kpi-l">{label}</span>
-    </div>
-  );
-}
 
 /** A labelled track and its fill, the figure on the right. */
 function Meter({ name, figure, of, fill, max, tone = 'accent', faint = false }) {
@@ -91,7 +85,8 @@ export default function FuellingPlanReport({ orgId, companyName, orgCode, active
     { key: 'yesterday', label: 'Yesterday', from: yesterday(Date.now()), to: yesterday(Date.now()) },
     { key: 'week', label: 'Last 7 days', from: yesterday(Date.now() - 5 * DAY_MS), to: today },
   ];
-  const [days, setDays] = useState(() => ({ from: today, to: today }));
+  // The last 7 days, today included (operator, 10 Dec 2026: every report opens on them)
+  const [days, setDays] = useState(() => lastSevenDays());
   const [run, setRun] = useState({ status: 'idle' });
   const [status, setStatus] = useState(null);
   const [source, setSource] = useState(null);
@@ -159,12 +154,27 @@ export default function FuellingPlanReport({ orgId, companyName, orgCode, active
     if (status && !fromSource(everyRow, next).some((m) => m.status === status)) setStatus(null);
   };
 
-  const values = t
-    // Litres delivered: every litre the pumps issued, full tanks and off plan too (25 Nov: 6,651 L, not 5,960)
-    ? [`${fmt(t.fuelled)} of ${fmt(t.planned)}`, fmt(t.deliveredL ?? (t.fuelledL + (t.offPlanL ?? 0))),fmt(t.notFuelled), fmt(t.short), fmt(t.asPlanned),
-      // The plan's litres (operator 2026-12-03); full tanks have no figure, so are not in it
-      fmt(t.plannedL)]
-    : [0, 1, 2, 3, 4, 5].map((i) => <span key={i} className="frp-kpi-none">-</span>);
+  // Driver conduct's cards (operator, 10 Dec 2026): machines fuelled against the plan, each type's litres, the shortest
+  const cells = t ? [
+    { kind: 'lead', title: 'Machines fuelled', figure: `${fmt(t.fuelled)} of ${fmt(t.planned)}`, caption: <>on the<br />plan</>,
+      facts: [
+        { label: 'Litres planned', value: fmt(t.plannedL) },
+        { label: 'Litres delivered', value: fmt(t.deliveredL ?? (t.fuelledL + (t.offPlanL ?? 0))) },
+        { label: 'Not fuelled', value: fmt(t.notFuelled), tone: t.notFuelled ? 'crit' : undefined },
+      ],
+      mix: { label: 'Against the plan', unit: ['machine', 'machines'], parts: [
+        { label: 'As planned', n: t.asPlanned ?? 0, tone: 'good' },
+        { label: 'Short', n: t.short ?? 0, tone: 'fair' },
+        { label: 'Not fuelled', n: t.notFuelled ?? 0, tone: 'low' },
+      ] } },
+    { kind: 'list', title: 'By type', figure: plan.byType.length, caption: <>machine<br />types</>,
+      rows: [...plan.byType].sort((a, b) => b.plannedL - a.plannedL).slice(0, 6).map((g) => ({
+        name: g.name, n: `${fmt(g.fuelledL)} / ${fmt(g.plannedL)} L`, tone: g.fuelledL < g.plannedL ? 'warn' : 'ok' })) },
+    { kind: 'list', title: 'Shortest', figure: t.short ?? 0, caption: <>fuelled<br />short</>,
+      clear: t.short ? undefined : 'None short',
+      rows: topRows(scoped.filter((m) => m.status === 'Short'), { name: (m) => m.machine, n: (m) => -(m.diffL ?? 0), show: (v) => `${fmtL(-v)} L`,
+        note: (m) => (m.plannedL != null ? `of ${fmtL(m.plannedL)} L` : undefined), tone: 'crit' }) },
+  ] : null;
 
   const makePdf = () => {
     refresh.current();
@@ -195,16 +205,7 @@ export default function FuellingPlanReport({ orgId, companyName, orgCode, active
 
   return (
     <>
-      <div className="sp4-header rpt-header">
-        <div className="sp4-header-kpis">
-          <Kpi label="Machines fuelled" value={values[0]} />
-          <Kpi label="Litres planned" value={values[5]} />
-          <Kpi label="Litres delivered" value={values[1]} />
-          <Kpi label="Not fuelled" value={values[2]} tone={t?.notFuelled ? 'crit' : undefined} />
-          <Kpi label="Fuelled short" value={values[3]} tone={t?.short ? 'warn' : undefined} />
-          <Kpi label="As planned" value={values[4]} tone={t?.asPlanned ? 'ok' : undefined} />
-        </div>
-      </div>
+      <ReportStrip label="The fuelling plan" status={run.status === 'done' && !plan ? 'idle' : run.status} cells={cells} empty={['Machines fuelled', 'By type', 'Shortest']} />
 
       <div className="sp4-filterbar frp-filterbar rpt-filterbar">
         <div className="sp4-filter-group" role="group" aria-label="Day">

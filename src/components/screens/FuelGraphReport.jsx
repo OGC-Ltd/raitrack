@@ -5,7 +5,7 @@
  * all at once by their rate: below target, or below a km/L typed in.
  */
 
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import './FuelConsumptionRateReport.css';
 import { withTypeTargets, fuelGroupsFor, rowsInGroup, groupCounts } from '../../lib/fuelTargets';
 import ChoicePicker from './ChoicePicker';
@@ -13,6 +13,7 @@ import { fleetEntriesFor } from '../../lib/fleetListFile';
 import { useQueryClient } from '@tanstack/react-query';
 import { fleetListEntries } from '../../hooks/useFleetList';
 import { loadFuelConsumptionRate } from '../../api/reports';
+import { weekOr } from '../../api/reportDays';
 import { loadPings } from '../../api/fleetReports';
 import { fuelGraphsPdf, dayStart, dayEnd } from '../../lib/fuelGraphPdf';
 import { loadVehicleFuelEvents } from '../../hooks/useVehicleFuelEvents';
@@ -24,6 +25,8 @@ import ReportIcon from '../shared/ReportIcon';
 import TableToolbar from '../body/TableToolbar';
 import raiLogo from '../../assets/rai-group-logo.jpeg';
 import ogcLogo from '../../assets/ogc-monitoring-logo.png';
+import ReportStrip, { topRows } from './ReportStrip';
+import { lastSevenDays } from '../../lib/fleetReports';
 
 const MAX_DAYS = 7;
 /** The fleet days from one to the other, YYYY-MM-DD. */
@@ -34,14 +37,6 @@ const litres = (n) => (n == null || Number.isNaN(Number(n)) ? '—' : Number(n).
 /** The figures over the report, in the reports' own wording (Speed, Probe). */
 const KPI_LABELS = ['Units', 'Below target', 'No rate read', 'Ticked'];
 
-function Kpi({ value, label }) {
-  return (
-    <div className="sp4-kpi">
-      <span className="sp4-kpi-n">{value}</span>
-      <span className="sp4-kpi-l">{label}</span>
-    </div>
-  );
-}
 
 /** An image the site serves, as a data URL for the PDF; null when it cannot be read. */
 async function dataUrl(src) {
@@ -51,9 +46,10 @@ async function dataUrl(src) {
   } catch { return null; }
 }
 
-export default function FuelGraphReport({ orgId, orgCode, companyName }) {
+export default function FuelGraphReport({ orgId, orgCode, companyName, active = true }) {
   const today = fleetDay(Date.now());
-  const [days, setDays] = useState({ from: today, to: today });
+  // The last 7 days, today included (operator, 10 Dec 2026: every report opens on them)
+  const [days, setDays] = useState(() => lastSevenDays());
   const [run, setRun] = useState({ status: 'idle' });
   // One category or all, as on Fuel Consumption Rate (operator, 13 Nov 2026)
   const [group, setGroup] = useState(null);
@@ -65,14 +61,16 @@ export default function FuelGraphReport({ orgId, orgCode, companyName }) {
   const qc = useQueryClient();
   const fleet = companyName ?? orgCode ?? '';
 
-  const execute = async () => {
+  const execute = async (over) => {
     if (!orgId) return;
     const id = ++runId.current;
     setRun({ status: 'loading' });
     setTicked(new Set());
     try {
       const [data, uploadedList] = await Promise.all([
-        loadFuelConsumptionRate({ orgId, from: days.from, to: days.to }),
+        // Opening: the last 7 days as held on the server (fleet-server report-days), else read now
+        weekOr({ orgId, report: 'fuelConsumption', from: days.from, to: days.to, open: over?.open === true },
+          () => loadFuelConsumptionRate({ orgId, from: days.from, to: days.to })).then(([d]) => d),
         fleetListEntries(qc, orgId),
       ]);
       if (id !== runId.current) return;
@@ -84,6 +82,10 @@ export default function FuelGraphReport({ orgId, orgCode, companyName }) {
       if (id === runId.current) setRun({ status: 'error', message: err?.message ?? String(err) });
     }
   };
+
+  // Opens made from what the server holds for its default days, the last 7 (operator, 10 Dec 2026),
+  // as the other tabs under Movements do: run when first shown, not with the page
+  useEffect(() => { if (active && orgId && run.status === 'idle') execute({ open: true }); }, [active, orgId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const done = run.status === 'done' ? run : null;
   const allRows = useMemo(() => done?.rows ?? [], [done]);
@@ -131,13 +133,34 @@ export default function FuelGraphReport({ orgId, orgCode, companyName }) {
     : KPI_LABELS.map((label) => <span key={label} className="frp-kpi-none">-</span>);
   const period = done ? (done.from === done.to ? done.from : `${done.from} to ${done.to}`) : '';
 
+  // Driver conduct's cards (operator, 10 Dec 2026): the units and how they sit against target, the lowest rates
+  const sumOf = (k) => rows.reduce((t, r) => t + (r[k] ?? 0), 0);
+  const fleetRate = sumOf('consumedL') > 0 ? sumOf('distanceKm') / sumOf('consumedL') : null;
+  const cells = done && rows.length ? [
+    { kind: 'lead', title: 'Units', figure: rows.length, caption: <>in the graph,<br />{ticked.size.toLocaleString('en-GB')} ticked</>,
+      facts: [
+        { label: 'Below target', value: values[1], tone: values[1] ? 'crit' : undefined },
+        { label: 'No rate read', value: values[2] },
+        { label: 'Ticked', value: values[3] },
+      ],
+      mix: { label: 'Against target', parts: [
+        { label: 'On target', n: rows.filter((r) => r.belowTarget === false).length, tone: 'good' },
+        { label: 'Below target', n: values[1], tone: 'low' },
+        { label: 'No rate or target', n: rows.filter((r) => r.belowTarget == null).length, tone: 'new' },
+      ] } },
+    { kind: 'figure', title: 'Fleet rate', figure: fleetRate == null ? '-' : fleetRate.toFixed(2), unit: 'km/L', caption: 'distance over litres consumed',
+      facts: [
+        { label: 'Distance, km', value: Math.round(sumOf('distanceKm')) },
+        { label: 'Consumed, L', value: Math.round(sumOf('consumedL')) },
+      ] },
+    { kind: 'list', title: 'Lowest rate', figure: values[1], caption: <>below<br />target</>,
+      rows: topRows(rows.filter((r) => r.kmPerL != null), { name: (r) => r.plate, n: (r) => r.kmPerL, asc: true, keep: () => true, show: (v) => v.toFixed(2),
+        note: (r) => (r.target != null ? `target ${Number(r.target).toFixed(2)}` : undefined), tone: (r) => (r.belowTarget ? 'crit' : undefined) }) },
+  ] : null;
+
   return (
     <>
-      <div className="sp4-header rpt-header">
-        <div className="sp4-header-kpis">
-          {KPI_LABELS.map((label, i) => <Kpi key={label} label={label} value={values[i]} />)}
-        </div>
-      </div>
+      <ReportStrip label="Fuel graph units" status={done && !rows.length ? 'idle' : run.status} cells={cells} empty={['Units', 'Fleet rate', 'Lowest rate']} />
 
       <div className="sp4-filterbar frp-filterbar rpt-filterbar">
         <DateRangePicker from={days.from} to={days.to} today={today} maxDays={MAX_DAYS} spans={[7]} label="Date range"

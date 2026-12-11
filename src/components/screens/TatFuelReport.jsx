@@ -24,23 +24,17 @@ import CheckPicker from './CheckPicker';
 import { useReportEditor } from './ReportEditor';
 import { tatDoc } from '../../lib/reportDocs';
 import DateRangePicker from '../layout/DateRangePicker';
+import ReportStrip, { topRows, daySeries, trendWords } from './ReportStrip';
+import { lastSevenDays } from '../../lib/fleetReports';
 
-function Kpi({ value, label }) {
-  return (
-    <div className="sp4-kpi">
-      <span className="sp4-kpi-n">{value}</span>
-      <span className="sp4-kpi-l">{label}</span>
-    </div>
-  );
-}
 
 const fmt = (n) => n.toLocaleString('en-GB');
-const KPI_LABELS = ['Trips', 'Fuel used, L', 'Distance, km', 'Rate, km/L', 'Not updating'];
 
 export default function TatFuelReport({ orgId, orgCode, companyName, active = true }) {
   const { picked, several, orgIdOf, nameOf, keepUnit, kindOf, pickedWords, picker, typePicker } = useReportOrgs('tatFuel', { orgId, orgCode, companyName });
   // Today until another day is picked (operator, 13 Nov 2026)
-  const [days, setDays] = useState(() => ({ from: yesterday(Date.now() + 86_400_000), to: yesterday(Date.now() + 86_400_000) }));
+  // The last 7 days, today included (operator, 10 Dec 2026: every report opens on them)
+  const [days, setDays] = useState(() => lastSevenDays());
   const [group, setGroup] = useState('all');
   const [run, setRun] = useState({ status: 'idle' });
   const [file, setFile] = useState({ busy: false, error: null });
@@ -89,9 +83,6 @@ export default function TatFuelReport({ orgId, orgCode, companyName, active = tr
   const s = useMemo(() => (done ? summary(rows) : null), [done, rows]);
   const fleet = done ? done.fleet : (companyName ?? orgCode ?? '');
 
-  const values = s
-    ? [fmt(s.trips), fmt(Math.round(s.litres)), fmt(Math.round(s.km)), s.rate == null ? '-' : s.rate.toFixed(2), fmt(s.notUpdating)]
-    : KPI_LABELS.map((label) => <span key={label} className="frp-kpi-none">-</span>);
 
   const editor = useReportEditor({ orgId, source: rows, build: () => tatDoc(rows, { day: done.rep.day, to: done.rep.to, fleet, group, orgCode }) });
 
@@ -119,13 +110,34 @@ export default function TatFuelReport({ orgId, orgCode, companyName, active = tr
     filenameSlug: `tat-fuel-${done.rep.day}${done.rep.to !== done.rep.day ? `-to-${done.rep.to}` : ''}`,
   });
 
+  // Driver conduct's cards (operator, 10 Dec 2026): the trips and what the probes could say of them, trips a day, theft
+  const tripDays = done ? daySeries(done.rep.day, done.rep.to ?? done.rep.day, ['trips']) : [];
+  const tripDay = new Map(tripDays.map((d) => [d.day, d]));
+  for (const r of rows) if (r.returnedAt != null && r.leftAt != null) { const d = tripDay.get(new Date(r.leftAt + 3 * 3_600_000).toISOString().slice(0, 10)); if (d) d.trips += 1; }
+  const theftTrips = rows.filter((r) => (r.fuel?.theft ?? 0) > 0);
+  const cells = s ? [
+    { kind: 'lead', title: 'Trips', figure: s.trips, caption: <>in the period,<br />{fmt(s.units)} {s.units === 1 ? 'unit' : 'units'}</>,
+      facts: [
+        { label: 'Fuel used, L', value: Math.round(s.litres) },
+        { label: 'Distance, km', value: Math.round(s.km) },
+        { label: 'Rate, km/L', value: s.rate == null ? '-' : s.rate.toFixed(2) },
+      ],
+      mix: { label: 'The probe', unit: ['row', 'rows'], parts: [
+        { label: 'Measured', n: s.measured, tone: 'good' },
+        { label: 'Incomplete', n: s.incomplete, tone: 'fair' },
+        { label: 'Not updating', n: s.notUpdating, tone: 'low' },
+        { label: 'No trip', n: s.noTrip, tone: 'new' },
+      ] } },
+    { kind: 'trend', title: 'Trips a day', series: tripDays, valueKey: 'trips', value: fmt(s.trips), unit: s.trips === 1 ? 'trip' : 'trips',
+      tone: 'tonnes', type: 'bar', sub: trendWords(tripDays, 'all units'), pointWords: (d) => `${d.day}: ${fmt(d.trips)} ${d.trips === 1 ? 'trip' : 'trips'}` },
+    { kind: 'list', title: 'Theft suspected', figure: theftTrips.length, caption: <>trips,<br />{Math.round(s.theft).toLocaleString('en-GB')} L</>,
+      clear: theftTrips.length ? undefined : 'Clear',
+      rows: topRows(theftTrips, { name: (r) => r.plate, n: (r) => r.fuel.theft, show: (v) => `${Math.round(v)} L`, tone: 'crit' }) },
+  ] : null;
+
   return (
     <>
-      <div className="sp4-header rpt-header">
-        <div className="sp4-header-kpis">
-          {KPI_LABELS.map((label, i) => <Kpi key={label} label={label} value={values[i]} />)}
-        </div>
-      </div>
+      <ReportStrip label="Trips and fuel in the period" status={run.status} cells={cells} empty={['Trips', 'Trips a day', 'Theft suspected']} />
 
       <div className="sp4-filterbar frp-filterbar rpt-filterbar">
         <DateRangePicker from={days.from} to={days.to} today={today} maxDays={MAX_DAYS} spans={[]} label="Days" on onChange={(from, to) => setDays({ from, to: to ?? from })} />

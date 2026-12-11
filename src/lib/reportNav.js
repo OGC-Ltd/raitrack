@@ -73,6 +73,9 @@ export const hasAlarmDistTab = (can) => can('vss:alarms');
 /** Does Movements carry a Dashcam Health tab? Shown for orgs with VSS camera access. */
 export const hasDashcamHealthTab = (can) => can('vss:alarms');
 
+/** Does Movements carry a Fleet Register tab (GPS tracker and dashcam per unit)? Any org with telemetry access. */
+export const hasFleetRegisterTab = (can) => can('telemetry:read');
+
 /** Does Movements carry an Unauthorized Passengers tab? Shown for any org with telemetry access. */
 export const hasUnauthorizedPassengersTab = (can) => can('telemetry:read');
 
@@ -136,6 +139,8 @@ export const MOVEMENTS_TAB_GROUPS = [
   { key: 'fuel', label: 'Fuel', tabs: ['fuelConsumption', 'fuelGraphs', 'fuelFilled', 'fuellingPlan', 'probes'] },
   { key: 'safety', label: 'Safety and conduct', tabs: ['speed', 'alarmDist', 'unauthorizedPassengers'] },
   { key: 'sites', label: 'Sites and machinery', tabs: ['geofences', 'dormant', 'machinery', 'shiftHours'] },
+  // GPS tracker and dashcam per unit, the operator's FleetRegister sheet (10 Dec 2026)
+  { key: 'fleetRegister', label: 'Fleet Register', tabs: ['fleetRegister'] },
 ];
 
 /**

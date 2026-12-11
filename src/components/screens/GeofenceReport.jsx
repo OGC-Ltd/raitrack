@@ -12,7 +12,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { fetchSnapshot } from '../../services/snapshot';
 import { mapSnapshotVehicle } from '../../lib/vehicleMap';
-import { fleetDay } from '../../lib/fleetReports';
+import { fleetDay, lastSevenDays } from '../../lib/fleetReports';
 import { useReportOrgs } from '../../hooks/useReportOrgs';
 import {
   LEAD_MS, MAX_DAYS, COLUMNS, placesIn, placeNames, geofenceRows, rowCells, counts, periodProblem, periodWords, pickedPeriod, endsNow, csvTable, geofencePdfBody,
@@ -35,15 +35,8 @@ import { useReportEditor } from './ReportEditor';
 import { geofenceDoc } from '../../lib/reportDocs';
 import DateRangePicker, { pickedText } from '../layout/DateRangePicker';
 import HourWindow, { hh, hoursText } from './HourWindow';
+import ReportStrip from './ReportStrip';
 
-function Kpi({ value, label, tone }) {
-  return (
-    <div className={`sp4-kpi${tone ? ` sp4-kpi--${tone}` : ''}`}>
-      <span className="sp4-kpi-n">{value}</span>
-      <span className="sp4-kpi-l">{label}</span>
-    </div>
-  );
-}
 
 export default function GeofenceReport({ orgId, orgCode, vehicles, companyName }) {
   // This organisation, or several of its family together (hooks/useReportOrgs)
@@ -51,7 +44,8 @@ export default function GeofenceReport({ orgId, orgCode, vehicles, companyName }
 
   // The period: from today's midnight to now, unless picked
   const today = fleetDay(Date.now());
-  const [days, setDays] = useState({ fromDay: today, toDay: today, start: 0, end: 24 });
+  // The last 7 days, today included (operator, 10 Dec 2026: every report opens on them)
+  const [days, setDays] = useState(() => { const w = lastSevenDays(); return { fromDay: w.from, toDay: w.to, start: 0, end: 24 }; });
   const now = Date.now();
   const { from, to } = pickedPeriod(days, now);     // to null: now
   const period = { from, to: to ?? now };
@@ -128,12 +122,31 @@ export default function GeofenceReport({ orgId, orgCode, vehicles, companyName }
   const done = run.status === 'done' ? run : null;
   const c = done ? counts(done.rows) : null;
   const stillShown = done && endsNow(done.ctx.to);
-  const kpis = [
-    { label: 'Visits', value: c?.visits },
-    { label: 'Vehicles', value: c?.vehicles },
-    { label: 'Geofences visited', value: c?.places },
-    ...(stillShown || !done ? [{ label: 'Still inside', value: c?.still, tone: c?.still ? 'live' : undefined }] : []),
-  ];
+  // Driver conduct's cards (operator, 10 Dec 2026): the visits, the busiest geofences, the vehicles that visited most
+  const tally = (key, other) => {
+    const m = new Map();
+    for (const r of done?.rows ?? []) {
+      const k = key(r); const e = m.get(k) ?? { name: k, n: 0, who: new Set() };
+      e.n += 1; e.who.add(other(r)); m.set(k, e);
+    }
+    return [...m.values()].sort((a, b) => b.n - a.n || String(a.name).localeCompare(String(b.name))).slice(0, 6);
+  };
+  const cells = c ? [
+    { kind: 'lead', title: 'Visits', figure: c.visits, caption: <>in the period,<br />{c.vehicles.toLocaleString('en-GB')} {c.vehicles === 1 ? 'vehicle' : 'vehicles'}</>,
+      facts: [
+        { label: 'Vehicles', value: c.vehicles },
+        { label: 'Geofences visited', value: c.places },
+        ...(stillShown ? [{ label: 'Still inside', value: c.still, tone: c.still ? 'ok' : undefined }] : []),
+      ],
+      ...(stillShown ? { mix: { label: 'Visits', unit: ['visit', 'visits'], parts: [
+        { label: 'Left', n: c.visits - c.still, tone: 'done' },
+        { label: 'Still inside', n: c.still, tone: 'good' },
+      ] } } : {}) },
+    { kind: 'list', title: 'Busiest geofences', figure: c.places, caption: <>geofences<br />visited</>,
+      rows: tally((r) => r.place, (r) => r.vehicle).map((e) => ({ name: e.name, n: e.n, note: `${e.who.size} ${e.who.size === 1 ? 'vehicle' : 'vehicles'}` })) },
+    { kind: 'list', title: 'Most visits', figure: c.vehicles, caption: <>vehicles<br />inside one</>,
+      rows: tally((r) => r.vehicle, (r) => r.place).map((e) => ({ name: e.name, n: e.n, note: `${e.who.size} ${e.who.size === 1 ? 'geofence' : 'geofences'}` })) },
+  ] : null;
 
   const editor = useReportEditor({ orgId, source: done, build: () => geofenceDoc(done.rows, { ...done.ctx, fleet: done.fleet, places: done.places, failed: done.failed, orgCode }) });
 
@@ -160,14 +173,7 @@ export default function GeofenceReport({ orgId, orgCode, vehicles, companyName }
 
   return (
     <>
-      <div className="sp4-header rpt-header">
-        <div className="sp4-header-kpis">
-          {kpis.map((k) => (
-            <Kpi key={k.label} label={k.label} tone={k.tone}
-                 value={c ? k.value.toLocaleString('en-GB') : <span className="frp-kpi-none">-</span>} />
-          ))}
-        </div>
-      </div>
+      <ReportStrip label="Geofence visits in the period" status={run.status} cells={cells} empty={['Visits', 'Busiest geofences', 'Most visits']} />
 
       <div className="sp4-filterbar frp-filterbar rpt-filterbar">
         {/* One field for the period: days on the calendar, hours under it, as Movements has it */}

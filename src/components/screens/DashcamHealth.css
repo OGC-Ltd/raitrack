@@ -1,0 +1,70 @@
+/* Hallmark · redesign 2026-12-10 · depth: full · shape: app screen · scope: app · theme: brand (the project's own: Driver conduct, DriverConduct.css + the Drivers strip, DriversScreen.css) · screen: every fitted dashcam in Driver conduct's grid, filtered All / Working / Not working / Nothing sent · stats: the Driver conduct strip, three cells · files: Preview, PDF, CSV, Excel of the cameras on screen · states: idle, loading, error, old server, none fitted, no match, full · type: the app's sp4 scale, sentence case */
+/* Critique: the report listed only the cameras in trouble, under four bare figures, with a PDF of its own and no CSV; it now lists every fitted camera with a working or not-working state you filter by, in Driver conduct's strip and grid, and leaves as a preview, PDF, CSV or Excel of what is on screen. */
+/* Hallmark · waive 24b · DriverConduct.css .oi-seg 2px track, 4px 11px options, kept for the Show switch · the filter is Driver conduct's own Show switch, so its measurements are kept */
+
+/* ── Tokens: the Driver conduct names, read where this screen is ─────────── */
+.dch-seg,
+.dch-strip {
+  --dch-ink:   var(--sp4-text-1);
+  --dch-label: var(--sp4-text-3);
+  --dch-quiet: var(--sp4-text-4);
+  --dch-frame: var(--dc-frame-v);
+  --dch-card:  var(--sp4-surface);
+  --dch-focus: var(--accent, var(--dc-focus-v));
+  --dch-ease:  cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* Three cells, not the conduct strip's four. */
+@container drstrip (min-width: 760px) {
+  .rpt-conduct-stats .rpt-conduct-strip.dch-strip { grid-template-columns: minmax(0, 1.3fr) repeat(2, minmax(0, 1fr)); }
+}
+
+/* ── Show: Driver conduct's switch, one track, the chosen one lifted ─────── */
+.dch-seg {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--dch-frame);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--dch-ink) 4%, transparent);
+}
+.dch-seg__opt {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 4px 11px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--dch-label);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 120ms var(--dch-ease), background-color 120ms var(--dch-ease);
+}
+.dch-seg__opt:hover { color: var(--dch-ink); background: color-mix(in srgb, var(--dch-ink) 5%, transparent); }
+.dch-seg__opt:active { background: color-mix(in srgb, var(--dch-ink) 9%, transparent); }
+.dch-seg__opt:focus-visible { outline: 2px solid var(--dch-focus); outline-offset: 1px; transition: none; }
+.dch-seg__opt:disabled { color: var(--dch-quiet); background: none; cursor: not-allowed; }
+.dch-seg__opt--on,
+.dch-seg__opt--on:hover {
+  color: var(--dch-ink);
+  background: var(--dch-card);
+  box-shadow: 0 0 0 1px var(--dch-frame), 0 1px 2px color-mix(in srgb, var(--dch-ink) 10%, transparent);
+}
+.dch-seg__n { color: var(--dch-label); font-weight: 600; font-variant-numeric: tabular-nums; }
+.dch-seg__n:empty { display: none; }
+
+/* ── The grid's cells ────────────────────────────────────────────────────── */
+.conduct-grid .dch-quiet { color: var(--dc-quiet); }
+.conduct-grid .dch-days { font-variant-numeric: tabular-nums; }
+
+@media (prefers-reduced-motion: reduce) {
+  .dch-seg__opt { transition: none; }
+}
+@media (max-width: 767px) {
+  .rpt-filterbar > .dch-seg { order: 5; }
+}

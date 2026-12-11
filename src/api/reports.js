@@ -122,17 +122,18 @@ export async function downloadRecoveryReport({ orgId, day, vehicle, landscape = 
 }
 
 /** Each unit that went over its limit on a fleet day (YYYY-MM-DD). */
-/** Dashcam-fitted units that are offline or not sending alarms (all orgs, snapshot). */
+/** Every dashcam-fitted unit of the organisation, working or not (snapshot). */
 export async function loadDashcamHealth({ orgId }) {
   if (!orgId) throw new Error('No organisation selected')
   const res = await apiFetch(`/api/v1/organisations/${orgId}/reports/dashcam-health`)
   return res.data
 }
 
-/** Dashcam health report as a PDF blob. */
-export async function downloadDashcamHealthPdf({ orgId }) {
+/** Every active unit: GPS tracker and dashcam, fitted and working (snapshot). */
+export async function loadFleetRegister({ orgId }) {
   if (!orgId) throw new Error('No organisation selected')
-  return apiFetchBlob(`/api/v1/organisations/${orgId}/reports/dashcam-health/pdf`)
+  const res = await apiFetch(`/api/v1/organisations/${orgId}/reports/fleet-register`)
+  return res.data
 }
 
 /** Each time a unit's fuel probe was disconnected, over fleet days. */

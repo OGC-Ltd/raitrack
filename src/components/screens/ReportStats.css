@@ -1,0 +1,35 @@
+/* Hallmark · redesign 2026-12-10 · depth: component · shape: app screen · scope: app · theme: brand (the project's own: Driver conduct's strip, DriversScreen.css .dr-strip / .dr-cell / .dr-tones, as DriverConduct.css .rpt-conduct-stats seats it) · component: every report's stats strip (ReportStrip.jsx, Driver conduct's lead / chart / list / figure cells) · states: idle (dash), loading (Reading…), done, toned figure, zero row uncoloured, one-day series as a figure, wrapped rows · type: the strip's 11px/600 label over a 22px/800 figure, sentence case */
+/* Critique: each report led with a small right-hand run of centred tiles, figures over tracked-capital labels, while Driver conduct and Dashcam health lead with a full-width framed strip of left-set cells; every report now opens with Driver conduct's own cells: a lead figure with its facts and mix, figures, charts over the days and a ranked list, built from the report's rows. */
+
+/* ── ReportStrip: Driver conduct's cells (ConductStrip), seated per count ─ */
+.rst-band { display: flex; flex-direction: column; gap: 8px; }
+.rst-strip { font-family: inherit; }
+@container drstrip (min-width: 760px) {
+  .rpt-conduct-stats .rst-strip--2 { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
+  .rpt-conduct-stats .rst-strip--3 { grid-template-columns: minmax(0, 1.3fr) repeat(2, minmax(0, 1fr)); }
+  .rpt-conduct-stats .rst-strip--4 { grid-template-columns: minmax(0, 1.3fr) repeat(2, minmax(0, 0.9fr)) minmax(0, 1.25fr); }
+  .rpt-conduct-stats .rst-strip--5 { grid-template-columns: minmax(0, 1.3fr) repeat(3, minmax(0, 0.9fr)) minmax(0, 1.2fr); }
+}
+
+/* Facts under the lead: as many across as there are, four at most. */
+.rst-strip .rst-facts--1 { grid-template-columns: minmax(0, 1fr); }
+.rst-strip .rst-facts--2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.rst-strip .rst-facts--4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.rst-figure .dr-fleet__facts { margin-top: auto; }
+.rst-fact--crit dd { color: var(--tone-down); }
+.rst-fact--warn dd { color: var(--tone-speed); }
+.rst-fact--ok dd   { color: var(--tone-up); }
+
+/* A figure cell's figure takes its tone only when the figure is the warning. */
+.rst-figure--crit .dr-statchart__value { color: var(--tone-down); }
+.rst-figure--warn .dr-statchart__value { color: var(--tone-speed); }
+.rst-figure--ok .dr-statchart__value   { color: var(--tone-up); }
+
+/* List rows: coloured only when not zero, the name kept in ink. */
+.rst-row--crit { color: var(--tone-theft); }
+.rst-row--warn { color: var(--tone-speed); }
+.rst-row--ok   { color: var(--tone-up); }
+.rst-row--crit .dr-summary__name,
+.rst-row--warn .dr-summary__name,
+.rst-row--ok .dr-summary__name { color: var(--ink); }
+.rst-none { font-size: 11px; color: var(--text-2); padding: 4px 0; }

@@ -11,7 +11,7 @@
  * and the kilometres between trips.
  */
 
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import './FuelConsumptionRateReport.css';
 import { withTypeTargets, fuelGroupsFor, rowsInGroup, groupCounts, totalsOf } from '../../lib/fuelTargets';
 import ChoicePicker from './ChoicePicker';
@@ -19,6 +19,7 @@ import { fleetEntriesFor } from '../../lib/fleetListFile';
 import { useQueryClient } from '@tanstack/react-query';
 import { fleetListEntries } from '../../hooks/useFleetList';
 import { loadFuelConsumptionRate, makeReportDoc } from '../../api/reports';
+import { weekOr } from '../../api/reportDays';
 import { saveFile } from '../../api/tripReport';
 import { savePdfAsJpeg } from '../../api/pdfJpeg';
 import { fcrDoc } from '../../lib/reportDocs';
@@ -32,6 +33,8 @@ import TableToolbar from '../body/TableToolbar';
 import { usePdfPreview } from '../../hooks/usePdfPreview';
 import { downloadTableCsv } from '../../utils/tableExport';
 import { isMorlFcr, fcrMorlDoc, morlFcrSheet, morlFcrTable, MORL_FCR_COLUMNS, RATE_COL, EXPECT_COL, THEFT_COL, COMMENT_COL } from '../../lib/fuelRateMorl';
+import ReportStrip, { topRows } from './ReportStrip';
+import { lastSevenDays } from '../../lib/fleetReports';
 
 const MAX_DAYS = 31;
 /** Which of their head colours a column's band is (lib/fuelRateMorl): blue, orange (with thefts) or green (minus thefts). */
@@ -39,16 +42,7 @@ const bandOf = (fill) => ({ '#ffc000': 'with', '#00b050': 'minus' }[String(fill)
 /** One empty list, so the editor (which resets when its rows change) sees the same one each render. */
 const NONE = [];
 /** The figures over the report, in the reports' own wording (Speed, Probe): sentence case, the unit after a comma. */
-const KPI_LABELS = ['Vehicles', 'Distance measured, km', 'Filled, L', 'Consumed, L', 'Fleet rate, km/L'];
 
-function Kpi({ value, label }) {
-  return (
-    <div className="sp4-kpi">
-      <span className="sp4-kpi-n">{value}</span>
-      <span className="sp4-kpi-l">{label}</span>
-    </div>
-  );
-}
 
 /** A fleet day, YYYY-MM-DD in Nairobi, whatever the browser's own zone. */
 const fleetDay = (ms) => new Date(ms + 3 * 3_600_000).toISOString().slice(0, 10);
@@ -73,10 +67,11 @@ function toCsv(rows, period) {
   return { head, rows: data, filenameSlug: `fuel-consumption-rate-${period.replace(/\s/g, '')}` };
 }
 
-export default function FuelConsumptionRateReport({ orgId, orgCode, companyName }) {
+export default function FuelConsumptionRateReport({ orgId, orgCode, companyName, active = true }) {
   const today = fleetDay(Date.now());
   // Today until another day is picked (operator, 13 Nov 2026)
-  const [days, setDays] = useState({ from: today, to: today });
+  // The last 7 days, today included (operator, 10 Dec 2026: every report opens on them)
+  const [days, setDays] = useState(() => lastSevenDays());
   const [run, setRun] = useState({ status: 'idle' });
   // One category or all (operator, 13 Nov 2026): the organisation's fleet groups, Tankers, Finished Goods …
   const [group, setGroup] = useState(null);
@@ -87,13 +82,15 @@ export default function FuelConsumptionRateReport({ orgId, orgCode, companyName 
 
   const fleet = companyName ?? orgCode ?? '';
 
-  const execute = async () => {
+  const execute = async (over) => {
     if (!orgId) return;
     const id = ++runId.current;
     setRun({ status: 'loading' });
     try {
       const [data, uploadedList] = await Promise.all([
-        loadFuelConsumptionRate({ orgId, from: days.from, to: days.to }),
+        // Opening: the last 7 days as held on the server (fleet-server report-days), else read now
+        weekOr({ orgId, report: 'fuelConsumption', from: days.from, to: days.to, open: over?.open === true },
+          () => loadFuelConsumptionRate({ orgId, from: days.from, to: days.to })).then(([d]) => d),
         fleetListEntries(qc, orgId),
       ]);
       if (id !== runId.current) return;
@@ -105,6 +102,10 @@ export default function FuelConsumptionRateReport({ orgId, orgCode, companyName 
       if (id === runId.current) setRun({ status: 'error', message: err?.message ?? String(err) });
     }
   };
+
+  // Opens made from what the server holds for its default days, the last 7 (operator, 10 Dec 2026),
+  // as the other tabs under Movements do: run when first shown, not with the page
+  useEffect(() => { if (active && orgId && run.status === 'idle') execute({ open: true }); }, [active, orgId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const done = run.status === 'done' ? run : null;
   const allRows = done?.rows ?? NONE;
@@ -156,18 +157,34 @@ export default function FuelConsumptionRateReport({ orgId, orgCode, companyName 
   const problem = !orgId ? 'Waiting for the organisation to load' : !days.from ? 'Pick a date range' : null;
   const totalFilled = rows.reduce((s, r) => s + (r.filledL || 0), 0);
   const whole = (n) => Math.round(n ?? 0).toLocaleString('en-GB');
-  // Over the report, as on Speed and Probe: dashes until there are rows to count
-  const values = done && rows.length
-    ? [rows.length, whole(totals?.distanceKm), whole(totalFilled), whole(totals?.consumedL), rate(totals?.kmPerL)]
-    : KPI_LABELS.map((label) => <span key={label} className="frp-kpi-none">-</span>);
+
+  // Driver conduct's cards (operator, 10 Dec 2026): the fleet's rate with its litres, the units under target, and theft
+  const measured = rows.filter((r) => r.kmPerL != null);
+  const below = rows.filter((r) => r.belowTarget === true).length;
+  const theft = rows.filter((r) => (r.theftL ?? 0) > 0);
+  const cells = done && rows.length ? [
+    { kind: 'lead', title: 'Fleet rate', figure: rate(totals?.kmPerL), caption: <>km/L over<br />{rows.length.toLocaleString('en-GB')} vehicles</>,
+      facts: [
+        { label: 'Distance, km', value: whole(totals?.distanceKm) },
+        { label: 'Filled, L', value: whole(totalFilled) },
+        { label: 'Consumed, L', value: whole(totals?.consumedL) },
+      ],
+      mix: { label: 'Against target', parts: [
+        { label: 'On target', n: rows.filter((r) => r.belowTarget === false).length, tone: 'good' },
+        { label: 'Below target', n: below, tone: 'low' },
+        { label: 'No rate or target', n: rows.filter((r) => r.belowTarget == null).length, tone: 'new' },
+      ] } },
+    { kind: 'list', title: 'Lowest rate', figure: below, caption: <>below<br />target</>,
+      rows: topRows(measured, { name: (r) => r.plate, n: (r) => r.kmPerL, asc: true, keep: () => true, show: (v) => rate(v),
+        note: (r) => (r.target != null ? `target ${rate(r.target)}` : undefined), tone: (r) => (r.belowTarget ? 'crit' : undefined) }) },
+    { kind: 'list', title: 'Theft suspected', figure: theft.length, caption: <>vehicles,<br />{whole(theft.reduce((t, r) => t + r.theftL, 0))} L</>,
+      clear: theft.length ? undefined : 'Clear',
+      rows: topRows(theft, { name: (r) => r.plate, n: (r) => r.theftL, show: (v) => `${whole(v)} L`, tone: 'crit' }) },
+  ] : null;
 
   return (
     <>
-      <div className="sp4-header rpt-header">
-        <div className="sp4-header-kpis">
-          {KPI_LABELS.map((label, i) => <Kpi key={label} label={label} value={values[i]} />)}
-        </div>
-      </div>
+      <ReportStrip label="Fuel consumption in the period" status={done && !rows.length ? 'idle' : run.status} cells={cells} empty={['Fleet rate', 'Lowest rate', 'Theft suspected']} />
 
       <div className="sp4-filterbar frp-filterbar rpt-filterbar">
         <DateRangePicker
