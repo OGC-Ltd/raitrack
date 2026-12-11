@@ -1,5 +1,8 @@
 import { describe, it, expect } from "vitest";
-import { loadBand, loadBandClass, bandLegend, BAND_TEXT } from "./weighbridgeLoadBand";
+import {
+  loadBand, loadBandClass, bandLegend, BAND_TEXT,
+  OWNER_FILTERS, isCompanyUnit, filterByOwner,
+} from "./weighbridgeLoadBand";
 
 const own = (netWeightKg) => ({ vehicleId: "veh-1", netWeightKg });
 
@@ -73,5 +76,60 @@ describe("bandLegend", () => {
     expect(BAND_TEXT.low).toBe("Under 4 t");
     expect(BAND_TEXT.mid).toBe("4 to under 5 t");
     expect(BAND_TEXT.good).toBe("5 t and over");
+  });
+});
+
+describe("filterByOwner", () => {
+  const rows = [
+    { id: "a", vehicleId: "veh-1", netWeightKg: 9_600 },
+    { id: "b", vehicleId: null,    netWeightKg: 28_500 },
+    { id: "c", vehicleId: "veh-2", netWeightKg: 3_810 },
+    { id: "d",                      netWeightKg: 1_600 },
+  ];
+
+  it("hands back the SAME array for 'all', so nothing downstream rebuilds", () => {
+    expect(filterByOwner(rows, "all")).toBe(rows);
+  });
+
+  it("treats an unknown setting as 'all' rather than hiding everything", () => {
+    expect(filterByOwner(rows, "nonsense")).toBe(rows);
+    expect(filterByOwner(rows, undefined)).toBe(rows);
+  });
+
+  it("keeps only our own units", () => {
+    expect(filterByOwner(rows, "company").map(r => r.id)).toEqual(["a", "c"]);
+  });
+
+  it("keeps only everybody else's — a missing vehicleId counts as theirs", () => {
+    expect(filterByOwner(rows, "other").map(r => r.id)).toEqual(["b", "d"]);
+  });
+
+  it("splits the day with nothing lost and nothing counted twice", () => {
+    const ours = filterByOwner(rows, "company");
+    const theirs = filterByOwner(rows, "other");
+    expect(ours.length + theirs.length).toBe(rows.length);
+  });
+
+  it("survives a missing list", () => {
+    expect(filterByOwner(null, "company")).toEqual([]);
+    expect(filterByOwner(undefined, "all")).toEqual([]);
+  });
+});
+
+describe("OWNER_FILTERS", () => {
+  it("offers all three, with 'all' leading", () => {
+    expect(OWNER_FILTERS.map(o => o.value)).toEqual(["all", "company", "other"]);
+    expect(OWNER_FILTERS.map(o => o.label)).toEqual([
+      "All units", "Company units", "Non-company units",
+    ]);
+  });
+});
+
+describe("isCompanyUnit", () => {
+  it("is the one test the bands and the filter share", () => {
+    expect(isCompanyUnit({ vehicleId: "veh-1" })).toBe(true);
+    expect(isCompanyUnit({ vehicleId: null })).toBe(false);
+    expect(isCompanyUnit({})).toBe(false);
+    expect(isCompanyUnit(null)).toBe(false);
   });
 });

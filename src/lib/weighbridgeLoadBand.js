@@ -65,3 +65,30 @@ export function bandLegend() {
     { band: "good", text: BAND_TEXT.good },
   ];
 }
+
+// ── Whose unit was it? ──────────────────────────────────────────────────────
+//
+// The same line the bands are drawn on, offered as a filter: the grid can show
+// everything, only our own units, or only the rest. `vehicleId` is the whole
+// test, for the reason given at the top of this file.
+
+/** The filter's three settings, in the order the dropdown lists them. */
+export const OWNER_FILTERS = [
+  { value: "all",     label: "All units" },
+  { value: "company", label: "Company units" },
+  { value: "other",   label: "Non-company units" },
+];
+
+/** Is this ticket one of our own units? */
+export const isCompanyUnit = (row) => Boolean(row?.vehicleId);
+
+/**
+ * The tickets one setting leaves showing. "all" returns the SAME array, not a
+ * copy, so the memo above it keeps its identity and nothing downstream
+ * rebuilds for a filter that filtered nothing.
+ */
+export function filterByOwner(rows, owner) {
+  if (owner !== "company" && owner !== "other") return rows ?? [];
+  const want = owner === "company";
+  return (rows ?? []).filter((r) => isCompanyUnit(r) === want);
+}
