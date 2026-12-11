@@ -183,29 +183,35 @@
   gap: 4px;
   margin-bottom: 6px;
 }
+/* Rectangular, not pills, and grey rather than blue: these are plain
+   on/off controls, and blue in this window already means something else. A
+   chosen type is told apart by weight and contrast, not by hue, so it still
+   reads for anyone who cannot separate the two colours. */
 .units-menu__chip {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 3px 8px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 999px;
-  background: rgba(2, 6, 23, 0.6);
-  color: #cbd5e1;
+  gap: 6px;
+  padding: 3px 9px;
+  border: 1px solid #cbd5e1;
+  border-radius: 3px;
+  background: #f1f5f9;
+  color: #475569;
   font: inherit;
   font-size: 12px;
   line-height: 1.5;
   cursor: pointer;
 }
-.units-menu__chip:hover { border-color: rgba(255, 255, 255, 0.3); }
+.units-menu__chip:hover { background: #e2e8f0; border-color: #94a3b8; }
 .units-menu__chip--on {
-  background: rgba(37, 99, 235, 0.25);
-  border-color: rgba(96, 165, 250, 0.7);
-  color: #e2e8f0;
+  background: #475569;
+  border-color: #475569;
+  color: #f8fafc;
+  font-weight: 600;
 }
+.units-menu__chip--on:hover { background: #334155; border-color: #334155; }
 .units-menu__chip-count { color: #94a3b8; font-variant-numeric: tabular-nums; }
-.units-menu__chip--on .units-menu__chip-count { color: #bfdbfe; }
-.units-menu__chip--more { color: #94a3b8; }
+.units-menu__chip--on .units-menu__chip-count { color: #cbd5e1; }
+.units-menu__chip--more { color: #64748b; }
 
 .units-menu__switches {
   display: flex;
