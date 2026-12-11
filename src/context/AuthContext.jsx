@@ -120,10 +120,15 @@ export function useAuth() {
 
   const signIn = useMutation({
     mutationKey: ["auth", "login"],
-    mutationFn: async ({ email, password }) => {
+    mutationFn: async ({ email, password, remember }) => {
       const { data } = await apiFetch("/api/v1/auth/login", {
         method: "POST",
-        body: JSON.stringify({ email, password }),
+        // `remember` decides the LIFETIME of the session the server opens:
+        // thirty days in a cookie written to disk, or until this window
+        // closes. Sent on every sign-in, including the default, so the
+        // server's own fallback is only ever read by callers that predate the
+        // field. See lib/rememberMe.
+        body: JSON.stringify({ email, password, remember }),
       });
       setAccessToken(data.accessToken ?? null);
       return readMe();
@@ -131,9 +136,9 @@ export function useAuth() {
     onSuccess: (data) => queryClient.setQueryData(authKeys.me, data),
   });
 
-  const login = useCallback(async (email, password) => {
+  const login = useCallback(async (email, password, remember = true) => {
     try {
-      await signIn.mutateAsync({ email, password });
+      await signIn.mutateAsync({ email, password, remember });
       return true;
     } catch {
       return false;
