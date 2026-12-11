@@ -609,15 +609,14 @@ export default function SidePanel() {
                       ].join(' ')}
                       style={{ '--stat-color': s.color }}
                       aria-pressed={isActive}
-                      title={
-                        key === 'all' && coverage && coverage.notFitted > 0
-                          // Says what "no tracker" means, where the card has
-                          // only room for the figures.
-                          ? `${coverage.total} units in the fleet. ${coverage.fitted} have a tracker fitted; `
-                            + `${coverage.notFitted} have none — machines on the factory register, which send no position. `
-                            + `Click to show the whole fleet on the map.`
-                          : `Show ${s.label.toLowerCase()} on the map`
-                      }
+                      /* Short on purpose. This card used to explain the fit
+                       * split in a paragraph, from when the figures had no
+                       * room on the card; now that they are drawn, the
+                       * paragraph only covered them up — it landed over the
+                       * bar and swallowed the bar's own tooltip with it.
+                       * Every card says the same thing here: what the click
+                       * does. */
+                      title={`Show ${s.label.toLowerCase()} on the map`}
                       onClick={() => applyFilter(next)}
                     >
                       {/* The ALL card has two faces. Where a fleet is part
