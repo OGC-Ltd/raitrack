@@ -4,8 +4,11 @@
 // last rate shaded green (best) to yellow (worst) as Excel's colour scale does; best rate first.
 //
 // Read off the server's rows (reports/fuel-consumption-rate): the tank at the start and end, the refills
-// and the thefts the ledger holds, the distance. Missed fillings, fuel MORL recorded but the tracker did
-// not, and return pipe theft are MORL's own figures, not the tracker's: blank here, typed in with Edit.
+// and the distance. Missed fillings, fuel MORL recorded but the tracker did not, and return pipe theft
+// are MORL's own figures, not the tracker's: blank here, typed in with Edit.
+//
+// Since 11 Dec 2026 the two pairs are worked out from POSSIBLE theft, not the platform's adjudicated
+// siphons - see morlFcrRows for why, and for which way round the subtraction goes.
 //
 // Pure: no React, no network.
 
@@ -43,7 +46,9 @@ export const MORL_FCR_COLUMNS = [
   { head: 'Target Consumption', fill: BLUE },
   { head: 'Missed Fillings', fill: BLUE },
   { head: 'Missing (Recorded by MORL, Missing on Track3)', fill: BLUE },
-  { head: 'Actual Theft', fill: BLUE },
+  // Possible theft, in the place Actual Theft held (operator, 11 Dec 2026).
+  // It is what the two consumption pairs are now worked out from.
+  { head: 'Possible Theft (L)', fill: BLUE },
   { head: 'Return Pipe Theft', fill: BLUE },
   { head: 'Total Distance Covered', fill: BLUE },
   { head: 'Initial Level', fill: BLUE },
@@ -57,7 +62,6 @@ export const MORL_FCR_COLUMNS = [
   // more ("Above expected", red), and the litres over as possible theft (red)
   { head: 'Expected Consumption (L)', fill: BLUE },
   { head: 'Expected', fill: BLUE },
-  { head: 'Possible Theft (L)', fill: BLUE },
   // The probe's status, not a formality (operator, 2026-11-25)
   { head: 'Comment', fill: null },
 ];
@@ -70,36 +74,73 @@ export const EXPECTED_L_COL = 14;
 /** The column that says Within or Above expected. */
 export const EXPECT_COL = 15;
 /** The litres used over the expected, where Above expected. */
-export const THEFT_COL = 16;
+export const THEFT_COL = 4;
 /** The probe's status. */
-export const COMMENT_COL = 17;
+export const COMMENT_COL = 16;
 
 const num = (n) => (n == null || !Number.isFinite(Number(n)) ? null : Number(n));
 const r2 = (n) => Math.round(n * 100) / 100;
 /** 57.57, 125, 0: as their sheet writes figures. */
 export const fig = (n) => (num(n) == null ? '' : String(r2(num(n))));
 
-/** Each row with their figures; best rate (minus thefts) first, those without one last. */
+/**
+ * Each row with their figures; best rate (minus thefts) first, those without one last.
+ *
+ * ## What the two pairs mean, since 11 Dec 2026
+ *
+ * The pairs used to be built around ACTUAL theft — the siphons the platform
+ * adjudicated — and `withL` added those litres back onto the ledger's
+ * consumption, because the balance had already taken them out. On this fleet
+ * that column is almost always 0, so both pairs printed the same number
+ * (operator: "why are some columns have the same values throughout yet we
+ * have some rows with thefts?" — the rows in question were flagged on
+ * POSSIBLE theft, which never entered the arithmetic).
+ *
+ * So the pairs are now built around POSSIBLE theft, and the direction is the
+ * other way round. Suspected litres are not a separate event the ledger
+ * removed: they are litres the tank really lost, already sitting INSIDE
+ * `consumedL`. So:
+ *
+ *   With Thefts   the ledger's consumption, untouched — the suspected litres
+ *                 are in it
+ *   Minus Thefts  that less the possible theft — what the unit would have
+ *                 used had it burned only what its target explains
+ *
+ * "Minus" stays the smaller litres and so the better km/L, exactly as before,
+ * which is what the green shading and the ordering assume.
+ *
+ * ## The one trap here
+ *
+ * Possible theft is DERIVED from consumption against the target, so it must
+ * be worked out from the ledger figure and never from the figure it has
+ * already been taken out of. Hence one pass: used → possible → minus. Feeding
+ * `minusL` back in would move the answer every time it was recalculated.
+ */
 export function morlFcrRows(rows) {
   return (rows ?? []).map((r) => {
-    const theftL = num(r.theftL) ?? 0;
-    const minusL = num(r.consumedL);
-    const withL = minusL != null ? minusL + theftL : null;
     const km = num(r.distanceKm);
     const rateOf = (l) => (l != null && l > 0 && km != null && km >= 1 ? km / l : null);
-    const minusRate = num(r.kmPerL) ?? rateOf(minusL);
+    const targetKmPerL = num(r.target?.kmPerL);
+    // What the tank actually lost, as the ledger has it.
+    const usedL = num(r.consumedL);
+    const usedRate = num(r.kmPerL) ?? rateOf(usedL);
+    const words = probeStatus({ note: r.note, usedRate, usedL, distanceKm: r.distanceKm, targetKmPerL });
+    const { expectedL, expected, possibleTheftL } =
+      expectedFigures({ words, usedL, distanceKm: r.distanceKm, targetKmPerL });
+    // Never below zero: the suspected litres are a part of what was used.
+    const minusL = usedL != null ? Math.max(0, usedL - (num(possibleTheftL) ?? 0)) : null;
     return {
       ...r,
-      targetKmPerL: num(r.target?.kmPerL),
-      theftL,
-      withL,
-      withRate: rateOf(withL),
+      targetKmPerL,
+      words,
+      expectedL,
+      expected,
+      possibleTheftL,
+      withL: usedL,
+      withRate: usedRate,
       minusL,
-      minusRate,
+      minusRate: rateOf(minusL),
     };
-  }).map((r) => {
-    const words = probeStatus(r);
-    return { ...r, words, ...expectedFigures({ ...r, words }) };
   })
     // Believed rates first, best first; a probe issue after them, then the rest (operator, 2026-11-25)
     .sort((a, b) => rankOf(a) - rankOf(b) || (b.minusRate ?? -Infinity) - (a.minusRate ?? -Infinity) || String(a.plate).localeCompare(String(b.plate)));
@@ -112,26 +153,29 @@ export function morlFcrRows(rows) {
  * TARGET_MULTIPLE times the unit's target, or above MAX_KM_PER_L without one, or moved and used none.
  * PROBE OK only where the figure stands. Pure.
  */
-export function probeStatus({ note, minusRate, minusL, distanceKm, targetKmPerL }) {
+export function probeStatus({ note, usedRate, usedL, distanceKm, targetKmPerL }) {
   if (note) return note;
   const km = num(distanceKm) ?? 0;
-  if (km >= 1 && minusL != null && minusL <= 0) return PROBE_ISSUE;
-  if (minusRate == null) return '';
+  if (km >= 1 && usedL != null && usedL <= 0) return PROBE_ISSUE;
+  if (usedRate == null) return '';
   const limit = targetKmPerL != null && targetKmPerL > 0 ? targetKmPerL * TARGET_MULTIPLE : MAX_KM_PER_L;
-  return minusRate > limit ? PROBE_ISSUE : PROBE_OK;
+  return usedRate > limit ? PROBE_ISSUE : PROBE_OK;
 }
 
 /**
  * Against the unit's target (operator, 2026-11-25). Expected litres = distance / target. Above expected
- * where the litres used (minus thefts) are over the expected by more than OVER_SHARE and by at least
- * OVER_MIN_L; then the litres over are the possible theft. Only where the probe is believed; blank
- * without a target or a distance. Pure.
+ * where the litres the LEDGER says were used are over the expected by more than OVER_SHARE and by at
+ * least OVER_MIN_L; then the litres over are the possible theft. Only where the probe is believed;
+ * blank without a target or a distance. Pure.
+ *
+ * `usedL` is deliberately the ledger's consumption and not the Minus Thefts figure, which is itself
+ * this answer taken away from it — reading that would chase its own tail.
  */
-export function expectedFigures({ words, minusL, distanceKm, targetKmPerL }) {
+export function expectedFigures({ words, usedL, distanceKm, targetKmPerL }) {
   const km = num(distanceKm);
   const expectedL = targetKmPerL != null && targetKmPerL > 0 && km != null && km >= 1 ? km / targetKmPerL : null;
-  if (expectedL == null || words !== PROBE_OK || minusL == null) return { expectedL, expected: '', possibleTheftL: null };
-  const overL = minusL - expectedL;
+  if (expectedL == null || words !== PROBE_OK || usedL == null) return { expectedL, expected: '', possibleTheftL: null };
+  const overL = usedL - expectedL;
   const above = overL > OVER_MIN_L && overL > expectedL * OVER_SHARE;
   return { expectedL, expected: above ? ABOVE : WITHIN, possibleTheftL: above ? overL : null };
 }
@@ -140,20 +184,19 @@ export function expectedFigures({ words, minusL, distanceKm, targetKmPerL }) {
 export const isProbeIssue = (words) => String(words ?? '').startsWith(PROBE_ISSUE);
 const rankOf = (r) => (r.words === PROBE_OK ? 0 : isProbeIssue(r.words) ? 1 : 2);
 
-/** A row's eighteen cells, as MORL_FCR_HEADS. */
+/** A row's seventeen cells, as MORL_FCR_HEADS. */
 export function morlFcrCells(r) {
   return [
     r.plate ?? '',
     r.targetKmPerL != null ? fig(r.targetKmPerL) : (r.target?.words ?? ''),
     '', '',                                  // Missed fillings, Missing: MORL's figures
-    fig(r.theftL),
+    fig(r.possibleTheftL),
     '',                                      // Return pipe theft: MORL's figure
     fig(r.distanceKm), fig(r.startL), fig(r.filledL), fig(r.endL),
     fig(r.withL), r.withRate != null ? r.withRate.toFixed(2) : '',
     fig(r.minusL), r.minusRate != null ? r.minusRate.toFixed(2) : '',
     fig(r.expectedL),
     r.expected,
-    fig(r.possibleTheftL),
     r.words,
   ];
 }
@@ -192,7 +235,7 @@ const dmy = (day) => { const [y, m, d] = String(day).split('-'); return `${Numbe
 const dmyOf = (ms) => { const s = new Date(ms + OFFSET).toISOString(); return `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}`; };
 
 /** Widths in mm on a landscape page (271 mm), their columns' proportions. */
-const WIDTHS = [26, 13, 13, 22, 12, 12, 15, 13, 14, 13, 16, 16, 16, 18, 17, 17, 15, 24];
+const WIDTHS = [26, 13, 13, 22, 15, 12, 15, 13, 14, 13, 16, 16, 16, 18, 17, 17, 24];
 
 /**
  * The PDF (POST reports/document.pdf). Its table heads cannot be coloured there, so their head row is
@@ -215,7 +258,7 @@ export function fcrMorlDoc(rows, { from, to, fleet, orgCode, now = Date.now() })
     blocks: [
       { kind: 'bar', title: range, aside: `${list.length} vehicle${list.length === 1 ? '' : 's'}` },
       list.length ? { kind: 'table', cols, head: [], size: 6.6, rows: [headRow, ...body] } : { kind: 'none', text: 'No units to report in this period.' },
-      { kind: 'note', text: 'Missed Fillings, Missing (Recorded by MORL, Missing on Track3) and Return Pipe Theft are MORL\'s own figures: type them in with Edit. Actual Theft is the thefts the platform recorded. Consumption Rate is km per litre; shaded green (best) to yellow (lowest) among units whose probe reads true. Expected Consumption is the distance divided by the unit\'s target (km/L). Expected: Above expected (red) where the fuel used is more than 10% and at least 5 L over the expected; the litres over are the Possible Theft (red). Comment is the probe\'s status: PROBE ISSUE where the rate cannot be real (over twice the target, over 15 km/L without one, or moved and used none).' },
+      { kind: 'note', text: 'Missed Fillings, Missing (Recorded by MORL, Missing on Track3) and Return Pipe Theft are MORL\'s own figures: type them in with Edit. Expected Consumption is the distance divided by the unit\'s target (km/L). Expected: Above expected (red) where the fuel used is more than 10% and at least 5 L over the expected, and the litres over are the Possible Theft (red). Amnt Consumed (With Thefts) is the fuel the tank lost, the possible theft included; Amnt Consumed (Minus Thefts) is that less the possible theft, which is what the unit would have used at its target. Consumption Rate is km per litre; shaded green (best) to yellow (lowest) among units whose probe reads true. Comment is the probe\'s status: PROBE ISSUE where the rate cannot be real (over twice the target, over 15 km/L without one, or moved and used none).' },
     ],
     footer: `${fleet} · Fuel Consumption Rate · ${range}`,
     landscape: true,
