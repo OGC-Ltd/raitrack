@@ -2481,6 +2481,16 @@ export default function FleetMap() {
    */
   const [pinnedId, setPinnedId] = useState(null);
 
+  /** Which place on a site plan has its camera window open: { site, featureName }.
+   *  Declared here, with the rest of the state the company-switch block below
+   *  resets, and NOT down with the other camera state: that block runs during
+   *  render, so a `const` declared after it is still in the temporal dead zone
+   *  when it runs, and calling the setter threw
+   *  "Cannot access 'setSiteCam' before initialization" -- which the Map error
+   *  boundary caught, so switching company replaced the whole map with
+   *  "Map failed to load". */
+  const [siteCam, setSiteCam] = useState(null);
+
   /* A side-panel filter clears the map down to the group asked for: tracking
    * stops and the pinned card closes (operator, 2026-10-15: "when I interact
    * with the buttons on the side panel like critical, idling… the unit card
@@ -2931,8 +2941,6 @@ export default function FleetMap() {
   const [cardMinimized, setCardMinimized] = useState(false);
   /** Which unit's camera window is open, if any. */
   const [cameraId, setCameraId] = useState(null);
-  /** Which place on a site plan has its camera window open: { site, featureName }. */
-  const [siteCam, setSiteCam] = useState(null);
   /** True when the camera window was opened from the Units list: then it is
    *  a window of its own, not an extension of the unit's card, and the card
    *  opening, moving on or closing leaves it alone. */
