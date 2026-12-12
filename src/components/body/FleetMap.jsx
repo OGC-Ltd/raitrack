@@ -77,7 +77,7 @@ import { loadMapEngine } from "../../lib/mapEngine";
 import { installOsmBase, OSM_TYPE_ID, OSM_ATTRIBUTION } from "../../lib/osmBase";
 import MapStatusBar from "./MapStatusBar";
 import StrandedWindow from "./StrandedWindow";
-import { SITE_PLANS, NO_PLANS } from "../../lib/sitePlans";
+import { SITE_PLANS, NO_PLANS, setSitePlanOn, onlyFirstSitePlanOn } from "../../lib/sitePlans";
 import { useGuestSitePlans } from "../../hooks/useGuestSitePlans";
 
 /** Stable empty list, so clearing the header's links on unmount is one
@@ -294,12 +294,15 @@ const ESTATE_PLAN_URL = "/estate-plan.geojson";
 const ESTATE_PLAN_COMPANY = "kasulu";
 
 
-/** Which of this company's surveys are on, read from its stored preferences. */
+/** Which of this company's surveys are on, read from its stored preferences.
+ *  At most one: a preference saved before surveys became one-at-a-time may
+ *  hold several, and the first in table order is the one kept. */
 function siteOnFor(companyId) {
   const { layers } = readMapPrefs(companyId);
+  const plans = SITE_PLANS[companyId] ?? NO_PLANS;
   const out = {};
-  for (const p of SITE_PLANS[companyId] ?? NO_PLANS) out[p.id] = Boolean(layers[p.prefKey]);
-  return out;
+  for (const p of plans) out[p.id] = Boolean(layers[p.prefKey]);
+  return onlyFirstSitePlanOn(plans, out);
 }
 
 /**
@@ -2700,8 +2703,14 @@ export default function FleetMap() {
     setSiteOn((prev) => {
       const next = { ...prev };
       let changed = false;
+      // One survey at a time: a guest arrives on only when nothing else is
+      // drawn. With one already on it arrives off, and its row still says
+      // how many units are there — pressing it switches over.
       for (const id of guests) {
-        if (next[id] === undefined) { next[id] = true; changed = true; }
+        if (next[id] === undefined) {
+          next[id] = !Object.values(next).some(Boolean);
+          changed = true;
+        }
       }
       for (const id of Object.keys(prev)) {
         if (!guests.has(id) && !ownPlans.some((p) => p.id === id)) {
@@ -4175,16 +4184,23 @@ export default function FleetMap() {
         id: `site:${plan.id}`,
         label: plan.label,
         on: Boolean(siteOn[plan.id]),
+        // One survey at a time: switching this one on switches every other
+        // one off — see setSitePlanOn — and the build effect then frames it.
         onToggle: () => setSiteOn(prev => {
-          const next = !prev[plan.id];
-          // A toggle is a request; the default is not. Set before the state
-          // change so the draw effect it triggers already sees it.
-          siteSlot(plan.id).requested = next;
-          // A GUEST carries no prefKey and is never persisted. The visit is
-          // what put the row here; when it ends the row goes, and a stored
-          // preference would outlive the thing it was a preference about.
-          if (plan.prefKey) writeMapPrefs(activeCompanyId, { layers: { [plan.prefKey]: next } });
-          return { ...prev, [plan.id]: next };
+          const on = !prev[plan.id];
+          const { next, changed } = setSitePlanOn(sitePlans, prev, plan.id, on);
+          for (const p of changed) {
+            // A toggle is a request; the default is not. Set before the state
+            // change so the draw effect it triggers already sees it. The ones
+            // switched off lose any request still standing, so a later
+            // re-attach cannot fly the camera back to them.
+            siteSlot(p.id).requested = p.id === plan.id ? on : false;
+            // A GUEST carries no prefKey and is never persisted. The visit is
+            // what put the row here; when it ends the row goes, and a stored
+            // preference would outlive the thing it was a preference about.
+            if (p.prefKey) writeMapPrefs(activeCompanyId, { layers: { [p.prefKey]: next[p.id] } });
+          }
+          return next;
         }),
         // A visitor says so, and says why it is here. Without the count the
         // row is another tenant's place appearing in this org's list with no
@@ -7270,7 +7286,15 @@ export default function FleetMap() {
     if (!mapReady) return;
     sitePlanReqRef.current = req.n;
     revealMap();
+    // One survey at a time, as on the layers menu: every other one goes off.
+    const { next, changed } = setSitePlanOn(sitePlans, siteOn, plan.id, true);
+    for (const p of changed) {
+      if (p.id === plan.id) continue;
+      siteSlot(p.id).requested = false;
+      if (p.prefKey) writeMapPrefs(activeCompanyId, { layers: { [p.prefKey]: false } });
+    }
     if (siteOn[plan.id] && sitesRef.current[plan.id]?.data) {
+      if (changed.length) setSiteOn(next);
       fitPlaceLayersRef.current(plan.id);   // already drawn: just go
       return;
     }
@@ -7280,7 +7304,7 @@ export default function FleetMap() {
     // later rebuild would fly the camera back here.
     siteSlot(plan.id).requested = true;
     if (plan.prefKey) writeMapPrefs(activeCompanyId, { layers: { [plan.prefKey]: true } });
-    setSiteOn((prev) => ({ ...prev, [plan.id]: true }));   // the build effect frames it
+    setSiteOn(next);   // the build effect frames it
   }, [sitePlanRequest, mapReady, sitePlans, siteOn, activeCompanyId, revealMap]);
 
   const pendingFocusSince = useRef(0);
