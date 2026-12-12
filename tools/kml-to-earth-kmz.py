@@ -15,10 +15,11 @@ converter renames the fence (--name) and cleans some pin names, so a name key
 misses exactly those. Anything the converter did not keep (duplicates) falls
 back to the `other` glyph rather than being dropped.
 
-What goes out: every gx:CascadingStyle, StyleMap and anonymous Style, and any
-GroundOverlay. At Nzoia that was 23.7 KB of dead styling including two embedded
-cameras; Kabras' overlay is a remote Google-hosted image, hidden by default,
-which a self-contained KMZ cannot rely on. The SOURCE KML is never modified.
+What goes out: every gx:CascadingStyle, StyleMap and anonymous Style, any
+GroundOverlay, and any Placemark with no geometry. At Nzoia that was 23.7 KB of
+dead styling including two embedded cameras; Kabras' overlay is a remote
+Google-hosted image, hidden by default, which a self-contained KMZ cannot rely
+on. The SOURCE KML is never modified.
 
 Icons come from tools/render-site-icons.py; run that first if icons/ is absent.
 """
@@ -109,6 +110,25 @@ def main(argv=None):
     kml = read_kml(a.source)
     by_pt, by_name = lookups(a.geojson)
 
+    # ---- drop what cannot draw ------------------------------------------
+    # My Maps writes its slides out as Placemarks carrying a name and a style
+    # and no geometry at all - at Nzoia, "Untitled slide", the caption that
+    # went with the GroundOverlay stripped below. Google Earth shows them as
+    # empty rows in Places that fly the camera nowhere. No <coordinates>
+    # anywhere in the Placemark means nothing to draw: a MultiGeometry still
+    # has them, so this only takes the genuinely empty ones.
+    empty = []
+
+    def drop_empty(m):
+        pm = m.group(0)
+        if "<coordinates>" in pm:
+            return pm                      # whitespace included: a no-op
+        n = re.search(r"<name>(.*?)</name>", pm, re.S)
+        empty.append(n.group(1).strip() if n else "(unnamed)")
+        return ""
+
+    kml = re.sub(r"[ \t]*<Placemark\b.*?</Placemark>\s*", drop_empty, kml, flags=re.S)
+
     # ---- repoint every placemark ----------------------------------------
     used, matched, fell_back = set(), {}, []
 
@@ -181,6 +201,8 @@ def main(argv=None):
     print("  " + ", ".join(f"{k} {v}" for k, v in sorted(tally.items())))
     print(f"  dropped {len(dropped)} style blocks ({sum(len(d) for d in dropped)} bytes)"
           f"{f', {len(overlays)} ground overlay(s)' if overlays else ''}")
+    if empty:
+        print(f"  dropped {len(empty)} placemark(s) with no geometry: {empty}")
     if fell_back:
         print(f"  not in the site plan, drawn as 'other': {fell_back}")
 
