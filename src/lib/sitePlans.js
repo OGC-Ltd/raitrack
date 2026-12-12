@@ -144,3 +144,48 @@ export const NO_PLANS = [];
 export const ALL_SITE_PLANS = Object.entries(SITE_PLANS).flatMap(
   ([companyId, plans]) => plans.map((plan) => ({ ...plan, companyId })));
 
+
+/**
+ * One survey on at a time.
+ *
+ * Turning a survey on turns every other one off. Two drawn at once never
+ * helped anyone: the camera can only frame one of them (they are kilometres
+ * apart), so the other is drawn somewhere off-screen, and the layers menu
+ * keeps reading "on" for a place the operator is no longer looking at.
+ *
+ * Pure, so the rule is tested here rather than through the map:
+ *
+ *   plans  the surveys on offer, in table order
+ *   prev   id → on, as the map holds it
+ *   id     the survey to change
+ *   on     what it should become
+ *
+ * Returns the next id → on map, and the plans whose state CHANGED, so the
+ * caller can write exactly those to stored preferences and nothing else.
+ */
+export function setSitePlanOn(plans, prev, id, on) {
+  const next = { ...prev };
+  const changed = [];
+  for (const p of plans) {
+    const want = p.id === id ? Boolean(on) : (on ? false : Boolean(prev[p.id]));
+    if (Boolean(prev[p.id]) !== want) changed.push(p);
+    next[p.id] = want;
+  }
+  return { next, changed };
+}
+
+/**
+ * The same rule applied to a stored state: if more than one survey is on (a
+ * preference saved before the rule existed), keep only the first in table
+ * order. Returns a new object; the input is not touched.
+ */
+export function onlyFirstSitePlanOn(plans, on) {
+  const out = { ...on };
+  let seen = false;
+  for (const p of plans) {
+    if (!out[p.id]) continue;
+    if (seen) out[p.id] = false;
+    seen = true;
+  }
+  return out;
+}
