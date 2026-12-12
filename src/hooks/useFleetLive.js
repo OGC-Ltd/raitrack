@@ -193,6 +193,37 @@ export const fleetKeys = {
 const NONE = []
 const cachedList = (key) => { const c = readCache(key); return Array.isArray(c) && c.length ? c : undefined }
 
+/**
+ * A failed live read has to heal itself.
+ *
+ * `retry: 1` from the app's QueryClient means two attempts about a second
+ * apart; with `refetchOnWindowFocus` off and no interval, an error after that
+ * is PERMANENT until somebody presses Retry. Every fleet-server deploy swaps
+ * the container and serves ~40 s of 502s, so a routine deploy left the map's
+ * Fleet status panel showing a load error with no way back except a human
+ * noticing it. Reported from the live site, 12 Dec 2026.
+ *
+ * Two parts, because they answer different lengths of outage:
+ *
+ *   - `retryTransient` spends ~30 s of backoff on the attempt itself (1+2+4+
+ *     8+16 s), so a container swap is usually ridden out without an error ever
+ *     being shown.
+ *   - `pollWhileErrored` is the backstop. Once the error IS showing, ask again
+ *     every 15 s, so an outage longer than the backoff clears within 15 s of
+ *     the server returning instead of waiting for a press.
+ *
+ * Neither retries a 4xx. A 401 has its own refresh-and-replay inside apiFetch,
+ * and a 403 or a 404 will not become a different answer however often it is
+ * asked — retrying those would just be a slower way to show the same error.
+ */
+const retryTransient = (failureCount, err) => {
+  const status = err?.status
+  if (typeof status === 'number' && status >= 400 && status < 500) return false
+  return failureCount < 5
+}
+
+const pollWhileErrored = (query) => (query.state.status === 'error' ? 15_000 : false)
+
 export const orgIdQuery = (companyId) => ({
   queryKey: fleetKeys.orgId(companyId),
   queryFn: async () => {
@@ -204,6 +235,8 @@ export const orgIdQuery = (companyId) => ({
   initialData: () => readCache(orgCacheKey(companyId)) ?? undefined,
   initialDataUpdatedAt: 0,
   staleTime: Infinity,
+  retry: retryTransient,
+  refetchInterval: pollWhileErrored,
 })
 
 export const vehiclesQuery = (companyId, orgId) => ({
@@ -225,6 +258,8 @@ export const vehiclesQuery = (companyId, orgId) => ({
   // to share structure would cost more than it saves. Unchanged units keep
   // their identity anyway — applyFrames copies only the ones a frame touched.
   structuralSharing: false,
+  retry: retryTransient,
+  refetchInterval: pollWhileErrored,
 })
 
 const feedQuery = (companyId, horizonMs) => ({
