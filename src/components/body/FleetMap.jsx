@@ -47,6 +47,7 @@ import { useWeighbridges } from "../../hooks/useWeighbridges";
 import { spokenSiteName } from "../../lib/spokenName";
 import SiteCameraWindow from "./SiteCameraWindow";
 import { getSitePlanCameras } from "../../api/siteCameras";
+import { requestSiteCams, hasSiteCam } from "../../lib/siteCameraPairings";
 import { weighbridgeCard, bridgeTitle } from "../../lib/weighbridgeCard";
 import { readCache, writeCache } from "../../services/cache";
 import { readMapPrefs, writeMapPrefs } from "../../lib/mapPrefs";
@@ -2365,6 +2366,10 @@ export default function FleetMap() {
    * SITE_PLANS. One org can have two, so none of this can be a single value
    * any more. */
   const [siteOn, setSiteOn]         = useState(() => siteOnFor(activeCompanyId));
+  // For the site layer's fetch, which lands after the render that started it
+  // and must know whether its survey is still switched on.
+  const siteOnRef = useRef(siteOn);
+  siteOnRef.current = siteOn;
   const [siteStatus, setSiteStatus] = useState({});  // id → idle|loading|ready|error
   const [siteCats, setSiteCats]     = useState({});  // id → category[]
   /* id → { data, hover, style, requested, fitted }
@@ -2381,6 +2386,7 @@ export default function FleetMap() {
   const sitesRef = useRef({});
   const siteSlot = (id) => (sitesRef.current[id] ??= {
     data: null, hover: null, style: null, requested: false, fitted: false,
+    loaded: false, zoomListener: null,
   });
   const planDataRef  = useRef(null);   // google.maps.Data instance
   const planHoverRef = useRef(null);   // hover InfoWindow for block names
@@ -5477,28 +5483,14 @@ export default function FleetMap() {
   orgIdRef.current = orgId;
   const mayMapLayers = canDo("map:layers");
   useEffect(() => {
-    if (!mayMapLayers || !orgId) return undefined;
-    let dropped = false;
+    if (!mayMapLayers || !orgId) return;
+    // Asked once per org and plan, and the answer is KEPT across re-runs of
+    // this effect — see lib/siteCameraPairings for the bug that was.
     for (const plan of sitePlans) {
       if (!siteOn[plan.id]) continue;
-      const key = `${orgId}:${plan.id}`;
-      // Claimed before the request goes out, so a re-run while it is in flight
-      // does not ask twice.
-      if (siteCamsRef.current[key] !== undefined) continue;
-      siteCamsRef.current[key] = new Set();
-      getSitePlanCameras({ orgId, site: plan.id })
-        .then((r) => {
-          if (dropped) return;
-          siteCamsRef.current[key] = new Set(
-            (r?.cameras ?? []).map((c) => c.featureName).filter(Boolean),
-          );
-        })
-        // A server without the route yet, or a console that will not answer,
-        // leaves the set empty on purpose: every pin keeps the card it has
-        // always opened, and nothing on the map reads as broken.
-        .catch(() => {});
+      requestSiteCams(siteCamsRef.current, `${orgId}:${plan.id}`,
+        () => getSitePlanCameras({ orgId, site: plan.id }));
     }
-    return () => { dropped = true; };
   }, [mayMapLayers, orgId, sitePlans, siteOn]);
 
   // ── the works-site plan ─────────────────────────────────────────────────
@@ -5514,9 +5506,6 @@ export default function FleetMap() {
     const map  = mapRef.current;
     const maps = mapsLibRef.current;
     if (!mapReady || !map || !maps || !siteAllowed) return undefined;
-
-    let cancelled = false;
-    const listeners = [];
 
     /* One survey. Called for each that is switched on; a company may have two
      * and they are entirely separate layers, sharing only this code. */
@@ -5535,7 +5524,10 @@ export default function FleetMap() {
       // the rest of the session, and the last one in SITE_PLANS order wins.
       // An org whose first row is its mill (Sukari) could then never be
       // returned to: switching it on refit Sukari and then Oyani, every time.
-      if (slot.requested) {
+      //
+      // Still loading: left standing for the load to consume, since there is
+      // nothing in the layer yet to frame.
+      if (slot.requested && slot.loaded) {
         slot.requested = false;
         fitPlaceLayersRef.current(plan.id);
       }
@@ -5674,7 +5666,7 @@ export default function FleetMap() {
       const name = e.feature.getProperty("name");
       const paired = name
         && e.feature.getProperty("kind") === "point"
-        && siteCamsRef.current[`${orgIdRef.current}:${plan.id}`]?.has(name);
+        && hasSiteCam(siteCamsRef.current, `${orgIdRef.current}:${plan.id}`, name);
       if (paired) {
         hoverWin.leave();
         setSiteCam({ site: plan.id, featureName: name });
@@ -5687,16 +5679,31 @@ export default function FleetMap() {
     setSiteStatus(st => ({ ...st, [plan.id]: "loading" }));
 
     // Re-run the style on zoom, which is what shows and hides the pins.
-    listeners.push(map.addListener("zoom_changed", () => {
-      if (!cancelled && slot.data) slot.data.setStyle(styleFor);
-    }));
+    //
+    // Held by the SLOT, not by this effect run. The effect re-runs on every
+    // change to which surveys are on, and a listener it removed on cleanup was
+    // never added back by the re-attach path above — so after the first re-run
+    // the pins stayed at whatever the zoom was when the layer drew (the fleet
+    // view, where they are hidden) and the gates could not be found to click.
+    slot.zoomListener = map.addListener("zoom_changed", () => {
+      if (slot.data) slot.data.setStyle(styleFor);
+    });
 
+    // The answer is kept while THIS slot is still the survey's, however often
+    // the effect re-runs meanwhile. It used to be dropped on any re-run, which
+    // happens on load (the stored preference is read in) — and the re-run then
+    // found `slot.data` already set and re-attached an EMPTY layer, so the
+    // survey never drew. Only the discard on org switch replaces the slot.
+    const current = () => sitesRef.current[plan.id] === slot && slot.data === data;
     fetch(plan.url)
       .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
       .then(fcJson => {
-        if (cancelled) return;
+        if (!current()) return;
         data.addGeoJson(fcJson);
-        data.setMap(mapRef.current);
+        slot.loaded = true;
+        // Switched off while it loaded: drawn into the layer, left off the map.
+        const on = Boolean(siteOnRef.current[plan.id]);
+        if (on) data.setMap(mapRef.current);
         setSiteStatus(st => ({ ...st, [plan.id]: "ready" }));
         // The key names what this layer draws, so it is read off the same
         // document rather than hardcoded — a survey that gains a category gains
@@ -5732,20 +5739,24 @@ export default function FleetMap() {
         // !plan.guest: the default-on fit is for a survey this organisation
         // OWNS, which is a place its map is about. A visitor is news, not a
         // destination — it draws where it is and waits to be pressed.
-        if (slot.requested || (!slot.fitted && !plan.guest)) {
+        if (on && (slot.requested || (!slot.fitted && !plan.guest))) {
           slot.requested = false;   // one press, one fit — see the re-attach path
           slot.fitted = true;
           fitPlaceLayersRef.current(plan.id);
         }
       })
       .catch(() => {
-        if (!cancelled) setSiteStatus(st => ({ ...st, [plan.id]: "error" }));
+        if (!current()) return;
+        setSiteStatus(st => ({ ...st, [plan.id]: "error" }));
+        // Emptied, so the next press fetches again instead of re-attaching a
+        // layer with nothing in it.
+        slot.zoomListener?.remove();
+        slot.hover?.destroy();
+        slot.data = slot.hover = slot.zoomListener = null;
       });
     };
 
     for (const plan of sitePlans) if (siteOn[plan.id]) build(plan);
-
-    return () => { cancelled = true; for (const l of listeners) l?.remove?.(); };
   }, [mapReady, siteAllowed, sitePlans, siteOn, activeCompanyId]);
 
   /* The weighbridge switch changes what the site layer draws — see the
@@ -5780,6 +5791,7 @@ export default function FleetMap() {
       if (keep.has(id)) continue;
       slot.data?.setMap(null);
       slot.hover?.destroy();
+      slot.zoomListener?.remove();
       delete sitesRef.current[id];
       dropped = true;
     }
@@ -5791,7 +5803,10 @@ export default function FleetMap() {
   }, [sitePlans]);
 
   useEffect(() => () => {
-    for (const slot of Object.values(sitesRef.current)) slot.data?.setMap(null);
+    for (const slot of Object.values(sitesRef.current)) {
+      slot.data?.setMap(null);
+      slot.zoomListener?.remove();
+    }
     sitesRef.current = {};
   }, []);
 
