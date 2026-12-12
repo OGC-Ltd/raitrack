@@ -101,3 +101,14 @@
 @media (prefers-reduced-motion: no-preference) {
   .scam { transition: box-shadow 160ms ease; }
 }
+
+/* Live video from the relay. Same box as the still so the window does not
+   jump when one falls back to the other. */
+.scam__video {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  object-fit: contain;
+  background: #06080d;
+}

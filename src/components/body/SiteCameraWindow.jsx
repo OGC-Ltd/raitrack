@@ -9,18 +9,24 @@
 // still. The console's API key never reaches this browser, and could not be
 // used from here anyway: the console sits on the factory LAN.
 //
-// ## Why this shows stills and not video
+// ## Video, and why it needs no API key
 //
-// Protect streams RTSPS on port 7441 and no browser plays RTSPS. Live video
-// needs a relay beside the console to change the transport, and there is not
-// one yet — so the server returns `streamUrl: null` and the honest thing to
-// draw is a still, not a black rectangle that reads as a broken camera.
+// Protect serves each camera on an RTSP(S) URL whose path is a STATIC token --
+// proven by production/yolo-aquamist, which has run against these very cameras
+// with the token in its source. So a relay holding that token carries the
+// picture whether or not the server can speak to the console: the Integration
+// API buys the register, the online state and the stills, not the picture.
 //
-// The live branch is deliberately absent rather than written and untested:
-// when the relay lands, the picture goes in <Stage> and `cam.streamUrl` is
-// already carried through the API for it. Measured on the Sukari main gate for
-// whoever builds it: `medium` is 1280x720 at 30 fps and 2.14 Mbps, with a 2 s
-// keyframe interval, so first picture lands in about a second.
+// The relay (go2rtc) re-serves it as fragmented MP4, which a plain <video>
+// plays with no SDK and no negotiation. Lower latency is available over WebRTC
+// but needs a player and a signalling path out of the factory; this is the
+// form that works first. With no relay configured the server returns
+// streamUrl: null and this falls back to a still, and says which it is showing
+// -- never a black rectangle, which reads as a broken camera.
+//
+// Measured on the Sukari main gate, for whoever sizes the relay: `medium` is
+// 1280x720 at 30 fps and 2.14 Mbps with a 2 s keyframe interval, so the first
+// picture lands in about a second.
 //
 // Stills are asked for on open and on a press, NEVER on a timer: every one
 // crosses the tunnel and then our own server, and a 6-tile wall left polling
@@ -111,6 +117,51 @@ function Still({ orgId, site, featureName, nonce }) {
   );
 }
 
+/**
+ * Live video from the relay.
+ *
+ * `muted` because a tile that starts talking is a tile nobody opens twice, and
+ * because browsers refuse to autoplay anything else. `playsInline` so a phone
+ * does not take the window full screen on its own. The relay is the only thing
+ * that holds the Protect credential and the stream's token, so nothing secret
+ * is in this URL.
+ *
+ * A stream that never arrives says so rather than sitting black: `onError` is
+ * the browser giving up on the source, which with a relay at the far end of a
+ * factory link is a thing that will happen.
+ */
+function Live({ streamUrl, featureName, onFallback }) {
+  const [failed, setFailed] = useState(false);
+
+  // A new URL deserves a fresh attempt; without this, one failure sticks for
+  // as long as the window is open.
+  useEffect(() => { setFailed(false); }, [streamUrl]);
+
+  if (failed) {
+    return (
+      <Empty head="The live picture did not arrive"
+             note={onFallback
+               ? "Press ↻ to try again, or use the still."
+               : "Press ↻ to try again."} />
+    );
+  }
+  return (
+    <Stage>
+      <video
+        className="scam__video"
+        src={streamUrl}
+        autoPlay
+        muted
+        playsInline
+        controls
+        aria-label={`Live camera at ${featureName}`}
+        onError={() => setFailed(true)}
+      />
+      <p className="scam__taken">Live</p>
+    </Stage>
+  );
+}
+
 export default function SiteCameraWindow({ site, featureName, onClose }) {
   const { ref, onPointerDown } = useFloatingWindow({
     id: "site-camera",
@@ -143,7 +194,12 @@ export default function SiteCameraWindow({ site, featureName, onClose }) {
     body = q.error?.status === 404
       ? <Empty head={EMPTY.not_configured} note="This server does not offer site cameras yet." />
       : <Empty head={EMPTY.unavailable} note="Try again in a minute." />;
+  } else if (cam?.state === "live" && cam.streamUrl) {
+    // Video first: it is the live thing, and it does not cross this server.
+    body = <Live streamUrl={cam.streamUrl} featureName={featureName}
+                 onFallback={cam.hasSnapshot} />;
   } else if (cam?.state === "live") {
+    // Paired and connected, but no relay: a still is the honest picture.
     body = <Still orgId={orgId} site={site} featureName={featureName} nonce={nonce} />;
   } else {
     body = <Empty head={EMPTY[cam?.state] ?? EMPTY.unavailable} note={cam?.message} />;
