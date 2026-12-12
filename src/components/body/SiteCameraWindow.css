@@ -1,0 +1,103 @@
+/* The site camera window. Sized and coloured to match VehicleCamera, which is
+   the same kind of object over the same map: a draggable window with a title
+   bar, a stage, and sentences rather than spinners for every state that is not
+   a picture. */
+
+.scam {
+  position: fixed;
+  z-index: 1200;
+  width: min(560px, calc(100vw - 2rem));
+  display: flex;
+  flex-direction: column;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--panel, #0f1724);
+  border: 1px solid var(--panel-border, rgba(255, 255, 255, 0.12));
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+  color: var(--panel-text, #e8edf6);
+}
+
+.scam__bar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.45rem 0.55rem;
+  background: var(--panel-head, rgba(255, 255, 255, 0.06));
+  cursor: grab;
+  touch-action: none;
+}
+.scam__bar:active { cursor: grabbing; }
+
+.scam__grip { opacity: 0.55; font-size: 0.95rem; }
+
+.scam__where {
+  font-weight: 600;
+  font-size: 0.9rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Protect's own name for the camera, so an operator can find it there. Pushed
+   to the right of the place name and allowed to shrink first: the place is
+   what the window is about. */
+.scam__cam {
+  margin-left: auto;
+  font-size: 0.74rem;
+  opacity: 0.68;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 11rem;
+}
+/* With no camera name there is nothing to push the buttons right. */
+.scam__bar > .vt-action:first-of-type { margin-left: auto; }
+.scam__cam ~ .vt-action:first-of-type { margin-left: 0; }
+
+.scam__stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 220px;
+  background: #06080d;
+}
+
+.scam__still {
+  display: block;
+  width: 100%;
+  height: auto;
+  /* The gate cameras are 16:9 (1280x720 on the medium rung). Reserving the
+     ratio stops the window jumping when the first still lands. */
+  aspect-ratio: 16 / 9;
+  object-fit: contain;
+  background: #06080d;
+}
+
+/* When the still was fetched, not when the camera took it: the console does
+   not tell us, and a confident wrong timestamp on evidence is worse than a
+   modest true one. */
+.scam__taken {
+  margin: 0;
+  width: 100%;
+  padding: 0.3rem 0.6rem 0.4rem;
+  font-size: 0.72rem;
+  opacity: 0.6;
+}
+
+.scam__empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 2rem 1.25rem;
+  text-align: center;
+}
+.scam__empty-icon { font-size: 1.6rem; opacity: 0.35; }
+.scam__empty-head { margin: 0; font-size: 0.92rem; font-weight: 600; }
+.scam__empty-note { margin: 0; font-size: 0.78rem; opacity: 0.68; max-width: 34ch; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .scam { transition: box-shadow 160ms ease; }
+}

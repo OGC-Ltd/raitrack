@@ -45,6 +45,8 @@ import { useEstateZones } from "../../hooks/useEstateZones";
 import { circleRing, circleAreaHa } from "../../lib/zoneContainment";
 import { useWeighbridges } from "../../hooks/useWeighbridges";
 import { spokenSiteName } from "../../lib/spokenName";
+import SiteCameraWindow from "./SiteCameraWindow";
+import { getSitePlanCameras } from "../../api/siteCameras";
 import { weighbridgeCard, bridgeTitle } from "../../lib/weighbridgeCard";
 import { readCache, writeCache } from "../../services/cache";
 import { readMapPrefs, writeMapPrefs } from "../../lib/mapPrefs";
@@ -2798,6 +2800,10 @@ export default function FleetMap() {
     setPinnedId(null);
     setSearchedId(null);
     setFocusedId(null);
+    // A site camera names a place on ONE organisation's plan, and the route
+    // behind it answers for the organisation asking: left open across a
+    // switch it would ask the new org for the old org's gate.
+    setSiteCam(null);
   }
 
   /**
@@ -2925,6 +2931,8 @@ export default function FleetMap() {
   const [cardMinimized, setCardMinimized] = useState(false);
   /** Which unit's camera window is open, if any. */
   const [cameraId, setCameraId] = useState(null);
+  /** Which place on a site plan has its camera window open: { site, featureName }. */
+  const [siteCam, setSiteCam] = useState(null);
   /** True when the camera window was opened from the Units list: then it is
    *  a window of its own, not an extension of the unit's card, and the card
    *  opening, moving on or closing leaves it alone. */
@@ -5427,6 +5435,48 @@ export default function FleetMap() {
     planLabelsRef.current = null;
   }, []);
 
+  /* Which of a plan's places have a camera paired (fleet-server
+   * modules/site-camera). ONE read per plan as it is switched on, never one
+   * per pin: the console stands at the factory, behind a tunnel, and twenty-
+   * eight survey points would be twenty-eight calls across it.
+   *
+   * Kept in a ref rather than in state because its only reader is the site
+   * layer's click handler, which is built once. In state it would land in the
+   * layer effect's dependencies, and every answer would rebuild the layer,
+   * refetch the geojson and fly the camera back to the mill.
+   *
+   * Keyed by org AND plan: a visitor's plan is drawn on somebody else's map,
+   * and the route answers for the organisation asking.
+   */
+  const siteCamsRef = useRef({});
+  const orgIdRef = useRef(orgId);
+  orgIdRef.current = orgId;
+  const mayMapLayers = canDo("map:layers");
+  useEffect(() => {
+    if (!mayMapLayers || !orgId) return undefined;
+    let dropped = false;
+    for (const plan of sitePlans) {
+      if (!siteOn[plan.id]) continue;
+      const key = `${orgId}:${plan.id}`;
+      // Claimed before the request goes out, so a re-run while it is in flight
+      // does not ask twice.
+      if (siteCamsRef.current[key] !== undefined) continue;
+      siteCamsRef.current[key] = new Set();
+      getSitePlanCameras({ orgId, site: plan.id })
+        .then((r) => {
+          if (dropped) return;
+          siteCamsRef.current[key] = new Set(
+            (r?.cameras ?? []).map((c) => c.featureName).filter(Boolean),
+          );
+        })
+        // A server without the route yet, or a console that will not answer,
+        // leaves the set empty on purpose: every pin keeps the card it has
+        // always opened, and nothing on the map reads as broken.
+        .catch(() => {});
+    }
+    return () => { dropped = true; };
+  }, [mayMapLayers, orgId, sitePlans, siteOn]);
+
   // ── the works-site plan ─────────────────────────────────────────────────
   //
   // Drawn from this org's operations survey (SITE_PLANS). Polygons are the site
@@ -5591,7 +5641,23 @@ export default function FleetMap() {
     data.addListener("mouseout", () => hoverWin.leave());
     // Click PINS it. The two polygons are big enough that reading their detail
     // should not depend on the pointer staying inside them.
-    data.addListener("click", (e) => openAt(e, true));
+    //
+    // A POINT with a camera paired opens the camera instead — that is the one
+    // place on this map where a click has somewhere further to go. Read
+    // through the ref so a pairing that arrives after the plan has drawn is
+    // honoured without rebuilding the layer.
+    data.addListener("click", (e) => {
+      const name = e.feature.getProperty("name");
+      const paired = name
+        && e.feature.getProperty("kind") === "point"
+        && siteCamsRef.current[`${orgIdRef.current}:${plan.id}`]?.has(name);
+      if (paired) {
+        hoverWin.leave();
+        setSiteCam({ site: plan.id, featureName: name });
+        return;
+      }
+      openAt(e, true);
+    });
     slot.hover = hoverWin;
     slot.data  = data;
     setSiteStatus(st => ({ ...st, [plan.id]: "loading" }));
@@ -7968,6 +8034,14 @@ export default function FleetMap() {
           </div>
         )}
 
+
+        {siteCam && (
+          <SiteCameraWindow
+            site={siteCam.site}
+            featureName={siteCam.featureName}
+            onClose={() => setSiteCam(null)}
+          />
+        )}
 
         {cameraId && (
           <VehicleCamera
