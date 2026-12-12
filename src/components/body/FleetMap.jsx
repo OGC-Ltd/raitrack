@@ -5455,7 +5455,16 @@ export default function FleetMap() {
     // second press would look like it did nothing.
     if (slot.data) {
       slot.data.setMap(map);
-      if (slot.requested) fitPlaceLayersRef.current(plan.id);
+      // CONSUMED, not merely read. This effect re-runs on every change to
+      // `siteOn`, and it re-attaches EVERY survey that is on — so a request
+      // left standing makes each of them fly the camera back to itself for
+      // the rest of the session, and the last one in SITE_PLANS order wins.
+      // An org whose first row is its mill (Sukari) could then never be
+      // returned to: switching it on refit Sukari and then Oyani, every time.
+      if (slot.requested) {
+        slot.requested = false;
+        fitPlaceLayersRef.current(plan.id);
+      }
       return;
     }
 
@@ -5634,6 +5643,7 @@ export default function FleetMap() {
         // OWNS, which is a place its map is about. A visitor is news, not a
         // destination — it draws where it is and waits to be pressed.
         if (slot.requested || (!slot.fitted && !plan.guest)) {
+          slot.requested = false;   // one press, one fit — see the re-attach path
           slot.fitted = true;
           fitPlaceLayersRef.current(plan.id);
         }
@@ -7186,11 +7196,15 @@ export default function FleetMap() {
     if (!mapReady) return;
     sitePlanReqRef.current = req.n;
     revealMap();
-    siteSlot(plan.id).requested = true;
     if (siteOn[plan.id] && sitesRef.current[plan.id]?.data) {
       fitPlaceLayersRef.current(plan.id);   // already drawn: just go
       return;
     }
+    // Marked only when the fit is someone else's to do: the build effect
+    // frames it on the draw, and consumes this. Setting it on the line above's
+    // path would leave it standing with nothing left to consume it, and every
+    // later rebuild would fly the camera back here.
+    siteSlot(plan.id).requested = true;
     if (plan.prefKey) writeMapPrefs(activeCompanyId, { layers: { [plan.prefKey]: true } });
     setSiteOn((prev) => ({ ...prev, [plan.id]: true }));   // the build effect frames it
   }, [sitePlanRequest, mapReady, sitePlans, siteOn, activeCompanyId, revealMap]);
