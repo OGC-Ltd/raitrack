@@ -219,6 +219,11 @@ function Live({ streamUrl, featureName, name, canStill }) {
           muted
           playsInline
           aria-label={`Live camera at ${featureName}`}
+          // autoPlay alone left the Sukari gate paused on its first frame:
+          // React sets `muted` as a property, never the attribute, so the
+          // autoplay check can see an unmuted video. Start it ourselves once
+          // there is a frame; a refusal leaves the Play tool to do it.
+          onCanPlay={(e) => { if (e.currentTarget.paused) e.currentTarget.play().catch(() => {}); }}
           onPlaying={onFrame}
           onTimeUpdate={onFrame}
           onWaiting={() => setStatus("connecting")}
