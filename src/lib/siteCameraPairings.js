@@ -36,3 +36,17 @@ export function requestSiteCams(store, key, fetchCams) {
 export function hasSiteCam(store, key, featureName) {
   return Boolean(featureName) && Boolean(store[key]?.has(featureName));
 }
+
+/**
+ * The weighbridges are not on any site plan — the Weighbridges layer draws
+ * them from the ticket feed — so their cameras are paired under a site of their
+ * own, one feature per SCALE. Bridge numbers are global across an org's
+ * centres (Sukari: 1 and 2 at the factory, 3 Opapo, 4 and 8 Oyani, 5 Nyaondo),
+ * so the number alone names the scale.
+ */
+export const BRIDGE_CAM_SITE = "weighbridges";
+
+/** The feature a scale's cameras are paired under, or null for a scale with no number. */
+export function bridgeCamFeature(bridge) {
+  return bridge?.bridgeNo == null ? null : `Weighbridge ${bridge.bridgeNo}`;
+}

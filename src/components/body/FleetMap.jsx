@@ -47,7 +47,7 @@ import { useWeighbridges } from "../../hooks/useWeighbridges";
 import { spokenSiteName } from "../../lib/spokenName";
 import SiteCameraWindow from "./SiteCameraWindow";
 import { getSitePlanCameras } from "../../api/siteCameras";
-import { requestSiteCams, hasSiteCam } from "../../lib/siteCameraPairings";
+import { requestSiteCams, hasSiteCam, BRIDGE_CAM_SITE, bridgeCamFeature } from "../../lib/siteCameraPairings";
 import { weighbridgeCard, bridgeTitle } from "../../lib/weighbridgeCard";
 import { readCache, writeCache } from "../../services/cache";
 import { readMapPrefs, writeMapPrefs } from "../../lib/mapPrefs";
@@ -4180,7 +4180,7 @@ export default function FleetMap() {
         note: bridgesLoading && !hasBridges ? "loading…" : null,
         legend: [{ key: "weighing", color: (ZONE_STYLE.weighing ?? ZONE_FALLBACK).color,
                    label: "Weighbridge" }],
-        hint: "Hover a scale for its last ticket · click to keep it open",
+        hint: "Hover a scale for its last ticket · click to keep it open, or to watch its cameras where it has them",
       });
     }
     // One switch per survey. An org with two places worth drawing gets two
@@ -7408,11 +7408,30 @@ export default function FleetMap() {
       // Click PINS it. The card is hoverable either way now, but a pin is still
       // worth having: it survives the pointer going anywhere at all, which is
       // what you want while reading three weights off it.
-      marker.addListener("click", () => open(b, marker, true));
+      //
+      // A scale with cameras paired opens them instead, as a site plan's gate
+      // does: the card is still one hover away. Read through the ref so a
+      // pairing that arrives after the markers are drawn is honoured.
+      marker.addListener("click", () => {
+        const feature = bridgeCamFeature(b);
+        if (feature && hasSiteCam(siteCamsRef.current, `${orgIdRef.current}:${BRIDGE_CAM_SITE}`, feature)) {
+          card.close();
+          setSiteCam({ site: BRIDGE_CAM_SITE, featureName: feature });
+          return;
+        }
+        open(b, marker, true);
+      });
       return marker;
     });
 
     bridgeMarkersRef.current = markers;
+
+    // Which scales have cameras: asked once per org, when the layer first draws.
+    if (orgIdRef.current && mayMapLayers) {
+      const orgNow = orgIdRef.current;
+      requestSiteCams(siteCamsRef.current, `${orgNow}:${BRIDGE_CAM_SITE}`,
+        () => getSitePlanCameras({ orgId: orgNow, site: BRIDGE_CAM_SITE }));
+    }
 
     // Close a pinned card on a click anywhere else, the way the layers menu
     // closes. Without it the only way to dismiss one is to open another.
@@ -7438,7 +7457,7 @@ export default function FleetMap() {
       bridgeMarkersRef.current = null;
       bridgeWinRef.current = null;
     };
-  }, [showBridges, hasBridges, bridges, mapReady, activeCompanyId, handleFocusVehicle]);
+  }, [showBridges, hasBridges, bridges, mapReady, activeCompanyId, handleFocusVehicle, mayMapLayers]);
 
   // ── Live traffic ──────────────────────────────────────────────────────────
   // Google's TrafficLayer as a transparent overlay under every vector and

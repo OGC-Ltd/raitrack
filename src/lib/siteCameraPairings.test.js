@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { requestSiteCams, hasSiteCam } from "./siteCameraPairings";
+import { requestSiteCams, hasSiteCam, bridgeCamFeature } from "./siteCameraPairings";
 
 const answer = { cameras: [{ featureName: "Main Gate" }, { featureName: "" }] };
 
@@ -47,5 +47,16 @@ describe("requestSiteCams", () => {
     const store = {};
     await requestSiteCams(store, "o:sukari", async () => { throw new Error("502"); });
     expect(hasSiteCam(store, "o:sukari", "Main Gate")).toBe(false);
+  });
+});
+
+describe("bridgeCamFeature", () => {
+  it("names a scale by its global bridge number", () => {
+    expect(bridgeCamFeature({ bridgeNo: 1, centerName: "FACTORY" })).toBe("Weighbridge 1");
+    expect(bridgeCamFeature({ bridgeNo: 8 })).toBe("Weighbridge 8");
+  });
+  it("has nothing for a scale that sends no tickets", () => {
+    expect(bridgeCamFeature({ bridgeNo: null })).toBeNull();
+    expect(bridgeCamFeature(null)).toBeNull();
   });
 });
