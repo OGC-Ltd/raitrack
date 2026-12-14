@@ -764,10 +764,18 @@ export default function UnitsMenu({
                     <span className="units-menu__plate" role="cell" title={v.name || v.id}>
                       <span className="units-menu__plate-text">{shortPlate(displayPlate(v))}</span>
                       {/* Reported for a fuel probe repair. Its alerts still come
-                          (operator, 2026-10-13: "do not put a unit on hold"). */}
+                          (operator, 2026-10-13: "do not put a unit on hold").
+
+                          Says "Probe reported", not "Reported" (operator, 14 Dec
+                          2026, asked what the orange tab meant): the window now
+                          also carries a "Reported today" switch about TRACKERS,
+                          and one word for two states in one window is a trap.
+                          The tank gauge on the vehicle panel (layout/FuelParts)
+                          has called this same state "Probe reported" all along,
+                          so the two screens now agree as well. */}
                       {v.probeHold && (
                         <span className="units-menu__hold"
-                              title="Reported for a fuel probe repair. Its fuel alerts still come, marked as reported.">Reported</span>
+                              title="Reported for a fuel probe repair. Its fuel alerts still come, marked as reported.">Probe reported</span>
                       )}
                       {ws && (
                         <span className={`units-menu__ws units-menu__ws--${ws.tone}`}
