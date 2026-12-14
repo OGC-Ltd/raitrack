@@ -1,114 +1,229 @@
-/* The site camera window. Sized and coloured to match VehicleCamera, which is
-   the same kind of object over the same map: a draggable window with a title
-   bar, a stage, and sentences rather than spinners for every state that is not
-   a picture. */
+/* Hallmark · component: site camera window (CCTV at a gate, weighbridge or pump), redesigned into the dashcam window's family · genre: modern-minimal · theme: brand (App.css tokens + windowChrome metrics, as VehicleCamera.css) · redesign: restyle · states: default, hover, focus-visible, active, disabled, pressed, loading, error · contrast: pass · v2.0.0 */
+/* Hallmark · pre-emit critique: P4 H4 E4 S5 R5 V4 · weakest: H, on purpose: the picture leads and the chrome stays quiet around it */
+/* Hallmark · waive 24b · VehicleCamera.css uses the same 6/5/3x10/2x7/14x18 px steps · the two camera windows must read as one family, so the spacing is matched to the dashcam window, not to the 4px scale */
+/* Hallmark · answered F24 · the hairline and the shadow are the floating-window family's chrome over a busy map; changing one window alone would split the family */
+/* The site camera window. The same object as VehicleCamera over the same map,
+   so the same look: themed card, title bar, a 16:9 stage for every state that
+   is not a picture, and one feed tile with its label and tools laid over it. */
+@import "../shared/windowChrome.css";
+
+/* The feed tile is dark in both themes (it holds a picture); its overlays are
+   these, so the drawing holds no literal colour past here. */
+:root {
+  --scam-tile:      #0b0d10;               /* the same black as .vcam__feed */
+  --scam-overlay:   rgba(0, 0, 0, 0.55);
+  --scam-overlay-hi: rgba(0, 0, 0, 0.75);
+  --scam-on-tile:   #fff;
+  --scam-note:      rgba(255, 255, 255, 0.75);
+  --scam-idle:      #9ca3af;
+  --scam-shadow:    0 10px 30px rgba(0, 0, 0, 0.35);
+}
 
 .scam {
+  pointer-events: auto;
+  /* Fixed: the drag handler works in viewport coordinates. */
   position: fixed;
-  z-index: 1200;
-  width: min(560px, calc(100vw - 2rem));
+  left: 50%;
+  top: 140px;
+  transform: translateX(-50%);
+  z-index: 9999;
+  /* The free column, not the viewport — see the note in RoutePlayback.css. */
+  width: min(420px, var(--safe-w, calc(calc(var(--vw) * 100) - 32px)));
   display: flex;
   flex-direction: column;
-  border-radius: 12px;
-  overflow: hidden;
-  background: var(--panel, #0f1724);
-  border: 1px solid var(--panel-border, rgba(255, 255, 255, 0.12));
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
-  color: var(--panel-text, #e8edf6);
+  gap: 8px;
+  padding: var(--win-pad-y) var(--win-pad-x);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--color-card);
+  backdrop-filter: blur(6px);
+  box-shadow: var(--scam-shadow);
+  color: var(--text-secondary);
+  font-size: 11.5px;
 }
+
+/* A camera answering: one 16:9 feed, wide enough to read a plate at the gate. */
+.scam--live { width: min(600px, var(--safe-w, calc(calc(var(--vw) * 100) - 32px))); }
+
+.scam.is-dragging,
+.scam.is-dragging * { cursor: grabbing !important; user-select: none; }
 
 .scam__bar {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  padding: 0.45rem 0.55rem;
-  background: var(--panel-head, rgba(255, 255, 255, 0.06));
+  gap: 6px;
   cursor: grab;
+  -webkit-user-select: none;
+  user-select: none;
   touch-action: none;
 }
 .scam__bar:active { cursor: grabbing; }
 
-.scam__grip { opacity: 0.55; font-size: 0.95rem; }
+.scam__grip { flex: 0 0 auto; color: var(--text-muted); font-size: 12px; line-height: 1; letter-spacing: -1px; }
 
 .scam__where {
-  font-weight: 600;
-  font-size: 0.9rem;
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-/* Protect's own name for the camera, so an operator can find it there. Pushed
-   to the right of the place name and allowed to shrink first: the place is
-   what the window is about. */
+.scam__controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.scam__seg {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.scam__seg-btn {
+  padding: 3px 10px;
+  border: 0;
+  border-right: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.scam__seg-btn:last-child { border-right: 0; }
+.scam__seg-btn:hover { color: var(--text-primary); }
+.scam__seg-btn[aria-pressed="true"] { background: var(--color-card-inner); color: var(--text-primary); }
+.scam__seg-btn:focus-visible { outline: 2px solid var(--accent-info); outline-offset: -2px; }
+
+/* Protect's own name for the camera, so an operator can find it there. It
+   gives way first: the place is what the window is about. */
 .scam__cam {
   margin-left: auto;
-  font-size: 0.74rem;
-  opacity: 0.68;
+  min-width: 0;
+  max-width: 14rem;
+  font-size: 10.5px;
+  color: var(--text-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 11rem;
 }
-/* With no camera name there is nothing to push the buttons right. */
-.scam__bar > .vt-action:first-of-type { margin-left: auto; }
-.scam__cam ~ .vt-action:first-of-type { margin-left: 0; }
 
+/* 16:9, so every state that is not a picture holds the shape a picture would. */
 .scam__stage {
-  position: relative;
+  aspect-ratio: 16 / 9;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--color-card-inner);
+  border: 1px solid var(--border);
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  min-height: 220px;
-  background: #06080d;
 }
 
-.scam__still {
-  display: block;
-  width: 100%;
-  height: auto;
-  /* The gate cameras are 16:9 (1280x720 on the medium rung). Reserving the
-     ratio stops the window jumping when the first still lands. */
-  aspect-ratio: 16 / 9;
-  object-fit: contain;
-  background: #06080d;
-}
-
-/* When the still was fetched, not when the camera took it: the console does
-   not tell us, and a confident wrong timestamp on evidence is worse than a
-   modest true one. */
-.scam__taken {
-  margin: 0;
-  width: 100%;
-  padding: 0.3rem 0.6rem 0.4rem;
-  font-size: 0.72rem;
-  opacity: 0.6;
-}
-
+/* Deliberately NOT a spinner and NOT a black rectangle: both read as a camera
+   that failed. */
 .scam__empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.3rem;
-  padding: 2rem 1.25rem;
+  padding: 14px 18px;
   text-align: center;
+  color: var(--text-muted);
 }
-.scam__empty-icon { font-size: 1.6rem; opacity: 0.35; }
-.scam__empty-head { margin: 0; font-size: 0.92rem; font-weight: 600; }
-.scam__empty-note { margin: 0; font-size: 0.78rem; opacity: 0.68; max-width: 34ch; }
-
-@media (prefers-reduced-motion: no-preference) {
-  .scam { transition: box-shadow 160ms ease; }
+.scam__empty-icon { display: block; font-size: 20px; opacity: 0.5; margin-bottom: 6px; }
+.scam__empty-head {
+  margin: 0 0 4px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-secondary);
 }
+.scam__empty-note { margin: 0; font-size: 10.5px; line-height: 1.5; }
 
-/* Live video from the relay. Same box as the still so the window does not
-   jump when one falls back to the other. */
-.scam__video {
-  display: block;
-  width: 100%;
-  height: auto;
+/* The feed tile. The gate cameras are 16:9 (1280x720 on the medium rung), so
+   the ratio is reserved and the window does not jump when the picture lands. */
+.scam__feed {
+  position: relative;
+  margin: 0;
   aspect-ratio: 16 / 9;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--scam-tile);
+}
+.scam__feed:fullscreen { aspect-ratio: auto; border-radius: 0; border: 0; }
+
+.scam__media {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
   object-fit: contain;
-  background: #06080d;
+  background: var(--scam-tile);
+}
+
+.scam__feed-note {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 16px;
+  text-align: center;
+  color: var(--scam-note);
+  font-size: 11px;
+  pointer-events: none;
+}
+
+.scam__caption {
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  max-width: calc(100% - 12px);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: var(--scam-overlay);
+  color: var(--scam-on-tile);
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.scam__status { font-weight: 500; opacity: 0.8; overflow: hidden; text-overflow: ellipsis; }
+
+/* The state, not decoration: green live, amber connecting, red no picture. */
+.scam__dot { flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%; background: var(--scam-idle); }
+.scam__dot--live { background: var(--accent-ok); }
+.scam__dot--connecting { background: var(--accent-warn); }
+.scam__dot--stalled { background: var(--accent-crit); }
+
+.scam__tools {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  display: flex;
+  gap: 4px;
+}
+.scam__tool {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: var(--scam-overlay);
+  color: var(--scam-on-tile);
+  cursor: pointer;
+}
+.scam__tool:hover:not(:disabled) { background: var(--scam-overlay-hi); }
+.scam__tool:active:not(:disabled) { transform: translateY(1px); }
+.scam__tool:disabled { opacity: 0.4; cursor: default; }
+.scam__tool:focus-visible { outline: 2px solid var(--scam-on-tile); outline-offset: 1px; }
+
+.scam__tool-icon { width: 12px; height: 12px; fill: currentColor; }
+.scam__tool-line { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+
+@media (prefers-reduced-motion: reduce) {
+  .scam__tool:active:not(:disabled) { transform: none; }
 }

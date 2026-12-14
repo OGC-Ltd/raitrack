@@ -40,6 +40,9 @@ import { getSiteCamera, getSiteCameraStill } from "../../api/siteCameras";
 import { spokenSiteName } from "../../lib/spokenName";
 import "./SiteCameraWindow.css";
 
+/** No first picture, or no new one, for this long reads as "no picture". */
+const STALL_MS = 15_000;
+
 /** What to say for each answer that is not a picture. */
 const EMPTY = {
   no_camera:      "No camera on this place",
@@ -48,19 +51,58 @@ const EMPTY = {
   unavailable:    "Camera console not answering",
 };
 
-function Stage({ children }) {
-  return <div className="scam__stage">{children}</div>;
-}
+const STATUS_TEXT = {
+  connecting: "Connecting",
+  live:       "Live",
+  stopped:    "Stopped",
+  stalled:    "No picture",
+};
 
 function Empty({ head, note }) {
   return (
-    <Stage>
+    <div className="scam__stage">
       <div className="scam__empty">
         <span className="scam__empty-icon" aria-hidden="true">◎</span>
         <p className="scam__empty-head">{head}</p>
         {note && <p className="scam__empty-note">{note}</p>}
       </div>
-    </Stage>
+    </div>
+  );
+}
+
+/* Drawn, not glyphs or emoji: the tile tools must look the same on every system. */
+function Icon({ name }) {
+  return (
+    <svg className="scam__tool-icon" viewBox="0 0 16 16" aria-hidden="true">
+      {name === "stop" && <rect x="4" y="4" width="8" height="8" rx="1" />}
+      {name === "play" && <path d="M5 3.5v9l7.5-4.5z" />}
+      {name === "full" && (
+        <path className="scam__tool-line" d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10" />
+      )}
+    </svg>
+  );
+}
+
+/** Full screen on the tile, so the caption and tools go with the picture. */
+function useFullscreen() {
+  const tileRef = useRef(null);
+  const toggle = () => {
+    const el = tileRef.current;
+    if (!el) return;
+    if (document.fullscreenElement) document.exitFullscreen?.();
+    else el.requestFullscreen?.();
+  };
+  return [tileRef, toggle];
+}
+
+/** The overlaid label, as on a dashcam tile: where, and what state it is in. */
+function Caption({ status, name, children }) {
+  return (
+    <figcaption className="scam__caption">
+      <span className={`scam__dot scam__dot--${status}`} aria-hidden="true" />
+      {name}
+      <span className="scam__status">{children}</span>
+    </figcaption>
   );
 }
 
@@ -71,9 +113,10 @@ function Empty({ head, note }) {
  * a blob left behind holds its bytes for the life of the tab, and a gate
  * refreshed twenty times would hold twenty frames.
  */
-function Still({ orgId, site, featureName, nonce }) {
+function Still({ orgId, site, featureName, name, nonce }) {
   const [state, setState] = useState({ url: null, status: "loading", at: null });
   const urlRef = useRef(null);
+  const [tileRef, fullscreen] = useFullscreen();
 
   useEffect(() => {
     let dropped = false;
@@ -104,16 +147,22 @@ function Still({ orgId, site, featureName, nonce }) {
   if (state.status === "error" && !state.url) {
     return <Empty head="The picture did not arrive" note="Press ↻ to try again." />;
   }
+  // When the still was fetched, not when the camera took it: the console does
+  // not tell us, and a confident wrong timestamp on evidence is worse than a
+  // modest true one.
   return (
-    <Stage>
-      <img className="scam__still" src={state.url} alt={`Still from the camera at ${featureName}`} />
-      {state.at && (
-        <p className="scam__taken">
-          Still, taken {state.at.toLocaleTimeString()}
-          {state.status === "loading" ? " · asking for a newer one" : ""}
-        </p>
-      )}
-    </Stage>
+    <figure ref={tileRef} className="scam__feed">
+      <img className="scam__media" src={state.url} alt={`Still from the camera at ${featureName}`} />
+      <Caption status={state.status === "loading" ? "connecting" : "still"} name={name}>
+        {state.status === "loading"
+          ? "Asking for a newer still"
+          : state.at && `Still, taken ${state.at.toLocaleTimeString()}`}
+      </Caption>
+      <div className="scam__tools">
+        <button type="button" className="scam__tool" onClick={fullscreen}
+          aria-label={`Full screen ${name}`} title="Full screen"><Icon name="full" /></button>
+      </div>
+    </figure>
   );
 }
 
@@ -128,37 +177,71 @@ function Still({ orgId, site, featureName, nonce }) {
  *
  * A stream that never arrives says so rather than sitting black: `onError` is
  * the browser giving up on the source, which with a relay at the far end of a
- * factory link is a thing that will happen.
+ * factory link is a thing that will happen. One that opens and then stops
+ * moving is judged by the clock, as the dashcam tiles are, after STALL_MS.
  */
-function Live({ streamUrl, featureName, onFallback }) {
+function Live({ streamUrl, featureName, name, canStill }) {
   const [failed, setFailed] = useState(false);
+  const [running, setRunning] = useState(true);
+  const [status, setStatus] = useState("connecting");
+  const lastFrameRef = useRef(Date.now());
+  const [tileRef, fullscreen] = useFullscreen();
 
-  // A new URL deserves a fresh attempt; without this, one failure sticks for
-  // as long as the window is open.
-  useEffect(() => { setFailed(false); }, [streamUrl]);
+  useEffect(() => {
+    if (!running) { setStatus("stopped"); return undefined; }
+    setStatus("connecting");
+    lastFrameRef.current = Date.now();
+    const watch = setInterval(() => {
+      if (Date.now() - lastFrameRef.current > STALL_MS) setStatus("stalled");
+    }, 2000);
+    return () => clearInterval(watch);
+  }, [running, streamUrl]);
 
   if (failed) {
     return (
       <Empty head="The live picture did not arrive"
-             note={onFallback
-               ? "Press ↻ to try again, or use the still."
+             note={canStill
+               ? "Press ↻ to try again, or switch to Still."
                : "Press ↻ to try again."} />
     );
   }
+
+  const onFrame = () => { lastFrameRef.current = Date.now(); setStatus("live"); };
   return (
-    <Stage>
-      <video
-        className="scam__video"
-        src={streamUrl}
-        autoPlay
-        muted
-        playsInline
-        controls
-        aria-label={`Live camera at ${featureName}`}
-        onError={() => setFailed(true)}
-      />
-      <p className="scam__taken">Live</p>
-    </Stage>
+    <figure ref={tileRef} className={`scam__feed scam__feed--${status}`}>
+      {/* Stopped is no element at all: a paused live stream is a stale frame
+          that looks current, and Play should dial the relay afresh. */}
+      {running && (
+        <video
+          className="scam__media"
+          src={streamUrl}
+          autoPlay
+          muted
+          playsInline
+          aria-label={`Live camera at ${featureName}`}
+          onPlaying={onFrame}
+          onTimeUpdate={onFrame}
+          onWaiting={() => setStatus("connecting")}
+          onError={() => setFailed(true)}
+        />
+      )}
+      {status !== "live" && (
+        <div className="scam__feed-note">
+          {status === "connecting" && "Connecting to the camera"}
+          {status === "stopped" && "Stopped"}
+          {status === "stalled" && "No picture from this camera"}
+        </div>
+      )}
+      <Caption status={status} name={name}>{STATUS_TEXT[status]}</Caption>
+      <div className="scam__tools">
+        <button type="button" className="scam__tool" onClick={() => setRunning((r) => !r)}
+          aria-label={running ? `Stop ${name}` : `Play ${name}`} title={running ? "Stop" : "Play"}>
+          <Icon name={running ? "stop" : "play"} />
+        </button>
+        <button type="button" className="scam__tool" onClick={fullscreen}
+          aria-label={`Full screen ${name}`} title="Full screen"><Icon name="full" /></button>
+      </div>
+    </figure>
   );
 }
 
@@ -168,8 +251,10 @@ export default function SiteCameraWindow({ site, featureName, onClose }) {
     dock: "bottom-right",
   });
   const { orgId } = useFleetLiveShared();
-  /** Bumped by ↻: the state is read again and a new still is asked for. */
+  /** Bumped by ↻: the state is read again, the relay is dialled again and a new still is asked for. */
   const [nonce, setNonce] = useState(0);
+  /** "live" or "still", when the camera offers both. */
+  const [mode, setMode] = useState("live");
 
   const q = useQuery({
     queryKey: ["site-camera", orgId, site, featureName, nonce],
@@ -185,6 +270,11 @@ export default function SiteCameraWindow({ site, featureName, onClose }) {
 
   const refresh = useCallback(() => setNonce((n) => n + 1), []);
 
+  const label = spokenSiteName(featureName);
+  const live = cam?.state === "live";
+  const hasStream = live && !!cam.streamUrl;
+  const both = hasStream && !!cam.hasSnapshot;
+
   let body;
   if (q.isPending) {
     body = <Empty head="Looking for a camera here" />;
@@ -194,29 +284,43 @@ export default function SiteCameraWindow({ site, featureName, onClose }) {
     body = q.error?.status === 404
       ? <Empty head={EMPTY.not_configured} note="This server does not offer site cameras yet." />
       : <Empty head={EMPTY.unavailable} note="Try again in a minute." />;
-  } else if (cam?.state === "live" && cam.streamUrl) {
+  } else if (hasStream && !(both && mode === "still")) {
     // Video first: it is the live thing, and it does not cross this server.
-    body = <Live streamUrl={cam.streamUrl} featureName={featureName}
-                 onFallback={cam.hasSnapshot} />;
-  } else if (cam?.state === "live") {
-    // Paired and connected, but no relay: a still is the honest picture.
-    body = <Still orgId={orgId} site={site} featureName={featureName} nonce={nonce} />;
+    // Keyed by the nonce so ↻ redials a stream that failed or stalled.
+    body = <Live key={nonce} streamUrl={cam.streamUrl} featureName={featureName}
+                 name={label} canStill={both} />;
+  } else if (live) {
+    // Paired and connected, but no relay (or Still was chosen): a still is the honest picture.
+    body = <Still orgId={orgId} site={site} featureName={featureName} name={label} nonce={nonce} />;
   } else {
     body = <Empty head={EMPTY[cam?.state] ?? EMPTY.unavailable} note={cam?.message} />;
   }
 
-  const label = spokenSiteName(featureName);
   return (
-    <div ref={ref} className={`scam${cam?.state === "live" ? " scam--live" : ""}`}>
+    <div ref={ref} className={`scam${live ? " scam--live" : ""}`}>
       <div className="scam__bar" onPointerDown={onPointerDown} title="Hold and drag to move">
         <span className="scam__grip" aria-hidden="true">⠿</span>
         <span className="scam__where">{label} · camera</span>
-        {cam?.cameraName && <span className="scam__cam" title="The camera's name in Protect">{cam.cameraName}</span>}
         <button type="button" className="vt-action" onClick={refresh}
           aria-label="Ask for a new picture" title="New picture">↻</button>
         <button type="button" className="vt-action" onClick={onClose}
           aria-label="Close camera" title="Close">✕</button>
       </div>
+      {cam && (both || cam.cameraName) && (
+        <div className="scam__controls">
+          {both && (
+            <div className="scam__seg" role="group" aria-label="Picture">
+              <button type="button" className="scam__seg-btn" aria-pressed={mode === "live"}
+                onClick={() => setMode("live")} title="Live video from the relay">Live</button>
+              <button type="button" className="scam__seg-btn" aria-pressed={mode === "still"}
+                onClick={() => setMode("still")} title="One still, asked for now">Still</button>
+            </div>
+          )}
+          {cam.cameraName && (
+            <span className="scam__cam" title="The camera's name in Protect">{cam.cameraName}</span>
+          )}
+        </div>
+      )}
       {body}
     </div>
   );
