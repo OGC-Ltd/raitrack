@@ -43,6 +43,7 @@ export const NAV_GROUPS = [
     children: [
       { key: 'analytics', label: 'Dashboard' },
       { key: 'reports' },
+      { key: 'driverConduct' },
       { key: 'fuelReport' },
       { key: 'usageReview' },
     ],

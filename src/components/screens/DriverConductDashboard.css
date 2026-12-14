@@ -1,0 +1,187 @@
+/* Hallmark · new 2026-12-14 · depth: full · shape: app screen · scope: app · theme: brand (the app's sp4 scale, as Dashcam Health and Driver conduct use it) · screen: the Driver Conduct dashboard — coverage, five tiles, fleet group cards, breaches by type, a 28-day line, action taken and the 4-week trend, the effect of action, repeat offenders, things under review · states: loading, failed, busy-refresh, empty panel, full · type: sp4, sentence case */
+/* Critique: the prototype carried a card for every figure we could produce and read as a data dump; the operator cut it panel by panel to coverage first, five tiles, and one question per card — this sheet lays out what survived and nothing else. */
+
+/* ── Tokens ──────────────────────────────────────────────────────────────── */
+.dcd {
+  --dcd-ink:    var(--sp4-text-1);
+  --dcd-label:  var(--sp4-text-3);
+  --dcd-quiet:  var(--sp4-text-4);
+  --dcd-frame:  var(--dc-frame-v);
+  --dcd-card:   var(--sp4-surface);
+  --dcd-accent: var(--accent);
+  --dcd-good:   var(--accent-ok, #15803d);
+  --dcd-warn:   var(--accent-warn, #b45309);
+  --dcd-bad:    var(--accent-crit, #b91c1c);
+  --dcd-ease:   cubic-bezier(0.2, 0, 0, 1);
+
+  padding: 18px 22px 64px;
+  color: var(--dcd-ink);
+}
+.app--dark .dcd {
+  --dcd-good: var(--tone-up);
+  --dcd-warn: var(--tone-speed);
+  --dcd-bad:  var(--tone-theft);
+}
+
+/* A refresh keeps the figures on screen and dims them, rather than throwing
+   the page away and showing a spinner where numbers were. */
+.dcd--busy { opacity: 0.6; transition: opacity 120ms var(--dcd-ease); }
+.dcd-loading { padding: 40px 0; color: var(--dcd-label); }
+
+/* ── Head ────────────────────────────────────────────────────────────────── */
+.dcd-head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 16px; flex-wrap: wrap; margin-bottom: 16px;
+}
+.dcd-head h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.01em; }
+.dcd-period { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.dcd-dates { font-size: 13px; color: var(--dcd-label); }
+.dcd-dates b { color: var(--dcd-ink); }
+
+.dcd-days { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--dcd-frame); border-radius: 9px; }
+.dcd-days button {
+  border: 0; background: transparent; cursor: pointer;
+  padding: 4px 11px; border-radius: 7px; font: inherit; font-size: 13px;
+  color: var(--dcd-label);
+  transition: color 120ms var(--dcd-ease), background-color 120ms var(--dcd-ease);
+}
+.dcd-days button:hover { color: var(--dcd-ink); background: color-mix(in srgb, var(--dcd-ink) 5%, transparent); }
+.dcd-days button.is-on { color: var(--dcd-ink); background: var(--dcd-card); box-shadow: 0 1px 2px rgb(0 0 0 / 8%); }
+
+/* ── Cards ───────────────────────────────────────────────────────────────── */
+.dcd-card {
+  background: var(--dcd-card);
+  border: 1px solid var(--dcd-frame);
+  border-radius: 14px;
+  padding: 16px 18px;
+  margin-bottom: 16px;
+}
+.dcd-card h3 { margin: 0 0 2px; font-size: 14px; font-weight: 650; }
+.dcd-sub { font-size: 12.5px; color: var(--dcd-quiet); margin-bottom: 12px; }
+.dcd-sec {
+  margin: 22px 0 10px; font-size: 11.5px; font-weight: 700;
+  letter-spacing: 0.08em; text-transform: uppercase; color: var(--dcd-label);
+}
+
+/* ── Coverage: stated before any count ───────────────────────────────────── */
+.dcd-cov { display: grid; grid-template-columns: minmax(180px, 240px) 1fr; gap: 28px; align-items: center; }
+.dcd-cov-label { font-size: 11px; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; color: var(--dcd-label); }
+.dcd-cov-pc { font-size: 42px; font-weight: 700; line-height: 1.1; color: var(--dcd-accent); }
+.dcd-cov-sub { font-size: 12.5px; color: var(--dcd-quiet); }
+.dcd-cov-say p { margin: 0 0 6px; font-size: 13.5px; line-height: 1.55; }
+.dcd-tail { color: var(--dcd-quiet); font-size: 12.5px; }
+
+.dcd-bar { height: 10px; border-radius: 999px; background: color-mix(in srgb, var(--dcd-ink) 8%, transparent); overflow: hidden; margin: 10px 0 8px; }
+.dcd-bar i { display: block; height: 100%; border-radius: 999px; background: var(--dcd-accent); }
+.dcd-bar--thin { height: 5px; margin: 8px 0 12px; }
+
+.dcd-key { display: flex; gap: 18px; flex-wrap: wrap; font-size: 12px; color: var(--dcd-quiet); }
+.dcd-key span { display: inline-flex; align-items: center; gap: 6px; }
+.dcd-dot { width: 9px; height: 9px; border-radius: 3px; background: color-mix(in srgb, var(--dcd-ink) 12%, transparent); }
+.dcd-dot--on { background: var(--dcd-accent); }
+
+/* ── Tiles ───────────────────────────────────────────────────────────────── */
+.dcd-kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; margin-bottom: 16px; }
+.dcd-kpi { background: var(--dcd-card); border: 1px solid var(--dcd-frame); border-radius: 14px; padding: 14px 16px; }
+.dcd-kpi-label { font-size: 12.5px; color: var(--dcd-label); margin-bottom: 4px; }
+.dcd-kpi-value { font-size: 30px; font-weight: 700; line-height: 1.15; letter-spacing: -0.02em; }
+.dcd-kpi-value.is-good { color: var(--dcd-good); }
+.dcd-kpi-value.is-warn { color: var(--dcd-warn); }
+.dcd-kpi-value.is-bad  { color: var(--dcd-bad); }
+.dcd-kpi-sub { font-size: 12px; color: var(--dcd-quiet); margin-top: 4px; }
+.dcd-kpi-sub.is-good { color: var(--dcd-good); font-weight: 600; }
+.dcd-kpi-sub.is-bad  { color: var(--dcd-bad); font-weight: 600; }
+
+/* ── Fleet group cards ───────────────────────────────────────────────────── */
+.dcd-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+.dcd-group { margin-bottom: 0; }
+.dcd-group-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.dcd-group-name { font-size: 15px; font-weight: 650; }
+.dcd-group-owner { font-size: 11.5px; font-style: italic; color: var(--dcd-quiet); margin-top: 2px; }
+.dcd-group-rate { text-align: right; }
+.dcd-group-rate b { display: block; font-size: 22px; font-weight: 700; }
+.dcd-group-rate span { font-size: 10.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--dcd-label); }
+.dcd-rows { width: 100%; border-collapse: collapse; font-size: 13px; }
+.dcd-rows td { padding: 7px 0; border-top: 1px solid var(--dcd-frame); }
+.dcd-rows td:last-child { text-align: right; font-weight: 600; }
+.dcd-rows tr:first-child td { border-top: 0; }
+.dcd-group-foot { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--dcd-frame); font-size: 12px; color: var(--dcd-quiet); }
+.dcd-pill {
+  display: inline-block; min-width: 26px; padding: 1px 8px; border-radius: 999px;
+  background: color-mix(in srgb, var(--dcd-bad) 12%, transparent); color: var(--dcd-bad);
+  font-size: 12px; font-weight: 650;
+}
+
+/* ── Bars and tables ─────────────────────────────────────────────────────── */
+.dcd-hbars { list-style: none; margin: 0; padding: 0; display: grid; gap: 9px; }
+.dcd-hbars li { display: grid; grid-template-columns: minmax(120px, 190px) 1fr auto; gap: 12px; align-items: center; font-size: 13px; }
+.dcd-hbar-track { height: 9px; border-radius: 999px; background: color-mix(in srgb, var(--dcd-ink) 7%, transparent); overflow: hidden; }
+.dcd-hbar-track i { display: block; height: 100%; border-radius: 999px; background: var(--dcd-accent); }
+.dcd-hbar-value { font-weight: 650; font-variant-numeric: tabular-nums; }
+
+.dcd-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.dcd-table th {
+  text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--dcd-frame);
+  font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--dcd-label);
+}
+.dcd-table td { padding: 8px; border-bottom: 1px solid color-mix(in srgb, var(--dcd-frame) 60%, transparent); }
+.dcd-table .r { text-align: right; font-variant-numeric: tabular-nums; }
+.dcd-table tr.is-heavy td { background: color-mix(in srgb, var(--dcd-warn) 9%, transparent); }
+
+.dcd-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.dcd-two > .dcd-card { margin-bottom: 16px; }
+
+/* ── The daily line ──────────────────────────────────────────────────────── */
+.dcd-chart { position: relative; height: 190px; }
+.dcd-chart svg { width: 100%; height: 100%; display: block; overflow: visible; }
+.dcd-line { fill: none; stroke: var(--dcd-accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.dcd-line--avg { stroke: var(--dcd-warn); stroke-width: 2; stroke-dasharray: 5 4; }
+.dcd-chart-dots { position: absolute; inset: 0; pointer-events: none; }
+.dcd-dot-point {
+  position: absolute; width: 8px; height: 8px; margin: -4px 0 0 -4px;
+  border-radius: 50%; background: var(--dcd-accent);
+  border: 2px solid var(--dcd-card); pointer-events: auto;
+}
+.dcd-chart-foot {
+  display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+  margin-top: 12px; font-size: 12px; color: var(--dcd-quiet);
+}
+.dcd-chart-key { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; color: var(--dcd-quiet); }
+.dcd-swatch { width: 10px; height: 10px; border-radius: 3px; background: var(--dcd-accent); }
+.dcd-swatch--avg { background: var(--dcd-warn); }
+.dcd-swatch--done { background: var(--dcd-good); }
+
+/* ── The 4-week grouped bars ─────────────────────────────────────────────── */
+.dcd-grouped { display: flex; align-items: flex-end; gap: 18px; height: 150px; margin-bottom: 10px; }
+.dcd-grouped-col { flex: 1; display: flex; flex-direction: column; height: 100%; }
+.dcd-grouped-bars { flex: 1; display: flex; align-items: flex-end; justify-content: center; gap: 4px; }
+.dcd-gb { display: block; width: 26px; max-width: 32%; border-radius: 4px 4px 0 0; min-height: 2px; }
+.dcd-gb--cases { background: var(--dcd-accent); }
+.dcd-gb--done { background: var(--dcd-good); }
+.dcd-grouped-label { text-align: center; font-size: 11.5px; color: var(--dcd-quiet); padding-top: 8px; }
+
+/* ── The re-offence callout ──────────────────────────────────────────────── */
+.dcd-callout {
+  display: grid; grid-template-columns: auto 1fr; gap: 20px; align-items: center;
+  background: color-mix(in srgb, var(--dcd-bad) 7%, var(--dcd-card));
+  border: 1px solid color-mix(in srgb, var(--dcd-bad) 22%, transparent);
+  border-radius: 14px; padding: 16px 20px; margin-bottom: 16px;
+}
+.dcd-callout-figure { font-size: 40px; font-weight: 700; line-height: 1; color: var(--dcd-bad); }
+.dcd-callout p { margin: 0; font-size: 13.5px; line-height: 1.55; }
+
+/* ── Things under review ─────────────────────────────────────────────────── */
+.dcd-review ul { margin: 8px 0 0; padding-left: 18px; }
+.dcd-review li { font-size: 13px; line-height: 1.6; color: var(--dcd-label); }
+
+/* ── Narrower screens ────────────────────────────────────────────────────── */
+@media (max-width: 1200px) {
+  .dcd-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .dcd-two { grid-template-columns: 1fr; }
+  .dcd-cov { grid-template-columns: 1fr; gap: 14px; }
+}
+@media (max-width: 720px) {
+  .dcd { padding: 14px 14px 56px; }
+  .dcd-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dcd-hbars li { grid-template-columns: minmax(96px, 1fr) 1fr auto; }
+}
