@@ -27,6 +27,7 @@
  */
 
 import { matchesTypeFilter, isInTransit } from './vehicleMap';
+import { reportedSince, startOfDay } from './unitsReportedToday';
 
 /**
  * The units a filter leaves visible.
@@ -34,21 +35,31 @@ import { matchesTypeFilter, isInTransit } from './vehicleMap';
  * @param vehicles the fleet
  * @param types    machine kinds (lib/vehicleMap fleetType); empty = every kind
  * @param inTransitOnly  only units moving under power
+ * @param reportedTodayOnly  only units whose tracker has sent a fix since
+ *        local midnight (operator, 14 Dec 2026, from the Fleet size card's
+ *        "174 units reported today": a way to see WHICH units those are).
+ *        REPORTED, not moved, and not the same thing as the orange REPORTED
+ *        badge on a row, which means a fuel probe was reported for repair.
  *
  * An empty filter returns the list unchanged — the absence of a narrowing is
  * never "hide everything", the same rule the ticked-units selection follows.
  */
-export function filterUnits(vehicles, { types = [], inTransitOnly = false } = {}) {
+export function filterUnits(vehicles, { types = [], inTransitOnly = false, reportedTodayOnly = false } = {}, now = Date.now()) {
   const list = vehicles ?? [];
-  if (types.length === 0 && !inTransitOnly) return list;
+  if (types.length === 0 && !inTransitOnly && !reportedTodayOnly) return list;
+  // One midnight for the whole pass, so the list cannot split a fleet across
+  // two days midway down it.
+  const from = startOfDay(now);
   return list.filter(
-    (v) => matchesTypeFilter(v, types) && (!inTransitOnly || isInTransit(v)),
+    (v) => matchesTypeFilter(v, types)
+      && (!inTransitOnly || isInTransit(v))
+      && (!reportedTodayOnly || reportedSince(v, from)),
   );
 }
 
 /** Is anything actually narrowed? Decides whether "Clear" is offered. */
-export function hasUnitsFilter({ types = [], inTransitOnly = false } = {}) {
-  return types.length > 0 || Boolean(inTransitOnly);
+export function hasUnitsFilter({ types = [], inTransitOnly = false, reportedTodayOnly = false } = {}) {
+  return types.length > 0 || Boolean(inTransitOnly) || Boolean(reportedTodayOnly);
 }
 
 /**
@@ -61,6 +72,8 @@ export function hasUnitsFilter({ types = [], inTransitOnly = false } = {}) {
  *
  * @returns what the MAP's filter should become.
  */
-export function mapFilterFor(on, { types = [], inTransitOnly = false } = {}) {
-  return on ? { types: [...types], inTransitOnly: Boolean(inTransitOnly) } : { types: [], inTransitOnly: false };
+export function mapFilterFor(on, { types = [], inTransitOnly = false, reportedTodayOnly = false } = {}) {
+  return on
+    ? { types: [...types], inTransitOnly: Boolean(inTransitOnly), reportedTodayOnly: Boolean(reportedTodayOnly) }
+    : { types: [], inTransitOnly: false, reportedTodayOnly: false };
 }
