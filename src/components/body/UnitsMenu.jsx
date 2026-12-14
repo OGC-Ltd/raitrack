@@ -54,6 +54,7 @@
 
 import { useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState } from "react";
 import { ACTIVITY_COLORS, fleetTypeLabel, fleetType, fleetTypeOptions, spriteKind, vehicleActivity, isInTransit } from "../../lib/vehicleMap";
+import { reportedToday } from "../../lib/unitsReportedToday";
 import { filterUnits, hasUnitsFilter, mapFilterFor } from "../../lib/unitsFilter";
 import { usePermissions } from "../../hooks/usePermissions";
 import { useAppSelector, useAppActions, useCompanies } from "../../context/AppContext";
@@ -331,9 +332,12 @@ export default function UnitsMenu({
    * that without having to tell its filter apart from the map funnel's. */
   const [fTypes, setFTypes] = useState([]);
   const [fTransit, setFTransit] = useState(false);
+  // "Reported today" (operator, 14 Dec 2026): the units behind the Fleet size
+  // card's "N units reported today", so that figure can be opened and read.
+  const [fReported, setFReported] = useState(false);
   const [onMap, setOnMap] = useState(false);
   const [allTypes, setAllTypes] = useState(false);
-  const { setFleetTypes, setInTransitOnly } = useAppActions();
+  const { setFleetTypes, setInTransitOnly, setReportedTodayOnly } = useAppActions();
   const { can } = usePermissions();
   // map:filter decides who may narrow the map, exactly as the sidebar block did.
   const canFilter = can("map:filter");
@@ -341,22 +345,24 @@ export default function UnitsMenu({
   /* Push to the map whenever the filter or the checkbox changes — one place,
    * so the map can never be left narrowed by a window that has since been
    * cleared or closed. */
-  const pushToMap = useCallback((on, types, transit) => {
-    const next = mapFilterFor(on, { types, inTransitOnly: transit });
+  const pushToMap = useCallback((on, types, transit, reported) => {
+    const next = mapFilterFor(on, { types, inTransitOnly: transit, reportedTodayOnly: reported });
     setFleetTypes(next.types);
     setInTransitOnly(next.inTransitOnly);
-  }, [setFleetTypes, setInTransitOnly]);
+    setReportedTodayOnly(next.reportedTodayOnly);
+  }, [setFleetTypes, setInTransitOnly, setReportedTodayOnly]);
 
-  const applyFilter = useCallback((types, transit) => {
+  const applyFilter = useCallback((types, transit, reported = fReported) => {
     setFTypes(types);
     setFTransit(transit);
-    if (onMap) pushToMap(true, types, transit);
-  }, [onMap, pushToMap]);
+    setFReported(reported);
+    if (onMap) pushToMap(true, types, transit, reported);
+  }, [onMap, pushToMap, fReported]);
 
   /* Closing or unmounting the window takes its narrowing off the map. A
    * filter you cannot see is a filter you cannot undo, and this one is only
    * visible while the window is open. */
-  useEffect(() => () => { if (onMap) pushToMap(false, [], false); }, [onMap, pushToMap]);
+  useEffect(() => () => { if (onMap) pushToMap(false, [], false, false); }, [onMap, pushToMap]);
   // Plate ascending is the default because it is the only column whose order
   // an operator can predict before they look at it.
   const [sort, setSort] = useState({ key: "plate", dir: "asc" });
@@ -409,6 +415,7 @@ export default function UnitsMenu({
   // Counted with isInTransit, the predicate the marker and the topbar use, so
   // this number cannot disagree with them.
   const movingCount = useMemo(() => (vehicles ?? []).filter(isInTransit).length, [vehicles]);
+  const reportedCount = useMemo(() => reportedToday(vehicles), [vehicles]);
 
   /* One clock for both the recency COLUMN and the recency SORT, so a row can
      never be ordered by an age different from the one it prints. */
@@ -418,7 +425,7 @@ export default function UnitsMenu({
     const q = norm(deferredQuery).trim();
     // The filter narrows first, then the search runs over what is left — so
     // "no unit matches that search" is about the units the filter admits.
-    const list = filterUnits(vehicles, { types: fTypes, inTransitOnly: fTransit }).filter(
+    const list = filterUnits(vehicles, { types: fTypes, inTransitOnly: fTransit, reportedTodayOnly: fReported }).filter(
       (v) => !q || norm(v.id).includes(q) || norm(v.name).includes(q)
     );
     const value = SORT_VALUE[sort.key] ?? SORT_VALUE.plate;
@@ -429,7 +436,7 @@ export default function UnitsMenu({
       const r = compareBy(value(a, sortClock), value(b, sortClock), sort.dir);
       return r !== 0 ? r : String(a?.id ?? "").localeCompare(String(b?.id ?? ""));
     });
-  }, [vehicles, deferredQuery, sort, sortClock, fTypes, fTransit]);
+  }, [vehicles, deferredQuery, sort, sortClock, fTypes, fTransit, fReported]);
 
   const shownIds = useMemo(() => rows.map((v) => v.id), [rows]);
 
@@ -627,6 +634,24 @@ export default function UnitsMenu({
                 <span className="units-menu__switch-sub">{movingCount} moving</span>
               </button>
 
+              {/* The units behind the Fleet size card's "N units reported today"
+                  (operator, 14 Dec 2026). REPORTED, not moved: a parked unit
+                  whose tracker sent a fix counts, a unit driven all day with a
+                  dead tracker does not. Not the orange REPORTED badge on a row,
+                  which means a fuel probe was reported for repair. */}
+              <button
+                type="button"
+                role="switch"
+                aria-checked={fReported}
+                className={`units-menu__switch${fReported ? " units-menu__switch--on" : ""}`}
+                onClick={() => applyFilter(fTypes, fTransit, !fReported)}
+                title="Show only the units whose tracker has reported since midnight"
+              >
+                <span className="units-menu__track" aria-hidden="true"><span className="units-menu__thumb" /></span>
+                <span className="units-menu__switch-label">Reported today</span>
+                <span className="units-menu__switch-sub">{reportedCount} today</span>
+              </button>
+
               {canFilter && (
                 /* The operator's checkbox: "so when we check it, the filter is
                    applied on the maps". Off, this window narrows itself alone
@@ -635,17 +660,17 @@ export default function UnitsMenu({
                   <input
                     type="checkbox"
                     checked={onMap}
-                    onChange={(e) => { const on = e.target.checked; setOnMap(on); pushToMap(on, fTypes, fTransit); }}
+                    onChange={(e) => { const on = e.target.checked; setOnMap(on); pushToMap(on, fTypes, fTransit, fReported); }}
                   />
                   <span>Filter the map too</span>
                 </label>
               )}
 
-              {hasUnitsFilter({ types: fTypes, inTransitOnly: fTransit }) && (
+              {hasUnitsFilter({ types: fTypes, inTransitOnly: fTransit, reportedTodayOnly: fReported }) && (
                 <button
                   type="button"
                   className="units-menu__clear"
-                  onClick={() => applyFilter([], false)}
+                  onClick={() => applyFilter([], false, false)}
                   title="Show every unit again"
                 >
                   Clear
@@ -655,7 +680,7 @@ export default function UnitsMenu({
 
             {/* Said plainly, because the two counts differ on purpose. */}
             <p className="units-menu__filter-note">
-              {hasUnitsFilter({ types: fTypes, inTransitOnly: fTransit })
+              {hasUnitsFilter({ types: fTypes, inTransitOnly: fTransit, reportedTodayOnly: fReported })
                 ? `${rows.length} of ${vehicles?.length ?? 0} units${onMap ? " · the map shows these too" : " · the map still shows every unit"}`
                 : `${vehicles?.length ?? 0} units`}
             </p>
@@ -739,10 +764,18 @@ export default function UnitsMenu({
                     <span className="units-menu__plate" role="cell" title={v.name || v.id}>
                       <span className="units-menu__plate-text">{shortPlate(displayPlate(v))}</span>
                       {/* Reported for a fuel probe repair. Its alerts still come
-                          (operator, 2026-10-13: "do not put a unit on hold"). */}
+                          (operator, 2026-10-13: "do not put a unit on hold").
+
+                          Says "Probe reported", not "Reported" (operator, 14 Dec
+                          2026, asked what the orange tab meant): the window now
+                          also carries a "Reported today" switch about TRACKERS,
+                          and one word for two states in one window is a trap.
+                          The tank gauge on the vehicle panel (layout/FuelParts)
+                          has called this same state "Probe reported" all along,
+                          so the two screens now agree as well. */}
                       {v.probeHold && (
                         <span className="units-menu__hold"
-                              title="Reported for a fuel probe repair. Its fuel alerts still come, marked as reported.">Reported</span>
+                              title="Reported for a fuel probe repair. Its fuel alerts still come, marked as reported.">Probe reported</span>
                       )}
                       {ws && (
                         <span className={`units-menu__ws units-menu__ws--${ws.tone}`}

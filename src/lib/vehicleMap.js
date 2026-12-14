@@ -7,6 +7,7 @@
 import { isTheftIncident } from './fuelAlerts'
 import { plateIn } from './plate';
 import { groupsFor, unitKey, vehicleKeys } from './fleetGroups';
+import { reportedSince, startOfDay } from './unitsReportedToday';
 
 /** Menengai's units the client's fleet list does not name (movementReport's NOT_ON_LIST). */
 const NOT_ON_LIST = 'Not on the list'
@@ -782,16 +783,20 @@ export function matchesFilter(vehicle, filterKey) {
  * Allocation-free on purpose: this runs per vehicle on every SSE frame across
  * a 597-unit fleet.
  */
-export function matchesMapFilters(vehicle, { filterKey = 'all', fleetTypes, trackedSet, inTransitOnly = false } = {}) {
+export function matchesMapFilters(vehicle, { filterKey = 'all', fleetTypes, trackedSet, inTransitOnly = false, reportedTodayOnly = false, dayStart = null } = {}) {
   // An empty tracked set is "the whole fleet", the same rule matchesTypeFilter
   // states for an empty type selection.
   if (trackedSet && trackedSet.size > 0) {
     if (trackedSet.has(vehicle?.id)) return true
     // Untracked: hidden unless a filter is asking for its group.
-    const narrowed = filterKey !== 'all' || (fleetTypes?.length ?? 0) > 0 || inTransitOnly
+    const narrowed = filterKey !== 'all' || (fleetTypes?.length ?? 0) > 0 || inTransitOnly || reportedTodayOnly
     if (!narrowed) return false
   }
   if (inTransitOnly && !isInTransit(vehicle)) return false
+  // `dayStart` is passed in rather than read from the clock here: this runs per
+  // vehicle on every frame, and every unit in one pass must be judged against
+  // the same midnight.
+  if (reportedTodayOnly && !reportedSince(vehicle, dayStart ?? startOfDay())) return false
   return matchesFilter(vehicle, filterKey) && matchesTypeFilter(vehicle, fleetTypes)
 }
 

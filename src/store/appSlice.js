@@ -122,6 +122,10 @@ const defaults = {
   trackedIds: [],
   // A momentary lens — deliberately never persisted.
   inTransitOnly: false,
+  // The same, for "Reported today": a unit whose tracker sent a fix since the
+  // browser's midnight. Not persisted for the same reason — it would be stale
+  // the moment the day turns over.
+  reportedTodayOnly: false,
   // Counts each time the person left the map for another page (tabChosen).
   // FleetMap clears what it holds itself (pinned card, trip path, playback,
   // investigation, arrivals, camera, measuring) when this changes.
@@ -176,7 +180,7 @@ export function loadAppState() {
 export const PLAIN_FIELDS = [
   "selectedVehicleId", "pendingFocusId", "feedVehicleId", "windowOpen", "sitePlanLinks",
   "desktopActiveTab", "maintenanceView", "activeRange", "analyticsView",
-  "accountOpen", "userAdminOpen", "inTransitOnly", "openIncidentId",
+  "accountOpen", "userAdminOpen", "inTransitOnly", "reportedTodayOnly", "openIncidentId",
 ];
 
 const appSlice = createSlice({

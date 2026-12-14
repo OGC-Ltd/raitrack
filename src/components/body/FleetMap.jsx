@@ -56,6 +56,7 @@ import { zoneTestFor } from "../../lib/zoneContainment";
 import { clusterByGrid, clusterBadgeLabel, CLUSTER_CELL_PX, SPIDER_MAX_UNITS, spiderLayout, spiderLegsHtml, chunkMembers } from "../../lib/markerCluster";
 import ClusterList from "./ClusterList";
 import { matchesFilter, matchesMapFilters, strandedStop, markerState, spriteKind, isDark, darkAgeLabel, vehicleActivity, ONLINE_COLORS } from "../../lib/vehicleMap";
+import { startOfDay } from "../../lib/unitsReportedToday";
 import RoutePlayback, { todayFleetDay } from "./RoutePlayback";
 
 // The map filter when tracking isn't narrowing the map — one shared instance so
@@ -2240,7 +2241,7 @@ export default function FleetMap() {
   const DomMarkerRef    = useRef(null); // overlay class bound to that namespace
   // Read before any state below, because several of those states are seeded
   // from THIS ORGANISATION's stored preferences (lib/mapPrefs).
-  const { windowOpen, activeCompanyId, desktopActiveTab, pendingFocusId, sitePlanRequest, fleetTypes, trackedIds, inTransitOnly, restoredVehicleId, selectedVehicleId, mapClearN } = useAppFields("windowOpen", "activeCompanyId", "desktopActiveTab", "pendingFocusId", "sitePlanRequest", "fleetTypes", "trackedIds", "inTransitOnly", "restoredVehicleId", "selectedVehicleId", "mapClearN");
+  const { windowOpen, activeCompanyId, desktopActiveTab, pendingFocusId, sitePlanRequest, fleetTypes, trackedIds, inTransitOnly, reportedTodayOnly, restoredVehicleId, selectedVehicleId, mapClearN } = useAppFields("windowOpen", "activeCompanyId", "desktopActiveTab", "pendingFocusId", "sitePlanRequest", "fleetTypes", "trackedIds", "inTransitOnly", "reportedTodayOnly", "restoredVehicleId", "selectedVehicleId", "mapClearN");
   // The names under the markers (the rail's eye): the licence number only,
   // or the id at Kasulu (lib/plate mapLabel). A ref, since markers are drawn
   // from callbacks that outlive a render.
@@ -2452,6 +2453,7 @@ export default function FleetMap() {
   // frames the units that are actually drawn.
   const trackedSetRef  = useRef(null);
   const inTransitRef   = useRef(false);
+  const reportedTodayRef = useRef(false);
   const trackCacheRef    = useRef(new Map());  // vehicleId → travelled track
   const viewportProbeRef = useRef(null);  // OverlayView used only for its projection
   const tweenKickRef     = useRef(null);  // restarts the parked rAF loop
@@ -2632,11 +2634,12 @@ export default function FleetMap() {
   fleetTypesRef.current = fleetTypes;
   trackedSetRef.current = trackedSet;
   inTransitRef.current = inTransitOnly;
+  reportedTodayRef.current = reportedTodayOnly;
 
   // The Fleets block (types, In transit, Clear filters) ends tracking the
   // same way a status chip does. Only on a change after mount, so arriving on
   // the page with a saved type filter leaves a restored track alone.
-  const fleetFilterSig = `${[...(fleetTypes ?? [])].sort().join(",")}|${inTransitOnly ? 1 : 0}`;
+  const fleetFilterSig = `${[...(fleetTypes ?? [])].sort().join(",")}|${inTransitOnly ? 1 : 0}|${reportedTodayOnly ? 1 : 0}`;
   const fleetFilterSigRef = useRef(fleetFilterSig);
   useEffect(() => {
     if (fleetFilterSigRef.current === fleetFilterSig) return;
@@ -5887,6 +5890,8 @@ export default function FleetMap() {
       }
     }
 
+    const dayStart = startOfDay();
+
     for (const v of vehicles) {
       // SUKARI's ~600 vehicles come from RaiFactorySuite, which exposes no
       // coordinates at all, so this skips the whole body for most of that
@@ -6060,6 +6065,8 @@ export default function FleetMap() {
             fleetTypes,
             trackedSet: liveTracked,
             inTransitOnly,
+            reportedTodayOnly,
+            dayStart,
           }));
 
       // Keep an OPEN route growing as the vehicle moves.
@@ -6119,7 +6126,7 @@ export default function FleetMap() {
     // hide the rest of the fleet, and once when it ends, to bring them back.
     // Without it the fleet would linger until the next SSE frame happened to
     // invalidate the pass, which on a quiet night is minutes.
-  }, [vehicles, mapReady, searchedId, activeFilter, fleetTypes, trackedSet, inTransitOnly, focusedId, activeCompanyId, alertOpts, playbackId, handleMarkerClick, clearHover, clearTripPath, hideRoute, setSelectedVehicleId, resetCamera, notePointer]);
+  }, [vehicles, mapReady, searchedId, activeFilter, fleetTypes, trackedSet, inTransitOnly, reportedTodayOnly, focusedId, activeCompanyId, alertOpts, playbackId, handleMarkerClick, clearHover, clearTripPath, hideRoute, setSelectedVehicleId, resetCamera, notePointer]);
 
   /* -- Marker clustering ----------------------------------------------------
    *
@@ -7618,6 +7625,8 @@ export default function FleetMap() {
         fleetTypes: fleetTypesRef.current,
         trackedSet: EMPTY_TRACKED,
         inTransitOnly: inTransitRef.current,
+        reportedTodayOnly: reportedTodayRef.current,
+        dayStart: startOfDay(),
       }));
     // ALL is "show me everything again", which is the same camera the map opens
     // on and the same one clearing a search returns to — not a bounds fit.
@@ -7668,15 +7677,17 @@ export default function FleetMap() {
         fleetTypes: fleetTypesRef.current,
         trackedSet: trackedSetRef.current,
         inTransitOnly: inTransitRef.current,
+        reportedTodayOnly: reportedTodayRef.current,
+        dayStart: startOfDay(),
       }));
 
-    if (trackedSet.size === 0 && !inTransitOnly) { resetCamera(located); return; }
+    if (trackedSet.size === 0 && !inTransitOnly && !reportedTodayOnly) { resetCamera(located); return; }
     if (located.length === 0) return;   // nothing to frame — leave the view alone
     // Picked units: framed whole and close (frameUnits). "In transit" alone
     // is a group, framed as the status chips frame theirs.
     if (trackedSet.size > 0) frameUnits(located);
     else fitTo(located, { animate: true });
-  }, [inTransitOnly, trackedSet, mapReady, fitTo, frameUnits, resetCamera]);
+  }, [inTransitOnly, reportedTodayOnly, trackedSet, mapReady, fitTo, frameUnits, resetCamera]);
 
   /**
    * A route drawn on a unit the selection now hides would be a line over an
