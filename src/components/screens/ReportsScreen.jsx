@@ -859,7 +859,7 @@ function MovementsPanels({ tab, orgId, vehicles, orgCode, companyName, tankers, 
       )}
       {recovery && (
       <div className="mvt-panel" role="tabpanel" id="mvt-recovery-panel" aria-labelledby="mvt-recovery" hidden={tab !== 'recovery'}>
-        <RecoveryReport orgId={orgId} vehicles={vehicles} orgCode={orgCode} companyName={companyName} active={tab === 'recovery'} />
+        <RecoveryReport orgId={orgId} orgCode={orgCode} companyName={companyName} active={tab === 'recovery'} />
       </div>
       )}
       {speed && (
