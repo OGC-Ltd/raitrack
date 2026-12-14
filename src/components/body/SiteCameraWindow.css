@@ -44,6 +44,16 @@
 
 /* A camera answering: one 16:9 feed, wide enough to read a plate at the gate. */
 .scam--live { width: min(600px, var(--safe-w, calc(calc(var(--vw) * 100) - 32px))); }
+/* Several cameras on one place: the dashcam window's width for its channels,
+   so two tiles across still show a gate a guard could read. */
+.scam--many { width: min(760px, var(--safe-w, calc(calc(var(--vw) * 100) - 32px))); }
+
+/* One 16:9 tile per camera; two side by side once there is room, as
+   .vcam__grid. minmax(0, 1fr) so a picture never widens its track. */
+.scam__grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+@media (min-width: 720px) {
+  .scam__grid--two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 
 .scam.is-dragging,
 .scam.is-dragging * { cursor: grabbing !important; user-select: none; }
@@ -172,11 +182,16 @@
   pointer-events: none;
 }
 
+/* Bottom-left, not top-left as on the dashcam tile: the gate cameras burn
+   their own date, time and name into the top-left of the picture, and a
+   caption there covered it. The width leaves room for the two tools (2 x 26px
+   + a 4px gap) at the bottom right. */
 .scam__caption {
   position: absolute;
   left: 6px;
-  top: 6px;
-  max-width: calc(100% - 12px);
+  bottom: 6px;
+  max-width: calc(100% - 12px - 62px);
+  overflow: hidden;
   display: inline-flex;
   align-items: center;
   gap: 5px;

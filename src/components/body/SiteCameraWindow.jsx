@@ -28,6 +28,13 @@
 // 1280x720 at 30 fps and 2.14 Mbps with a 2 s keyframe interval, so the first
 // picture lands in about a second.
 //
+// A place may have several cameras (the Sukari main gate has four: the gate,
+// its left and right sides, and the road heading in). The server lists them
+// in `cameras`, in tile order, and they are drawn as the dashcam window draws
+// a truck's channels: a 16:9 tile each, two across, any of them hidden from
+// the strip above. Each live tile is its own stream from the relay, so a
+// hidden tile is no element at all and costs nothing.
+//
 // Stills are asked for on open and on a press, NEVER on a timer: every one
 // crosses the tunnel and then our own server, and a 6-tile wall left polling
 // is how a factory uplink gets eaten by a map nobody is watching.
@@ -113,7 +120,7 @@ function Caption({ status, name, children }) {
  * a blob left behind holds its bytes for the life of the tab, and a gate
  * refreshed twenty times would hold twenty frames.
  */
-function Still({ orgId, site, featureName, name, nonce }) {
+function Still({ orgId, site, featureName, cameraLabel, name, nonce }) {
   const [state, setState] = useState({ url: null, status: "loading", at: null });
   const urlRef = useRef(null);
   const [tileRef, fullscreen] = useFullscreen();
@@ -121,7 +128,7 @@ function Still({ orgId, site, featureName, name, nonce }) {
   useEffect(() => {
     let dropped = false;
     setState((s) => ({ ...s, status: "loading" }));
-    getSiteCameraStill({ orgId, site, featureName })
+    getSiteCameraStill({ orgId, site, featureName, label: cameraLabel })
       .then(({ url, retry }) => {
         if (dropped) { if (url) URL.revokeObjectURL(url); return; }
         if (urlRef.current) URL.revokeObjectURL(urlRef.current);
@@ -130,7 +137,7 @@ function Still({ orgId, site, featureName, name, nonce }) {
       })
       .catch(() => { if (!dropped) setState({ url: null, status: "error", at: null }); });
     return () => { dropped = true; };
-  }, [orgId, site, featureName, nonce]);
+  }, [orgId, site, featureName, cameraLabel, nonce]);
 
   // Separate from the fetch effect on purpose: that one re-runs on every
   // refresh and must not revoke the URL it is about to show.
@@ -152,7 +159,7 @@ function Still({ orgId, site, featureName, name, nonce }) {
   // modest true one.
   return (
     <figure ref={tileRef} className="scam__feed">
-      <img className="scam__media" src={state.url} alt={`Still from the camera at ${featureName}`} />
+      <img className="scam__media" src={state.url} alt={`Still from the camera ${name}`} />
       <Caption status={state.status === "loading" ? "connecting" : "still"} name={name}>
         {state.status === "loading"
           ? "Asking for a newer still"
@@ -180,7 +187,7 @@ function Still({ orgId, site, featureName, name, nonce }) {
  * factory link is a thing that will happen. One that opens and then stops
  * moving is judged by the clock, as the dashcam tiles are, after STALL_MS.
  */
-function Live({ streamUrl, featureName, name, canStill }) {
+function Live({ streamUrl, name, canStill }) {
   const [failed, setFailed] = useState(false);
   const [running, setRunning] = useState(true);
   const [status, setStatus] = useState("connecting");
@@ -218,7 +225,7 @@ function Live({ streamUrl, featureName, name, canStill }) {
           autoPlay
           muted
           playsInline
-          aria-label={`Live camera at ${featureName}`}
+          aria-label={`Live camera ${name}`}
           // autoPlay alone left the Sukari gate paused on its first frame:
           // React sets `muted` as a property, never the attribute, so the
           // autoplay check can see an unmuted video. Start it ourselves once
@@ -250,6 +257,24 @@ function Live({ streamUrl, featureName, name, canStill }) {
   );
 }
 
+/**
+ * One camera's tile in a window of several: live if it can be, a still if it
+ * cannot, and otherwise the camera's own state in words -- one camera of four
+ * being offline is a tile that says so, not a window that fails.
+ */
+function Tile({ orgId, site, featureName, cam, name, mode, nonce }) {
+  const live = cam.state === "live";
+  const both = live && !!cam.streamUrl && !!cam.hasSnapshot;
+  if (live && cam.streamUrl && !(both && mode === "still")) {
+    return <Live key={nonce} streamUrl={cam.streamUrl} name={name} canStill={both} />;
+  }
+  if (live && cam.hasSnapshot) {
+    return <Still orgId={orgId} site={site} featureName={featureName}
+                  cameraLabel={cam.label} name={name} nonce={nonce} />;
+  }
+  return <Empty head={`${name}: ${EMPTY[cam.state] ?? EMPTY.unavailable}`} note={cam.message} />;
+}
+
 export default function SiteCameraWindow({ site, featureName, onClose }) {
   const { ref, onPointerDown } = useFloatingWindow({
     id: "site-camera",
@@ -260,6 +285,8 @@ export default function SiteCameraWindow({ site, featureName, onClose }) {
   const [nonce, setNonce] = useState(0);
   /** "live" or "still", when the camera offers both. */
   const [mode, setMode] = useState("live");
+  /** Labels of the cameras taken off the grid from the strip, as the dashcam's channels are. */
+  const [hidden, setHidden] = useState(() => new Set());
 
   const q = useQuery({
     queryKey: ["site-camera", orgId, site, featureName, nonce],
@@ -276,9 +303,21 @@ export default function SiteCameraWindow({ site, featureName, onClose }) {
   const refresh = useCallback(() => setNonce((n) => n + 1), []);
 
   const label = spokenSiteName(featureName);
-  const live = cam?.state === "live";
-  const hasStream = live && !!cam.streamUrl;
-  const both = hasStream && !!cam.hasSnapshot;
+  /** Several cameras on this place; null for one, which keeps the single-feed window. */
+  const many = cam?.cameras?.length > 1 ? cam.cameras : null;
+  const live = many ? many.some((c) => c.state === "live") : cam?.state === "live";
+  const hasStream = many ? many.some((c) => c.state === "live" && c.streamUrl)
+                         : live && !!cam.streamUrl;
+  const both = many
+    ? many.some((c) => c.state === "live" && c.streamUrl && c.hasSnapshot)
+    : hasStream && !!cam.hasSnapshot;
+  /** A tile's name: the camera's label, or the place's for its first and only-named one. */
+  const tileName = (c) => c.label || label;
+  const toggle = (l) => setHidden((h) => {
+    const next = new Set(h);
+    if (next.has(l)) next.delete(l); else next.add(l);
+    return next;
+  });
 
   let body;
   if (q.isPending) {
@@ -289,11 +328,22 @@ export default function SiteCameraWindow({ site, featureName, onClose }) {
     body = q.error?.status === 404
       ? <Empty head={EMPTY.not_configured} note="This server does not offer site cameras yet." />
       : <Empty head={EMPTY.unavailable} note="Try again in a minute." />;
+  } else if (many) {
+    const shown = many.filter((c) => !hidden.has(c.label));
+    body = shown.length === 0 ? (
+      <Empty head="Every camera is hidden" note="Choose one above to show it." />
+    ) : (
+      <div className={`scam__grid${shown.length > 1 ? " scam__grid--two" : ""}`}>
+        {shown.map((c) => (
+          <Tile key={c.label} orgId={orgId} site={site} featureName={featureName}
+                cam={c} name={tileName(c)} mode={mode} nonce={nonce} />
+        ))}
+      </div>
+    );
   } else if (hasStream && !(both && mode === "still")) {
     // Video first: it is the live thing, and it does not cross this server.
     // Keyed by the nonce so ↻ redials a stream that failed or stalled.
-    body = <Live key={nonce} streamUrl={cam.streamUrl} featureName={featureName}
-                 name={label} canStill={both} />;
+    body = <Live key={nonce} streamUrl={cam.streamUrl} name={label} canStill={both} />;
   } else if (live) {
     // Paired and connected, but no relay (or Still was chosen): a still is the honest picture.
     body = <Still orgId={orgId} site={site} featureName={featureName} name={label} nonce={nonce} />;
@@ -302,7 +352,7 @@ export default function SiteCameraWindow({ site, featureName, onClose }) {
   }
 
   return (
-    <div ref={ref} className={`scam${live ? " scam--live" : ""}`}>
+    <div ref={ref} className={`scam${live ? " scam--live" : ""}${many ? " scam--many" : ""}`}>
       <div className="scam__bar" onPointerDown={onPointerDown} title="Hold and drag to move">
         <span className="scam__grip" aria-hidden="true">⠿</span>
         <span className="scam__where">{label} · camera</span>
@@ -311,8 +361,19 @@ export default function SiteCameraWindow({ site, featureName, onClose }) {
         <button type="button" className="vt-action" onClick={onClose}
           aria-label="Close camera" title="Close">✕</button>
       </div>
-      {cam && (both || cam.cameraName) && (
+      {cam && (both || many || cam.cameraName) && (
         <div className="scam__controls">
+          {many && (
+            <div className="scam__seg" role="group" aria-label="Cameras">
+              {many.map((c) => (
+                <button key={c.label} type="button" className="scam__seg-btn"
+                  aria-pressed={!hidden.has(c.label)} onClick={() => toggle(c.label)}
+                  title={hidden.has(c.label) ? "Show this camera" : "Hide this camera"}>
+                  {tileName(c)}
+                </button>
+              ))}
+            </div>
+          )}
           {both && (
             <div className="scam__seg" role="group" aria-label="Picture">
               <button type="button" className="scam__seg-btn" aria-pressed={mode === "live"}
@@ -321,7 +382,7 @@ export default function SiteCameraWindow({ site, featureName, onClose }) {
                 onClick={() => setMode("still")} title="One still, asked for now">Still</button>
             </div>
           )}
-          {cam.cameraName && (
+          {!many && cam.cameraName && (
             <span className="scam__cam" title="The camera's name in Protect">{cam.cameraName}</span>
           )}
         </div>

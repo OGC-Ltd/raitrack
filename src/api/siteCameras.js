@@ -23,7 +23,11 @@ export async function getSitePlanCameras({ orgId, site }) {
   return res.data ?? { site, configured: false, cameras: [], message: null };
 }
 
-/** One feature's camera right now. */
+/**
+ * One feature's camera right now: its first camera's state at the top level,
+ * and every camera it has in `cameras` (tile order) where the server knows of
+ * several.
+ */
 export async function getSiteCamera({ orgId, site, featureName }) {
   const res = await apiFetch(`${base(orgId, site)}/${encodeURIComponent(featureName)}`);
   return res.data ?? null;
@@ -36,10 +40,12 @@ export async function getSiteCamera({ orgId, site, featureName }) {
  * is booting, or busy — which is an ordinary state and not a fault of ours, so
  * it comes back as `{ url: null, retry: true }` rather than throwing.
  */
-export async function getSiteCameraStill({ orgId, site, featureName }) {
+export async function getSiteCameraStill({ orgId, site, featureName, label }) {
+  // `label` picks one of a place's several cameras; without it, its first.
+  const which = label ? `?label=${encodeURIComponent(label)}` : "";
   try {
     const { blob } = await apiFetchBlob(
-      `${base(orgId, site)}/${encodeURIComponent(featureName)}/snapshot`,
+      `${base(orgId, site)}/${encodeURIComponent(featureName)}/snapshot${which}`,
     );
     return { url: URL.createObjectURL(blob), retry: false };
   } catch (err) {
