@@ -31,6 +31,8 @@ import TableToolbar from '../body/TableToolbar';
 import EmptyNote from '../shared/EmptyNote';
 import ReportIcon from '../shared/ReportIcon';
 import CheckPicker from './CheckPicker';
+import UnitsPicker from './UnitsPicker';
+import { ALL, groupsOf as unitGroupsOf, rowsOfGroup, withGroups } from '../../lib/reportUnits';
 import { useReportEditor } from './ReportEditor';
 import { geofenceDoc } from '../../lib/reportDocs';
 import DateRangePicker, { pickedText } from '../layout/DateRangePicker';
@@ -74,6 +76,8 @@ export default function GeofenceReport({ orgId, orgCode, vehicles, companyName }
   const zonesReady = pickedOrgs.every((c) => zonesBy[c]);
 
   const [run, setRun] = useState({ status: 'idle' });
+  // Which units the report shows (operator, 14 Dec 2026).
+  const [group, setGroup] = useState(ALL);
   const [file, setFile] = useState({ busy: false, error: null });
   const runId = useRef(0);
 
@@ -113,14 +117,18 @@ export default function GeofenceReport({ orgId, orgCode, vehicles, companyName }
         failed += r.failed.size;
       }
       if (several) rows.sort((a, b) => a.vehicle.localeCompare(b.vehicle, 'en', { sensitivity: 'base', numeric: true }) || a.in - b.in);
-      setRun({ status: 'done', rows, ctx, failed, unread, fleet: pickedWords, places });
+      setRun({ status: 'done', rows: withGroups(rows, vehicles, orgCode), ctx, failed, unread, fleet: pickedWords, places });
     } catch (err) {
       if (live()) setRun({ status: 'error', message: err?.message ?? String(err) });
     }
   };
 
   const done = run.status === 'done' ? run : null;
-  const c = done ? counts(done.rows) : null;
+  const groups = useMemo(() => unitGroupsOf(done?.rows), [done]);
+  // The table, the cards, the counts, the CSV and the PDF all read these rows,
+  // so the filter reaches every one of them at once.
+  const rows = useMemo(() => rowsOfGroup(done?.rows ?? [], group), [done, group]);
+  const c = done ? counts(rows) : null;
   const stillShown = done && endsNow(done.ctx.to);
   // Driver conduct's cards (operator, 10 Dec 2026): the visits, the busiest geofences, the vehicles that visited most
   const tally = (key, other) => {
@@ -148,11 +156,11 @@ export default function GeofenceReport({ orgId, orgCode, vehicles, companyName }
       rows: tally((r) => r.vehicle, (r) => r.place).map((e) => ({ name: e.name, n: e.n, note: `${e.who.size} ${e.who.size === 1 ? 'geofence' : 'geofences'}` })) },
   ] : null;
 
-  const editor = useReportEditor({ orgId, source: done, build: () => geofenceDoc(done.rows, { ...done.ctx, fleet: done.fleet, places: done.places, failed: done.failed, orgCode }) });
+  const editor = useReportEditor({ orgId, source: done, build: () => geofenceDoc(rows, { ...done.ctx, fleet: done.fleet, places: done.places, failed: done.failed, orgCode }) });
 
   // The file the PDF, the JPEG and the Preview share, the way up asked
   const makePdf = (landscape) => (editor.edited ? editor.make(landscape)
-    : makeReportPdf({ orgId, kind: 'geofences', landscape, body: geofencePdfBody(done.rows, { ...done.ctx, fleet: done.fleet, places: done.places, failed: done.failed }) }));
+    : makeReportPdf({ orgId, kind: 'geofences', landscape, body: geofencePdfBody(rows, { ...done.ctx, fleet: done.fleet, places: done.places, failed: done.failed }) }));
   const preview = usePdfPreview(makePdf);
   const save = async (as, landscape = false) => {
     if (!done || file.busy) return;
@@ -168,7 +176,7 @@ export default function GeofenceReport({ orgId, orgCode, vehicles, companyName }
   };
   const saveCsv = () => {
     if (!done) return;
-    downloadTableCsv({ ...csvTable(done.rows, done.ctx), filenameSlug: `geofences-${fleetDay(done.ctx.from)}` });
+    downloadTableCsv({ ...csvTable(rows, done.ctx), filenameSlug: `geofences-${fleetDay(done.ctx.from)}` });
   };
 
   return (
@@ -198,6 +206,7 @@ export default function GeofenceReport({ orgId, orgCode, vehicles, companyName }
             </>
           )}
         </DateRangePicker>
+        <UnitsPicker groups={groups} value={group} onChange={setGroup} total={done?.rows?.length} guard={editor.guard} />
         {picker && <CheckPicker {...picker} />}
         {typePicker && <CheckPicker {...typePicker} />}
         <CheckPicker icon="ti-map-pin" label="Geofences" noun="geofences" allWord="All geofences" search
@@ -235,12 +244,12 @@ export default function GeofenceReport({ orgId, orgCode, vehicles, companyName }
           <>
             <TableToolbar
               summary={<>
-                Geofence Visits · <strong>{done.rows.length.toLocaleString('en-GB')}</strong> visit{done.rows.length === 1 ? '' : 's'}
+                Geofence Visits · <strong>{rows.length.toLocaleString('en-GB')}</strong> visit{rows.length === 1 ? '' : 's'}
                 <span className="rpt-sub"> · {done.fleet} · {periodWords(done.ctx)}</span>
                 {done.failed > 0 && <span className="rpt-warn"> · {done.failed} vehicle{done.failed === 1 ? '' : 's'} could not be read</span>}
                 {done.unread.length > 0 && <span className="rpt-warn"> · {done.unread.join(', ')} could not be opened</span>}
               </>}
-              onCsv={done.rows.length ? saveCsv : undefined}
+              onCsv={rows.length ? saveCsv : undefined}
               onPdf={file.busy ? undefined : (landscape) => save('pdf', landscape)} pdfWays
               actions={<>
                 {editor.button}
@@ -251,7 +260,7 @@ export default function GeofenceReport({ orgId, orgCode, vehicles, companyName }
               </>}
             />
             {preview.state && <PdfPreview state={preview.state} title="Geofence report" edited={editor.edited ? 1 : 0} onRetry={preview.retry} onClose={preview.close} />}
-            {!done.rows.length ? (
+            {!rows.length ? (
               <EmptyNote icon="ti-circle-check" title="Nothing to Report">
                 No vehicle was in {done.places ? 'the geofences picked' : 'a geofence'} over the period.
               </EmptyNote>
@@ -262,7 +271,7 @@ export default function GeofenceReport({ orgId, orgCode, vehicles, companyName }
                     <tr>{COLUMNS.map((h, i) => <th key={h} scope="col" className={i === 4 ? 'rpt-num' : undefined}>{h}</th>)}</tr>
                   </thead>
                   <tbody>
-                    {done.rows.map((r, k) => {
+                    {rows.map((r, k) => {
                       const v = rowCells(r, done.ctx);
                       return (
                         <tr key={`${r.vehicleId}-${r.place}-${r.in}-${k}`} className="sp4-tr">

@@ -869,17 +869,17 @@ function MovementsPanels({ tab, orgId, vehicles, orgCode, companyName, tankers, 
       )}
       {probes && (
       <div className="mvt-panel" role="tabpanel" id="mvt-probes-panel" aria-labelledby="mvt-probes" hidden={tab !== 'probes'}>
-        <ProbeReport orgId={orgId} orgCode={orgCode} companyName={companyName} active={tab === 'probes'} />
+        <ProbeReport orgId={orgId} vehicles={vehicles} orgCode={orgCode} companyName={companyName} active={tab === 'probes'} />
       </div>
       )}
       {dormant && (
       <div className="mvt-panel" role="tabpanel" id="mvt-dormant-panel" aria-labelledby="mvt-dormant" hidden={tab !== 'dormant'}>
-        <OfflineReport orgId={orgId} orgCode={orgCode} companyName={companyName} active={tab === 'dormant'} />
+        <OfflineReport orgId={orgId} vehicles={vehicles} orgCode={orgCode} companyName={companyName} active={tab === 'dormant'} />
       </div>
       )}
       {alarmDist && (
       <div className="mvt-panel" role="tabpanel" id="mvt-alarmDist-panel" aria-labelledby="mvt-alarmDist" hidden={tab !== 'alarmDist'}>
-        <AlarmDistributionReport orgId={orgId} orgCode={orgCode} companyName={companyName} active={tab === 'alarmDist'} />
+        <AlarmDistributionReport orgId={orgId} vehicles={vehicles} orgCode={orgCode} companyName={companyName} active={tab === 'alarmDist'} />
       </div>
       )}
       {unauthorizedPassengers && (
@@ -899,7 +899,7 @@ function MovementsPanels({ tab, orgId, vehicles, orgCode, companyName, tankers, 
       )}
       {fuelFilled && (
       <div className="mvt-panel" role="tabpanel" id="mvt-fuelFilled-panel" aria-labelledby="mvt-fuelFilled" hidden={tab !== 'fuelFilled'}>
-        <FuelFilledReport orgId={orgId} orgCode={orgCode} companyName={companyName} active={tab === 'fuelFilled'} />
+        <FuelFilledReport orgId={orgId} vehicles={vehicles} orgCode={orgCode} companyName={companyName} active={tab === 'fuelFilled'} />
       </div>
       )}
       {fuellingPlan && (
@@ -919,12 +919,12 @@ function MovementsPanels({ tab, orgId, vehicles, orgCode, companyName, tankers, 
       )}
       {dashcamHealth && (
       <div className="mvt-panel" role="tabpanel" id="mvt-dashcamHealth-panel" aria-labelledby="mvt-dashcamHealth" hidden={tab !== 'dashcamHealth'}>
-        <DashcamHealthReport orgId={orgId} active={tab === 'dashcamHealth'} />
+        <DashcamHealthReport orgId={orgId} vehicles={vehicles} orgCode={orgCode} active={tab === 'dashcamHealth'} />
       </div>
       )}
       {fleetRegister && (
       <div className="mvt-panel" role="tabpanel" id="mvt-fleetRegister-panel" aria-labelledby="mvt-fleetRegister" hidden={tab !== 'fleetRegister'}>
-        <FleetRegisterReport orgId={orgId} active={tab === 'fleetRegister'} />
+        <FleetRegisterReport orgId={orgId} vehicles={vehicles} active={tab === 'fleetRegister'} />
       </div>
       )}
     </>

@@ -16,6 +16,8 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { loadFuelFillings, makeReportDoc } from '../../api/reports';
 import { saveFile } from '../../api/tripReport';
 import { savePdfAsJpeg } from '../../api/pdfJpeg';
+import { ALL, groupsOf as unitGroupsOf, rowsOfGroup, withGroups } from '../../lib/reportUnits';
+import UnitsPicker from './UnitsPicker';
 import { FIGURES, HEADS, MAX_DAYS, dayWords, groupsOf, periodWords, plateHas, refuelsOf, regOf, rowCells, setAsideOf, summary, unitsOf, ymdOf, yesterday } from '../../lib/fuelFilledReport';
 import { fuelFilledDoc } from '../../lib/reportDocs';
 import { docCsv, docSlug } from '../../lib/docCsv';
@@ -41,7 +43,7 @@ const DAY_MS = 86_400_000;
 // The table drops the Date column: the rows sit under their day's heading, as Trips groups its units
 const TABLE_COLS = HEADS.map((h, i) => i).filter((i) => i !== 0);
 
-export default function FuelFilledReport({ orgId, orgCode, companyName, active = true }) {
+export default function FuelFilledReport({ orgId, vehicles, orgCode, companyName, active = true }) {
   const today = yesterday(Date.now() + DAY_MS);
   // One click runs these, as Trips' Last hour / 2 hours / 4 hours do
   const quick = [
@@ -53,6 +55,8 @@ export default function FuelFilledReport({ orgId, orgCode, companyName, active =
   const [days, setDays] = useState(() => lastSevenDays());
   const [find, setFind] = useState('');
   const [run, setRun] = useState({ status: 'idle' });
+  // Which units the report shows (operator, 14 Dec 2026).
+  const [group, setGroup] = useState(ALL);
   const [file, setFile] = useState({ busy: false, error: null });
   // A reconciled sheet (Reconcile a sheet): shown as its own report until closed
   const [recon, setRecon] = useState(null);
@@ -67,7 +71,7 @@ export default function FuelFilledReport({ orgId, orgCode, companyName, active =
     try {
       const { fills, capped } = await loadFuelFillings({ orgId, from: d.from, to: d.to });
       if (id !== runId.current) return;
-      setRun({ status: 'done', from: d.from, to: d.to, fleet: companyName ?? orgCode ?? '', capped, setAside: setAsideOf(fills), rows: refuelsOf(fills) });
+      setRun({ status: 'done', from: d.from, to: d.to, fleet: companyName ?? orgCode ?? '', capped, setAside: setAsideOf(fills), rows: withGroups(refuelsOf(fills), vehicles, orgCode) });
     } catch (err) {
       if (id === runId.current) setRun({ status: 'error', message: err?.message ?? String(err) });
     }
@@ -76,7 +80,8 @@ export default function FuelFilledReport({ orgId, orgCode, companyName, active =
   useEffect(() => { if (active && orgId && run.status === 'idle') execute(); }, [active, orgId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const done = run.status === 'done' ? run : null;
-  const all = useMemo(() => done?.rows ?? [], [done]);
+  const all = useMemo(() => rowsOfGroup(done?.rows ?? [], group), [done, group]);
+  const unitGroups = useMemo(() => unitGroupsOf(done?.rows), [done]);
   const rows = useMemo(() => (find.trim() ? all.filter((r) => plateHas(regOf(r), find)) : all), [all, find]);
   const byDay = useMemo(() => groupsOf(rows, (r) => ymdOf(r.at)), [rows]);
   const s = useMemo(() => summary(rows), [rows]);
@@ -154,6 +159,7 @@ export default function FuelFilledReport({ orgId, orgCode, companyName, active =
         <DateRangePicker from={days.from} to={days.to} today={today} maxDays={MAX_DAYS} spans={[]} label="Days"
                          on={!quick.some((q) => days.from === q.from && days.to === q.to)}
                          onChange={(from, to) => setDays({ from, to: to ?? from })} />
+        <UnitsPicker groups={unitGroups} value={group} onChange={setGroup} total={done?.rows?.length} />
         <ProbeReconUpload orgId={orgId} onDone={setRecon} />
         <button type="button" className="sp4-submit-btn frp-run rpt-run" onClick={() => execute()}
                 disabled={Boolean(problem) || run.status === 'loading'} title={problem ?? 'Make the report for these days'}>

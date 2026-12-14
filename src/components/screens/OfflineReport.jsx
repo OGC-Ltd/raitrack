@@ -9,7 +9,7 @@
  * and CSV.
  */
 
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { useReportOrgs } from '../../hooks/useReportOrgs';
 import { loadMovementReport, makeReportPdf } from '../../api/reports';
 import { saveFile } from '../../api/tripReport';
@@ -28,16 +28,21 @@ import { dormantDoc } from '../../lib/reportDocs';
 import DateRangePicker from '../layout/DateRangePicker';
 import ReportIcon from '../shared/ReportIcon';
 import ReportStrip, { topRows } from './ReportStrip';
+import UnitsPicker from './UnitsPicker';
+import { ALL, groupsOf, rowsOfGroup, withGroups } from '../../lib/reportUnits';
 
 /** The window asked of Movements: only where each unit last was matters here. */
 const WINDOW_MS = 3600_000;
 
 
-export default function OfflineReport({ orgId, orgCode, companyName, active = true }) {
+export default function OfflineReport({ orgId, vehicles, orgCode, companyName, active = true }) {
   const { picked, several, orgIdOf, nameOf, keepUnit, pickedWords, picker, typePicker } = useReportOrgs('offline', { orgId, orgCode, companyName });
   const today = fleetDay(Date.now());
   const [day, setDay] = useState(today);
   const [run, setRun] = useState({ status: 'idle' });
+  // Which units the report shows (operator, 14 Dec 2026). Kept across a re-run:
+  // asking for another day should not quietly widen the report back to the fleet.
+  const [group, setGroup] = useState(ALL);
   const [file, setFile] = useState({ busy: false, error: null });
   const runId = useRef(0);
   const problem = !orgId ? 'Waiting for the organisation to load' : null;
@@ -58,7 +63,9 @@ export default function OfflineReport({ orgId, orgCode, companyName, active = tr
         if (!live()) return;
         rows.push(...(moves?.groups ?? []).flatMap((g) => g.rows ?? []).filter((r) => keepUnit(c, r.grouping ?? r.plate) || keepUnit(c, r.plate)));
       }
-      setRun({ status: 'done', rep: offlineReport(rows, now), now, day, fleet: pickedWords, unread });
+      // The rows are kept as read, grouped: the filter rebuilds the report from
+      // them, so changing it costs nothing and never asks the server again.
+      setRun({ status: 'done', rows: withGroups(rows, vehicles, orgCode), now, day, fleet: pickedWords, unread });
     } catch (err) {
       if (live()) setRun({ status: 'error', message: err?.message ?? String(err) });
     }
@@ -67,7 +74,10 @@ export default function OfflineReport({ orgId, orgCode, companyName, active = tr
   useEffect(() => { if (active && orgId && run.status === 'idle') execute(); }, [active, orgId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const done = run.status === 'done' ? run : null;
-  const rep = done?.rep;
+  const groups = useMemo(() => groupsOf(done?.rows), [done]);
+  // Every section, card, download and the PDF read `rep`, so filtering the rows
+  // it is built from carries the choice through all of them at once.
+  const rep = useMemo(() => (done ? offlineReport(rowsOfGroup(done.rows, group), done.now) : null), [done, group]);
   // Driver conduct's cards (operator, 10 Dec 2026): the units not updating and for how long, by group, the longest silent
   const silent = rep ? SECTIONS.flatMap((x) => rep.sections[x.key]) : [];
   const groupN = new Map();
@@ -112,6 +122,8 @@ export default function OfflineReport({ orgId, orgCode, companyName, active = tr
       <div className="sp4-filterbar frp-filterbar rpt-filterbar">
         <DateRangePicker from={day} to={day} today={today} maxDays={1} spans={[]} label="As at" on onChange={(d) => setDay(d)} />
         <span className="rpt-sub">As at {done ? asAtWords(done.now) : 'now'}</span>
+        <UnitsPicker groups={groups} value={group} onChange={setGroup} total={done?.rows?.length}
+                     guard={editor.guard} />
         {picker && <CheckPicker {...picker} />}
         {typePicker && <CheckPicker {...typePicker} />}
         <button type="button" className="sp4-submit-btn frp-run rpt-run" onClick={() => editor.guard('Make the report again', execute)}

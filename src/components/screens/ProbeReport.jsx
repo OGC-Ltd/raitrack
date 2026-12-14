@@ -28,17 +28,21 @@ import { useReportEditor } from './ReportEditor';
 import DateRangePicker from '../layout/DateRangePicker';
 import ReportStrip, { topRows, daySeries, trendWords } from './ReportStrip';
 import { lastSevenDays } from '../../lib/fleetReports';
+import UnitsPicker from './UnitsPicker';
+import { ALL, groupsOf, rowsOfGroup, withGroups } from '../../lib/reportUnits';
 
 
 const fmt = (n) => n.toLocaleString('en-GB');
 const plural = (n, one) => `${fmt(n)} ${one}${n === 1 ? '' : 's'}`;
 
-export default function ProbeReport({ orgId, orgCode, companyName, active = true }) {
+export default function ProbeReport({ orgId, vehicles, orgCode, companyName, active = true }) {
   const { picked, several, orgIdOf, nameOf, keepUnit, pickedWords, picker, typePicker } = useReportOrgs('probeReport', { orgId, orgCode, companyName });
   // Today until another day is picked (operator, 13 Nov 2026)
   // The last 7 days, today included (operator, 10 Dec 2026: every report opens on them)
   const [days, setDays] = useState(() => lastSevenDays());
   const [run, setRun] = useState({ status: 'idle' });
+  // Which units the report shows (operator, 14 Dec 2026).
+  const [group, setGroup] = useState(ALL);
   const [file, setFile] = useState({ busy: false, error: null });
   const runId = useRef(0);
   const today = yesterday(Date.now() + 86_400_000);
@@ -64,7 +68,7 @@ export default function ProbeReport({ orgId, orgCode, companyName, active = true
         status: 'done', ...days, fleet: pickedWords, unread,
         failed: reports.reduce((n, r) => n + r.failed, 0),
         eventsSeen: reports.reduce((n, r) => n + r.eventsSeen, 0),
-        rows: mergeRows(reports.map((r) => r.rows)),
+        rows: withGroups(mergeRows(reports.map((r) => r.rows)), vehicles, orgCode),
       });
     } catch (err) {
       if (id === runId.current) setRun({ status: 'error', message: err?.message ?? String(err) });
@@ -74,7 +78,10 @@ export default function ProbeReport({ orgId, orgCode, companyName, active = true
   useEffect(() => { if (active && orgId && run.status === 'idle') execute({ open: true }); }, [active, orgId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const done = run.status === 'done' ? run : null;
-  const rows = useMemo(() => done?.rows ?? [], [done]);
+  const groups = useMemo(() => groupsOf(done?.rows), [done]);
+  // Everything below — the units, the summary, the cards, the sheet and the PDF —
+  // is derived from `rows`, so filtering here carries the choice through all of them.
+  const rows = useMemo(() => rowsOfGroup(done?.rows ?? [], group), [done, group]);
   const units = useMemo(() => byUnit(rows), [rows]);
   const s = useMemo(() => (done ? summary(rows) : null), [done, rows]);
   const fleet = done ? done.fleet : (companyName ?? orgCode ?? '');
@@ -124,6 +131,7 @@ export default function ProbeReport({ orgId, orgCode, companyName, active = true
 
       <div className="sp4-filterbar frp-filterbar rpt-filterbar">
         <DateRangePicker from={days.from} to={days.to} today={today} maxDays={MAX_DAYS} spans={[]} label="Days" on onChange={(from, to) => setDays({ from, to: to ?? from })} />
+        <UnitsPicker groups={groups} value={group} onChange={setGroup} total={done?.rows?.length} guard={editor.guard} />
         {picker && <CheckPicker {...picker} />}
         {typePicker && <CheckPicker {...typePicker} />}
         <button type="button" className="sp4-submit-btn frp-run rpt-run" onClick={() => editor.guard('Make the report again', execute)}

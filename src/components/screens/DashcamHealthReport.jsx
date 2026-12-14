@@ -25,6 +25,8 @@ import { usePdfPreview } from '../../hooks/usePdfPreview';
 import EmptyNote from '../shared/EmptyNote';
 import ReportIcon from '../shared/ReportIcon';
 import TableToolbar from '../body/TableToolbar';
+import UnitsPicker from './UnitsPicker';
+import { ALL, groupsOf as unitGroupsOf, rowsOfGroup, withGroups } from '../../lib/reportUnits';
 import PdfPreview from '../shared/PdfPreview';
 import { PreviewButton } from '../shared/JpegButton';
 import './DriversScreen.css';
@@ -34,9 +36,11 @@ const fmt = (n) => (n == null ? '-' : Number(n).toLocaleString('en-GB'));
 const plural = (n, one, many = `${one}s`) => (n === 1 ? one : many);
 const dayWords = (iso) => (iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : null);
 
-export default function DashcamHealthReport({ orgId, active = true }) {
+export default function DashcamHealthReport({ orgId, vehicles, orgCode, active = true }) {
   const [run, setRun] = useState({ status: 'idle' });
   const [show, setShow] = useState('all');
+  // Which units the report shows (operator, 14 Dec 2026).
+  const [group, setGroup] = useState(ALL);
   const [find, setFind] = useState('');
   const [pdf, setPdf] = useState({ busy: false, error: null });
   const runId = useRef(0);
@@ -56,7 +60,9 @@ export default function DashcamHealthReport({ orgId, active = true }) {
   useEffect(() => { if (active && orgId && run.status === 'idle') execute(); }, [active, orgId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const done = run.cameras ? run : null;
-  const all = useMemo(() => done?.cameras ?? [], [done]);
+  const grouped = useMemo(() => withGroups(done?.cameras ?? [], vehicles, orgCode), [done, vehicles, orgCode]);
+  const unitGroups = useMemo(() => unitGroupsOf(grouped), [grouped]);
+  const all = useMemo(() => rowsOfGroup(grouped, group), [grouped, group]);
   const searched = useMemo(() => camerasShown(all, 'all', find), [all, find]);
   const rows = useMemo(() => camerasShown(all, show, find), [all, show, find]);
   const counts = useMemo(() => Object.fromEntries(SHOW.map((s) => [s.key, camerasShown(searched, s.key, '').length])), [searched]);
@@ -107,6 +113,7 @@ export default function DashcamHealthReport({ orgId, active = true }) {
           <input className="rpt-find__input" type="search" value={find} onChange={(e) => setFind(e.target.value)}
                  placeholder="Search plate" aria-label="Search a plate" />
         </div>
+        <UnitsPicker groups={unitGroups} value={group} onChange={setGroup} total={grouped.length} />
         <div className="dch-seg" role="group" aria-label="Show">
           {SHOW.map((s) => (
             <button key={s.key} type="button" aria-pressed={show === s.key}

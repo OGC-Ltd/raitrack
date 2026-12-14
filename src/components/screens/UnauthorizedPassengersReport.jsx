@@ -35,6 +35,8 @@ import { useReportEditor } from './ReportEditor';
 import { usePdfPreview } from '../../hooks/usePdfPreview';
 import { useSitePick } from '../../hooks/useSitePick';
 import CheckPicker from './CheckPicker';
+import UnitsPicker from './UnitsPicker';
+import { ALL, groupsOf as unitGroupsOf, rowsOfGroup, withGroups } from '../../lib/reportUnits';
 import { downloadTableCsv } from '../../utils/tableExport';
 import ReportStrip, { topRows, daySeries, trendWords } from './ReportStrip';
 
@@ -235,6 +237,8 @@ export default function UnauthorizedPassengersReport({ orgId, orgCode, vehicles,
   const from = period?.from ?? days.from;
   const to = period?.to ?? days.to;
   const [incidents, setIncidents] = useState([]);
+  // Which units the report shows (operator, 14 Dec 2026).
+  const [group, setGroup] = useState(ALL);
   const [loading, setLoading]     = useState(false);
   const [error,   setError]       = useState(null);
   const [dialog,  setDialog]      = useState(null); // null | 'new' | { entry }
@@ -281,9 +285,15 @@ export default function UnauthorizedPassengersReport({ orgId, orgCode, vehicles,
     }
     return m;
   }, [vehicles]);
-  const rows = useMemo(() => (sitePick.site
-    ? incidents.filter((r) => sitePick.keepRow(r.plate, nameByPlate.get(String(r.plate ?? '').toUpperCase().replace(/\s/g, ''))))
-    : incidents), [incidents, sitePick, nameByPlate]);
+  const grouped = useMemo(() => withGroups(incidents, vehicles, orgCode), [incidents, vehicles, orgCode]);
+  const unitGroups = useMemo(() => unitGroupsOf(grouped), [grouped]);
+  // The Site filter and the Units filter narrow together, neither overriding the other.
+  const rows = useMemo(() => {
+    const byUnit = rowsOfGroup(grouped, group);
+    return sitePick.site
+      ? byUnit.filter((r) => sitePick.keepRow(r.plate, nameByPlate.get(String(r.plate ?? '').toUpperCase().replace(/\s/g, ''))))
+      : byUnit;
+  }, [grouped, sitePick, nameByPlate, group]);
   const isShared = (r) => r.sharedAt != null;
 
   // ── Save (new or edit) ──────────────────────────────────────────────────────
@@ -389,6 +399,7 @@ export default function UnauthorizedPassengersReport({ orgId, orgCode, vehicles,
         <DateRangePicker from={days.from} to={days.to} today={today} maxDays={MAX_DAYS} spans={[]} label="Days"
                          onChange={(f, t) => setDays({ from: f, to: t ?? f })} />
         {sitePick.picker && <CheckPicker {...sitePick.picker} />}
+        <UnitsPicker groups={unitGroups} value={group} onChange={setGroup} total={incidents.length} />
         {sitePick.typePicker && <CheckPicker {...sitePick.typePicker} />}
         <button type="button" className="sp4-ghost-btn rpt-log" onClick={() => setDialog('new')}>
           Log incident
