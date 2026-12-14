@@ -25,6 +25,8 @@ import { useSitePick } from '../../hooks/useSitePick';
 import CheckPicker from './CheckPicker';
 import { downloadTableCsv } from '../../utils/tableExport';
 import { periodSpan } from '../../lib/tatFuelReport';
+import UnitsPicker from './UnitsPicker';
+import { ALL, groupsOf as unitGroupsOf, rowsOfGroup, withGroups } from '../../lib/reportUnits';
 import ReportStrip, { topRows } from './ReportStrip';
 import { lastSevenDays } from '../../lib/fleetReports';
 
@@ -69,12 +71,14 @@ function toCsv(rows, period) {
 
 // ── Component ────────────────────────────────────────────────────────────────
 
-export default function AlarmDistributionReport({ orgId, orgCode, companyName, active = true }) {
+export default function AlarmDistributionReport({ orgId, vehicles, orgCode, companyName, active = true }) {
   const today = fleetDay(Date.now());
   // Today until another day is picked (operator, 13 Nov 2026)
   // The last 7 days, today included (operator, 10 Dec 2026: every report opens on them)
   const [days, setDays] = useState(() => lastSevenDays());
   const [run, setRun] = useState({ status: 'idle' });
+  // Which units the report shows (operator, 14 Dec 2026).
+  const [group, setGroup] = useState(ALL);
   const [file, setFile] = useState({ busy: false, error: null });
   const runId = useRef(0);
 
@@ -91,7 +95,7 @@ export default function AlarmDistributionReport({ orgId, orgCode, companyName, a
       const [data] = await weekOr({ orgId, report: 'alarmDist', from: days.from, to: days.to, open: over?.open === true },
         () => loadAlarmDistribution({ orgId, from: days.from, to: days.to }));
       if (id !== runId.current) return;
-      setRun({ status: 'done', rows: withoutOther(data.rows), partial: Boolean(data.partial || data.stale), period: periodLabel(days.from, days.to), from: days.from, to: days.to });
+      setRun({ status: 'done', rows: withGroups(withoutOther(data.rows), vehicles, orgCode), partial: Boolean(data.partial || data.stale), period: periodLabel(days.from, days.to), from: days.from, to: days.to });
     } catch (err) {
       if (id === runId.current) setRun({ status: 'error', message: err?.message ?? String(err) });
     }
@@ -102,7 +106,11 @@ export default function AlarmDistributionReport({ orgId, orgCode, companyName, a
 
   const done = run.status === 'done' ? run : null;
   const allRows = done?.rows ?? NONE;
-  const rows = useMemo(() => (sitePick.site ? allRows.filter((r) => sitePick.keepRow(r.plate, r.name)) : allRows), [allRows, sitePick]);
+  const unitGroups = useMemo(() => unitGroupsOf(done?.rows), [done]);
+  const rows = useMemo(() => {
+    const byUnit = rowsOfGroup(allRows, group);
+    return sitePick.site ? byUnit.filter((r) => sitePick.keepRow(r.plate, r.name)) : byUnit;
+  }, [allRows, sitePick, group]);
 
   const sheet = () => alarmDistDoc(rows, { from: done.from, to: done.to, fleet, orgCode, partial: done.partial });
   const editor = useReportEditor({ orgId, source: rows, build: sheet });
@@ -164,6 +172,7 @@ export default function AlarmDistributionReport({ orgId, orgCode, companyName, a
           onChange={(from, to) => setDays({ from, to: to ?? from })}
         />
         {sitePick.picker && <CheckPicker {...sitePick.picker} />}
+        <UnitsPicker groups={unitGroups} value={group} onChange={setGroup} total={done?.rows?.length} guard={editor.guard} />
         {sitePick.typePicker && <CheckPicker {...sitePick.typePicker} />}
         <button type="button" className="sp4-submit-btn frp-run rpt-run" onClick={() => editor.guard('Make the report again', execute)}
                 disabled={Boolean(problem) || run.status === 'loading'} title={problem ?? 'Make the report for these days'}>

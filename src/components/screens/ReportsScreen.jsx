@@ -919,7 +919,7 @@ function MovementsPanels({ tab, orgId, vehicles, orgCode, companyName, tankers, 
       )}
       {dashcamHealth && (
       <div className="mvt-panel" role="tabpanel" id="mvt-dashcamHealth-panel" aria-labelledby="mvt-dashcamHealth" hidden={tab !== 'dashcamHealth'}>
-        <DashcamHealthReport orgId={orgId} vehicles={vehicles} active={tab === 'dashcamHealth'} />
+        <DashcamHealthReport orgId={orgId} vehicles={vehicles} orgCode={orgCode} active={tab === 'dashcamHealth'} />
       </div>
       )}
       {fleetRegister && (
