@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { allHeld, heldAsOf, conductFromDays, overspeedFromDays, peakKey, heldRange, dayWindows, distancesFromDays, wholeDays, dayTrips } from './reportDays';
+import { allHeld, heldAsOf, conductFromDays, overspeedFromDays, peakKey, heldRange, dayWindows, distancesFromDays, wholeDays, rangeTrips } from './reportDays';
 import { dayStart, nightWindows, NIGHT } from './fleetReports';
 
 const d = (day, data, o = {}) => ({ day, builtAt: 1, through: 1, final: true, data, ...o });
@@ -96,10 +96,24 @@ describe('Movements from held days', () => {
     expect(wholeDays([{ from: d0 + 3_600_000, to: d0 + 86_400_000 }], now)).toBeNull();
     expect(wholeDays([{ from: d0, to: d0 + 20 * 3_600_000 }], now)).toBeNull();
   });
+  const heldDay = (km, usedL, readings) => ({ km, movingMin: 0, engineOnMin: 0, idleMin: 0, usedL, fuelSeen: true, fuelSensor: true, readings, firstMovingAt: null, latestMovingAt: null, nights: 1, movingNights: 1 });
+
   it('gives each unit the held day’s distance and fuel, a unit not held as nothing', () => {
-    const m = dayTrips({ v1: { day: { km: 12, movingMin: 0, engineOnMin: 0, idleMin: 0, usedL: 3, fuelSeen: true, fuelSensor: true, readings: 9, firstMovingAt: null, latestMovingAt: null, nights: 1, movingNights: 1 } } },
-      [{ vehicleId: 'v1' }, { vehicleId: 'v2' }]);
+    const m = rangeTrips([{ v1: { day: heldDay(12, 3, 9) } }], [{ vehicleId: 'v1' }, { vehicleId: 'v2' }]);
     expect(m.get('v1')).toMatchObject({ km: 12, usedL: 3, nights: 1 });
     expect(m.get('v2')).toMatchObject({ km: 0, readings: 0, nights: 1 });
+  });
+
+  it('adds every held day up, so a range gives the range’s total and not a day’s', () => {
+    const m = rangeTrips(
+      [{ v1: { day: heldDay(12, 3, 9) } }, { v1: { day: heldDay(30, 7, 11) } }, { v1: { day: heldDay(5, 1, 4) } }],
+      [{ vehicleId: 'v1' }],
+    );
+    expect(m.get('v1')).toMatchObject({ km: 47, usedL: 11, readings: 24 });
+  });
+
+  it('counts a day the unit did not report as nothing, not as a gap', () => {
+    const m = rangeTrips([{ v1: { day: heldDay(12, 3, 9) } }, {}], [{ vehicleId: 'v1' }]);
+    expect(m.get('v1')).toMatchObject({ km: 12, readings: 9 });
   });
 });

@@ -198,7 +198,13 @@ export function wholeDays(windows, now = Date.now()) {
   return days.length ? days : null;
 }
 
-/** A Movements day's distance and fuel per unit, from the held unit day, as loadDistances answers over the day. */
-export function dayTrips(unitDay, vehicles) {
-  return new Map(vehicles.map((v) => [v.vehicleId, addSums([unitDay?.[v.vehicleId]?.day], 1)]));
+/**
+ * A Movements run's distance and fuel per unit over the WHOLE range, from the held
+ * unit days, as loadDistances answers over that range (operator, 15 Dec 2026: a
+ * report run for a range shows the range's total, not each day's). `unitDays` is one
+ * held day's units after another; a day missing from it simply adds nothing.
+ */
+export function rangeTrips(unitDays, vehicles) {
+  const days = unitDays ?? [];
+  return new Map(vehicles.map((v) => [v.vehicleId, addSums(days.map((d) => d?.[v.vehicleId]?.day), days.length || 1)]));
 }

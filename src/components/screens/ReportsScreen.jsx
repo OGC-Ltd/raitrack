@@ -32,7 +32,7 @@ import { REPORTS, csvTable, RATES, DEFAULT_RATE, isFigure, shownColumns, overSta
 import { reportHtml } from '../../lib/reportLetterhead';
 import { saveLetterheadPdf, saveLetterheadJpeg, letterheadLogos } from '../../api/letterheadPdf';
 import { downloadTableCsv } from '../../utils/tableExport';
-import { docCsv, docSlug } from '../../lib/docCsv';
+import { docCsv, docTabs, docSlug } from '../../lib/docCsv';
 import TableToolbar from '../body/TableToolbar';
 import EmptyNote from '../shared/EmptyNote';
 import ConductStrip from './ConductStrip';
@@ -87,7 +87,7 @@ import PdfPreview from '../shared/PdfPreview';
 import { loadZones } from '../../hooks/useEstateZones';
 import { depotsFor, findDepots, depotAt } from '../../lib/movementDepots';
 import { withStoDirections } from '../../lib/stoUnits';
-import { movementDoc } from '../../lib/movementDoc';
+import { movementDoc, MOVEMENT_COLUMNS, ALL_MOVEMENT_COLUMNS } from '../../lib/movementDoc';
 import { docHtml } from '../../lib/docHtml';
 import JpegButton, { PreviewButton } from '../shared/JpegButton';
 import { usePdfPreview } from '../../hooks/usePdfPreview';
@@ -100,7 +100,7 @@ import { getFactoryFuel } from '../../api/factoryFuel';
 import { placeNameAt } from '../../hooks/usePlaceName';
 import { loadHeldDays, movementsHeld } from '../../api/reportDays';
 import { fetchVssCameraCount } from '../../api/vssAlarms';
-import { HELD_AS, HELD_REPORTS, allHeld, heldAsOf, conductFromDays, overspeedFromDays, peakKey, dayWindows, distancesFromDays, dayTrips } from '../../lib/reportDays';
+import { HELD_AS, HELD_REPORTS, allHeld, heldAsOf, conductFromDays, overspeedFromDays, peakKey, dayWindows, distancesFromDays, rangeTrips } from '../../lib/reportDays';
 import { directionWords, byFleetList, splitsByType, statesFor, TINT, stamp, applyEdits, pdfRequests, isEdited, isMoving, isLoading, locationChanged, distanceText, fuelText, consumptionText, SHOW_CONSUMPTION, SHOW_FUEL_USED, withTrips, withPlaceSwaps, withEventPlaceSwaps, LAST_HOURS, MAX_MOVEMENT_DAYS, SLOW_MOVEMENT_DAYS, movementWindows, windowsProblem, vehicleTypes, defaultTypes, onlyTypes, bySiteKind } from '../../lib/movementReport';
 import { SITE_KINDS, siteKind } from '../../lib/siteLists';
 import '../body/SensorPanel.css';
@@ -967,6 +967,10 @@ function MovementsReport({ orgId, orgCode = null }) {
   const [types, setTypes] = useState(saved?.types ?? null);
   // The events picked onto the report (operator, 5 Nov 2026), none to begin with: the report as it was
   const [eventKinds, setEventKinds] = useState(saved?.eventKinds ?? []);
+  // The columns to put in the PDF, Excel and CSV (operator, 15 Dec 2026). Every one
+  // to begin with, so the report is what it always was until a column is unticked.
+  // The table on this page keeps all of them: it is also where the sheet is edited.
+  const [cols, setCols] = useState(saved?.cols ?? ALL_MOVEMENT_COLUMNS);
   const [eventRead, setEventRead] = useState({ status: 'idle', list: [], notes: [], message: null });
   const eventsHeld = useRef(new Map());                      // by window and kind: ticking one more reads only that
   const [pdf, setPdf] = useState({ busy: false, error: null });
@@ -977,9 +981,9 @@ function MovementsReport({ orgId, orgCode = null }) {
   // back finds them as they were. Only finished tables are kept.
   useEffect(() => {
     if (!orgId) return;
-    if (run.status === 'done') movementsKept.set(orgId, { sel, draft, reports: run.reports, edits, day, types, eventKinds, site: sitePick.site });
+    if (run.status === 'done') movementsKept.set(orgId, { sel, draft, reports: run.reports, edits, day, types, eventKinds, cols, site: sitePick.site });
     else movementsKept.delete(orgId);
-  }, [orgId, sel, draft, run, edits, day, types, eventKinds, sitePick.site]);
+  }, [orgId, sel, draft, run, edits, day, types, eventKinds, cols, sitePick.site]);
 
   const execute = async (next, { held: openHeld = false } = {}) => {
     if (!orgId) return;
@@ -1010,19 +1014,26 @@ function MovementsReport({ orgId, orgCode = null }) {
         const fence = (fc?.features ?? []).find((f) => /nairobi\s*depot/i.test(String(f?.properties?.name ?? '')) && f?.geometry) ?? null;
         for (let i = 0; i < reports.length; i++) reports[i] = withStoDirections(reports[i], fence);
       }
-      // Distance and fuel used in each window, from every unit's readings (operator, 5 Nov 2026);
-      // a window that cannot be read keeps its rows, the two columns blank
-      for (let i = 0; i < reports.length; i++) {
-        const vehicles = reports[i].groups.flatMap((g) => g.rows).map((r) => ({ vehicleId: r.vehicleId }));
-        if (!vehicles.length) continue;
-        if (held) { reports[i] = withTrips(reports[i], dayTrips(held.units[i], vehicles)); continue; }
+      // Distance and fuel over the WHOLE range picked, not each day of it (operator,
+      // 15 Dec 2026: "if i run the report for a specific range then i should get the
+      // total distance covered in that specific timerange and nothing else" — a month's
+      // report was showing each day's kilometres). Read once over [first.from, last.to]
+      // and put on every day's sheet, so the column means the same wherever it is read.
+      // A range that cannot be read keeps its rows, the columns blank.
+      const seen = new Map();
+      for (const r of reports) for (const g of r.groups) for (const row of g.rows) seen.set(row.vehicleId, { vehicleId: row.vehicleId });
+      const vehicles = [...seen.values()];
+      if (vehicles.length) {
+        const range = [reports[0].from, reports[reports.length - 1].to];
         const words = 'Reading each unit’s distance and fuel';
-        const got = await loadDistances({
-          orgId, vehicles, windows: [[reports[i].from, reports[i].to]],
-          onProgress: ({ done, total }) => { if (id === runId.current) setRun({ status: 'loading', done: i, of: windows.length, words: `${words}, ${done} of ${total}` }); },
-        }).catch(() => null);
+        const trips = held
+          ? rangeTrips(held.units, vehicles)
+          : await loadDistances({
+            orgId, vehicles, windows: [range],
+            onProgress: ({ done, total }) => { if (id === runId.current) setRun({ status: 'loading', done: windows.length, of: windows.length, words: `${words}, ${done} of ${total}` }); },
+          }).then((got) => got.perVehicle).catch(() => null);
         if (id !== runId.current) return;
-        if (got) reports[i] = withTrips(reports[i], got.perVehicle);
+        if (trips) for (let i = 0; i < reports.length; i++) reports[i] = withTrips(reports[i], trips);
       }
       const all = vehicleTypes(movementsForSite(reports, sitePick));
       setTypes((t) => (t?.some((x) => all.includes(x)) ? t.filter((x) => all.includes(x)) : defaultTypes(all)));
@@ -1140,14 +1151,14 @@ function MovementsReport({ orgId, orgCode = null }) {
   // The PDF is laid out here and drawn by the server from the document
   // (operator, 4 Nov 2026), so the depots' blue is in it (lib/movementDoc)
   const movementSheet = () => movementDoc(pdfRequests(reports, edits, picked), {
-    organisation: reports?.[0]?.organisation, orgCode: reports?.[0]?.orgCode, depots: depots.found,
+    organisation: reports?.[0]?.organisation, orgCode: reports?.[0]?.orgCode, depots: depots.found, columns: cols,
     events: eventKinds.length ? { kinds: eventKinds, list: eventRead.list } : null,
     notes: eventKinds.length ? eventNotes(eventRead.notes) : [],
   });
   // Every text on the sheet editable before the PDF or JPEG (operator, 5 Nov 2026: "make each data
   // editable before generating a PDF or JPEG"), in the editor the other reports use (ReportEditor).
   // A new run, a table edit, another type or other events start the sheet over.
-  const sheetSource = useMemo(() => ({}), [reports, edits, picked, eventKinds, eventRead, depots]); // eslint-disable-line react-hooks/exhaustive-deps
+  const sheetSource = useMemo(() => ({}), [reports, edits, picked, eventKinds, eventRead, depots, cols]); // eslint-disable-line react-hooks/exhaustive-deps
   const editor = useReportEditor({ orgId, source: sheetSource, build: () => movementSheet() });
   const theSheet = () => (editor.edited ? pdfDoc(editor.doc) : movementSheet());
   const makeMovementPdf = (landscape) => (editor.edited ? editor.make(landscape) : makeReportDoc({ orgId, landscape, doc: movementSheet() }));
@@ -1277,6 +1288,12 @@ function MovementsReport({ orgId, orgCode = null }) {
                      options={EVENTS.map((e) => ({ value: e.key, label: e.label }))} picked={eventKinds}
                      onChange={(v) => setEventKinds(v ?? eventKeys)} />
 
+        {/* The columns to put in the PDF, Excel and CSV. Grouping names each row and is
+            always in, so it is not on the list. The table below keeps every column. */}
+        <CheckPicker icon="ti-columns-3" label="Columns" noun="columns" allWord="All columns" minOne
+                     options={MOVEMENT_COLUMNS.map((c) => ({ value: c.key, label: c.label }))} picked={cols}
+                     onChange={(v) => setCols(v ?? ALL_MOVEMENT_COLUMNS)} />
+
         <button type="button" className="sp4-submit-btn frp-run rpt-run"
                 onClick={daysOpen ? runDays : () => guard('Run the report again', () => execute(sel))}
                 disabled={!orgId || run.status === 'loading' || Boolean(problem)} title={problem ?? 'Make the report'}>
@@ -1332,7 +1349,7 @@ function MovementsReport({ orgId, orgCode = null }) {
                 <span className="rpt-sub"> · {periodText(report.from, report.to)}{report.morl ? ` · ${report.morl} geofence` : ''}</span>
                 {changed > 0 && <span className="rpt-edited"> · {changed} edited</span>}
               </>}
-              onCsv={kept.counts.total ? () => { const sheet = theSheet(); downloadTableCsv({ ...docCsv(sheet), filenameSlug: docSlug(sheet) }); } : undefined}
+              onCsv={kept.counts.total ? () => { const sheet = theSheet(); downloadTableCsv({ ...docTabs(sheet), filenameSlug: docSlug(sheet) }); } : undefined}
               actions={<>
                 {eventBusy && <span className="rpt-sub" role="status">Reading the events…</span>}
                 {eventRead.status === 'error' && <span className="rpt-warn" role="status">The events could not all be read: {eventRead.message}</span>}

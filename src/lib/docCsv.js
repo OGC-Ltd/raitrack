@@ -43,6 +43,38 @@ export function docCsv(doc) {
   return { head: [doc?.title ?? 'Report'], body, doc };
 }
 
+/**
+ * The same document for Excel, but broken at its bars into one TAB each
+ * (operator, 15 Dec 2026: "i would prefer the breaks to be in tabs and not long
+ * list" — a month of Movements was 31 days stacked down one sheet). A `bar` block
+ * is what the PDF draws a full-width band for: a day, or a day's vehicle type.
+ *
+ * The CSV keeps the one flat sheet, since a CSV has no tabs; `sheets` is read only
+ * by the Excel writer (utils/xlsxExport buildWorkbook), which lays each one out as
+ * the PDF has it. A document with no bars, or only one, is left exactly as it was.
+ *
+ * Pure. Tab names are not trimmed or de-duplicated here — xlsxExport's tabNamer
+ * does both, and knows what Excel forbids.
+ */
+export function docTabs(doc) {
+  const flat = docCsv(doc);
+  const blocks = doc?.blocks ?? [];
+  const at = blocks.map((b, i) => (b?.kind === 'bar' ? i : -1)).filter((i) => i >= 0);
+  if (at.length < 2) return flat;
+  // Anything above the first bar (the overview of the whole run) opens the first tab
+  const cuts = at.map((start, n) => blocks.slice(n === 0 ? 0 : start, at[n + 1] ?? blocks.length));
+  const parts = cuts.map((part) => {
+    const bar = part.find((b) => b?.kind === 'bar');
+    return { name: tabName(bar), doc: { ...doc, blocks: part } };
+  });
+  return { ...flat, doc: parts[0].doc, sheetName: parts[0].name, sheets: parts.slice(1) };
+}
+
+/** "Plant · 14 Nov 2026 (00:00hrs – 00:00hrs)" → "Plant 14 Nov 2026": the band's own words, without its aside. */
+function tabName(bar) {
+  return String(bar?.title ?? 'Sheet').replace(/\s*·\s*/g, ' ').trim() || 'Sheet';
+}
+
 /** A filename slug from the document's name: "End of Shift Report Sukari 2026-11-04" → "end-of-shift-report-sukari-2026-11-04". */
 export const docSlug = (doc) => String(doc?.docName ?? doc?.filename ?? doc?.title ?? 'report')
   .replace(/\.pdf$/i, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'report';

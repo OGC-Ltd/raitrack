@@ -61,14 +61,43 @@ export function locationFill(row, groupName, depots = []) {
 // would have no room left on a portrait page.
 // Consumption after Fuel used (operator, 5 Nov 2026), headed "km/L" on the page
 // so Location keeps its room: the figure alone, "6.7"
-const COLS = [{ w: 38, wrap: true }, { w: 29 }, { w: 0, wrap: true }, { w: 15, align: 'right' }, { w: 15, align: 'right' },
-  ...(SHOW_FUEL_USED ? [{ w: 16, align: 'right' }] : []), ...(SHOW_CONSUMPTION ? [{ w: 15, align: 'right' }] : []), { w: 20 }];
+// The unit table's columns, in the order they are printed. Grouping is `fixed`: it
+// names the row, so it cannot be left out. The operator picks the rest before
+// running (operator, 15 Dec 2026: "provide option for someone to mark columns they
+// want to generate in a report"); `columns` is their keys, and leaving it out keeps
+// every column, so nothing that does not pass it changes.
+const SHEET_COLUMNS = [
+  { key: 'grouping', head: 'Grouping', label: 'Grouping', col: { w: 38, wrap: true }, fixed: true },
+  { key: 'lastAt', head: 'Last coordinates', label: 'Last coordinates', col: { w: 29 } },
+  { key: 'location', head: 'Location', label: 'Location', col: { w: 0, wrap: true } },
+  { key: 'speed', head: 'Speed', label: 'Speed', col: { w: 15, align: 'right' } },
+  { key: 'distance', head: 'Distance', label: 'Distance', col: { w: 15, align: 'right' } },
+  ...(SHOW_FUEL_USED ? [{ key: 'fuel', head: 'Fuel used', label: 'Fuel used', col: { w: 16, align: 'right' } }] : []),
+  ...(SHOW_CONSUMPTION ? [{ key: 'consumption', head: 'km/L', label: 'Consumption', col: { w: 15, align: 'right' } }] : []),
+  { key: 'direction', head: 'Direction', label: 'Direction', col: { w: 20 } },
+];
+
+/** The columns the operator may tick, for the picker on the page. Grouping is not among them. */
+export const MOVEMENT_COLUMNS = SHEET_COLUMNS.filter((c) => !c.fixed).map(({ key, label }) => ({ key, label }));
+/** Every pickable column's key: what "all of them" means, and the default. */
+export const ALL_MOVEMENT_COLUMNS = MOVEMENT_COLUMNS.map((c) => c.key);
+
+/**
+ * The columns kept, in print order. A column the operator did not tick is dropped;
+ * Grouping always stays. The PDF needs one column to take up the slack (`w: 0`), so
+ * when the one that normally does (Location) is dropped, Grouping takes it over.
+ */
+function keptColumns(columns) {
+  const kept = SHEET_COLUMNS.filter((c) => c.fixed || !columns || columns.includes(c.key));
+  if (kept.some((c) => c.col.w === 0)) return kept;
+  return kept.map((c) => (c.fixed ? { ...c, col: { w: 0, wrap: true } } : c));
+}
+
 /** Do the event kinds picked put counts on the unit tables? Then the PDF and JPEG are landscape. */
 export const sheetIsWide = (kinds) => SHEET_COUNTS.some((k) => kinds?.includes(k.key));
-const HEAD = ['Grouping', 'Last coordinates', 'Location', 'Speed', 'Distance', ...(SHOW_FUEL_USED ? ['Fuel used'] : []), ...(SHOW_CONSUMPTION ? ['km/L'] : []), 'Direction'];
 
-/** One request's overview and sections, numbered from `n`. */
-function partBlocks(q, n, depots, events) {
+/** One request's overview and sections, numbered from `n`, with the columns picked. */
+function partBlocks(q, n, depots, events, columns) {
   const site = q.site || 'MORL';
   const words = directionWords(site);
   const c = countRows(q.groups);
@@ -97,26 +126,38 @@ function partBlocks(q, n, depots, events) {
       tally('at') ? `${tally('at')} at ${site}` : null,
       tally('sto-at') ? `${tally('sto-at')} at STO` : null].filter(Boolean).join(' · ');
     blocks.push({ kind: 'h2', title: `${n + 1 + i}. ${g.name}`, aside });
+    // The event counts sit after Location, as they always have; with Location left
+    // out they follow whichever of the first columns is still there.
+    const kept = keptColumns(columns);
+    const anchor = Math.max(0, kept.map((c) => c.key).lastIndexOf('location') + 1 || kept.findIndex((c) => c.fixed) + 1);
+    // Each `make` is called with the column and whether it is an event count. Written
+    // out rather than passed straight to map, which would hand `make` the index as
+    // that flag and count every column after the first as an event count.
+    const spread = (make) => [
+      ...kept.slice(0, anchor).map((c) => make(c, false)),
+      ...onSheet.map((k) => make(k, true)),
+      ...kept.slice(anchor).map((c) => make(c, false)),
+    ];
     blocks.push({
       kind: 'table', size: 7.6,
-      cols: [...COLS.slice(0, 3), ...onSheet.map((k) => ({ w: k.w, align: 'right' })), ...COLS.slice(3)],
-      head: [...HEAD.slice(0, 3), ...onSheet.map((k) => k.head), ...HEAD.slice(3)],
+      cols: spread((c, isCount) => (isCount ? { w: c.w, align: 'right' } : c.col)),
+      head: spread((c) => c.head),
       rows: g.rows.map((row) => {
         const tint = TINT[row.state];
         const silentRow = row.stale || row.state === 'no-fix';
         const cell = (text, extra = {}) => ({ text: String(text ?? DASH), ...(tint ? { fill: tint } : {}), ...extra });
         const place = locationFill(row, g.name, depots);
-        return [
-          cell(row.grouping ?? row.plate, { bold: true, ...(silentRow ? { tone: 'flag' } : {}) }),
-          cell(row.lastAt != null ? stamp(row.lastAt) : DASH, row.stale ? { tone: 'flag' } : {}),
-          cell(row.location ?? (row.state === 'at' ? q.morl ?? site : DASH), place ? { fill: place } : {}),
-          ...onSheet.map((k) => cell(countCell(counts, row.vehicleId, k.key))),
-          cell(row.speedKmh != null ? `${row.speedKmh} km/h` : DASH),
-          cell(distanceText(row)),
-          ...(SHOW_FUEL_USED ? [cell(fuelText(row), fuelText(row) === 'No probe' ? { tone: 'mut' } : {})] : []),
-          ...(SHOW_CONSUMPTION ? [cell(consumptionText(row).replace(/ km\/L$/, ''), consumptionText(row) === 'No probe' ? { tone: 'mut' } : {})] : []),
-          cell(words[row.state] ?? row.state, row.state === 'to' || row.state === 'from' ? { bold: true } : {}),
-        ];
+        const made = {
+          grouping: () => cell(row.grouping ?? row.plate, { bold: true, ...(silentRow ? { tone: 'flag' } : {}) }),
+          lastAt: () => cell(row.lastAt != null ? stamp(row.lastAt) : DASH, row.stale ? { tone: 'flag' } : {}),
+          location: () => cell(row.location ?? (row.state === 'at' ? q.morl ?? site : DASH), place ? { fill: place } : {}),
+          speed: () => cell(row.speedKmh != null ? `${row.speedKmh} km/h` : DASH),
+          distance: () => cell(distanceText(row)),
+          fuel: () => cell(fuelText(row), fuelText(row) === 'No probe' ? { tone: 'mut' } : {}),
+          consumption: () => cell(consumptionText(row).replace(/ km\/L$/, ''), consumptionText(row) === 'No probe' ? { tone: 'mut' } : {}),
+          direction: () => cell(words[row.state] ?? row.state, row.state === 'to' || row.state === 'from' ? { bold: true } : {}),
+        };
+        return spread((c, isCount) => (isCount ? cell(countCell(counts, row.vehicleId, c.key)) : made[c.key]()));
       }),
     });
   });
@@ -151,7 +192,7 @@ function partBlocks(q, n, depots, events) {
  * @param {object[]} requests  lib/movementReport pdfRequests
  * @param {{ organisation: string, orgCode: string, depots?: object[], events?: { kinds: string[], list: object[] } }} o
  */
-export function movementDoc(requests, { organisation, orgCode, depots = [], notes = [], events = null }) {
+export function movementDoc(requests, { organisation, orgCode, depots = [], notes = [], events = null, columns = null }) {
   const list = requests.filter((q) => q.groups?.some((g) => g.rows.length));
   const all = list.length ? list : requests.slice(0, 1);
   const first = all[0];
@@ -165,11 +206,11 @@ export function movementDoc(requests, { organisation, orgCode, depots = [], note
 
   const blocks = [];
   if (!list.length) blocks.push({ kind: 'none', text: 'No units in the report.' });
-  else if (!many) blocks.push(...partBlocks(first, 1, depots, events).blocks);
+  else if (!many) blocks.push(...partBlocks(first, 1, depots, events, columns).blocks);
   else {
     all.forEach((q) => {
       blocks.push({ kind: 'bar', title: q.groups.length === 1 ? `${q.groups[0].name} · ${longDay(q.from)}` : longDay(q.from), aside: `${hm(q.from)} – ${hm(q.to)}` });
-      blocks.push(...partBlocks(q, 1, depots, events).blocks);
+      blocks.push(...partBlocks(q, 1, depots, events, columns).blocks);
     });
   }
   const marked = depots.filter((d) => all.some((q) => q.groups.some((g) => g.rows.some((r) => depotAt(r, g.name, [d])))));
