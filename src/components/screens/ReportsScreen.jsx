@@ -41,6 +41,7 @@ import { IncidentDialog, LoggedIncidents } from './OperatorIncidents';
 import { upsert, remove } from '../../lib/operatorLog';
 import * as conductApi from '../../api/driverConduct';
 import { moveBrowserFollowUp } from '../../lib/conductMove';
+import { CONDUCT_TABS, casesInPeriod, entriesInPeriod, tabCounts } from '../../lib/conductTabs';
 import { ActionDialog, FollowUpPanel } from './FollowUp';
 import { casesFromRun, periodCases, ACTIONS as FOLLOW_UP_ACTIONS, SERVER_CASES_MAX } from '../../lib/followUp';
 import { useAuth } from '../../context/AuthContext';
@@ -1819,6 +1820,12 @@ function ReportPage({ only = null, active = true, picker = false } = {}) {
     setSpan(spanFor(key, night, orgCode)); reset();
   }, [key, orgCode]); // eslint-disable-line react-hooks/exhaustive-deps
   const conduct = key === 'behaviour';
+  // Driver conduct's tabs (operator, 15 Dec 2026): the report, then the cases and the
+  // logged incidents that used to sit stacked below it with no regard for the period.
+  const [conductTab, setConductTab] = useState('report');
+  // Pending work older than the period must not go unseen: this shows every case and
+  // every logged incident whatever the period says, and the tabs offer it.
+  const [showAllCases, setShowAllCases] = useState(false);
   const byUnit = UNIT_REPORTS.has(key);
   // The units of the group picked, by plate, for the Unit picker
   const unitChoices = useMemo(() => (byUnit
@@ -2115,6 +2122,14 @@ function ReportPage({ only = null, active = true, picker = false } = {}) {
   const groupWords = (done?.ctx.group ?? (key === 'shiftHours' ? 'Machines on approved work plans' : key === 'machinery' ? 'Excavators and dozers' : groups ? 'All groups' : 'All vehicles'))
     + (done?.ctx.find ? `, vehicle or driver matching “${done.ctx.find}”` : '');
   const periodWords = periodText(ctx.from, ctx.to);
+  // The period every conduct tab answers to: the report's own, so the tabs and the
+  // cards above them never disagree. `showAllCases` sets it aside on request.
+  const conductPeriod = useMemo(() => (showAllCases ? null : { from: ctx.from, to: ctx.to }), [showAllCases, ctx.from, ctx.to]);
+  const tabCases = useMemo(() => casesInPeriod(cases, conductPeriod), [cases, conductPeriod]);
+  const tabEntries = useMemo(() => entriesInPeriod(entries, conductPeriod), [entries, conductPeriod]);
+  const conductCounts = useMemo(() => tabCounts(cases, entries, conductPeriod), [cases, entries, conductPeriod]);
+  /** The report table and its notes belong to the Report tab; every other report has no tabs. */
+  const onReport = !conduct || conductTab === 'report';
   const nightWords = key === 'night' ? `Night hours ${hh((done?.ctx.night ?? night).start)}hrs – ${hh((done?.ctx.night ?? night).end || 24)}hrs` : null;
   const slugOf = (w) => `-${w.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
   const slug = `${def.key}-${String(orgCode ?? 'fleet').toLowerCase()}${done?.ctx.group ? slugOf(done.ctx.group) : ''}${done?.ctx.unit ? slugOf(done.ctx.unit) : ''}`;
@@ -2330,12 +2345,30 @@ function ReportPage({ only = null, active = true, picker = false } = {}) {
       </div>
 
       <div className={`sp4-body rpt-body${conduct ? ' rpt-body--conduct' : ''}`}>
-        {run.status === 'idle' && (
+        {conduct && (
+          // One period and one search above these, so every tab answers to the same window
+          <div className="sp4-filter-group rpt-tabs" role="tablist" aria-label="Driver conduct">
+            {CONDUCT_TABS.map((t) => (
+              <button key={t.key} type="button" role="tab" aria-selected={conductTab === t.key}
+                      className={`sp4-filter-chip${conductTab === t.key ? ' sp4-filter-chip--on' : ''}`}
+                      onClick={() => setConductTab(t.key)}>
+                {t.label}
+                {conductCounts[t.key] != null && <span className="rpt-tabs__n">{conductCounts[t.key].toLocaleString('en-GB')}</span>}
+              </button>
+            ))}
+            {showAllCases && (
+              <button type="button" className="sp4-ghost-btn rpt-tabs__back" onClick={() => setShowAllCases(false)}>
+                Back to this period
+              </button>
+            )}
+          </div>
+        )}
+        {onReport && run.status === 'idle' && (
           <EmptyNote icon={<ReportIcon name={def.key} />} title={def.title}>
             Choose the period{groups ? ' and group' : ''}, then press Run report.
           </EmptyNote>
         )}
-        {run.status === 'loading' && (
+        {onReport && run.status === 'loading' && (
           <EmptyNote icon="ti-loader-2" tone="busy" title="Making the Report"
                      progress={progressOf(run)} action={{ label: 'Cancel', onClick: cancel }}>
             {run.lines
@@ -2343,20 +2376,20 @@ function ReportPage({ only = null, active = true, picker = false } = {}) {
               : stepWords(run)}
           </EmptyNote>
         )}
-        {run.status === 'cancelled' && (
+        {onReport && run.status === 'cancelled' && (
           <EmptyNote icon="ti-player-stop" title="Report Cancelled"
                      action={{ label: 'Run report', onClick: () => execute() }}>
             Nothing more is being read. Run the report again when you are ready.
           </EmptyNote>
         )}
-        {run.status === 'error' && (
+        {onReport && run.status === 'error' && (
           <EmptyNote icon="ti-alert-triangle" tone="error" title="The Report Could Not Be Made"
                      action={{ label: 'Try again', onClick: () => execute() }}>
             {run.message}
           </EmptyNote>
         )}
 
-        {done && (
+        {onReport && done && (
           <>
             <TableToolbar
               summary={<>
@@ -2444,12 +2477,17 @@ function ReportPage({ only = null, active = true, picker = false } = {}) {
           </>
         )}
 
-        {key === 'behaviour' && SHOW_FOLLOW_UP && (
-          <FollowUpPanel cases={cases} orgCode={orgCode} now={now} saveFailed={storeError}
+        {/* Each list on its own tab, holding what the period holds. Export and Import are
+            given every case and every entry, so the whole record still goes in and out. */}
+        {conduct && SHOW_FOLLOW_UP && (conductTab === 'pending' || conductTab === 'done') && (
+          <FollowUpPanel cases={tabCases.inside} allCases={cases} orgCode={orgCode} now={now} saveFailed={storeError}
+                         view={conductTab} title={conductTab === 'pending' ? 'Pending' : 'Action taken'}
+                         outside={tabCases.outside} onWiden={() => setShowAllCases(true)}
                          onOpen={openCase} onReplace={importCaseList} find={find} />
         )}
-        {key === 'behaviour' && (
-          <LoggedIncidents entries={entries} orgCode={orgCode} saveFailed={storeError}
+        {conduct && conductTab === 'logged' && (
+          <LoggedIncidents entries={tabEntries.inside} allEntries={entries} orgCode={orgCode} saveFailed={storeError}
+                           outside={tabEntries.outside} onWiden={() => setShowAllCases(true)}
                            onLog={() => setDialog({})} onEdit={(entry) => setDialog({ entry })}
                            onDelete={dropEntry} onReplace={importEntries} find={find} />
         )}
