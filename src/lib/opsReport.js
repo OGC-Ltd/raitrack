@@ -357,12 +357,16 @@ function standardFigures(review, fills, kept, days, trackedRefs, usage = null, m
   const daysOf = (u) => getOf(usage, u.id)?.days ?? getOf(usage, vidOf.get(normRef(u.ref)))?.days ?? null;
   const kmRows = sortBy(kmU.map((u) => {
     const judged = u.judgedOn && (u.judgedL ?? 0) > 0;
+    // The km and standard of the same refills as the litres judged (user, 16 Dec 2026: "how accurate is this data");
+    // a review from before the server gave them has only the km of every refill
+    const exact = u.judgedWork != null;
+    const km = exact && judged ? u.judgedWork : u.work ?? 0;
     return {
       ref: u.ref, group: kmType(catOf.get(normUnit(u.ref)), u.ref, u.group), dept: deptName(unitDept.get(u.id)), rate: u.rate, judgedOn: u.judgedOn ?? null,
-      km: r1(u.work ?? 0), litres: r1(u.litres ?? 0), judgedL: r1(u.judgedL ?? 0), refills: u.usableRefills ?? 0, fills: u.refills ?? 0,
-      standardL: judged ? r1((u.work ?? 0) / u.rate) : null, excessL: r1(u.excessL ?? 0),
+      km: r1(km), litres: r1(u.litres ?? 0), judgedL: r1(u.judgedL ?? 0), refills: u.usableRefills ?? 0, fills: u.refills ?? 0,
+      standardL: judged ? r1(exact ? u.judgedStandardL : km / u.rate) : null, excessL: r1(u.excessL ?? 0), exact,
       // the km/L it gave on the refills judged, against the register's
-      actual: judged && u.work > 0 ? u.work / u.judgedL : null,
+      actual: judged && km > 0 ? km / u.judgedL : null,
       tracked: trackedRefs.has(normRef(u.ref)),
     };
   }), (r) => [-(r.excessL ?? 0), -r.litres]);

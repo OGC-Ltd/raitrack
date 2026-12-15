@@ -995,6 +995,13 @@ describe('vehicles rated in km/L apart from machines rated in L/h (user, 16 Dec 
     const d = rep.standard.km.days.filter((x) => x.km);
     expect(d).toEqual([{ day: '2026-11-15', issuedL: 30, standardL: 20, km: 180 }, { day: '2026-11-16', issuedL: 12, standardL: 10, km: 90 }]);
   });
+  it('reads the km and standard of the judged refills when the review gives them', () => {
+    // 900 km over every refill, 720 km over the 5 judged: km/L and the standard read the judged ones
+    const units = [{ ...review.units[0], judgedWork: 720, judgedStandardL: 80 }, review.units[1]];
+    const [v] = report({ review: { ...review, units } }).standard.km.units;
+    expect(v).toMatchObject({ km: 720, standardL: 80, judgedL: 160, exact: true });
+    expect(v.actual).toBeCloseTo(720 / 160, 6);
+  });
   it('gives them their own section, chart and table', () => {
     const html = printed(opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html);
     expect(html).toContain('<h2>Vehicles rated in km/L, apart from the machines rated in L/h</h2>');
