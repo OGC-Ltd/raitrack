@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { applyEdits, pdfRequest, pdfRequests, splitsByType, byFleetList, NOT_ON_LIST, directionWords, statesFor, isEdited, editedRow, countRows, stamp, isMoving, editCounts, locationChanged, isLoading, movementWindows, windowsProblem, MAX_DELIVERY_DAYS, vehicleTypes, defaultTypes, onlyTypes, bySiteKind } from './movementReport';
+import { applyEdits, pdfRequest, pdfRequests, splitsByType, byFleetList, NOT_ON_LIST, directionWords, statesFor, isEdited, editedRow, countRows, stamp, isMoving, editCounts, locationChanged, isLoading, movementWindows, windowsProblem, MAX_DELIVERY_DAYS, vehicleTypes, defaultTypes, onlyTypes, bySiteKind, foldDays } from './movementReport';
 import { SITE_KINDS, siteKind } from './siteLists';
 
 const row = (vehicleId, state, extra = {}) => ({
@@ -276,4 +276,73 @@ describe('bySiteKind: Naitiri grouped by the Excel kinds (operator, 13 Nov 2026)
     expect(onlyTypes(out, ['Trucks']).counts.total).toBe(2);
   });
   it('counts the rows again', () => expect(out.counts.total).toBe(4));
+});
+
+describe('a range folded into one sheet', () => {
+  const row = (plate, lastAt, extra = {}) => ({ vehicleId: plate, plate, grouping: `WKS - ${plate}`, lastAt, state: 'stopped', ...extra });
+  const sheet = (from, to, groups) => ({ from, to, hours: 24, orgCode: 'WESTSUGAR', site: 'West Kenya', groups });
+  const D = 86_400_000;
+  const t0 = Date.parse('2026-11-14T00:00:00+03:00');
+
+  it('leaves a single day exactly as it was', () => {
+    const one = sheet(t0, t0 + D, [{ name: 'Other', rows: [row('KCY 596T', t0 + 1000)] }]);
+    expect(foldDays([one])).toBe(one);
+    expect(foldDays([])).toBeNull();
+  });
+
+  it('puts each unit on one row, however many days it was read over', () => {
+    const folded = foldDays([
+      sheet(t0, t0 + D, [{ name: 'Other', rows: [row('KCY 596T', t0 + 1000), row('KDE 314Q', t0 + 2000)] }]),
+      sheet(t0 + D, t0 + 2 * D, [{ name: 'Other', rows: [row('KCY 596T', t0 + D + 1000), row('KDE 314Q', t0 + D + 2000)] }]),
+      sheet(t0 + 2 * D, t0 + 3 * D, [{ name: 'Other', rows: [row('KCY 596T', t0 + 2 * D + 1000)] }]),
+    ]);
+    expect(folded.groups).toHaveLength(1);
+    expect(folded.groups[0].rows.map((r) => r.plate)).toEqual(['KCY 596T', 'KDE 314Q']);
+  });
+
+  it('keeps the latest row of each unit, not the first day’s', () => {
+    const folded = foldDays([
+      sheet(t0, t0 + D, [{ name: 'Other', rows: [row('KCY 596T', t0 + 1000, { location: 'Kabras' })] }]),
+      sheet(t0 + D, t0 + 2 * D, [{ name: 'Other', rows: [row('KCY 596T', t0 + D + 1000, { location: 'Webuye' })] }]),
+    ]);
+    expect(folded.groups[0].rows[0].location).toBe('Webuye');
+  });
+
+  it('shows where a unit that went silent was last seen, not a blank row', () => {
+    const folded = foldDays([
+      sheet(t0, t0 + D, [{ name: 'Other', rows: [row('KCY 596T', t0 + 1000, { location: 'Kabras' })] }]),
+      sheet(t0 + D, t0 + 2 * D, [{ name: 'Other', rows: [row('KCY 596T', null, { stale: true, location: null })] }]),
+    ]);
+    expect(folded.groups[0].rows).toHaveLength(1);
+    expect(folded.groups[0].rows[0].location).toBe('Kabras');
+    expect(folded.groups[0].rows[0].lastAt).toBe(t0 + 1000);
+  });
+
+  it('keeps the last day\u2019s row for a unit that never reported in the range', () => {
+    const folded = foldDays([
+      sheet(t0, t0 + D, [{ name: 'Other', rows: [row('KCY 596T', null, { stale: true, state: 'no-fix' })] }]),
+      sheet(t0 + D, t0 + 2 * D, [{ name: 'Other', rows: [row('KCY 596T', null, { stale: true, state: 'stopped' })] }]),
+    ]);
+    expect(folded.groups[0].rows[0].state).toBe('stopped');
+  });
+
+  it('spans the whole range and keeps every group, in the order they appear', () => {
+    const folded = foldDays([
+      sheet(t0, t0 + D, [{ name: 'Saloons', rows: [row('KAV 138S', t0 + 1000)] }]),
+      sheet(t0 + D, t0 + 2 * D, [{ name: 'Plant', rows: [row('KDL 098X', t0 + D + 1000)] }]),
+    ]);
+    expect(folded.from).toBe(t0);
+    expect(folded.to).toBe(t0 + 2 * D);
+    expect(folded.hours).toBe(48);
+    expect(folded.groups.map((g) => g.name)).toEqual(['Saloons', 'Plant']);
+  });
+
+  it('keeps what the report is: its organisation, site and grouping', () => {
+    const folded = foldDays([
+      sheet(t0, t0 + D, [{ name: 'Other', rows: [row('KCY 596T', t0 + 1000)] }]),
+      sheet(t0 + D, t0 + 2 * D, [{ name: 'Other', rows: [row('KCY 596T', t0 + D + 1000)] }]),
+    ]);
+    expect(folded.orgCode).toBe('WESTSUGAR');
+    expect(folded.site).toBe('West Kenya');
+  });
 });
