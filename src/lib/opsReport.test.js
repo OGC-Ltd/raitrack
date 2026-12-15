@@ -965,3 +965,22 @@ describe('the judged shifts chart puts the standard across the middle (user, 16 
     expect(svg).toContain('stroke="#8fa9c2"');
   });
 });
+
+describe('the judged shifts’ issued litres are their own (user, 16 Dec 2026: "we expect that the amount of issued fuel was less than what was actual burned")', () => {
+  it('adds up what each judged shift kept as issued, not every fill the machine had that day', () => {
+    const shift = (lineId, start, consumedL, issuedL) => ({ lineId, machine: 'EX-18', day: '2026-11-15', windowStart: `2026-11-15T${start}:00Z`, windowEnd: '2026-11-15T23:00:00Z', hours: 6, consumedL, issuedL });
+    const review = { totals: { consumedL: 160, shiftStandardL: 120, shifts: { judged: 2 } },
+      units: [{ id: 'v1', ref: 'EX 18', group: 'Excavators', basis: 'HOURS', rate: 10, judgedOn: 'shifts', consumedL: 160, shiftStandardL: 120 }] };
+    const rep = report({
+      review,
+      // a fill of 500 L outside the shifts does not count
+      ops: { ...OPS, fills: [fill({ id: 'a', machine: 'EX-18', litres: 500 })] },
+      kept: { shifts: [shift('a', '05:00', 100, 60), shift('b', '14:00', 60, null),
+        // not judged: no probe reading
+        shift('c', '15:00', null, 80)] },
+    });
+    const d = rep.standard.shiftDays.find((x) => x.day === '2026-11-15');
+    expect(d).toMatchObject({ consumedL: 160, standardL: 120, issuedL: 60, shifts: 2 });
+    expect(d.issuedL).toBeLessThan(d.consumedL);
+  });
+});

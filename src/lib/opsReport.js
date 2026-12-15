@@ -312,9 +312,8 @@ function standardFigures(review, fills, kept, days, trackedRefs) {
   // shift, once per machine and window, its burn within 0.1–5× its standard
   const byRef = new Map(U.map((u) => [normRef(u.ref), u]));
   const seen = new Set();
-  const perDay = new Map(days.map((d) => [d, [0, 0, 0]]));
+  const perDay = new Map(days.map((d) => [d, [0, 0, 0, 0]]));
   let n = 0; let cons = 0; let std = 0;
-  const judgedRefs = new Set();
   for (const k of kept) {
     if (!perDay.has(k.day)) continue;
     const u = byRef.get(normRef(k.machine));
@@ -327,15 +326,13 @@ function standardFigures(review, fills, kept, days, trackedRefs) {
     const r = k.consumedL / s;
     if (r > 5 || r < 0.1) continue;
     const d = perDay.get(k.day);
-    d[0] += k.consumedL; d[1] += s; d[2] += 1;
+    // What the pumps put in during the same judged shift, as the shift kept it (user, 16 Dec 2026: "then we need to
+    // also have the issued"; "we expect that the amount of issued fuel was less than what was actual burned"): the
+    // shift's own issued litres, the "+ issued" of its burn, not every fill the machine had in the month
+    d[0] += k.consumedL; d[1] += s; d[2] += 1; d[3] += k.issuedL ?? 0;
     cons += k.consumedL; std += s; n += 1;
-    judgedRefs.add(normRef(k.machine));
   }
-  // What the pumps issued to those same machines each day, to set beside their burn (user, 16 Dec 2026: "then we
-  // need to also have the issued")
-  const issuedOn = new Map(days.map((d) => [d, 0]));
-  for (const f of fills) if (issuedOn.has(f.day) && judgedRefs.has(normRef(f.machine))) issuedOn.set(f.day, issuedOn.get(f.day) + (f.litres ?? 0));
-  out.shiftDays = days.map((d) => ({ day: d, consumedL: r1(perDay.get(d)[0]), standardL: r1(perDay.get(d)[1]), issuedL: r1(issuedOn.get(d)), shifts: perDay.get(d)[2] }));
+  out.shiftDays = days.map((d) => ({ day: d, consumedL: r1(perDay.get(d)[0]), standardL: r1(perDay.get(d)[1]), issuedL: r1(perDay.get(d)[3]), shifts: perDay.get(d)[2] }));
   // The same shifts as the review judged: if not, the cumulative chart is not the review's
   out.shiftDaysMatch = n === (out.shifts.judged ?? 0) && Math.abs(cons - (t.consumedL ?? 0)) < 1 && Math.abs(std - (t.shiftStandardL ?? 0)) < 1;
   return out;

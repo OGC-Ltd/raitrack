@@ -707,7 +707,7 @@ ${chart1}<div style="height:3mm"></div>`,
       hasIssued && { values: cumI.map((c, i) => c - cumS[i]), stroke: STEEL, width: 2.4, endLabel: `Issued: ${overWords(cumI[last] - cumS[last])}` },
     ].filter(Boolean), { xticksEvery: 3 });
     blk('s1', `<h2>Judged shifts: fuel burned${hasIssued ? ' and issued' : ''} against standard, cumulative</h2>
-<div class="sub">${n0(std.shifts.judged)} planned shifts with a probe reading at both ends, added up day by day. Standard: tracker engine hours × the register’s L/h, ${n0(cumS[last])} L. Burned: start − end + issued on the shift, ${n0(cumC[last])} L.${hasIssued ? ` Issued: what the pumps gave the same machines on those days, ${n0(cumI[last])} L.` : ''}</div>
+<div class="sub">${n0(std.shifts.judged)} planned shifts with a probe reading at both ends, added up day by day. Standard: tracker engine hours × the register’s L/h, ${n0(cumS[last])} L. Burned: start − end + issued on the shift, ${n0(cumC[last])} L.${hasIssued ? ` Issued: what the pumps put into the machines during those shifts, ${n0(cumI[last])} L.` : ''}</div>
 ${legend([['Burned less standard', NAVY, 'line'], hasIssued && ['Issued less standard', STEEL, 'line'], ['Standard', GOLD, 'dash'], ['Burned over standard', 'rgba(163,48,48,.3)'], ['Burned under standard', 'rgba(30,107,58,.28)']].filter(Boolean))}
 ${lc}`);
   }
