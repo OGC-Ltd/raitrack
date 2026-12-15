@@ -1,4 +1,4 @@
-/* Hallmark · redesign 2026-12-15 · depth: full · shape: app screen · scope: app · theme: the operator's sample (Supervisor Action Dashboard, Dec 2026) on the app's sp4 scale · screen: the Driver Conduct dashboard — a summary for directors, six tiles, the two trends side by side, fleet groups as one rated table worst first, breach patterns, the effect of action with the driver tables in cards, repeat offenders, things under review · signature: the summary for directors, the page's own figures said in one paragraph above the tiles · states: loading, failed, busy-refresh, empty panel, PDF making, PDF failed, full · type: sp4, sentence case · pdf: lib/conductDashboardDoc, the same pieces on the letterhead */
+/* Hallmark · redesign 2026-12-15 · depth: full · shape: app screen · scope: app · theme: the operator's sample (Supervisor Action Dashboard, Dec 2026) on the app's sp4 scale · screen: the Driver Conduct dashboard — a summary for directors, six tiles, the two trends side by side, fleet groups as one rated table worst first, breach patterns, the effect of action with the driver tables in cards, repeat offenders, things under review · signature: the summary for directors, the page's own figures said in one paragraph above the tiles · states: loading (one centred ring, veiled over old figures on a refresh), custom dates (a range or separate days), failed, empty panel, PDF making, PDF failed, full · type: sp4, sentence case · pdf: lib/conductDashboardDoc, the same pieces on the letterhead */
 /* Critique: the first build answered one question per card but read as a stack of equal boxes; the sample a director already reads leads with a paragraph and a tinted row of figures, then pairs the charts and the driver tables side by side, and ranks the groups in one table — this sheet follows it and keeps every figure the page had. */
 
 /* Hallmark · waive 24b · .hallmark/preflight.json records spacing as hand-tuned px, a preserved convention · this page matches its neighbours' px */
@@ -19,12 +19,12 @@
   --dcd-bad-v:    #b3261e;
   --dcd-white-v:  #ffffff;
 }
-.dcd {
+.dcd-frame, .dcd {
   --dcd-ink:    var(--sp4-text-1);
   --dcd-label:  var(--sp4-text-3);
   --dcd-quiet:  var(--sp4-text-4);
   --dcd-frame:  var(--dc-frame-v, var(--sp4-line));
-  --dcd-card:   var(--sp4-surface);
+  --dcd-card:   var(--sp4-surface, var(--dcd-white-v));
   --dcd-navy:   var(--dcd-navy-v);
   --dcd-teal:   var(--dcd-teal-v);
   --dcd-wash:   var(--dcd-wash-v);
@@ -34,7 +34,26 @@
   --dcd-bad:    var(--accent-crit, var(--dcd-bad-v));
   --dcd-on-navy: var(--dcd-white-v);
   --dcd-ease:   cubic-bezier(0.2, 0, 0, 1);
+}
 
+/* The panel the page sits in clips (App.css .app-tab-panel), so the page
+   scrolls itself: the frame fills the panel, the scroller spans its full
+   width so the wheel works in the gutters, and the column sits centred in it. */
+.dcd-frame {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.dcd-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: clip;
+  overscroll-behavior: contain;
+}
+.dcd {
   max-width: 1440px;
   width: 100%;
   min-width: 0;
@@ -43,7 +62,7 @@
   padding: 18px 24px 64px;
   color: var(--dcd-ink);
 }
-.app--dark .dcd {
+.app--dark .dcd-frame, .app--dark .dcd {
   --dcd-navy:  var(--sp4-text-1);
   --dcd-teal:  var(--dcd-teal-dk-v);
   --dcd-wash:  color-mix(in srgb, var(--sp4-text-1) 6%, transparent);
@@ -56,8 +75,29 @@
 
 /* A refresh keeps the figures on screen and dims them, rather than throwing
    the page away and showing a spinner where numbers were. */
-.dcd--busy { opacity: 0.6; transition: opacity 120ms var(--dcd-ease); }
-.dcd-loading { padding: 40px 0; color: var(--dcd-label); }
+.dcd--busy { opacity: 0.45; transition: opacity 160ms var(--dcd-ease); }
+
+/* ── Loader ──────────────────────────────────────────────────────────────── */
+/* One ring, centred in the panel whatever the scroll: a faint full track and
+   a navy arc a quarter long running round it. Over figures on screen it sits
+   on a veil of the card colour so the old numbers read as old; on a first
+   load there is nothing to veil. Clicks pass through to the period buttons. */
+.dcd-veil {
+  position: absolute; inset: 0; z-index: 5;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+  background: color-mix(in srgb, var(--dcd-card) 55%, transparent);
+  pointer-events: none;
+}
+.dcd-veil.is-first { background: transparent; }
+.dcd-ring { width: 56px; height: 56px; animation: dcd-spin 900ms linear infinite; }
+.dcd-ring circle { fill: none; stroke-width: 4; }
+.dcd-ring-track { stroke: var(--dcd-track); }
+.dcd-ring-arc {
+  stroke: var(--dcd-navy); stroke-linecap: round;
+  stroke-dasharray: 26 100; transform: rotate(-90deg); transform-origin: 50% 50%;
+}
+.dcd-veil-words { font-size: 13.5px; color: var(--dcd-label); }
+@keyframes dcd-spin { to { transform: rotate(360deg); } }
 
 /* ── Head ────────────────────────────────────────────────────────────────── */
 .dcd-head {
@@ -93,6 +133,74 @@
 .dcd-days button:focus-visible, .dcd-btn:focus-visible {
   outline: 2px solid var(--dcd-navy); outline-offset: 2px; transition: none;
 }
+/* ── Custom dates ────────────────────────────────────────────────────────── */
+.dcd-pick { position: relative; }
+.dcd-pick-field {
+  display: inline-flex; align-items: center; gap: 7px;
+  border: 1px solid var(--dcd-frame); background: transparent; color: var(--dcd-label);
+  border-radius: 9px; padding: 6px 11px; font: inherit; font-size: 13px; cursor: pointer;
+  transition: color 120ms var(--dcd-ease), background-color 120ms var(--dcd-ease), border-color 120ms var(--dcd-ease);
+}
+.dcd-pick-field .ti { font-size: 15px; }
+.dcd-pick-field:hover { color: var(--dcd-ink); background: var(--dcd-wash); }
+.dcd-pick-field:active { transform: translateY(1px); }
+.dcd-pick-field.is-on { color: var(--dcd-on-navy); background: var(--dcd-navy); border-color: var(--dcd-navy); font-weight: 600; }
+.dcd-pick-field:disabled { opacity: 0.55; cursor: default; }
+
+.dcd-pick-pop {
+  position: absolute; top: calc(100% + 6px); right: 0; z-index: 30;
+  width: 300px; padding: 12px;
+  border-radius: 10px; background: var(--dcd-card);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--dcd-navy) 8%, transparent), 0 12px 32px color-mix(in srgb, var(--dcd-navy) 18%, transparent);
+  font-size: 13px;
+}
+.dcd-pick-modes { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; padding: 2px; margin-bottom: 10px;
+  border: 1px solid var(--dcd-frame); border-radius: 8px; }
+.dcd-pick-modes button {
+  border: 0; background: transparent; border-radius: 6px; padding: 5px 8px;
+  font: inherit; font-size: 12.5px; color: var(--dcd-label); cursor: pointer;
+}
+.dcd-pick-modes button:hover { color: var(--dcd-ink); background: var(--dcd-wash); }
+.dcd-pick-modes button.is-on { color: var(--dcd-on-navy); background: var(--dcd-navy); }
+
+.dcd-pick-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.dcd-pick-month { font-weight: 700; color: var(--dcd-navy); }
+.dcd-pick-nav {
+  display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 6px;
+  background: transparent; color: var(--dcd-label); font-size: 16px; cursor: pointer;
+}
+.dcd-pick-nav:hover:not(:disabled) { background: var(--dcd-wash); color: var(--dcd-ink); }
+.dcd-pick-nav:disabled { opacity: 0.3; cursor: default; }
+
+.dcd-pick-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); row-gap: 2px; }
+.dcd-pick-wd { padding: 2px 0 5px; font-size: 11px; color: var(--dcd-quiet); text-align: center; }
+.dcd-pick-day {
+  height: 34px; border: 0; background: transparent; color: var(--dcd-ink);
+  font: inherit; font-size: 13px; font-variant-numeric: tabular-nums; cursor: pointer;
+}
+.dcd-pick-day:hover:not(:disabled) { background: var(--dcd-wash); border-radius: 6px; }
+.dcd-pick-day:disabled { color: var(--dcd-quiet); opacity: 0.45; cursor: default; }
+.dcd-pick-day.is-in { background: color-mix(in srgb, var(--dcd-navy) 12%, transparent); }
+.dcd-pick-day.is-lo, .dcd-pick-day.is-hi, .dcd-pick-day.is-one { background: var(--dcd-navy); color: var(--dcd-on-navy); }
+.dcd-pick-day.is-lo { border-radius: 6px 0 0 6px; }
+.dcd-pick-day.is-hi { border-radius: 0 6px 6px 0; }
+.dcd-pick-day.is-lo.is-hi, .dcd-pick-day.is-one { border-radius: 6px; }
+.dcd-pick-day.is-today:not(.is-lo):not(.is-hi):not(.is-one) { font-weight: 700; box-shadow: inset 0 -2px 0 var(--dcd-navy); }
+
+.dcd-pick-hint { margin: 8px 2px 0; font-size: 12px; line-height: 1.4; color: var(--dcd-label); }
+.dcd-pick-foot { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--dcd-frame); }
+.dcd-pick-count { flex: 1; font-size: 12.5px; color: var(--dcd-label); }
+.dcd-pick-clear {
+  border: 0; background: transparent; color: var(--dcd-label); font: inherit; font-size: 13px;
+  padding: 6px 8px; border-radius: 6px; cursor: pointer;
+}
+.dcd-pick-clear:hover:not(:disabled) { background: var(--dcd-wash); color: var(--dcd-ink); }
+.dcd-pick-clear:disabled { opacity: 0.4; cursor: default; }
+.dcd-pick-field:focus-visible, .dcd-pick-modes button:focus-visible, .dcd-pick-nav:focus-visible,
+.dcd-pick-day:focus-visible, .dcd-pick-clear:focus-visible {
+  outline: 2px solid var(--dcd-navy); outline-offset: 1px; border-radius: 6px; transition: none;
+}
+
 .dcd-pdf { display: inline-flex; align-items: center; gap: 8px; }
 .dcd-pdf-error { font-size: 12.5px; color: var(--dcd-bad); }
 
@@ -211,6 +319,9 @@
 .dcd-review li { margin: 4px 0; font-size: 14px; line-height: 1.5; }
 
 @media (prefers-reduced-motion: reduce) {
-  .dcd--busy, .dcd-days button, .dcd-btn { transition: none; }
-  .dcd-days button:active, .dcd-btn:active { transform: none; }
+  .dcd--busy, .dcd-days button, .dcd-btn, .dcd-pick-field { transition: none; }
+  .dcd-days button:active, .dcd-btn:active, .dcd-pick-field:active { transform: none; }
+  /* The ring stops turning and shows whole, at rest. */
+  .dcd-ring { animation: none; }
+  .dcd-ring-arc { stroke-dasharray: 100 100; opacity: 0.6; }
 }

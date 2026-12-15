@@ -18,7 +18,7 @@ describe('the Driver Conduct dashboard PDF', () => {
   it('carries the page\'s sections in the page\'s order', () => {
     const order = ['Summary for directors', 'Trends', 'Fleet group performance', 'Breach patterns',
       'Effect of action taken', 'Driver conduct following action', 'Drivers actioned more than three times',
-      'Repeat offenders — 30-day view', 'Things under review'];
+      'Repeat offenders in the last 30 days', 'Things under review'];
     const at = order.map((h) => doc.html.indexOf(h));
     expect(at.every((i) => i > 0)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);

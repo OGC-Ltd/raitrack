@@ -180,37 +180,126 @@ export function summaryWords(data) {
   if (!data?.kpis || !data?.meta) return '';
   const { kpis, meta, coverage } = data;
   const out = [];
+  const when = periodWords(meta);
   if (coverage) {
-    out.push(`${num(coverage.reportingUnits)} of ${num(coverage.activeUnits)} active units reported between ` +
-      `${longDate(meta.from)} and ${longDate(meta.to)}${coverage.percent == null ? '' : ` (${coverage.percent}%)`}, ` +
-      'and every figure below covers those units only.');
+    const few = coverage.percent != null && coverage.percent < TARGET ? 'only ' : '';
+    out.push(`${capital(when)}, ${few}${num(coverage.reportingUnits)} out of ${num(coverage.activeUnits)} active units` +
+      `${coverage.percent == null ? '' : ` (${coverage.percent}%)`} reported data.`);
   }
-  const change = breachChange(kpis.breaches, kpis.breachesPrev, meta.days);
-  const moved = !change ? ''
-    : change.tone === 'flat' ? ', level with the previous period'
-      : `, ${num(Math.abs(kpis.breaches - kpis.breachesPrev))} ${change.tone === 'good' ? 'fewer' : 'more'} than the previous ${meta.days} days`;
-  out.push(`${num(kpis.breaches)} breaches were recorded${moved}.`);
+  const before = previousWords(meta);
+  const delta = kpis.breachesPrev == null ? null : kpis.breaches - kpis.breachesPrev;
+  const moved = delta == null ? ''
+    : delta === 0 ? `, level with ${before}`
+      : `, ${num(Math.abs(delta))} ${delta < 0 ? 'fewer' : 'more'} than ${before}`;
+  out.push(`A total of ${num(kpis.breaches)} ${breachNoun(data.breachesByType)} ${kpis.breaches === 1 ? 'was' : 'were'} recorded${moved}.`);
   if (kpis.cases) {
-    out.push(`${num(kpis.cases)} cases were raised; ${percent(kpis.actionRate)} have action taken, ` +
-      `and ${num(kpis.overdue)} ${kpis.overdue === 1 ? 'is' : 'are'} overdue with no action within 48 h` +
-      `${overdueLead(data.groups)}.`);
-    const behind = groupsWorstFirst(data.groups).filter((g) => g.actionRate != null && g.actionRate < 70);
+    const rate = kpis.actionRate;
+    const low = rate != null && rate < TARGET;
+    out.push(`There ${kpis.cases === 1 ? 'was 1 case' : `were ${num(kpis.cases)} cases`} reported` +
+      (rate == null ? '.' : low
+        ? `, but action has only been taken on ${rate}% of ${kpis.cases === 1 ? 'it' : 'them'}.`
+        : `, and action has been taken on ${rate}% of ${kpis.cases === 1 ? 'it' : 'them'}.`));
+    if (kpis.overdue) {
+      const top = [...(data.groups ?? [])].sort((a, b) => b.overdue - a.overdue)[0];
+      out.push(`Another ${kpis.overdue === 1 ? 'case has' : `${num(kpis.overdue)} cases have`} remained unattended for more than 48 hours` +
+        (top && top.overdue > 0 ? `, with ${top.group} accounting for the highest number (${num(top.overdue)}).` : '.'));
+    } else {
+      out.push('No case has been left unattended for more than 48 hours.');
+    }
+    const behind = groupsWorstFirst(data.groups).filter((g) => g.actionRate != null && g.actionRate < TARGET).slice(0, 3);
     if (behind.length) {
-      const list = behind.slice(0, 3).map((g) => `${g.group} (${g.actionRate}%)`).join(', ');
-      out.push(`Follow-up is needed with ${list}, below the 70% mark for action taken.`);
+      const names = listWords(behind.map((g) => g.group));
+      const rates = listWords(behind.map((g) => `${g.actionRate}%`));
+      out.push(`More follow-up is needed in ${names}, where action has been taken on only ${rates} of reported cases` +
+        (behind.length === 1 ? `, below the ${TARGET}% target.`
+          : `, respectively, ${behind.length === 2 ? 'both' : 'all'} below the ${TARGET}% target.`));
     }
   } else {
-    out.push('No cases were raised in this period.');
+    out.push('No cases were reported in this period.');
   }
   if (kpis.repeatOffenders) {
-    out.push(`${num(kpis.repeatOffenders)} ${kpis.repeatOffenders === 1 ? 'driver has' : 'drivers have'} 3 or more cases in the last 30 days.`);
+    out.push(`Additionally, ${kpis.repeatOffenders === 1 ? 'one driver has' : `${num(kpis.repeatOffenders)} drivers have`} ` +
+      'recorded three or more cases in the last 30 days.');
   }
   return out.join(' ');
 }
 
-function overdueLead(groups) {
-  const top = [...(groups ?? [])].sort((a, b) => b.overdue - a.overdue)[0];
-  return top && top.overdue > 0 ? `, the most in ${top.group} (${num(top.overdue)})` : '';
+/** The action-taken mark a group or the fleet is held to. */
+const TARGET = 70;
+
+const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** "A", "A and B", "A, B and C". */
+function listWords(xs) {
+  return xs.length < 2 ? (xs[0] ?? '') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`;
+}
+
+/**
+ * Breaches are five kinds; "speed limit breaches" only when every one of them
+ * was a speed limit, so a phone call is never called one.
+ */
+function breachNoun(types) {
+  const kinds = (types ?? []).filter((t) => t.count > 0);
+  return kinds.length && kinds.every((t) => /speed/i.test(t.type)) ? 'speed limit breaches' : 'breaches';
+}
+
+const NAIROBI_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Nairobi', year: 'numeric', month: '2-digit', day: '2-digit' });
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const dayParts = (key) => ({ y: key.slice(0, 4), m: MONTHS[Number(key.slice(5, 7)) - 1], d: String(Number(key.slice(8, 10))) });
+
+/** The fleet day ('YYYY-MM-DD', Nairobi) an instant falls on. */
+export function fleetDayOf(iso) {
+  const t = new Date(iso);
+  return Number.isNaN(t.getTime()) ? '' : NAIROBI_DAY.format(t);
+}
+
+/**
+ * The period in words: "from 8–15 December 2026", "from 28 November –
+ * 5 December 2026", "on 8 December 2026", or for separate days "on 2, 4 and
+ * 10 December 2026". The last day is the one the period's end falls in.
+ */
+export function periodWords(meta) {
+  if (!meta) return '';
+  if (meta.dates?.length) {
+    const ds = [...meta.dates].sort();
+    const groups = [];
+    for (const k of ds) {
+      const p = dayParts(k);
+      const g = groups[groups.length - 1];
+      if (g && g.m === p.m && g.y === p.y) g.d.push(p.d);
+      else groups.push({ m: p.m, y: p.y, d: [p.d] });
+    }
+    const sameYear = groups.every((g) => g.y === groups[groups.length - 1].y);
+    const parts = groups.map((g, i) => `${listWords(g.d)} ${g.m}${!sameYear || i === groups.length - 1 ? ` ${g.y}` : ''}`);
+    return `on ${parts.join(', ')}`;
+  }
+  const first = fleetDayOf(meta.from);
+  const last = fleetDayOf(new Date(new Date(meta.to).getTime() - 1).toISOString());
+  if (!first || !last) return '';
+  const a = dayParts(first); const b = dayParts(last);
+  if (first === last) return `on ${a.d} ${a.m} ${a.y}`;
+  if (a.y !== b.y) return `from ${a.d} ${a.m} ${a.y} – ${b.d} ${b.m} ${b.y}`;
+  if (a.m !== b.m) return `from ${a.d} ${a.m} – ${b.d} ${b.m} ${b.y}`;
+  return `from ${a.d}–${b.d} ${b.m} ${b.y}`;
+}
+
+/** The length of each bar in the cases trend, in days (the period's span). */
+export function trendStepDays(data) {
+  const t = data?.trend?.[0];
+  const ms = t ? new Date(t.to).getTime() - new Date(t.from).getTime() : NaN;
+  return Number.isFinite(ms) && ms > 0 ? Math.round(ms / 86_400_000) : data?.meta?.days;
+}
+
+/** What the breach count is compared with: the same length just before. */
+function previousWords(meta) {
+  if (meta.dates?.length) {
+    // The server moves every picked day back by the span, first to last.
+    const span = Math.round((new Date(meta.to).getTime() - new Date(meta.from).getTime()) / 86_400_000);
+    return span > 0 ? `the same days ${span} ${span === 1 ? 'day' : 'days'} earlier` : 'the same days before';
+  }
+  if (meta.days === 7) return 'the previous week';
+  if (meta.days === 14) return 'the previous two weeks';
+  return `the previous ${meta.days} days`;
 }
 
 /** A round axis top at or above `max`, and its ticks (four steps). */
@@ -290,6 +379,9 @@ export function kpiTiles(data) {
   const { kpis, coverage, meta } = data ?? {};
   if (!kpis) return [];
   const change = breachChange(kpis.breaches, kpis.breachesPrev, meta?.days);
+  // Separate days are compared with the same days one span earlier, not with
+  // "the previous N days", and the tile says so.
+  if (change && meta?.dates?.length) change.text = change.text.replace(/previous \d+ days/, 'the same days earlier');
   return [
     {
       key: 'coverage', label: 'Fleet coverage', value: percent(coverage?.percent),
