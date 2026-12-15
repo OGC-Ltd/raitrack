@@ -11,9 +11,11 @@
 import { renderLetterheadHtml, table, esc } from './letterhead';
 import { reportNumber, CONTACT_LINE } from './reportLetterhead';
 import {
-  num, percent, longDate, initials, rating, groupsWorstFirst, summaryWords, kpiTiles, RATING_KEY,
+  num, percent, longDate, periodWords, trendStepDays, initials, rating, groupsWorstFirst, summaryWords, kpiTiles, RATING_KEY,
   trendBarsSvg, dailyLineSvg, dailyWords, coverageWords, reoffenceWords, thingsUnderReview, barShares,
 } from './conductDashboard';
+
+const capitalFirst = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
 const NAVY = '#1f3a56';
 const TEAL = '#2a9d8f';
@@ -96,7 +98,7 @@ export function conductDashboardHtml(data, { companyName, orgCode, logos, now = 
   flow.push('<h2>Summary for directors</h2>', `<div class="cd-sum">${esc(summaryWords(data))}</div>`, tilesHtml(data));
 
   flow.push('<h2>Trends</h2>', `<div class="cd-two">
-    <div class="cd-card"><h3>Cases raised and actioned</h3><p class="cd-note">Cases raised against those actioned, ${esc(meta.days)} days at a time</p>
+    <div class="cd-card"><h3>Cases raised and actioned</h3><p class="cd-note">Cases raised against those actioned, ${esc(trendStepDays(data))} days at a time</p>
       <div class="cd-key"><span><i></i>Cases raised</span><span><i class="done"></i>Action taken</span></div>${trendBarsSvg(data.trend)}</div>
     <div class="cd-card"><h3>Breaches per day</h3><p class="cd-note">${esc(dailyWords(data.daily))}</p>
       <div class="cd-key"><span><i></i>Breaches</span><span><i class="avg"></i>7-day average</span></div>${dailyLineSvg(data.daily) || '<p class="none">The period is too short to show a daily trend.</p>'}</div>
@@ -160,7 +162,7 @@ export function conductDashboardHtml(data, { companyName, orgCode, logos, now = 
     ], effect.repeatedlyActioned.map((r) => [who(r.driver), esc(r.group ?? '—'), { html: num(r.actions), cls: 'b' }, { html: esc(r.measures.join(', ')), cls: 'wrap' }])));
   }
 
-  flow.push('<h2>Repeat offenders — 30-day view</h2>');
+  flow.push('<h2>Repeat offenders in the last 30 days</h2>');
   flow.push(data.repeatOffenders?.length
     ? table([
       { h: 'Driver', w: '27%' }, { h: 'Fleet group', w: '15%' }, { h: 'Cases', w: '7%', r: true }, { h: 'Still open', w: '9%', r: true },
@@ -180,7 +182,7 @@ export function conductDashboardHtml(data, { companyName, orgCode, logos, now = 
     companyName: company,
     info: [
       ['Fleet', esc(company)],
-      ['Reporting period', `${esc(longDate(meta.from))} – ${esc(longDate(meta.to))}`],
+      ['Reporting period', esc(capitalFirst(periodWords(meta).replace(/^(from|on) /, '')))],
       ['Coverage', esc(coverageWords(coverage).split('. ')[0])],
       ['Data as at', esc(longDate(meta.builtAt))],
     ],

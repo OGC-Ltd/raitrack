@@ -159,7 +159,7 @@ describe('the daily line', () => {
 
 // ── The director's layout (15 Dec 2026) ─────────────────────────────────────
 import {
-  longDate, initials, rating, groupsWorstFirst, summaryWords, kpiTiles, axis, trendBarsSvg, dailyLineSvg,
+  longDate, initials, rating, groupsWorstFirst, summaryWords, periodWords, kpiTiles, axis, trendBarsSvg, dailyLineSvg,
 } from './conductDashboard';
 import { SAMPLE } from './conductDashboardFixture';
 
@@ -187,11 +187,41 @@ describe('the sample layout pieces', () => {
 
   it('says the summary from the page\'s own figures, coverage first', () => {
     const words = summaryWords(SAMPLE);
-    expect(words.startsWith('198 of 644 active units reported between 8 Dec 2026 and 14 Dec 2026 (31%)')).toBe(true);
-    expect(words).toContain('1,833 breaches were recorded, 359 fewer than the previous 7 days.');
-    expect(words).toContain('120 cases were raised; 30% have action taken, and 61 are overdue with no action within 48 h, the most in Tractors (30).');
-    expect(words).toContain('Follow-up is needed with Tractors (20%), below the 70% mark for action taken.');
-    expect(words).toContain('9 drivers have 3 or more cases in the last 30 days.');
+    expect(words).toBe(
+      'From 8–14 December 2026, only 198 out of 644 active units (31%) reported data. ' +
+      'A total of 1,833 breaches were recorded, 359 fewer than the previous week. ' +
+      'There were 120 cases reported, but action has only been taken on 30% of them. ' +
+      'Another 61 cases have remained unattended for more than 48 hours, with Tractors accounting for the highest number (30). ' +
+      'More follow-up is needed in Tractors, where action has been taken on only 20% of reported cases, below the 70% target. ' +
+      'Additionally, 9 drivers have recorded three or more cases in the last 30 days.',
+    );
+  });
+
+  it('names up to three groups behind, worst first, with their rates in the same order', () => {
+    const groups = [
+      { group: 'Prime Movers', actionRate: 25, overdue: 5 },
+      { group: 'Company Vehicles', actionRate: 15, overdue: 39 },
+      { group: 'Trucks', actionRate: 15, overdue: 20 },
+      { group: 'Tractors', actionRate: 90, overdue: 0 },
+    ];
+    expect(summaryWords({ ...SAMPLE, groups })).toContain(
+      'with Company Vehicles accounting for the highest number (39). More follow-up is needed in Company Vehicles, ' +
+      'Trucks and Prime Movers, where action has been taken on only 15%, 15% and 25% of reported cases, respectively, ' +
+      'all below the 70% target.');
+  });
+
+  it('says "speed limit breaches" only when every breach was one', () => {
+    expect(summaryWords({ ...SAMPLE, breachesByType: [{ type: 'Overspeed', count: 5 }] })).toContain('speed limit breaches');
+    expect(summaryWords(SAMPLE)).not.toContain('speed limit');
+  });
+
+  it('writes the period as a range, across months, one day, or separate days', () => {
+    expect(periodWords({ from: '2026-12-08T13:00:00Z', to: '2026-12-15T13:00:00Z', days: 7 })).toBe('from 8–15 December 2026');
+    expect(periodWords({ from: '2026-11-27T21:00:00Z', to: '2026-12-05T21:00:00Z', days: 8 })).toBe('from 28 November – 5 December 2026');
+    expect(periodWords({ from: '2026-12-07T21:00:00Z', to: '2026-12-08T21:00:00Z', days: 1 })).toBe('on 8 December 2026');
+    expect(periodWords({ dates: ['2026-12-10', '2026-11-28', '2026-12-04'] })).toBe('on 28 November, 4 and 10 December 2026');
+    expect(summaryWords({ ...SAMPLE, meta: { ...SAMPLE.meta, dates: ['2026-12-02', '2026-12-11'], from: '2026-12-01T21:00:00Z', to: '2026-12-11T21:00:00Z' } }))
+      .toContain('On 2 and 11 December 2026, only 198 out of 644 active units (31%) reported data. A total of 1,833 breaches were recorded, 359 fewer than the same days 10 days earlier.');
   });
 
   it('gives six tiles, tinting only what the figures call for', () => {

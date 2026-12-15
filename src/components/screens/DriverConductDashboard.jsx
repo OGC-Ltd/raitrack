@@ -18,10 +18,11 @@ import { useEffect, useMemo, useState } from 'react';
 import { useFleetLiveShared } from '../../context/FleetLiveContext';
 import { getConductDashboard } from '../../api/conductDashboard';
 import {
-  num, percent, shortDate, longDate, initials, rating, groupsWorstFirst, summaryWords, kpiTiles,
+  num, percent, longDate, periodWords, fleetDayOf, trendStepDays, initials, rating, groupsWorstFirst, summaryWords, kpiTiles,
   RATING_KEY, dailyWords, reoffenceWords, thingsUnderReview, barShares, trendBarsSvg, dailyLineSvg,
 } from '../../lib/conductDashboard';
 import EmptyNote from '../shared/EmptyNote';
+import ConductPeriodPicker from './ConductPeriodPicker';
 import './DriverConductDashboard.css';
 
 /** The windows the page offers. 31 is the server's cap. */
@@ -31,65 +32,93 @@ const PERIODS = [
   { days: 30, label: '30 days' },
 ];
 
+/** The period as the API takes it. */
+const asQuery = (p) => (p.kind === 'range' ? { from: p.from, to: p.to } : p.kind === 'dates' ? { dates: p.dates } : { days: p.days });
+
 export default function DriverConductDashboard() {
   const { orgId } = useFleetLiveShared();
-  const [days, setDays] = useState(7);
+  // { kind: 'days', days } | { kind: 'range', from, to } | { kind: 'dates', dates }
+  const [period, setPeriod] = useState({ kind: 'days', days: 7 });
   const [state, setState] = useState({ status: 'loading', data: null, error: '' });
+  const periodKey = JSON.stringify(period);
 
   useEffect(() => {
     if (!orgId) return undefined;
     const ac = new AbortController();
     setState((s) => ({ ...s, status: 'loading', error: '' }));
-    getConductDashboard(orgId, days, ac.signal)
+    getConductDashboard(orgId, asQuery(period), ac.signal)
       .then((data) => setState({ status: 'ready', data, error: '' }))
       .catch((err) => {
         if (ac.signal.aborted) return;
         setState({ status: 'failed', data: null, error: err?.message || 'The dashboard could not be read' });
       });
     return () => ac.abort();
-  }, [orgId, days]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [orgId, periodKey]);
 
   const { status, data, error } = state;
+  const header = (shown) => (
+    <Header period={period} onPeriod={setPeriod} data={status === 'ready' ? shown : null} meta={shown?.meta} />
+  );
 
-  if (status === 'failed') {
-    return (
-      <div className="dcd">
-        <Header days={days} onDays={setDays} data={null} />
-        <EmptyNote>{error}</EmptyNote>
-      </div>
-    );
-  }
-  if (!data) {
-    return (
-      <div className="dcd">
-        <Header days={days} onDays={setDays} data={null} />
-        <div className="dcd-loading">Reading the period…</div>
-      </div>
-    );
-  }
-
+  // The panel the page sits in does not scroll (App.css .app-tab-panel), so
+  // the page brings its own scroller, full width so the wheel works in the
+  // gutters too. The ring sits over it, in the middle of what is in view,
+  // and never scrolls away.
   return (
-    <div className={`dcd${status === 'loading' ? ' dcd--busy' : ''}`}>
-      <Header days={days} onDays={setDays} data={status === 'ready' ? data : null} meta={data.meta} />
-      <Summary data={data} />
-      <Trends data={data} />
-      <Groups groups={data.groups} />
-      <Patterns types={data.breachesByType} actions={data.actionsByType} />
-      <Effect effect={data.effect} meta={data.meta} />
-      <RepeatOffenders rows={data.repeatOffenders} />
-      <UnderReview integrity={data.integrity} />
+    <div className="dcd-frame">
+      <div className="dcd-scroll">
+        {status === 'failed' ? (
+          <div className="dcd">
+            {header(null)}
+            <EmptyNote>{error}</EmptyNote>
+          </div>
+        ) : !data ? (
+          <div className="dcd">{header(null)}</div>
+        ) : (
+          <div className={`dcd${status === 'loading' ? ' dcd--busy' : ''}`} aria-busy={status === 'loading'}>
+            {header(data)}
+            <Summary data={data} />
+            <Trends data={data} />
+            <Groups groups={data.groups} />
+            <Patterns types={data.breachesByType} actions={data.actionsByType} />
+            <Effect effect={data.effect} meta={data.meta} />
+            <RepeatOffenders rows={data.repeatOffenders} />
+            <UnderReview integrity={data.integrity} />
+          </div>
+        )}
+      </div>
+      {status === 'loading' && <Loader first={!data} />}
     </div>
   );
 }
 
-function Header({ days, onDays, data, meta = data?.meta }) {
+/**
+ * The loader: one ring in the middle of the page, the arc running round a
+ * faint track. Over figures already on screen it sits on a light veil, so
+ * the old numbers read as old; with nothing yet it stands alone.
+ */
+function Loader({ first }) {
+  return (
+    <div className={`dcd-veil${first ? ' is-first' : ''}`} role="status" aria-live="polite">
+      <svg className="dcd-ring" viewBox="0 0 48 48" aria-hidden="true">
+        <circle className="dcd-ring-track" cx="24" cy="24" r="20" />
+        <circle className="dcd-ring-arc" cx="24" cy="24" r="20" pathLength="100" />
+      </svg>
+      <span className="dcd-veil-words">Reading the period…</span>
+    </div>
+  );
+}
+
+function Header({ period, onPeriod, data, meta = data?.meta }) {
+  const today = fleetDayOf(new Date().toISOString());
   return (
     <header className="dcd-head">
       <div className="dcd-title">
         <h1>Driver Conduct report dashboard</h1>
         {meta && (
           <p className="dcd-dates">
-            Reporting period <b>{shortDate(meta.from)} – {shortDate(meta.to)}</b>, data as at {longDate(meta.builtAt)}
+            Reporting period <b>{periodWords(meta).replace(/^(from|on) /, '')}</b>, data as at {longDate(meta.builtAt)}
           </p>
         )}
       </div>
@@ -99,14 +128,15 @@ function Header({ days, onDays, data, meta = data?.meta }) {
             <button
               key={p.days}
               type="button"
-              className={p.days === days ? 'is-on' : ''}
-              aria-pressed={p.days === days}
-              onClick={() => onDays(p.days)}
+              className={period.kind === 'days' && p.days === period.days ? 'is-on' : ''}
+              aria-pressed={period.kind === 'days' && p.days === period.days}
+              onClick={() => onPeriod({ kind: 'days', days: p.days })}
             >
               {p.label}
             </button>
           ))}
         </div>
+        <ConductPeriodPicker period={period} today={today} onPick={onPeriod} />
         <PdfButton data={data} />
       </div>
     </header>
@@ -185,7 +215,7 @@ function Trends({ data }) {
       <div className="dcd-two">
         <div className="dcd-card">
           <h3>Cases raised and actioned</h3>
-          <div className="dcd-sub">Cases raised against those actioned, {data.meta.days} days at a time</div>
+          <div className="dcd-sub">Cases raised against those actioned, {trendStepDays(data)} days at a time</div>
           <div className="dcd-key">
             <span><i className="dcd-swatch" /> Cases raised</span>
             <span><i className="dcd-swatch dcd-swatch--done" /> Action taken</span>
@@ -418,7 +448,7 @@ function Effect({ effect, meta }) {
 function RepeatOffenders({ rows }) {
   return (
     <section className="dcd-card dcd-card--wide" aria-labelledby="dcd-repeat">
-      <h2 className="dcd-card-title" id="dcd-repeat">Repeat offenders — 30-day view</h2>
+      <h2 className="dcd-card-title" id="dcd-repeat">Repeat offenders in the last 30 days</h2>
       <div className="dcd-sub">Drivers with 3 or more cases in the last 30 days</div>
       {rows?.length
         ? (

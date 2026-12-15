@@ -1,6 +1,19 @@
 [
   {
     "date": "2026-12-15",
+    "entry": "edit",
+    "shape": "app screen",
+    "theme": "the operator's sample (Supervisor Action Dashboard)",
+    "screen": "Driver Conduct dashboard",
+    "prompt": "page not scrollable; loader as a centred circular ring; custom range and multiple dates; director summary reworded",
+    "signature": "one centred ring over the panel",
+    "waived": [
+      "24b",
+      "3"
+    ]
+  },
+  {
+    "date": "2026-12-15",
     "prompt": "redesign the Driver Conduct page to the operator's Supervisor Action Dashboard sample, and download it as a PDF",
     "entry": "redesign",
     "mode": "redesign",

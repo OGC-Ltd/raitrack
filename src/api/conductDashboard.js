@@ -9,12 +9,19 @@
 import { apiFetch } from '../services/api';
 
 /**
- * Everything the page shows, for one organisation and a window of `days`:
+ * Everything the page shows, for one organisation and one period:
  * { meta, coverage, kpis, breachesByType, groups, daily, trend, actionsByType,
  *   effect, repeatOffenders, integrity }.
+ *
+ * `period` is a number of days up to now, or { days }, or a range of fleet
+ * days { from, to } ('YYYY-MM-DD', both included), or separate days { dates }.
  */
-export async function getConductDashboard(orgId, days, signal) {
-  const q = new URLSearchParams({ days: String(days) });
+export async function getConductDashboard(orgId, period, signal) {
+  const p = typeof period === 'number' ? { days: period } : (period ?? {});
+  const q = new URLSearchParams();
+  if (p.dates?.length) q.set('dates', [...p.dates].sort().join(','));
+  else if (p.from && p.to) { q.set('from', p.from); q.set('to', p.to); }
+  else q.set('days', String(p.days ?? 7));
   const path = `/api/v1/organisations/${orgId}/reports/driver-conduct-dashboard?${q}`;
   return (await apiFetch(path, signal ? { signal } : undefined)).data;
 }
