@@ -93,8 +93,7 @@ describe('the re-offence sentence', () => {
 
   it('states the cohort size inside the sentence, not in a footnote', () => {
     const words = reoffenceWords({ cohort: 7, reoffended: 6, rate: 86 }, meta);
-    expect(words).toContain('Of 7 drivers subject to action between');
-    expect(words).toContain('6 recorded a further breach after action was taken.');
+    expect(words).toBe('6 of 7 drivers actioned between 15 Oct 2026 and 14 Nov 2026 (86%) recorded a further case within 30 days of action.');
   });
 
   it('says nothing at all when no driver was actioned', () => {
@@ -159,7 +158,7 @@ describe('the daily line', () => {
 
 // ── The director's layout (15 Dec 2026) ─────────────────────────────────────
 import {
-  longDate, initials, rating, groupsWorstFirst, summaryWords, periodWords, kpiTiles, axis, trendBarsSvg, dailyLineSvg,
+  longDate, initials, rating, groupsWorstFirst, summaryWords, periodWords, hoursText, groupsByOnTime, statusMatrix, qualityWords, weeklyBarsSvg, medianLineSvg, kpiTiles, axis, trendBarsSvg, dailyLineSvg,
 } from './conductDashboard';
 import { SAMPLE } from './conductDashboardFixture';
 
@@ -227,9 +226,11 @@ describe('the sample layout pieces', () => {
   it('gives six tiles, tinting only what the figures call for', () => {
     const tiles = kpiTiles(SAMPLE);
     expect(tiles.map((t) => t.label)).toEqual([
-      'Fleet coverage', 'Breaches recorded', 'Action taken', 'Overdue actions', 'Repeat offenders', 'Breach rate / 1,000 km',
+      'Cases reported', 'Action taken', 'Median time to first action', 'Overdue', 'Fleet coverage', 'Breaches recorded',
     ]);
-    expect(tiles.find((t) => t.key === 'acted')).toMatchObject({ value: '30%', sub: '36 of 120 cases', tone: 'bad', bar: 30 });
+    expect(tiles.find((t) => t.key === 'acted')).toMatchObject({ value: '30%', sub: '36 with an action recorded', tone: 'bad', bar: 30 });
+    expect(tiles.find((t) => t.key === 'median')).toMatchObject({ value: '17.1 h', sub: 'Target 24 h', tone: 'good' });
+    expect(tiles.find((t) => t.key === 'breaches').sub2).toBe('22.56 per 1,000 km');
     expect(tiles.find((t) => t.key === 'overdue').tone).toBe('bad');
     expect(kpiTiles({ ...SAMPLE, kpis: { ...SAMPLE.kpis, overdue: 0 } }).find((t) => t.key === 'overdue').tone).toBeNull();
   });
@@ -252,3 +253,37 @@ describe('the sample layout pieces', () => {
     expect(dailyLineSvg(SAMPLE.daily.slice(0, 1))).toBe('');
   });
 });
+
+describe('the second sample (operator, 15 Dec 2026)', () => {
+  it('writes hours as the sample does', () => {
+    expect(hoursText(17.06)).toBe('17.1 h');
+    expect(hoursText(765.6)).toBe('31.9 days');
+    expect(hoursText(null)).toBe('—');
+  });
+
+  it('ranks fleet groups on cases acted on within the target, worst first', () => {
+    expect(groupsByOnTime(SAMPLE.groups).map((g) => g.group)).toEqual(['Tractors', 'Trucks', 'Light vehicles']);
+  });
+
+  it('shades the status matrix by size and totals it', () => {
+    const { rows, total } = statusMatrix(SAMPLE.groups);
+    expect(rows.map((r) => r.group)).toEqual(['Tractors', 'Trucks', 'Light vehicles']);
+    expect(rows[1].shades.closedOnTime).toBe(4);
+    expect(rows[2].shades.closedLate).toBe(0);
+    expect(total).toMatchObject({ closedOnTime: 44, closedLate: 9, openWithin: 12, overdue: 35, total: 100 });
+  });
+
+  it('says how many cases were flagged for their record', () => {
+    expect(qualityWords(SAMPLE.quality)).toBe('9 of 120 cases (8%) were closed with a blank or vague action note, with no action, or as no action needed with no reason given.');
+    expect(qualityWords({ cases: 0 })).toBe('No cases were reported in this period.');
+  });
+
+  it('draws eight weeks of bars and puts a week far off the scale on its edge, said', () => {
+    expect(weeklyBarsSvg(SAMPLE.weekly).match(/class="cdc-bar"/g)).toHaveLength(8);
+    const line = medianLineSvg(SAMPLE.weekly, 24);
+    expect(line).toContain('31.9 days, off scale');
+    expect(line).toContain('Target 24 h');
+    expect(medianLineSvg([{ weekStart: '2026-12-07', reported: 0, actioned: 0, medianHours: null }])).toBe('');
+  });
+});
+
