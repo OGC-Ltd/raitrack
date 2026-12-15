@@ -11,11 +11,16 @@
 import { renderLetterheadHtml, table, esc } from './letterhead';
 import { reportNumber, CONTACT_LINE } from './reportLetterhead';
 import {
-  num, percent, longDate, periodWords, trendStepDays, initials, rating, groupsWorstFirst, summaryWords, kpiTiles, RATING_KEY,
-  trendBarsSvg, dailyLineSvg, dailyWords, coverageWords, reoffenceWords, thingsUnderReview, barShares,
+  num, percent, longDate, periodWords, initials, rating, summaryWords, kpiTiles, hoursText, groupsByOnTime, onTimeKey,
+  statusMatrix, STATUS_COLUMNS, qualityWords, weeklyBarsSvg, weeklyWords, medianLineSvg,
+  dailyLineSvg, dailyWords, coverageWords, reoffenceWords, thingsUnderReview, barShares,
 } from './conductDashboard';
 
 const capitalFirst = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** On paper, as the sample does: the most recent flagged cases and the top repeat offenders. */
+const FLAGGED_ON_PAPER = 8;
+const REPEAT_ON_PAPER = 10;
 
 const NAVY = '#1f3a56';
 const TEAL = '#2a9d8f';
@@ -69,6 +74,16 @@ h3 { font-size:9.6pt; font-weight:700; color:${NAVY}; margin:3.6mm 0 .6mm }
 .cd-callout { display:flex; gap:4mm; align-items:center; border:.5pt solid #d6dbe2; border-radius:2mm; padding:2.4mm 3.4mm; margin-bottom:2mm }
 .cd-callout strong { font-size:17pt; color:${NAVY} }
 .cd-review { margin-left:4mm } .cd-review li { margin:.8mm 0 }
+.cd-t .c { text-align:center }
+.cd-heat td.cell { border:.8pt solid #fff; padding:1.8mm 1.4mm }
+.cell.s0 { background:#f3f5f9 } .cell.s1 { background:#e3e8ef } .cell.s2 { background:#c5cfdb }
+.cell.s3 { background:#7d8fa6; color:#fff; font-weight:700 } .cell.s4 { background:${NAVY}; color:#fff; font-weight:700 }
+.cell.warn.s1 { background:#f6ecda } .cell.warn.s2 { background:#ecd5aa } .cell.warn.s3, .cell.warn.s4 { background:${WARN}; color:#fff }
+.cd-heat tr.tot td { border-bottom:0; padding-top:1.6mm }
+.cd-plain > div { flex:1; min-width:0 }
+.cd-tag { display:inline-block; padding:0 1.6mm; border:.5pt solid #c9d0d9; border-radius:1mm; background:#f4f6f8; font-size:7pt; white-space:nowrap }
+.cdc-target { stroke:${BAD}; stroke-width:1.2; stroke-dasharray:4 4 }
+.cd-tile span + span { margin-top:.2mm }
 `;
 
 const pill = (v) => `<span class="cd-pill">${num(v)}</span>`;
@@ -78,6 +93,7 @@ function tilesHtml(data) {
   return `<div class="cd-tiles">${kpiTiles(data).map((t) => `<div class="cd-tile${t.tone ? ` is-${t.tone}` : ''}">` +
     `<b>${esc(t.label)}</b><strong>${esc(t.value)}</strong>` +
     `${t.sub ? `<span class="${t.subTone ? `is-${t.subTone}` : ''}">${esc(t.sub)}</span>` : ''}` +
+    `${t.sub2 ? `<span>${esc(t.sub2)}</span>` : ''}` +
     `${t.bar == null ? '' : `<i><u style="width:${Math.max(0, Math.min(100, t.bar))}%"></u></i>`}</div>`).join('')}</div>`;
 }
 
@@ -97,79 +113,104 @@ export function conductDashboardHtml(data, { companyName, orgCode, logos, now = 
 
   flow.push('<h2>Summary for directors</h2>', `<div class="cd-sum">${esc(summaryWords(data))}</div>`, tilesHtml(data));
 
+  const target = data.handling?.targetHours ?? 24;
   flow.push('<h2>Trends</h2>', `<div class="cd-two">
-    <div class="cd-card"><h3>Cases raised and actioned</h3><p class="cd-note">Cases raised against those actioned, ${esc(trendStepDays(data))} days at a time</p>
-      <div class="cd-key"><span><i></i>Cases raised</span><span><i class="done"></i>Action taken</span></div>${trendBarsSvg(data.trend)}</div>
-    <div class="cd-card"><h3>Breaches per day</h3><p class="cd-note">${esc(dailyWords(data.daily))}</p>
-      <div class="cd-key"><span><i></i>Breaches</span><span><i class="avg"></i>7-day average</span></div>${dailyLineSvg(data.daily) || '<p class="none">The period is too short to show a daily trend.</p>'}</div>
+    <div class="cd-card"><h3>Cases reported and actioned per week</h3><p class="cd-note">${esc(weeklyWords(data.weekly))}</p>
+      <div class="cd-key"><span><i></i>Reported</span><span><i class="done"></i>Actioned</span></div>${weeklyBarsSvg(data.weekly)}</div>
+    <div class="cd-card"><h3>Median time to first action, by week reported</h3><p class="cd-note">Lower is better. Target: a first action within ${esc(target)} h of the case being reported.</p>
+      ${medianLineSvg(data.weekly, target) || '<p class="none">No case in these eight weeks has an action recorded yet.</p>'}</div>
   </div>`);
 
-  const groups = groupsWorstFirst(data.groups);
-  if (groups.length) {
-    flow.push('<h2>Fleet group performance</h2>',
-      `<p class="cd-note">${esc(RATING_KEY)} Nothing records who supervises a fleet group yet.</p>`,
-      table([
-        { h: 'Fleet group', w: '19%' }, { h: 'Units reporting', w: '11%', r: true }, { h: 'Breaches', w: '9%', r: true },
-        { h: 'Cases raised', w: '10%', r: true }, { h: 'Action taken', w: '10%', r: true }, { h: 'Action rate', w: '10%', r: true },
-        { h: 'Overdue', w: '9%', r: true }, { h: 'Per 1,000 km', w: '11%', r: true }, { h: 'Rating', w: '11%' },
-      ], groups.map((g) => {
-        const r = rating(g.actionRate);
-        return [
-          { html: esc(g.group), cls: 'b' },
-          g.coverage ? `${num(g.coverage.reporting)} of ${num(g.coverage.active)}` : '—',
-          num(g.breaches), num(g.cases), num(g.acted), percent(g.actionRate), num(g.overdue),
-          g.ratePer1000 == null ? '—' : g.ratePer1000.toFixed(2),
-          r ? `<span class="cd-rate is-${r.tone}">${r.label}</span>` : '—',
-        ];
-      })));
+  const sup = groupsByOnTime(data.groups).filter((g) => g.cases > 0);
+  flow.push('<h2>Supervisor performance</h2>', `<p class="cd-note">${esc(onTimeKey(data.handling))}</p>`);
+  flow.push(sup.length
+    ? table([
+      { h: 'Fleet group', w: '20%' }, { h: 'Assigned', w: '10%', r: true }, { h: 'Actioned', w: '10%', r: true },
+      { h: 'Actioned within target', w: '15%', r: true }, { h: 'Median response', w: '13%', r: true },
+      { h: 'Open', w: '9%', r: true }, { h: 'Overdue', w: '10%', r: true }, { h: 'Rating', w: '13%' },
+    ], sup.map((g) => {
+      const r = rating(g.onTimeRate);
+      return [{ html: esc(g.group), cls: 'b' }, num(g.cases), num(g.acted), percent(g.onTimeRate), esc(hoursText(g.medianHours)),
+        num(g.open), num(g.overdue), r ? `<span class="cd-rate is-${r.tone}">${r.label}</span>` : '—'];
+    }))
+    : '<p class="none">No cases were reported in this period.</p>');
+
+  const { rows: mrows, total } = statusMatrix(data.groups);
+  const matrix = mrows.length
+    ? `<table class="cd-t cd-heat"><thead><tr><th>Fleet group</th>${STATUS_COLUMNS.map((c) => `<th class="c">${esc(c.label)}</th>`).join('')}<th class="r">Total</th></tr></thead><tbody>` +
+      mrows.map((r) => `<tr><td>${esc(r.group)}</td>${STATUS_COLUMNS.map((c) => `<td class="c cell ${c.tone} s${r.shades[c.key]}">${num(r[c.key])}</td>`).join('')}<td class="r"><b>${num(r.total)}</b></td></tr>`).join('') +
+      `<tr class="tot"><td><b>Total</b></td>${STATUS_COLUMNS.map((c) => `<td class="c"><b>${num(total[c.key])}</b></td>`).join('')}<td class="r"><b>${num(total.total)}</b></td></tr></tbody></table>`
+    : '<p class="none">No cases were reported in this period.</p>';
+  const q = data.quality;
+  const qualityTable = q?.byGroup?.length
+    ? smallTable([{ h: 'Fleet group' }, { h: 'Blank', r: true }, { h: 'Vague', r: true }, { h: 'Closed, no action', r: true },
+      { h: 'No action, no reason', r: true }, { h: 'Flagged', r: true }, { h: 'Share', r: true }],
+    q.byGroup.map((g) => [esc(g.group), num(g.blank), num(g.vague), num(g.closedNoAction), num(g.noReason), `<b>${num(g.flagged)}</b>`, percent(g.share)]))
+    : '';
+  flow.push(`<div class="cd-two cd-plain">
+    <div><h2>Cases by fleet group and status</h2><p class="cd-note">Number of cases; darker means more. On time is a first action within ${esc(target)} h; overdue is open past ${esc(data.handling?.overdueHours ?? 48)} h.</p>${matrix}</div>
+    <div><h2>Action quality</h2><p class="cd-note">${esc(qualityWords(q))}</p>${qualityTable}</div>
+  </div>`);
+
+  const flagged = (q?.events ?? []).slice(0, FLAGGED_ON_PAPER);
+  if (flagged.length) {
+    flow.push('<h2>Flagged cases</h2>', table([
+      { h: 'Reported', w: '11%' }, { h: 'Unit', w: '11%' }, { h: 'Fleet group', w: '14%' }, { h: 'Driver', w: '19%' },
+      { h: 'Status', w: '8%' }, { h: 'Action recorded', w: '16%' }, { h: 'Issue', w: '21%' },
+    ], flagged.map((r) => [esc(longDate(r.openedAt)), esc(r.plate), esc(r.group ?? '—'), esc(r.driver || 'Not recorded'),
+      r.status === 'done' ? 'Closed' : 'Open', esc(r.action ? `“${r.action}”` : 'None'), `<span class="cd-tag">${esc(r.issue)}</span>`])));
+    if (q.flagged > flagged.length) {
+      flow.push(`<p class="cd-note">Showing the ${num(flagged.length)} most recent of ${num(q.flagged)} flagged cases. The full list is on the dashboard.</p>`);
+    }
+  }
+
+  const words = reoffenceWords(effect, meta);
+  flow.push(`<div class="cd-two" style="margin-top:4mm">
+    <div class="cd-card"><h3>Driver conduct following action</h3><p class="cd-note">Cases recorded in the 30 days after action</p>${effect?.drivers?.length
+    ? smallTable([{ h: 'Driver' }, { h: 'Fleet group' }, { h: 'Action taken' }, { h: 'Date' }, { h: 'Cases after action', r: true }],
+      effect.drivers.map((r) => [who(r.driver), esc(r.group ?? '—'), esc(r.action), esc(longDate(r.actedAt)), pill(r.since)]))
+    : '<p class="none">No driver was subject to action in the cohort window.</p>'}${words ? `<p class="cd-note" style="margin-top:2mm">${esc(words)}</p>` : ''}</div>
+    <div class="cd-card"><h3>Drivers actioned more than three times</h3><p class="cd-note">Candidates for escalation, over the last 90 days</p>${effect?.repeatedlyActioned?.length
+    ? smallTable([{ h: 'Driver' }, { h: 'Fleet group' }, { h: 'Actions', r: true }, { h: 'Measures used' }],
+      effect.repeatedlyActioned.map((r) => [who(r.driver), esc(r.group ?? '—'), `<b>${num(r.actions)}</b>`, esc(r.measures.join(', '))]))
+    : '<p class="none">No driver was actioned more than three times in 90 days.</p>'}</div>
+  </div>`);
+
+  if (data.feedback?.length) {
+    flow.push('<h2>Feedback provided by</h2>', table([
+      { h: 'Name', w: '60%' }, { h: 'Cases', w: '15%', r: true }, { h: 'Most recent', w: '25%' },
+    ], data.feedback.map((r) => [{ html: who(r.name), cls: 'b' }, num(r.cases), esc(longDate(r.mostRecent))])));
+  }
+
+  const repeat = data.repeatOffenders ?? [];
+  flow.push('<h2>Repeat offenders in the last 30 days</h2>');
+  if (repeat.length) {
+    flow.push(`<p class="cd-note">${num(repeat.length)} drivers with 3 or more cases in the last 30 days.</p>`, table([
+      { h: 'Driver', w: '28%' }, { h: 'Fleet group', w: '15%' }, { h: 'Cases', w: '8%', r: true }, { h: 'Still open', w: '9%', r: true },
+      { h: 'Closed, no action', w: '12%', r: true }, { h: 'Last action taken', w: '16%' }, { h: 'Most recent', w: '12%' },
+    ], repeat.slice(0, REPEAT_ON_PAPER).map((r) => [who(r.driver), esc(r.group ?? '—'), { html: num(r.cases), cls: 'b' }, pill(r.open),
+      num(r.dismissed), { html: esc(r.lastAction ?? 'None'), cls: r.lastAction ? '' : 'm' }, esc(r.mostRecent ? longDate(r.mostRecent) : '—')])));
+    if (repeat.length > REPEAT_ON_PAPER) flow.push(`<p class="cd-note">Showing the top ${REPEAT_ON_PAPER} of ${num(repeat.length)}. The full list is on the dashboard.</p>`);
+  } else {
+    flow.push('<p class="none">No driver reached three cases in the last 30 days.</p>');
   }
 
   const types = data.breachesByType ?? [];
-  const actions = data.actionsByType ?? [];
-  flow.push('<h2>Breach patterns</h2>', `<div class="cd-two">
+  flow.push('<h2>Coverage and breaches</h2>', `<div class="cd-two">
+    <div class="cd-card"><h3>Breaches per day</h3><p class="cd-note">${esc(dailyWords(data.daily))}</p>
+      <div class="cd-key"><span><i></i>Breaches</span><span><i class="avg"></i>7-day average</span></div>${dailyLineSvg(data.daily) || '<p class="none">The period is too short to show a daily trend.</p>'}</div>
     <div class="cd-card"><h3>Breaches by type</h3>${types.length
     ? `<ul class="cd-bars">${barShares(types).map((t) => `<li><b>${esc(t.type)}</b><i><u style="width:${t.share}%"></u></i><span>${num(t.count)}</span></li>`).join('')}</ul>`
     : '<p class="none">Nothing detected in this period.</p>'}</div>
-    <div class="cd-card"><h3>Action taken, by type</h3><p class="cd-note">${num(actions.reduce((s, a) => s + a.count, 0))} actions closed this period</p>${actions.length
-    ? smallTable([{ h: 'Action' }, { h: 'Count', r: true }], actions.map((a) => [esc(a.action), num(a.count)]))
-    : '<p class="none">No case in this period has been closed with an action recorded.</p>'}</div>
   </div>`);
-
-  flow.push('<h2>Effect of action taken</h2>');
-  const words = reoffenceWords(effect, meta);
-  if (words) flow.push(`<div class="cd-callout"><strong>${esc(percent(effect.rate))}</strong><span>${esc(words)}</span></div>`);
-  flow.push(`<div class="cd-two">
-    <div class="cd-card"><h3>Re-offence by action taken</h3>${effect?.byAction?.length
-    ? smallTable([{ h: 'Action' }, { h: 'Drivers', r: true }, { h: 'Re-offended', r: true }],
-      effect.byAction.map((r) => [esc(r.action), num(r.drivers), percent(r.rate)]))
-    : '<p class="none">No driver was subject to action in the cohort window.</p>'}</div>
-    <div class="cd-card"><h3>Actioned against not actioned</h3><p class="cd-note">Re-offence rate across all tracked drivers</p>${smallTable(
-    [{ h: 'Drivers' }, { h: 'Count', r: true }, { h: 'Re-offended', r: true }],
-    [['Drivers actioned', num(effect?.cohort), percent(effect?.rate)],
-      ['Drivers not actioned', num(effect?.control?.drivers), percent(effect?.control?.rate)]],
-  )}</div>
-  </div>`);
-
-  if (effect?.drivers?.length) {
-    flow.push('<h3>Driver conduct following action</h3>', table([
-      { h: 'Driver', w: '30%' }, { h: 'Fleet group', w: '17%' }, { h: 'Action taken', w: '20%' }, { h: 'Date', w: '12%' },
-      { h: 'Cases after action', w: '11%', r: true }, { h: 'Days to first', w: '10%', r: true },
-    ], effect.drivers.map((r) => [who(r.driver), esc(r.group ?? '—'), esc(r.action), esc(longDate(r.actedAt)), pill(r.since), r.daysTo == null ? '—' : num(r.daysTo)])));
+  const byBreaches = [...(data.groups ?? [])].sort((a, b) => b.breaches - a.breaches);
+  if (byBreaches.length) {
+    flow.push(table([
+      { h: 'Fleet group', w: '30%' }, { h: 'Units reporting', w: '18%', r: true }, { h: 'Breaches', w: '16%', r: true },
+      { h: 'Km driven', w: '18%', r: true }, { h: 'Per 1,000 km', w: '18%', r: true },
+    ], byBreaches.map((g) => [{ html: esc(g.group), cls: 'b' }, g.coverage ? `${num(g.coverage.reporting)} of ${num(g.coverage.active)}` : '—',
+      num(g.breaches), g.km == null ? '—' : num(g.km), g.ratePer1000 == null ? '—' : g.ratePer1000.toFixed(2)])));
   }
-  if (effect?.repeatedlyActioned?.length) {
-    flow.push('<h3>Drivers actioned more than three times</h3>', table([
-      { h: 'Driver', w: '30%' }, { h: 'Fleet group', w: '17%' }, { h: 'Actions', w: '9%', r: true }, { h: 'Measures used', w: '44%' },
-    ], effect.repeatedlyActioned.map((r) => [who(r.driver), esc(r.group ?? '—'), { html: num(r.actions), cls: 'b' }, { html: esc(r.measures.join(', ')), cls: 'wrap' }])));
-  }
-
-  flow.push('<h2>Repeat offenders in the last 30 days</h2>');
-  flow.push(data.repeatOffenders?.length
-    ? table([
-      { h: 'Driver', w: '27%' }, { h: 'Fleet group', w: '15%' }, { h: 'Cases', w: '7%', r: true }, { h: 'Still open', w: '9%', r: true },
-      { h: 'Action taken', w: '10%', r: true }, { h: 'Closed, no action', w: '12%', r: true }, { h: 'Measures used', w: '20%' },
-    ], data.repeatOffenders.map((r) => [who(r.driver), esc(r.group ?? '—'), { html: num(r.cases), cls: 'b' }, pill(r.open),
-      num(r.acted), num(r.dismissed), { html: esc(r.measures.length ? r.measures.join(', ') : 'None'), cls: r.measures.length ? 'wrap' : 'wrap m' }]))
-    : '<p class="none">No driver reached three cases in the last 30 days.</p>');
 
   const notes = thingsUnderReview(data.integrity);
   if (notes.length) flow.push('<h2>Things under review</h2>', `<ul class="cd-review">${notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>`);

@@ -82,10 +82,10 @@ export function dailyWords(daily, window = 7) {
  */
 export function reoffenceWords(effect, meta) {
   if (!effect || !effect.cohort) return null;
-  const from = shortDate(new Date(new Date(meta.to).getTime() - 60 * 86_400_000).toISOString());
-  const to = shortDate(new Date(new Date(meta.to).getTime() - 30 * 86_400_000).toISOString());
-  return `Of ${num(effect.cohort)} drivers subject to action between ${from} and ${to}, ` +
-    `${num(effect.reoffended)} recorded a further breach after action was taken.`;
+  const from = longDate(new Date(new Date(meta.to).getTime() - 60 * 86_400_000).toISOString());
+  const to = longDate(new Date(new Date(meta.to).getTime() - 30 * 86_400_000).toISOString());
+  return `${num(effect.reoffended)} of ${num(effect.cohort)} drivers actioned between ${from} and ${to} ` +
+    `(${percent(effect.rate)}) recorded a further case within 30 days of action.`;
 }
 
 /**
@@ -370,19 +370,46 @@ export function dailyLineSvg(daily) {
   return `<svg class="cdc" viewBox="0 0 ${W} ${H}" role="img" aria-label="Breaches each day for the last four weeks">${grid}${avg}<path class="cdc-line" d="${line}"/>${dots}${labels}${days}</svg>`;
 }
 
+/** Hours as the sample writes them: "17.1 h", or "3.2 days" from two days on. */
+export function hoursText(h) {
+  if (h == null || !Number.isFinite(h)) return '—';
+  return h < 48 ? `${h.toFixed(1)} h` : `${(h / 24).toFixed(1)} days`;
+}
+
 /**
- * The six tiles under the summary, as the page and the PDF both draw them.
- * `tone` tints the tile (the sample's red and green tiles); `bar` is a share
- * drawn under the figure; `subTone` colours only the line under it.
+ * The six tiles under the summary, as the page and the PDF both draw them:
+ * the sample's four on cases (operator, 15 Dec 2026), then fleet coverage and
+ * breaches, which the operator chose to keep. `tone` tints the tile; `bar` is
+ * a share drawn under the figure; `subTone` colours only the line under it.
  */
 export function kpiTiles(data) {
-  const { kpis, coverage, meta } = data ?? {};
+  const { kpis, coverage, meta, handling } = data ?? {};
   if (!kpis) return [];
   const change = breachChange(kpis.breaches, kpis.breachesPrev, meta?.days);
   // Separate days are compared with the same days one span earlier, not with
   // "the previous N days", and the tile says so.
   if (change && meta?.dates?.length) change.text = change.text.replace(/previous \d+ days/, 'the same days earlier');
+  const target = handling?.targetHours ?? 24;
+  const median = handling?.medianFirstActionHours ?? null;
   return [
+    {
+      key: 'cases', label: 'Cases reported', value: num(kpis.cases),
+      sub: kpis.cases ? `${num(kpis.stillOpen)} still open` : 'None in this period',
+    },
+    {
+      key: 'acted', label: 'Action taken', value: percent(kpis.actionRate),
+      sub: kpis.actionRate == null ? 'No cases reported' : `${num(kpis.acted)} with an action recorded`,
+      bar: kpis.actionRate, tone: rating(kpis.actionRate)?.tone ?? null,
+    },
+    {
+      key: 'median', label: 'Median time to first action', value: hoursText(median),
+      sub: `Target ${target} h`, tone: median == null ? null : median <= target ? 'good' : 'bad',
+    },
+    {
+      key: 'overdue', label: 'Overdue', value: num(kpis.overdue),
+      sub: `Open past ${handling?.overdueHours ?? 48} h`, tone: kpis.overdue > 0 ? 'bad' : null,
+      bar: kpis.stillOpen ? Math.round((kpis.overdue / kpis.stillOpen) * 100) : null,
+    },
     {
       key: 'coverage', label: 'Fleet coverage', value: percent(coverage?.percent),
       sub: `${num(coverage?.reportingUnits)} of ${num(coverage?.activeUnits)} active units reported`,
@@ -391,26 +418,100 @@ export function kpiTiles(data) {
     {
       key: 'breaches', label: 'Breaches recorded', value: num(kpis.breaches),
       sub: change?.text ?? null, subTone: change?.tone ?? null,
-    },
-    {
-      key: 'acted', label: 'Action taken', value: percent(kpis.actionRate),
-      sub: kpis.actionRate == null ? 'No cases raised' : `${num(kpis.acted)} of ${num(kpis.cases)} cases`,
-      bar: kpis.actionRate, tone: rating(kpis.actionRate)?.tone ?? null,
-    },
-    {
-      key: 'overdue', label: 'Overdue actions', value: num(kpis.overdue),
-      sub: 'No action within 48 h', tone: kpis.overdue > 0 ? 'bad' : null,
-    },
-    {
-      key: 'repeat', label: 'Repeat offenders', value: num(kpis.repeatOffenders),
-      sub: '3 or more cases in 30 days', tone: kpis.repeatOffenders > 0 ? 'warn' : null,
-    },
-    {
-      key: 'rate', label: 'Breach rate / 1,000 km',
-      value: kpis.ratePer1000 == null ? '—' : kpis.ratePer1000.toFixed(2),
-      sub: `${num(kpis.km)} km driven`,
+      sub2: kpis.ratePer1000 == null ? null : `${kpis.ratePer1000.toFixed(2)} per 1,000 km`,
     },
   ];
+}
+
+/** Fleet groups worst first on the share acted on within the target. No rate goes last. */
+export function groupsByOnTime(groups) {
+  return [...(groups ?? [])].sort((a, b) => {
+    if (a.onTimeRate == null || b.onTimeRate == null) return (a.onTimeRate == null) - (b.onTimeRate == null);
+    return a.onTimeRate - b.onTimeRate || b.overdue - a.overdue || a.group.localeCompare(b.group);
+  });
+}
+
+/** The sample's rating line over the supervisor table. */
+export function onTimeKey(handling) {
+  return `On time = first action within ${handling?.targetHours ?? 24} h of the case being reported. ` +
+    'Rating: Green 90% or more, Amber 70–89%, Red under 70%. Worst first.';
+}
+
+/** The status matrix's columns, in the sample's order. */
+export const STATUS_COLUMNS = [
+  { key: 'closedOnTime', label: 'Closed on time', tone: 'good' },
+  { key: 'closedLate', label: 'Closed late', tone: 'warn' },
+  { key: 'openWithin', label: 'Open, within target', tone: 'calm' },
+  { key: 'overdue', label: 'Overdue', tone: 'bad' },
+];
+
+/**
+ * Cases by fleet group and status, with a shade 0–4 per cell (darker = more,
+ * as a share of the largest cell) and a total row. Groups with no cases are
+ * left out; most cases first.
+ */
+export function statusMatrix(groups) {
+  const rows = (groups ?? []).filter((g) => g.cases > 0)
+    .map((g) => ({ group: g.group, total: g.cases, ...Object.fromEntries(STATUS_COLUMNS.map((c) => [c.key, g[c.key] ?? 0])) }))
+    .sort((a, b) => b.total - a.total || a.group.localeCompare(b.group));
+  const max = Math.max(1, ...rows.flatMap((r) => STATUS_COLUMNS.map((c) => r[c.key])));
+  const shade = (v) => (v <= 0 ? 0 : Math.max(1, Math.ceil((v / max) * 4)));
+  const total = { group: 'Total', total: rows.reduce((s, r) => s + r.total, 0) };
+  for (const c of STATUS_COLUMNS) total[c.key] = rows.reduce((s, r) => s + r[c.key], 0);
+  return {
+    rows: rows.map((r) => ({ ...r, shades: Object.fromEntries(STATUS_COLUMNS.map((c) => [c.key, shade(r[c.key])])) })),
+    total,
+  };
+}
+
+/** The line over the action quality table. */
+export function qualityWords(quality) {
+  if (!quality?.cases) return 'No cases were reported in this period.';
+  if (!quality.flagged) return `None of the ${num(quality.cases)} cases was closed with a blank or vague note, or with no action or no reason given.`;
+  return `${num(quality.flagged)} of ${num(quality.cases)} cases (${percent(Math.round((quality.flagged / quality.cases) * 100))}) ` +
+    'were closed with a blank or vague action note, with no action, or as no action needed with no reason given.';
+}
+
+/**
+ * The median hours to a first action, week by week (by the week the case was
+ * reported), with the target drawn across. A week far above the scale sits on
+ * its top edge with its figure said, as the sample does.
+ */
+export function medianLineSvg(weekly, target = 24) {
+  const rows = (weekly ?? []);
+  const pts = rows.map((r, i) => ({ i, v: r.medianHours, week: r.weekStart })).filter((p) => p.v != null);
+  if (!pts.length) return '';
+  const W = 560; const H = 250; const L = 44; const R = 18; const T = 26; const B = 28;
+  const highest = Math.max(...pts.map((p) => p.v));
+  const { top, ticks } = axis(Math.max(target * 1.25, Math.min(highest, target * 1.5)));
+  const x = (i) => L + ((W - L - R) * i) / Math.max(1, rows.length - 1);
+  const y = (v) => T + (H - T - B) * (1 - Math.min(v, top) / top);
+  const grid = ticks.map((t) => `<line class="cdc-grid" x1="${L}" x2="${W - R}" y1="${y(t)}" y2="${y(t)}"/>` +
+    `<text class="cdc-tick" x="${L - 6}" y="${y(t) + 3.5}" text-anchor="end">${num(t)} h</text>`).join('');
+  const goal = `<line class="cdc-target" x1="${L}" x2="${W - R}" y1="${y(target)}" y2="${y(target)}"/>` +
+    `<text class="cdc-tick" x="${W - R}" y="${y(target) - 5}" text-anchor="end">Target ${target} h</text>`;
+  const line = pts.map((p, k) => `${k ? 'L' : 'M'}${x(p.i).toFixed(1)} ${y(p.v).toFixed(1)}`).join(' ');
+  const dots = pts.map((p) => `<circle class="cdc-dot" cx="${x(p.i).toFixed(1)}" cy="${y(p.v).toFixed(1)}" r="3"><title>Week of ${svgEsc(longDate(p.week))}: ${svgEsc(hoursText(p.v))}</title></circle>`).join('');
+  const labels = pts.map((p) => {
+    const anchor = p.i === rows.length - 1 ? 'end' : p.i === 0 ? 'start' : 'middle';
+    const words = p.v > top ? `${hoursText(p.v)}, off scale` : hoursText(p.v);
+    const above = p.v > top || p.i === 0 || pts.find((q) => q.i === p.i - 1)?.v <= p.v;
+    return `<text class="cdc-val" x="${x(p.i)}" y="${y(p.v) + (above ? -8 : 15)}" text-anchor="${anchor}">${svgEsc(words)}</text>`;
+  }).join('');
+  const weeks = rows.map((r, i) => `<text class="cdc-tick" x="${x(i)}" y="${H - 9}" text-anchor="middle">${svgEsc(dayMonth(r.weekStart))}</text>`).join('');
+  return `<svg class="cdc" viewBox="0 0 ${W} ${H}" role="img" aria-label="Median time to first action, by week reported">${grid}${goal}<path class="cdc-line" d="${line}"/>${dots}${labels}${weeks}</svg>`;
+}
+
+/** The weekly bars: cases reported against first actions recorded, week by week. */
+export function weeklyBarsSvg(weekly) {
+  return trendBarsSvg((weekly ?? []).map((w) => ({ from: w.weekStart, cases: w.reported, actioned: w.actioned })))
+    .replace('Cases raised and actioned, period by period', 'Cases reported and actioned per week');
+}
+
+/** The line under the weekly chart: what "actioned" counts, and the weeks shown. */
+export function weeklyWords(weekly) {
+  if (!weekly?.length) return '';
+  return `Actioned = cases with a first action recorded that week. Weeks start on Monday; the last is the week of ${longDate(weekly[weekly.length - 1].weekStart)}.`;
 }
 
 /** The rating key under the fleet group table, in the sample's words. */

@@ -16,9 +16,9 @@ describe('the Driver Conduct dashboard PDF', () => {
   });
 
   it('carries the page\'s sections in the page\'s order', () => {
-    const order = ['Summary for directors', 'Trends', 'Fleet group performance', 'Breach patterns',
-      'Effect of action taken', 'Driver conduct following action', 'Drivers actioned more than three times',
-      'Repeat offenders in the last 30 days', 'Things under review'];
+    const order = ['Summary for directors', 'Trends', 'Supervisor performance', 'Cases by fleet group and status',
+      'Action quality', 'Flagged cases', 'Driver conduct following action', 'Drivers actioned more than three times',
+      'Feedback provided by', 'Repeat offenders in the last 30 days', 'Coverage and breaches', 'Things under review'];
     const at = order.map((h) => doc.html.indexOf(h));
     expect(at.every((i) => i > 0)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
@@ -28,7 +28,9 @@ describe('the Driver Conduct dashboard PDF', () => {
     expect(doc.html).toContain('1,833 breaches were recorded');
     expect(doc.html).toContain('<span class="cd-rate is-bad">Red</span>');
     expect(doc.html).toContain('<span class="cd-av">PO</span>Peter Otieno');
-    expect(doc.html.match(/class="cdc-bar"/g)).toHaveLength(4);
+    expect(doc.html.match(/class="cdc-bar"/g)).toHaveLength(8);
+    expect(doc.html).toContain('Median time to first action');
+    expect(doc.html).toContain('<span class="cd-tag">No action, no reason given</span>');
   });
 
   it('escapes what the records hold', () => {

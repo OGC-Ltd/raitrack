@@ -1,6 +1,33 @@
 [
   {
     "date": "2026-12-15",
+    "entry": "redesign",
+    "shape": "app screen",
+    "theme": "the operator's sample (Supervisor Action Dashboard, second version)",
+    "screen": "Driver Conduct dashboard",
+    "prompt": "this is how the report should look like (second sample PDF)",
+    "signature": "the status matrix shaded by size, beside action quality",
+    "sections": [
+      "summary",
+      "tiles",
+      "trends: weekly cases + median time to first action",
+      "supervisor performance",
+      "status matrix",
+      "action quality",
+      "flagged cases",
+      "driver conduct following action",
+      "actioned more than three times",
+      "feedback provided by",
+      "repeat offenders",
+      "coverage and breaches"
+    ],
+    "waived": [
+      "24b",
+      "3"
+    ]
+  },
+  {
+    "date": "2026-12-15",
     "entry": "edit",
     "shape": "app screen",
     "theme": "the operator's sample (Supervisor Action Dashboard)",
