@@ -21,7 +21,7 @@ import { reportNumber } from './reportLetterhead';
 import { isTestAccount, unitRef, deptName, IDLE_ENGINE_H } from './opsReport';
 import { workPlanMap, ISSUED } from './opsReportMap';
 import {
-  CSS, esc, textWidth, n0, n1, pct, kL, dm, drange, andList, proper, card, table, fitWidths, legend, toFixedEven, footed,
+  CSS, esc, n0, n1, pct, kL, dm, drange, andList, proper, card, table, fitWidths, legend, toFixedEven, footed,
   groupedBars, hbars, dumbbell, linesChart, runPct, runBand, runKey,
   INK, NAVY, GOLD, STEEL, TINT, LIGHT,
 } from './opsReportParts';
@@ -31,13 +31,8 @@ const SECTIONS = {
   s4: [4, 'Work-plan delivery'], s5: [5, 'Supervision'], s6: [6, 'Driver behaviour'], s7: [7, 'Actions'], app: [null, 'Appendix'],
 };
 
-/** The cover map's height (px) with three lines of figures under it, and the least it is drawn. */
-const MAP_H = 304;
-const MAP_H_MIN = 220;
-/** The cover's width (px), and the line under its map: 9.4 pt, 1.38 lines (.cm-tally). */
-const COVER_W = 673;
-const TALLY_PX = (9.4 * 96) / 72;
-const TALLY_LINE_PX = TALLY_PX * 1.38;
+/** The cover map's height (px): 304 with three lines of figures under it, until those moved under page 2's chart (15 Dec 2026). */
+const MAP_H = 364;
 
 // ── Words ───────────────────────────────────────────────────────────────────
 
@@ -441,17 +436,14 @@ export function opsReportHtml(rep, { companyName, orgCode, logos, now = Date.now
   // gives the total, the summary's litres issued, and the line under it every location by its own name with its
   // litres, largest first, as FactorySuite lists them (user, 4 Dec 2026: "don't use the text smaller places or
   // other places use the exact names"), rounded together so they add up
-  let map = drawMap(MAP_H);
+  // The line of figures sat under this map until 15 Dec 2026; it now closes the Litres issued by location chart
+  // (user: "move the following text to below the bar chart"), so the map keeps its full height
+  const map = drawMap(MAP_H);
   const tl = map.facts.tally;
   const tallyWords = (f) => (tl.total > 0 && tl.rows.length > 1 ? `Of the ${n0(tl.total)} L: ${andList(tl.rows.map((r) => `${f(r.name)} ${n0(r.printed)} L`))}.` : '');
-  // The map is a little shorter than the page's width alone would make it, so the line under it clears the
-  // footer: MAP_H holds three lines; a longer list takes a line's height off the map for each line more
-  const tallyLines = Math.ceil(textWidth(tallyWords((s) => s), TALLY_PX) / (COVER_W * 0.94));
-  if (tallyLines > 3) map = drawMap(Math.max(MAP_H_MIN, Math.round(MAP_H - (tallyLines - 3) * TALLY_LINE_PX)));
   const mapHead = tl.total > 0
     ? `${n0(tl.total)} L issued at the pumps on ${n0(fuel.fills)} fill${s_(fuel.fills)}, ${drange(fuel.from, fuel.to)}`
     : 'No fuel issued at the pumps this month';
-  const mapTally = tallyWords(esc) ? `<p class="cm-tally">${tallyWords(esc)}</p>` : '';
   const nDepts = Object.keys(deptWork).length;
   // The units list is the fleet monitored now: say how many planned machines are in it and how many not (user, 2 Dec 2026)
   const coverCards = [
@@ -481,8 +473,7 @@ export function opsReportHtml(rep, { companyName, orgCode, logos, now = Date.now
 <div class="cover-body">
 <div class="cards">${coverCards}</div>
 <div class="cover-map"><div class="cm-h"><b>Fuel consumed by location</b><span>${mapHead}</span></div>
-${map.svg ?? '<p class="cm-empty">No location of this month’s plans or fills could be placed on the map.</p>'}
-${mapTally}</div>
+${map.svg ?? '<p class="cm-empty">No location of this month’s plans or fills could be placed on the map.</p>'}</div>
 </div>
 <div class="foot" style="margin-top:auto"><span>${esc(FOOT)}</span><span class="pn">Page 1</span></div>
 </section>`;
@@ -629,7 +620,8 @@ ${mapTally}</div>
     blk('loc', `<h2>Litres issued by location</h2>
 <div class="sub">${n0(tl.total)} L issued at the pumps, as each fill records its location: the cover map’s figures, largest first.</div>
 ${tl.rows.some((r) => r.apart) ? legend([['Location', NAVY], ['Not recorded on the fill', STEEL]]) : ''}
-${lchart}`, { brk: true });
+${lchart}
+<p class="cm-tally">${tallyWords(esc)}</p>`, { brk: true });
   }
   // With the chart above it the summary runs on under it, on page 2, rather than leaving that page half empty
   intro('sum', null, esc(title), lede, !locChart);

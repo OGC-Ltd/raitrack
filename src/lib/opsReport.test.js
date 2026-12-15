@@ -241,8 +241,12 @@ describe('fuel consumed by location (user, 4 Dec 2026, showing FactorySuite’s 
     // the figure on the map is the one in the tally, under its own key
     expect(html).toContain('>101 L</text>');
     expect(html).toContain('>Litres issued</text>');
-    // the tally line closes the cover map
-    expect(html).toMatch(/<p class="cm-tally">[^<]*<\/p><\/div>/);
+    // the tally line closes page 2's Litres issued by location chart, not the cover map (user, 15 Dec 2026)
+    const coverMap = html.slice(html.indexOf('<div class="cover-map">'), html.indexOf('<h2>Litres issued by location</h2>'));
+    expect(coverMap).not.toContain('cm-tally');
+    const chartEnd = html.indexOf('</svg>', html.indexOf('<h2>Litres issued by location</h2>'));
+    expect(html.indexOf('<p class="cm-tally">')).toBeGreaterThan(chartEnd);
+    expect(html.slice(chartEnd, html.indexOf('<p class="cm-tally">'))).not.toMatch(/<h[12]>/);
   });
 
   it('opens page 2 with the cover map’s litres as bars, the same figures largest first (user, 15 Dec 2026)', () => {
