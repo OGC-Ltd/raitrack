@@ -1,14 +1,30 @@
+/* Hallmark · redesign: restyle · scope: component · theme: brand (the Reports page's sp4 tokens) · built: the project · signature: the open report marked in the list the way the sidebar marks the open page */
+/* Hallmark · critique: the field was a grey slab, rounder and taller than the white ghost buttons under it; it is now one of the toolbar's own fields, and the list reads as the sidebar's tree in a panel */
+
 /* The Reports page's report-type control. Built 13 Dec 2026 to replace a
    native select, whose option list the browser draws and no stylesheet can
-   reach.
+   reach. Restyled 15 Dec 2026 (operator: "redesign it to match our theme").
 
-   It borrows the page's own tokens rather than inventing colours, so it
-   follows the theme with everything else on the screen. */
+   Every colour below comes from the page's sp4 tokens, so the control follows
+   light and dark with everything else on the screen. */
 .rpk {
+  --rpk-ink: var(--sp4-text-1);
+  --rpk-quiet: var(--sp4-text-3);
+  --rpk-field: var(--sp4-surface);
+  --rpk-edge: var(--sp4-line-hi);
+  --rpk-edge-hover: var(--sp4-text-4);
+  --rpk-accent: var(--sp4-accent);
+  --rpk-tint: color-mix(in srgb, var(--sp4-accent) 8%, var(--sp4-surface));
+  --rpk-tint-hi: color-mix(in srgb, var(--sp4-accent) 13%, var(--sp4-surface));
+  --rpk-cursor: var(--sp4-raised);
+  --rpk-shadow:
+    0 12px 28px -6px color-mix(in srgb, var(--sp4-text-1) 16%, transparent),
+    0 2px 4px color-mix(in srgb, var(--sp4-text-1) 6%, transparent);
+
   position: relative;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   min-height: 52px;
   padding: 0 var(--sp4-gutter);
   border-bottom: 1px solid var(--sp4-line);
@@ -17,82 +33,118 @@
 .rpk__label {
   flex: none;
   font-size: 13px;
-  color: var(--sp4-text-3);
+  color: var(--rpk-quiet);
 }
 
-/* A field, not a bare line of text: the border says it can be opened, which
-   the old full-width select never did. */
+.rpk__field { position: relative; display: flex; }
+
+/* The field: the toolbar's ghost buttons' height, edge and corner, so the
+   picker sits in the same family as Refresh, CSV and JPEG under it. */
 .rpk__btn {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  min-width: 232px;
-  height: 36px;
-  padding: 0 10px;
-  border: 1px solid var(--sp4-line);
-  border-radius: 8px;
-  background: var(--sp4-bg, #fff);
+  min-width: 220px;
+  height: 32px;
+  padding: 0 8px 0 12px;
+  border: 1px solid var(--rpk-edge);
+  border-radius: 5px;
+  background: var(--rpk-field);
   font: inherit;
-  font-size: 15px;
+  font-size: 13px;
   font-weight: 600;
-  color: var(--sp4-text-1);
+  color: var(--rpk-ink);
   cursor: pointer;
-  transition: border-color .12s ease, box-shadow .12s ease;
+  transition: border-color .12s ease, background-color .12s ease;
 }
-.rpk__btn:hover { border-color: var(--sp4-accent); }
-.rpk__btn:focus-visible,
-.rpk__btn--open {
-  border-color: var(--sp4-accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sp4-accent) 18%, transparent);
-  outline: none;
+.rpk__btn:hover { border-color: var(--rpk-edge-hover); }
+.rpk__btn:active { background: var(--rpk-cursor); }
+.rpk__btn--open { border-color: var(--rpk-accent); }
+.rpk__btn:focus-visible {
+  outline: 2px solid var(--rpk-accent);
+  outline-offset: 1px;
+  border-color: var(--rpk-accent);
 }
-.rpk__mark { display: inline-flex; flex: none; font-size: 17px; color: var(--sp4-text-3); }
+.rpk__btn .rpk__mark { color: var(--rpk-accent); }
+.rpk__mark { display: inline-flex; flex: none; font-size: 15px; color: var(--rpk-quiet); }
 .rpk__value { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rpk__chev { flex: none; font-size: 16px; color: var(--sp4-text-3); transition: transform .15s ease; }
+.rpk__chev { flex: none; font-size: 14px; color: var(--rpk-quiet); transition: transform .15s ease; }
 .rpk__chev--open { transform: rotate(180deg); }
 
-/* The panel. Pinned under the button, never wider than the screen, and
-   scrolled rather than grown once the list is long — a dozen reports must not
+/* The panel. Pinned 4px under the field, never wider than the screen, and
+   scrolled rather than grown once the list is long, so a dozen reports never
    push the page's own controls out of reach. */
 .rpk__list {
   position: absolute;
   z-index: 40;
-  top: calc(50% + 22px);
-  left: calc(var(--sp4-gutter) + 76px);
-  min-width: 248px;
+  top: calc(100% + 4px);
+  left: 0;
+  min-width: 100%;
   max-width: calc(100vw - 32px);
   max-height: min(60vh, 420px);
   overflow-y: auto;
   margin: 0;
-  padding: 6px;
+  padding: 4px;
   list-style: none;
-  border: 1px solid var(--sp4-line);
-  border-radius: 10px;
-  background: var(--sp4-bg, #fff);
-  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.16), 0 2px 6px rgba(15, 23, 42, 0.08);
+  border: 1px solid var(--rpk-edge);
+  border-radius: 6px;
+  background: var(--rpk-field);
+  box-shadow: var(--rpk-shadow);
+  animation: rpk-in .12s ease-out;
 }
+@keyframes rpk-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to   { opacity: 1; transform: none; }
+}
+.rpk__list:focus-visible { outline: 2px solid var(--rpk-accent); outline-offset: 1px; }
+
 .rpk__opt {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 10px;
-  height: 38px;
-  padding: 0 8px;
-  border-radius: 7px;
-  font-size: 14px;
-  color: var(--sp4-text-1);
+  gap: 12px;
+  height: 34px;
+  padding: 0 8px 0 12px;
+  border-radius: 4px;
+  font-size: 13px;
+  color: var(--rpk-ink);
   cursor: pointer;
 }
 /* The keyboard and the mouse share ONE highlight: two of them (a hover tint
    and a separate focus ring) is how a list starts looking like it has two
    cursors. */
-.rpk__opt--cursor { background: var(--sp4-hover, rgba(15, 23, 42, 0.06)); }
-.rpk__opt--on { font-weight: 600; color: var(--sp4-accent); }
-.rpk__opt--on .rpk__mark { color: var(--sp4-accent); }
-.rpk__opt-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rpk__tick { flex: none; font-size: 16px; color: var(--sp4-accent); }
+.rpk__opt--cursor { background: var(--rpk-cursor); }
+.rpk__opt--cursor .rpk__mark { color: var(--rpk-ink); }
 
-/* On a phone the control takes the row, as the select it replaced did. */
+/* The open report, marked as the sidebar marks the open page: a tint, the
+   accent in the text and a bar on the leading edge. */
+.rpk__opt--on { background: var(--rpk-tint); color: var(--rpk-accent); font-weight: 600; }
+.rpk__opt--on.rpk__opt--cursor { background: var(--rpk-tint-hi); }
+.rpk__opt--on::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 7px;
+  bottom: 7px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--rpk-accent);
+}
+.rpk__opt--on .rpk__mark,
+.rpk__opt--on.rpk__opt--cursor .rpk__mark { color: var(--rpk-accent); }
+.rpk__opt-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rpk__tick { flex: none; font-size: 14px; color: var(--rpk-accent); }
+
+@media (prefers-reduced-motion: reduce) {
+  .rpk__list { animation: none; }
+  .rpk__btn, .rpk__chev { transition: none; }
+}
+
+/* On a phone the control takes the row, as the select it replaced did, and
+   the rows grow to a thumb's height. */
 @media (max-width: 767px) {
-  .rpk__btn { flex: 1; min-width: 0; }
-  .rpk__list { left: var(--sp4-gutter); right: var(--sp4-gutter); min-width: 0; }
+  .rpk__field { flex: 1; min-width: 0; }
+  .rpk__btn { flex: 1; min-width: 0; height: 36px; }
+  .rpk__list { right: 0; }
+  .rpk__opt { height: 40px; }
 }

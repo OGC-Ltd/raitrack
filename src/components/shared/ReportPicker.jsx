@@ -69,6 +69,9 @@ export default function ReportPicker({ value, options, onChange, label = 'Report
   return (
     <div className="rpk" ref={rootRef}>
       <span className="rpk__label" id={`${id}-l`}>{label}</span>
+      {/* The panel hangs off the field itself, so it lines up under it
+          whatever width the label takes. */}
+      <div className="rpk__field">
       <button
         type="button"
         ref={btnRef}
@@ -118,6 +121,7 @@ export default function ReportPicker({ value, options, onChange, label = 'Report
           })}
         </ul>
       )}
+      </div>
     </div>
   );
 }
