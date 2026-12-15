@@ -27,7 +27,7 @@ import {
 } from './opsReportParts';
 
 const SECTIONS = {
-  sum: [null, 'Executive summary'], s1: [1, 'Fuel control'], s2: [2, 'Fuel points'], s3: [3, 'Fleet utilisation'],
+  loc: [null, 'Fuel by location'], sum: [null, 'Executive summary'], s1: [1, 'Fuel control'], s2: [2, 'Fuel points'], s3: [3, 'Fleet utilisation'],
   s4: [4, 'Work-plan delivery'], s5: [5, 'Supervision'], s6: [6, 'Driver behaviour'], s7: [7, 'Actions'], app: [null, 'Appendix'],
 };
 
@@ -612,7 +612,27 @@ ${mapTally}</div>
       ? `Enforce the 16:00 plan cut-off, first in ${andList(lateDepts.map((r) => esc(r.label)))} (${andList(lateDepts.map((r) => n0(r.onTime)))} of ${n0(plans.days)} days on time).` : null,
     worstStart ? `Ask ${esc(worstStart.name)} to account for the ${n0(worstStart.notRun)} of its ${n0(worstStart.ran + worstStart.notRun)} tracked shifts that never started.` : null,
   ].filter(Boolean);
-  intro('sum', null, esc(title), lede, true);
+  // ── Page 2: the cover map's litres as bars (user, 15 Dec 2026: "below the map we need to add the visualiztion
+  // similar to Litres dispensed by fuel point bar chart but in this case for the locations"). The cover is full, so
+  // the chart opens the page after it and the summary follows. Its figures are the map's tally, rounded together,
+  // so they add up to the map's total.
+  const locChart = tl.total > 0 && tl.rows.length > 1;
+  if (locChart) {
+    // a share under 1% keeps a decimal, so the smallest places do not all read 0%
+    const share = (x) => (x > 0 && x < 0.0005 ? '<0.1%' : x > 0 && x < 0.01 ? pct(x, { dp: 1 }) : pct(x));
+    const fillsOf = (r) => (r.apart ? noPlace.fills : issuedAt[r.name]?.fills) ?? 0;
+    const lchart = hbars(tl.rows.map((r) => {
+      const n = fillsOf(r);
+      return { label: r.name, value: r.value, fill: r.apart ? STEEL : NAVY,
+        note: `${n0(r.printed)} L · ${share(r.printed / tl.total)}${n ? ` · ${n0(n)} fill${s_(n)}` : ''}` };
+    }), { row: 30, labelW: 150, right: 190, unit: ' L', fmt: (v) => (v ? `${String(Number((v / 1000).toPrecision(12)))}K L` : '0') });
+    blk('loc', `<h2>Litres issued by location</h2>
+<div class="sub">${n0(tl.total)} L issued at the pumps, as each fill records its location: the cover map’s figures, largest first.</div>
+${tl.rows.some((r) => r.apart) ? legend([['Location', NAVY], ['Not recorded on the fill', STEEL]]) : ''}
+${lchart}`, { brk: true });
+  }
+  // With the chart above it the summary runs on under it, on page 2, rather than leaving that page half empty
+  intro('sum', null, esc(title), lede, !locChart);
   blk('sum', `<div class="cards">${cards8}</div>`);
   if (says.length) blk('sum', `<h2>What the data says</h2><ul class="says">${says.map((s) => `<li>${s}</li>`).join('')}</ul>`);
   // Not yet put to management (user, 2 Dec 2026): named for what the figures show, not as a request

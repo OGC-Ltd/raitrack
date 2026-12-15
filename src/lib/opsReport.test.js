@@ -245,6 +245,25 @@ describe('fuel consumed by location (user, 4 Dec 2026, showing FactorySuite’s 
     expect(html).toMatch(/<p class="cm-tally">[^<]*<\/p><\/div>/);
   });
 
+  it('opens page 2 with the cover map’s litres as bars, the same figures largest first (user, 15 Dec 2026)', () => {
+    const rep = located([fill({ id: 'a', litres: 100.4 }), fill({ id: 'b', litres: 25.4 }), fill({ id: 'c', litres: 40.4 })], { a: 'Zone 4', b: 'Workshop yard', c: null });
+    const html = cover(rep);
+    const at = html.indexOf('<h2>Litres issued by location</h2>');
+    expect(at).toBeGreaterThan(-1);
+    // its own page, straight after the cover and ahead of the summary
+    const src = html.slice(html.lastIndexOf('<div class="src"', at), at);
+    expect(src).toContain('data-sec="loc"');
+    expect(src).toContain('data-brk="1"');
+    expect(at).toBeLessThan(html.indexOf('What the data says'));
+    const chart = html.slice(at, html.indexOf('</svg>', at));
+    // the tally's figures, rounded together: 101 + 40 + 25 = 166, with each place's share and fills
+    expect(chart).toContain('>101 L · 61% · 1 fill</text>');
+    expect(chart).toContain('>40 L · 24% · 1 fill</text>');
+    expect(chart).toContain('>25 L · 15% · 1 fill</text>');
+    expect(chart.indexOf('>Zone 4<')).toBeLessThan(chart.indexOf('>Not recorded<'));
+    expect(chart.indexOf('>Not recorded<')).toBeLessThan(chart.indexOf('>Workshop yard<'));
+  });
+
   it('prints whole litres and allocates remainders so the location parts add to the total', () => {
     // 50.9 L at Zone 4 and 50.9 L unrecorded: drop the total's fractional litre, then allocate one remainder.
     const rep = located([fill({ id: 'a', litres: 50.9 }), fill({ id: 'b', litres: 50.9 })], { a: 'Zone 4', b: '' });
