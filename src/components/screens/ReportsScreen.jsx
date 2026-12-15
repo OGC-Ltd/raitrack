@@ -103,7 +103,7 @@ import { loadHeldDays, movementsHeld } from '../../api/reportDays';
 import { fetchVssCameraCount } from '../../api/vssAlarms';
 import { HELD_AS, HELD_REPORTS, allHeld, heldAsOf, conductFromDays, overspeedFromDays, peakKey, dayWindows, distancesFromDays, rangeTrips } from '../../lib/reportDays';
 import { directionWords, byFleetList, splitsByType, statesFor, TINT, stamp, applyEdits, pdfRequests, isEdited, isMoving, isLoading, locationChanged, distanceText, fuelText, consumptionText, SHOW_CONSUMPTION, SHOW_FUEL_USED, withTrips, withPlaceSwaps, withEventPlaceSwaps, LAST_HOURS, MAX_MOVEMENT_DAYS, SLOW_MOVEMENT_DAYS, movementWindows, windowsProblem, vehicleTypes, defaultTypes, onlyTypes, bySiteKind } from '../../lib/movementReport';
-import { SITE_KINDS, siteKind } from '../../lib/siteLists';
+import { SITE_KINDS, SITE_LISTS, siteKind } from '../../lib/siteLists';
 import '../body/SensorPanel.css';
 import './FuelReportScreen.css';
 import './ReportsScreen.css';
@@ -1166,6 +1166,49 @@ function MovementsReport({ orgId, orgCode = null }) {
   const sheetSource = useMemo(() => ({}), [reports, edits, picked, eventKinds, eventRead, depots, cols, highlight]); // eslint-disable-line react-hooks/exhaustive-deps
   const editor = useReportEditor({ orgId, source: sheetSource, build: () => movementSheet() });
   const theSheet = () => (editor.edited ? pdfDoc(editor.doc) : movementSheet());
+
+  /**
+   * The Excel file's tabs: ONE PER SITE — Kabras, Olepito, Naitiri … — not one per day
+   * (operator, 15 Dec 2026: "these tabs should be what i have shared in the snip and
+   * not dates"). A month by day and type was 279 tabs; by site it is as many tabs as
+   * the Sites picker lists, each holding that site's units over the whole range.
+   *
+   * Each site's sheet is built from the report again, narrowed to that site, so its
+   * overview counts the site's own vehicles. Splitting the finished sheet by the
+   * grouping text would be quicker and would leave every tab showing the whole
+   * fleet's figures, which is worse than useless.
+   *
+   * Two cases fall back to the bands (a day and type each), as before: an
+   * organisation with no sites, and a sheet changed by hand in the editor, whose
+   * typed words live on the document and not in the report behind it.
+   */
+  const excelSheets = () => {
+    const sheet = theSheet();
+    const keys = sitePick.site ?? sitePick.picker?.options.map((o) => o.value) ?? [];
+    if (editor.edited || keys.length < 2 || !reports) return docTabs(sheet);
+    const parts = [];
+    for (const key of keys) {
+      const list = SITE_LISTS[key];
+      if (!list) continue;
+      // The site's own units, within what the Sites and Unit types pickers already keep
+      const only = {
+        site: [key],
+        keepRow: (...labels) => sitePick.keepRow(...labels) && labels.some((l) => l && list.test.test(l)),
+        fleetWords: () => list.label,
+      };
+      const forSite = movementsForSite(reportsAll, only);
+      const requests = pdfRequests(forSite, edits, picked);
+      if (!requests.some((q) => q.groups?.some((g) => g.rows.length))) continue;   // a site with no unit gets no tab
+      parts.push({ name: list.label, doc: movementDoc(requests, {
+        organisation: list.label, orgCode: reports?.[0]?.orgCode, depots: depots.found, columns: cols, highlight,
+        events: eventKinds.length ? { kinds: eventKinds, list: eventRead.list } : null,
+        notes: eventKinds.length ? eventNotes(eventRead.notes) : [],
+      }) });
+    }
+    if (parts.length < 2) return docTabs(sheet);
+    // The CSV keeps the whole report as one flat sheet, a CSV having no tabs
+    return { ...docCsv(sheet), doc: parts[0].doc, sheetName: parts[0].name, sheets: parts.slice(1) };
+  };
   const makeMovementPdf = (landscape) => (editor.edited ? editor.make(landscape) : makeReportDoc({ orgId, landscape, doc: movementSheet() }));
   const downloadPdf = async (landscape = false) => {
     if (!reports || pdf.busy) return;
@@ -1361,7 +1404,7 @@ function MovementsReport({ orgId, orgCode = null }) {
                 <span className="rpt-sub"> · {periodText(report.from, report.to)}{report.morl ? ` · ${report.morl} geofence` : ''}</span>
                 {changed > 0 && <span className="rpt-edited"> · {changed} edited</span>}
               </>}
-              onCsv={kept.counts.total ? () => { const sheet = theSheet(); downloadTableCsv({ ...docTabs(sheet), filenameSlug: docSlug(sheet) }); } : undefined}
+              onCsv={kept.counts.total ? () => { const sheet = theSheet(); downloadTableCsv({ ...excelSheets(), filenameSlug: docSlug(sheet) }); } : undefined}
               actions={<>
                 {eventBusy && <span className="rpt-sub" role="status">Reading the events…</span>}
                 {eventRead.status === 'error' && <span className="rpt-warn" role="status">The events could not all be read: {eventRead.message}</span>}
