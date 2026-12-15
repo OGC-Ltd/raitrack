@@ -55,7 +55,11 @@ describe("bridgeCamFeature", () => {
     expect(bridgeCamFeature({ bridgeNo: 1, centerName: "FACTORY" })).toBe("Weighbridge 1");
     expect(bridgeCamFeature({ bridgeNo: 8 })).toBe("Weighbridge 8");
   });
-  it("has nothing for a scale that sends no tickets", () => {
+  it("names an unnumbered scale by its label", () => {
+    expect(bridgeCamFeature({ bridgeNo: null, label: "West scale" })).toBe("West scale");
+    expect(bridgeCamFeature({ bridgeNo: 2, label: "Bridge 2" })).toBe("Weighbridge 2");
+  });
+  it("has nothing for a scale with neither", () => {
     expect(bridgeCamFeature({ bridgeNo: null })).toBeNull();
     expect(bridgeCamFeature(null)).toBeNull();
   });

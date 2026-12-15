@@ -42,11 +42,13 @@ export function hasSiteCam(store, key, featureName) {
  * them from the ticket feed — so their cameras are paired under a site of their
  * own, one feature per SCALE. Bridge numbers are global across an org's
  * centres (Sukari: 1 and 2 at the factory, 3 Opapo, 4 and 8 Oyani, 5 Nyaondo),
- * so the number alone names the scale.
+ * so the number alone names the scale. A scale nothing numbers (Kabras' two,
+ * placed from the traffic) goes by its label instead: "West scale", "East scale".
  */
 export const BRIDGE_CAM_SITE = "weighbridges";
 
-/** The feature a scale's cameras are paired under, or null for a scale with no number. */
+/** The feature a scale's cameras are paired under, or null for a scale with no name at all. */
 export function bridgeCamFeature(bridge) {
-  return bridge?.bridgeNo == null ? null : `Weighbridge ${bridge.bridgeNo}`;
+  if (bridge?.bridgeNo != null) return `Weighbridge ${bridge.bridgeNo}`;
+  return bridge?.label || null;
 }
