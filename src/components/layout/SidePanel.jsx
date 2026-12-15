@@ -49,7 +49,7 @@ export const NAV_ITEMS = [
   // anything (operator, 2026-12-14). A standing page of its own, not a report
   // inside Reports: it answers a question rather than listing rows. Same
   // grant as Reports and as the conduct follow-up on the server.
-  { key: 'driverConduct', label: 'Driver Conduct', icon: 'shield-check', permission: 'analytics:read' },
+  { key: 'driverConduct', label: 'Conduct', icon: 'shield-check', permission: 'analytics:read' },
   // Either grant opens it since 11 Dec 2026, when Fuel Audit was folded in as
   // a view (MaintenanceScreen VIEWS). An account holding fuel_audit:read
   // without sensor:read reached the Audit page from its own sidebar item

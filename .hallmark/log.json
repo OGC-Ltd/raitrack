@@ -3,6 +3,18 @@
     "date": "2026-12-15",
     "entry": "redesign",
     "shape": "app screen",
+    "theme": "the Shift report's chrome (sp4 filter bar, rpt-log ghosts, one filled Download PDF)",
+    "screen": "Driver Conduct dashboard",
+    "prompt": "the loader theme and size should match that in the shift report, so as the buttons, the text and the title size; an option of generating a report with the whole list",
+    "signature": "the summary for directors, ending on the groups behind the 70% target",
+    "sections": ["bar", "summary", "tiles", "trends", "supervisor performance", "status matrix", "action quality", "flagged cases", "driver tables", "repeat offenders", "coverage", "under review"],
+    "states": ["loading: EmptyNote busy, as the Shift report", "failed: EmptyNote error with Try again", "PDF making", "whole list PDF"],
+    "waived": ["24b"]
+  },
+  {
+    "date": "2026-12-15",
+    "entry": "redesign",
+    "shape": "app screen",
     "theme": "the operator's sample (Supervisor Action Dashboard, second version)",
     "screen": "Driver Conduct dashboard",
     "prompt": "this is how the report should look like (second sample PDF)",

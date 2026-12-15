@@ -191,8 +191,7 @@ describe('the sample layout pieces', () => {
       'A total of 1,833 breaches were recorded, 359 fewer than the previous week. ' +
       'There were 120 cases reported, but action has only been taken on 30% of them. ' +
       'Another 61 cases have remained unattended for more than 48 hours, with Tractors accounting for the highest number (30). ' +
-      'More follow-up is needed in Tractors, where action has been taken on only 20% of reported cases, below the 70% target. ' +
-      'Additionally, 9 drivers have recorded three or more cases in the last 30 days.',
+      'More follow-up is needed in Tractors, where action has been taken on only 20% of reported cases, below the 70% target.',
     );
   });
 

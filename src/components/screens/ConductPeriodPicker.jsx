@@ -109,7 +109,7 @@ export default function ConductPeriodPicker({ period, today, onPick, disabled = 
     <div className="dcd-pick" ref={rootRef}>
       <button
         type="button"
-        className={`dcd-pick-field${on ? ' is-on' : ''}`}
+        className={`sp4-ghost-btn rpt-log dcd-pick-field${on ? ' is-on' : ''}`}
         onClick={() => setOpen((o) => !o)}
         disabled={disabled}
         aria-haspopup="dialog"
@@ -166,7 +166,7 @@ export default function ConductPeriodPicker({ period, today, onPick, disabled = 
           <div className="dcd-pick-foot">
             <span className="dcd-pick-count">{count ? `${count} ${count === 1 ? 'day' : 'days'} picked` : 'Nothing picked'}</span>
             <button type="button" className="dcd-pick-clear" onClick={clear} disabled={!count}>Clear</button>
-            <button type="button" className="dcd-btn" onClick={show} disabled={!ready}>Show</button>
+            <button type="button" className="sp4-submit-btn frp-run" onClick={show} disabled={!ready}>Make report</button>
           </div>
         </div>
       )}

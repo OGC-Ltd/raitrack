@@ -37,7 +37,7 @@ h3 { font-size:9.6pt; font-weight:700; color:${NAVY}; margin:3.6mm 0 .6mm }
 .cd-tile { flex:1; border:.5pt solid #cfd5dd; border-radius:1.8mm; padding:2.2mm 2.6mm 2.4mm; min-height:21mm }
 .cd-tile b { display:block; font-size:7.8pt; font-weight:400; color:var(--mut) }
 .cd-tile strong { display:block; font-size:15pt; font-weight:700; color:${NAVY}; margin-top:.6mm }
-.cd-tile span { display:block; font-size:7.2pt; color:var(--mut); margin-top:.4mm }
+.cd-tile span { display:block; font-size:8pt; color:var(--ink); margin-top:.4mm }
 .cd-tile i { display:block; height:1mm; border-radius:.5mm; background:#e4e8ee; margin-top:1.4mm; overflow:hidden }
 .cd-tile i u { display:block; height:100%; background:${NAVY} }
 .cd-tile.is-bad { border-color:${BAD}; background:#fbf1f0 } .cd-tile.is-bad strong { color:${BAD} } .cd-tile.is-bad i u { background:${BAD} }
@@ -105,7 +105,7 @@ const smallTable = (cols, rows) => `<table class="cd-t"><thead><tr>${cols.map((c
  * @param {{ companyName?: string, orgCode?: string, logos: {rai: string, ogc: string}, now?: number }} o
  * @returns {{ html: string, filename: string, reportNo: string }}
  */
-export function conductDashboardHtml(data, { companyName, orgCode, logos, now = Date.now() }) {
+export function conductDashboardHtml(data, { companyName, orgCode, logos, now = Date.now(), full = false }) {
   const { meta, coverage, effect } = data;
   const company = companyName || meta?.organisation?.name || 'Fleet';
   const reportNo = reportNumber('DCD', orgCode || company, now);
@@ -152,7 +152,7 @@ export function conductDashboardHtml(data, { companyName, orgCode, logos, now = 
     <div><h2>Action quality</h2><p class="cd-note">${esc(qualityWords(q))}</p>${qualityTable}</div>
   </div>`);
 
-  const flagged = (q?.events ?? []).slice(0, FLAGGED_ON_PAPER);
+  const flagged = full ? (q?.events ?? []) : (q?.events ?? []).slice(0, FLAGGED_ON_PAPER);
   if (flagged.length) {
     flow.push('<h2>Flagged cases</h2>', table([
       { h: 'Reported', w: '11%' }, { h: 'Unit', w: '11%' }, { h: 'Fleet group', w: '14%' }, { h: 'Driver', w: '19%' },
@@ -160,7 +160,7 @@ export function conductDashboardHtml(data, { companyName, orgCode, logos, now = 
     ], flagged.map((r) => [esc(longDate(r.openedAt)), esc(r.plate), esc(r.group ?? '—'), esc(r.driver || 'Not recorded'),
       r.status === 'done' ? 'Closed' : 'Open', esc(r.action ? `“${r.action}”` : 'None'), `<span class="cd-tag">${esc(r.issue)}</span>`])));
     if (q.flagged > flagged.length) {
-      flow.push(`<p class="cd-note">Showing the ${num(flagged.length)} most recent of ${num(q.flagged)} flagged cases. The full list is on the dashboard.</p>`);
+      flow.push(`<p class="cd-note">Showing the ${num(flagged.length)} most recent of ${num(q.flagged)} flagged cases. ${full ? 'The rest could not be read.' : 'The whole list PDF has them all.'}</p>`);
     }
   }
 
@@ -188,9 +188,9 @@ export function conductDashboardHtml(data, { companyName, orgCode, logos, now = 
     flow.push(`<p class="cd-note">${num(repeat.length)} drivers with 3 or more cases in the last 30 days.</p>`, table([
       { h: 'Driver', w: '28%' }, { h: 'Fleet group', w: '15%' }, { h: 'Cases', w: '8%', r: true }, { h: 'Still open', w: '9%', r: true },
       { h: 'Closed, no action', w: '12%', r: true }, { h: 'Last action taken', w: '16%' }, { h: 'Most recent', w: '12%' },
-    ], repeat.slice(0, REPEAT_ON_PAPER).map((r) => [who(r.driver), esc(r.group ?? '—'), { html: num(r.cases), cls: 'b' }, pill(r.open),
+    ], (full ? repeat : repeat.slice(0, REPEAT_ON_PAPER)).map((r) => [who(r.driver), esc(r.group ?? '—'), { html: num(r.cases), cls: 'b' }, pill(r.open),
       num(r.dismissed), { html: esc(r.lastAction ?? 'None'), cls: r.lastAction ? '' : 'm' }, esc(r.mostRecent ? longDate(r.mostRecent) : '—')])));
-    if (repeat.length > REPEAT_ON_PAPER) flow.push(`<p class="cd-note">Showing the top ${REPEAT_ON_PAPER} of ${num(repeat.length)}. The full list is on the dashboard.</p>`);
+    if (!full && repeat.length > REPEAT_ON_PAPER) flow.push(`<p class="cd-note">Showing the top ${REPEAT_ON_PAPER} of ${num(repeat.length)}. The whole list PDF has them all.</p>`);
   } else {
     flow.push('<p class="none">No driver reached three cases in the last 30 days.</p>');
   }
@@ -226,6 +226,7 @@ export function conductDashboardHtml(data, { companyName, orgCode, logos, now = 
       ['Reporting period', esc(capitalFirst(periodWords(meta).replace(/^(from|on) /, '')))],
       ['Coverage', esc(coverageWords(coverage).split('. ')[0])],
       ['Data as at', esc(longDate(meta.builtAt))],
+      ...(full ? [['Lists', 'Whole list: every flagged case and every repeat offender']] : []),
     ],
     flow,
     footNote: `Driver Conduct report dashboard, ${company}. Contains staff names: not for distribution beyond the intended recipients.`,
@@ -234,5 +235,5 @@ export function conductDashboardHtml(data, { companyName, orgCode, logos, now = 
   }).replace('</style>', `${css}</style>`);
 
   const day = (iso) => String(iso ?? '').slice(0, 10);
-  return { html, reportNo, filename: `driver-conduct-${company.replace(/[^A-Za-z0-9]+/g, '-').toLowerCase()}-${day(meta.from)}-to-${day(meta.to)}.pdf` };
+  return { html, reportNo, filename: `driver-conduct-${company.replace(/[^A-Za-z0-9]+/g, '-').toLowerCase()}-${day(meta.from)}-to-${day(meta.to)}${full ? '-whole-list' : ''}.pdf` };
 }
