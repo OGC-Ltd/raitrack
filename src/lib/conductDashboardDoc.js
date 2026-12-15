@@ -13,7 +13,7 @@ import { reportNumber, CONTACT_LINE } from './reportLetterhead';
 import {
   num, percent, longDate, periodWords, initials, rating, summaryWords, kpiTiles, hoursText, groupsByOnTime, onTimeKey,
   statusMatrix, STATUS_COLUMNS, qualityWords, weeklyBarsSvg, weeklyWords, medianLineSvg,
-  dailyLineSvg, dailyWords, coverageWords, reoffenceWords, thingsUnderReview, barShares,
+  dailyLineSvg, dailyWords, coverageWords, reoffenceWords, thingsUnderReview, countingNotes, kindTable,
 } from './conductDashboard';
 
 const capitalFirst = (s) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -62,11 +62,6 @@ h3 { font-size:9.6pt; font-weight:700; color:${NAVY}; margin:3.6mm 0 .6mm }
 .cd-t .r { text-align:right }
 .lst th { color:${NAVY}; border-bottom:1.2pt solid ${NAVY}; font-size:7.8pt }
 .lst td { padding-top:.9mm; padding-bottom:.9mm }
-.cd-bars { list-style:none }
-.cd-bars li { display:flex; align-items:center; gap:2mm; padding:.7mm 0 }
-.cd-bars b { flex:0 0 38%; font-weight:400; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-.cd-bars i { flex:1; height:3mm; background:#eef1f5; border-radius:.6mm; overflow:hidden } .cd-bars i u { display:block; height:100%; background:${NAVY} }
-.cd-bars span { flex:0 0 12mm; text-align:right; font-weight:700 }
 .cd-pill { display:inline-block; min-width:6mm; text-align:center; padding:0 1.6mm; border:.5pt solid #c9d0d9; border-radius:3mm; font-weight:700; background:#f4f6f8 }
 .cd-rate { display:inline-block; padding:0 2mm; border-radius:3mm; border:.6pt solid; font-weight:700; font-size:7.4pt }
 .cd-rate.is-good { color:${GOOD}; border-color:${GOOD} } .cd-rate.is-warn { color:${WARN}; border-color:${WARN} } .cd-rate.is-bad { color:${BAD}; border-color:${BAD} }
@@ -195,20 +190,26 @@ export function conductDashboardHtml(data, { companyName, orgCode, logos, now = 
     flow.push('<p class="none">No driver reached three cases in the last 30 days.</p>');
   }
 
-  const types = data.breachesByType ?? [];
-  flow.push('<h2>Coverage and breaches</h2>', `<div class="cd-two">
-    <div class="cd-card"><h3>Breaches per day</h3><p class="cd-note">${esc(dailyWords(data.daily))}</p>
-      <div class="cd-key"><span><i></i>Breaches</span><span><i class="avg"></i>7-day average</span></div>${dailyLineSvg(data.daily) || '<p class="none">The period is too short to show a daily trend.</p>'}</div>
-    <div class="cd-card"><h3>Breaches by type</h3>${types.length
-    ? `<ul class="cd-bars">${barShares(types).map((t) => `<li><b>${esc(t.type)}</b><i><u style="width:${t.share}%"></u></i><span>${num(t.count)}</span></li>`).join('')}</ul>`
-    : '<p class="none">Nothing detected in this period.</p>'}</div>
+  // The incidents as the Driver conduct report counts them, with its notes
+  const kinds = kindTable(data);
+  const kindsTable = kinds.rows.length
+    ? smallTable([{ h: 'Kind' }, { h: 'Incidents', r: true }, { h: 'Vehicles', r: true }], [
+      ...kinds.rows.map((k) => [esc(k.type), num(k.count), num(k.vehicles)]),
+      ['<b>All kinds</b>', `<b>${num(kinds.total.count)}</b>`, `<b>${num(kinds.total.vehicles)}</b>`],
+    ])
+    : '<p class="none">Nothing detected in this period.</p>';
+  const counted = countingNotes(data).map((n) => `<p class="cd-note">${esc(n)}</p>`).join('');
+  flow.push('<h2>Coverage and incidents</h2>', `<div class="cd-two">
+    <div class="cd-card"><h3>Incidents per day</h3><p class="cd-note">${esc(dailyWords(data.daily))}</p>
+      <div class="cd-key"><span><i></i>Incidents</span><span><i class="avg"></i>7-day average</span></div>${dailyLineSvg(data.daily) || '<p class="none">The period is too short to show a daily trend.</p>'}</div>
+    <div class="cd-card"><h3>Incidents by kind</h3><p class="cd-note">As the Driver conduct report counts them.</p>${kindsTable}${counted}</div>
   </div>`);
-  const byBreaches = [...(data.groups ?? [])].sort((a, b) => b.breaches - a.breaches);
-  if (byBreaches.length) {
+  const byIncidents = [...(data.groups ?? [])].sort((a, b) => b.breaches - a.breaches);
+  if (byIncidents.length) {
     flow.push(table([
-      { h: 'Fleet group', w: '30%' }, { h: 'Units reporting', w: '18%', r: true }, { h: 'Breaches', w: '16%', r: true },
+      { h: 'Fleet group', w: '30%' }, { h: 'Units reporting', w: '18%', r: true }, { h: 'Incidents', w: '16%', r: true },
       { h: 'Km driven', w: '18%', r: true }, { h: 'Per 1,000 km', w: '18%', r: true },
-    ], byBreaches.map((g) => [{ html: esc(g.group), cls: 'b' }, g.coverage ? `${num(g.coverage.reporting)} of ${num(g.coverage.active)}` : '—',
+    ], byIncidents.map((g) => [{ html: esc(g.group), cls: 'b' }, g.coverage ? `${num(g.coverage.reporting)} of ${num(g.coverage.active)}` : '—',
       num(g.breaches), g.km == null ? '—' : num(g.km), g.ratePer1000 == null ? '—' : g.ratePer1000.toFixed(2)])));
   }
 

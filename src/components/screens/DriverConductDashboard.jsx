@@ -8,8 +8,8 @@
 // action and the driver tables in cards. The same layout downloads as a PDF
 // (lib/conductDashboardDoc on the report letterhead).
 //
-// This file draws and nothing more. Every definition — what counts as a
-// breach, an action against a dismissal, whose vehicles these are, which
+// This file draws and nothing more. Every definition — what counts as an
+// incident (the Driver conduct report's own), an action against a dismissal, whose vehicles these are, which
 // group a unit belongs to, who is in the re-offence cohort — is applied on
 // the server (fleet-server conduct-dashboard.service). Every sentence, tile
 // and chart is shaped in lib/conductDashboard, which the PDF reads too.
@@ -22,7 +22,7 @@ import { getConductDashboard } from '../../api/conductDashboard';
 import {
   num, percent, longDate, periodWords, fleetDayOf, initials, rating, summaryWords, kpiTiles, hoursText,
   groupsByOnTime, onTimeKey, statusMatrix, STATUS_COLUMNS, qualityWords, weeklyBarsSvg, weeklyWords, medianLineSvg,
-  dailyWords, reoffenceWords, thingsUnderReview, barShares, dailyLineSvg,
+  dailyWords, reoffenceWords, thingsUnderReview, dailyLineSvg, countingNotes, kindTable,
 } from '../../lib/conductDashboard';
 import EmptyNote from '../shared/EmptyNote';
 // The Shift report's frame, bar and buttons (sp4-*, rpt-*, frp-run), whichever screen loaded first
@@ -100,7 +100,7 @@ export default function DriverConductDashboard() {
             <Effect effect={data.effect} meta={data.meta} />
             <Feedback rows={data.feedback} />
             <RepeatOffenders rows={data.repeatOffenders} />
-            <CoverageAndBreaches data={data} />
+            <CoverageAndIncidents data={data} />
             <UnderReview integrity={data.integrity} />
             <p className="dcd-confidential">Confidential: contains staff names. Not for distribution beyond the intended recipients.</p>
           </div>
@@ -550,18 +550,25 @@ function RepeatOffenders({ rows }) {
  * Kept beside the sample by the operator's choice (15 Dec 2026): how much of
  * the fleet reported, what the trackers and cameras recorded, and the rate.
  */
-function CoverageAndBreaches({ data }) {
+/**
+ * The incidents, as the Driver conduct report counts them: each day, and by
+ * kind with the vehicles behind each, as the report's strip gives them, with
+ * the report's own notes on how they were counted.
+ */
+function CoverageAndIncidents({ data }) {
   const line = useMemo(() => dailyLineSvg(data.daily), [data.daily]);
   const groups = [...(data.groups ?? [])].sort((a, b) => b.breaches - a.breaches);
+  const kinds = kindTable(data);
+  const notes = countingNotes(data);
   return (
     <section aria-labelledby="dcd-cover">
-      <h2 className="dcd-sec" id="dcd-cover">Coverage and breaches</h2>
+      <h2 className="dcd-sec" id="dcd-cover">Coverage and incidents</h2>
       <div className="dcd-two">
         <div className="dcd-card">
-          <h3>Breaches per day</h3>
+          <h3>Incidents per day</h3>
           <div className="dcd-sub">{dailyWords(data.daily)}</div>
           <div className="dcd-key">
-            <span><i className="dcd-swatch" /> Breaches</span>
+            <span><i className="dcd-swatch" /> Incidents</span>
             <span><i className="dcd-swatch dcd-swatch--avg" /> 7-day average</span>
           </div>
           {line
@@ -569,20 +576,28 @@ function CoverageAndBreaches({ data }) {
             : <EmptyNote>The period is too short to show a daily trend.</EmptyNote>}
         </div>
         <div className="dcd-card">
-          <h3>Breaches by type</h3>
-          {data.breachesByType?.length
+          <h3>Incidents by kind</h3>
+          <div className="dcd-sub">As the Driver conduct report counts them.</div>
+          {kinds.rows.length
             ? (
-              <ul className="dcd-hbars">
-                {barShares(data.breachesByType).map((r) => (
-                  <li key={r.type}>
-                    <span className="dcd-hbar-label">{r.type}</span>
-                    <span className="dcd-hbar-track"><i style={{ width: `${r.share}%` }} /></span>
-                    <span className="dcd-hbar-value">{num(r.count)}</span>
-                  </li>
-                ))}
-              </ul>
+              <div className="dcd-x">
+                <table className="dcd-table">
+                  <thead><tr><th>Kind</th><th className="r">Incidents</th><th className="r">Vehicles</th></tr></thead>
+                  <tbody>
+                    {kinds.rows.map((k) => (
+                      <tr key={k.type}>
+                        <td>{k.type}</td><td className="r">{num(k.count)}</td><td className="r">{num(k.vehicles)}</td>
+                      </tr>
+                    ))}
+                    <tr className="dcd-total">
+                      <td className="b">All kinds</td><td className="r b">{num(kinds.total.count)}</td><td className="r b">{num(kinds.total.vehicles)}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
             )
             : <EmptyNote>Nothing detected in this period.</EmptyNote>}
+          {notes.map((n) => <p key={n} className="dcd-sub">{n}</p>)}
         </div>
       </div>
       {!!groups.length && (
@@ -590,7 +605,7 @@ function CoverageAndBreaches({ data }) {
           <table className="dcd-table">
             <thead>
               <tr>
-                <th>Fleet group</th><th className="r">Units reporting</th><th className="r">Breaches</th>
+                <th>Fleet group</th><th className="r">Units reporting</th><th className="r">Incidents</th>
                 <th className="r">Km driven</th><th className="r">Per 1,000 km</th>
               </tr>
             </thead>

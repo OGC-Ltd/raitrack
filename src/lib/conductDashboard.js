@@ -5,6 +5,13 @@
 // settled on: a subtitle says what the reader is looking at, never how the
 // page was built. "Four weeks" and "this week against last week", not "28
 // whole days" and "7-day moving average".
+//
+// Its incidents are the Driver conduct report's, counted on the server as the
+// report counts them (operator, 15 Dec 2026: "make sure that the conduct
+// report reflect what is on the driver conduct"), and its notes on how they
+// were counted are the report's own words (lib/reportTables).
+
+import { dashcamFromWords, DASHCAM_NONE_WORDS, CORNER_SKIPPED_WORDS } from './reportTables';
 
 /** A count with thousands separators; an absent figure reads as a dash. */
 export const num = (n) => (n == null || Number.isNaN(n) ? '—' : Math.round(n).toLocaleString('en-GB'));
@@ -25,7 +32,7 @@ export function shortDate(iso) {
 /**
  * The coverage statement, which sits above every count on the page.
  *
- * Only a third of Sukari's units report. Without this line, "breaches down
+ * Only a third of Sukari's units report. Without this line, "incidents down
  * 359" cannot be told apart from "forty fewer trackers reported", and a
  * director who later discovers the report covered a third of the fleet stops
  * trusting all of it.
@@ -45,8 +52,8 @@ export function coverageWords(coverage) {
 }
 
 /**
- * The change in breaches against the period before, as the tile says it.
- * Fewer breaches is good news and reads as such; the direction is never left
+ * The change in incidents against the period before, as the tile says it.
+ * Fewer incidents is good news and reads as such; the direction is never left
  * to a bare minus sign.
  */
 export function breachChange(now, before, days) {
@@ -60,19 +67,14 @@ export function breachChange(now, before, days) {
 }
 
 /**
- * The subtitle under the daily chart. Three forms, and the direction word
- * follows the data: this week lower, higher, or level with last week.
+ * The subtitle under the daily chart: the whole days it shows. The line ends
+ * yesterday, today not being over, and goes back no further than the
+ * dashcam's alarms do, so every day on it is counted alike.
  */
-export function dailyWords(daily, window = 7) {
-  const base = 'Breaches each day for the last four weeks.';
-  const withAvg = (daily ?? []).filter((d) => d.average != null);
-  if (withAvg.length < window + 1) return base;
-  const now = withAvg[withAvg.length - 1].average;
-  const then = withAvg[withAvg.length - 1 - window]?.average;
-  if (!then) return base;
-  const change = Math.round(((now - then) / then) * 100);
-  if (change === 0) return `${base} This week is level with last week.`;
-  return `${base} This week is ${Math.abs(change)}% ${change < 0 ? 'lower' : 'higher'} than last week.`;
+export function dailyWords(daily) {
+  const rows = daily ?? [];
+  if (!rows.length) return 'Incidents each day.';
+  return `Incidents each day, ${rangeWords(rows[0].day, rows[rows.length - 1].day)}.`;
 }
 
 /**
@@ -100,7 +102,7 @@ export function thingsUnderReview(integrity) {
   const out = [];
   if (integrity.casesWithoutDriver) {
     out.push(`${num(integrity.casesWithoutDriver)} cases were recorded without a driver name during this period. ` +
-      'Those breaches cannot be attributed to an individual.');
+      'Those cases cannot be attributed to an individual.');
   }
   if (integrity.casesOnOtherFleets) {
     out.push(`${num(integrity.casesOnOtherFleets)} cases stored against this organisation carry vehicles belonging ` +
@@ -109,10 +111,43 @@ export function thingsUnderReview(integrity) {
   return out;
 }
 
-/** Bars drawn as a share of the largest value, never of the total. */
-export function barShares(rows, value = (r) => r.count) {
-  const max = Math.max(1, ...rows.map(value));
-  return rows.map((r) => ({ ...r, share: Math.round((value(r) / max) * 100) }));
+/**
+ * How the incidents were counted, in the Driver conduct report's own words
+ * (lib/reportTables, lib/reportLetterhead), so the page and the report carry
+ * the same caveats: cornering over a day or less only, the dashcam's 14 days,
+ * alarms with no type, an operator's entry counted once.
+ */
+export function countingNotes(data) {
+  const { meta, kpis, integrity } = data ?? {};
+  if (!meta) return [];
+  const out = [];
+  if (meta.cornerCounted === false) out.push(`${CORNER_SKIPPED_WORDS}.`);
+  if (meta.dashcamFailed) {
+    out.push('The dashcam alarms could not be read: no seatbelt, on phone and camera covered count only what operators logged.');
+  } else if (meta.dashcams === false) {
+    out.push('This fleet has no dashcams: no seatbelt, on phone and camera covered count only what operators logged.');
+  } else if (meta.dashcamFrom) {
+    const from = Date.parse(meta.dashcamFrom);
+    out.push(`${from >= Date.parse(meta.to) ? DASHCAM_NONE_WORDS : dashcamFromWords(from)}.`);
+  }
+  if (integrity?.untypedAlarms) {
+    out.push(`${num(integrity.untypedAlarms)} dashcam alarms had no type from the dashcam system and are not counted.`);
+  }
+  if (kpis?.logged) {
+    out.push('Operator entries are counted once: one within 5 minutes of a dashcam alarm of the same kind on the same vehicle is that alarm.');
+  }
+  return out;
+}
+
+/**
+ * The incidents by kind as the report's strip gives them: its six kinds in
+ * its order, each with the vehicles behind it, and the period's total over
+ * the vehicles in it (a vehicle with two kinds is one vehicle, so the total is
+ * not the sum of the column).
+ */
+export function kindTable(data) {
+  const rows = (data?.breachesByType ?? []).map((k) => ({ type: k.type, count: k.count, vehicles: k.vehicles ?? null }));
+  return { rows, total: { count: data?.kpis?.breaches ?? 0, vehicles: data?.kpis?.vehicles ?? null } };
 }
 
 /**
@@ -191,7 +226,8 @@ export function summaryWords(data) {
   const moved = delta == null ? ''
     : delta === 0 ? `, level with ${before}`
       : `, ${num(Math.abs(delta))} ${delta < 0 ? 'fewer' : 'more'} than ${before}`;
-  out.push(`A total of ${num(kpis.breaches)} ${breachNoun(data.breachesByType)} ${kpis.breaches === 1 ? 'was' : 'were'} recorded${moved}.`);
+  const on = kpis.vehicles == null ? '' : ` on ${num(kpis.vehicles)} ${kpis.vehicles === 1 ? 'vehicle' : 'vehicles'}`;
+  out.push(`A total of ${num(kpis.breaches)} driver conduct ${kpis.breaches === 1 ? 'incident was' : 'incidents were'} recorded${on}${moved}.`);
   if (kpis.cases) {
     const rate = kpis.actionRate;
     const low = rate != null && rate < TARGET;
@@ -232,15 +268,6 @@ function listWords(xs) {
   return xs.length < 2 ? (xs[0] ?? '') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`;
 }
 
-/**
- * Breaches are five kinds; "speed limit breaches" only when every one of them
- * was a speed limit, so a phone call is never called one.
- */
-function breachNoun(types) {
-  const kinds = (types ?? []).filter((t) => t.count > 0);
-  return kinds.length && kinds.every((t) => /speed/i.test(t.type)) ? 'speed limit breaches' : 'breaches';
-}
-
 const NAIROBI_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Nairobi', year: 'numeric', month: '2-digit', day: '2-digit' });
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const dayParts = (key) => ({ y: key.slice(0, 4), m: MONTHS[Number(key.slice(5, 7)) - 1], d: String(Number(key.slice(8, 10))) });
@@ -274,11 +301,16 @@ export function periodWords(meta) {
   const first = fleetDayOf(meta.from);
   const last = fleetDayOf(new Date(new Date(meta.to).getTime() - 1).toISOString());
   if (!first || !last) return '';
+  return `${first === last ? 'on' : 'from'} ${rangeWords(first, last)}`;
+}
+
+/** Two fleet days as a stretch: "8–15 December 2026", "28 November – 5 December 2026", or one day. */
+function rangeWords(first, last) {
   const a = dayParts(first); const b = dayParts(last);
-  if (first === last) return `on ${a.d} ${a.m} ${a.y}`;
-  if (a.y !== b.y) return `from ${a.d} ${a.m} ${a.y} – ${b.d} ${b.m} ${b.y}`;
-  if (a.m !== b.m) return `from ${a.d} ${a.m} – ${b.d} ${b.m} ${b.y}`;
-  return `from ${a.d}–${b.d} ${b.m} ${b.y}`;
+  if (first === last) return `${a.d} ${a.m} ${a.y}`;
+  if (a.y !== b.y) return `${a.d} ${a.m} ${a.y} – ${b.d} ${b.m} ${b.y}`;
+  if (a.m !== b.m) return `${a.d} ${a.m} – ${b.d} ${b.m} ${b.y}`;
+  return `${a.d}–${b.d} ${b.m} ${b.y}`;
 }
 
 /** The length of each bar in the cases trend, in days (the period's span). */
@@ -288,7 +320,7 @@ export function trendStepDays(data) {
   return Number.isFinite(ms) && ms > 0 ? Math.round(ms / 86_400_000) : data?.meta?.days;
 }
 
-/** What the breach count is compared with: the same length just before. */
+/** What the incident count is compared with: the same length just before. */
 function previousWords(meta) {
   if (meta.dates?.length) {
     // The server moves every picked day back by the span, first to last.
@@ -338,7 +370,7 @@ export function trendBarsSvg(trend) {
 }
 
 /**
- * Breaches each day with the rolling average over it, the peak and the last
+ * Incidents each day with the rolling average over it, the peak and the last
  * day labelled: the sample's line chart, for a daily series.
  */
 export function dailyLineSvg(daily) {
@@ -354,7 +386,7 @@ export function dailyLineSvg(daily) {
   const line = path(rows.map((r, i) => [x(i), y(r.breaches)]));
   const avgPts = rows.map((r, i) => (r.average == null ? null : [x(i), y(r.average)])).filter(Boolean);
   const avg = avgPts.length > 1 ? `<path class="cdc-avg" d="${path(avgPts)}"/>` : '';
-  const dots = rows.map((r, i) => `<circle class="cdc-dot" cx="${x(i).toFixed(1)}" cy="${y(r.breaches).toFixed(1)}" r="2.6"><title>${svgEsc(longDate(r.day))}: ${num(r.breaches)} breaches</title></circle>`).join('');
+  const dots = rows.map((r, i) => `<circle class="cdc-dot" cx="${x(i).toFixed(1)}" cy="${y(r.breaches).toFixed(1)}" r="2.6"><title>${svgEsc(longDate(r.day))}: ${num(r.breaches)} ${r.breaches === 1 ? 'incident' : 'incidents'}</title></circle>`).join('');
   let peak = 0;
   rows.forEach((r, i) => { if (r.breaches > rows[peak].breaches) peak = i; });
   // The last day's figure sits left of its dot, so the chart's edge never cuts it
@@ -365,7 +397,7 @@ export function dailyLineSvg(daily) {
   const every = Math.max(1, Math.round(rows.length / 4));
   const days = rows.map((r, i) => ((rows.length - 1 - i) % every === 0
     ? `<text class="cdc-tick" x="${x(i)}" y="${H - 9}" text-anchor="middle">${svgEsc(dayMonth(r.day))}</text>` : '')).join('');
-  return `<svg class="cdc" viewBox="0 0 ${W} ${H}" role="img" aria-label="Breaches each day for the last four weeks">${grid}${avg}<path class="cdc-line" d="${line}"/>${dots}${labels}${days}</svg>`;
+  return `<svg class="cdc" viewBox="0 0 ${W} ${H}" role="img" aria-label="Incidents each day">${grid}${avg}<path class="cdc-line" d="${line}"/>${dots}${labels}${days}</svg>`;
 }
 
 /** Hours as the sample writes them: "17.1 h", or "3.2 days" from two days on. */
@@ -377,7 +409,7 @@ export function hoursText(h) {
 /**
  * The six tiles under the summary, as the page and the PDF both draw them:
  * the sample's four on cases (operator, 15 Dec 2026), then fleet coverage and
- * breaches, which the operator chose to keep. `tone` tints the tile; `bar` is
+ * incidents, which the operator chose to keep. `tone` tints the tile; `bar` is
  * a share drawn under the figure; `subTone` colours only the line under it.
  */
 export function kpiTiles(data) {
@@ -414,9 +446,15 @@ export function kpiTiles(data) {
       bar: coverage?.percent ?? null,
     },
     {
-      key: 'breaches', label: 'Breaches recorded', value: num(kpis.breaches),
-      sub: change?.text ?? null, subTone: change?.tone ?? null,
-      sub2: kpis.ratePer1000 == null ? null : `${kpis.ratePer1000.toFixed(2)} per 1,000 km`,
+      key: 'incidents', label: 'Incidents recorded', value: num(kpis.breaches),
+      // No comparison where the period before reaches past the dashcam's 14
+      // days: the change would be the reach, not the drivers
+      sub: change?.text ?? (kpis.breachesPrev === null && meta?.dashcams ? 'Not compared: dashcam alarms reach back 14 days' : null),
+      subTone: change?.tone ?? null,
+      sub2: [
+        kpis.vehicles == null ? null : `On ${num(kpis.vehicles)} ${kpis.vehicles === 1 ? 'vehicle' : 'vehicles'}`,
+        kpis.ratePer1000 == null ? null : `${kpis.ratePer1000.toFixed(2)} per 1,000 km`,
+      ].filter(Boolean).join(', ') || null,
     },
   ];
 }

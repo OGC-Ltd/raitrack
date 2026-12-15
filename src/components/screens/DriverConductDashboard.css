@@ -212,14 +212,6 @@
 .dcd-chart .cdc-target { stroke: var(--dcd-bad); stroke-width: 1.2; stroke-dasharray: 4 4; }
 .dcd-chart .cdc-dot  { fill: var(--dcd-navy); }
 
-/* ── Bars by type ────────────────────────────────────────────────────────── */
-.dcd-hbars { list-style: none; margin: 8px 0 0; padding: 0; }
-.dcd-hbars li { display: grid; grid-template-columns: minmax(0, 38%) minmax(0, 1fr) 56px; align-items: center; gap: 10px; padding: 4px 0; font-size: var(--dcd-fs-body); }
-.dcd-hbar-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dcd-hbar-track { height: 12px; border-radius: 3px; background: var(--dcd-track); overflow: hidden; }
-.dcd-hbar-track i { display: block; height: 100%; background: var(--dcd-navy); }
-.dcd-hbar-value { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
-
 /* ── Tables: the sample's navy rule under the heads ──────────────────────── */
 .dcd-x { overflow-x: auto; }
 .dcd-table { width: 100%; border-collapse: collapse; font-size: var(--dcd-fs-body); }

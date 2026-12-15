@@ -18,14 +18,19 @@ describe('the Driver Conduct dashboard PDF', () => {
   it('carries the page\'s sections in the page\'s order', () => {
     const order = ['Summary for directors', 'Trends', 'Supervisor performance', 'Cases by fleet group and status',
       'Action quality', 'Flagged cases', 'Driver conduct following action', 'Drivers actioned more than three times',
-      'Feedback provided by', 'Repeat offenders in the last 30 days', 'Coverage and breaches', 'Things under review'];
+      'Feedback provided by', 'Repeat offenders in the last 30 days', 'Coverage and incidents', 'Things under review'];
     const at = order.map((h) => doc.html.indexOf(h));
     expect(at.every((i) => i > 0)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
   });
 
   it('prints the same figures and charts as the screen', () => {
-    expect(doc.html).toContain('1,833 breaches were recorded');
+    expect(doc.html).toContain('1,833 driver conduct incidents were recorded on 109 vehicles');
+    expect(doc.html).toContain('<h3>Incidents by kind</h3>');
+    expect(doc.html).toContain('<td class="">No seatbelt</td><td class="r">250</td><td class="r">33</td>');
+    expect(doc.html).toContain('<b>All kinds</b></td><td class="r"><b>1,833</b></td><td class="r"><b>109</b>');
+    expect(doc.html).toContain('Harsh cornering is counted for periods of up to one day');
+    expect(doc.html).not.toMatch(/breach/i);
     expect(doc.html).toContain('<span class="cd-rate is-bad">Red</span>');
     expect(doc.html).toContain('<span class="cd-av">PO</span>Peter Otieno');
     expect(doc.html.match(/class="cdc-bar"/g)).toHaveLength(8);
