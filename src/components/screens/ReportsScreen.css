@@ -843,3 +843,20 @@ select.mvr-edit { min-width: 110px; }
   .dch-badge--silent   { background: var(--rpt-grey-10); color: var(--rpt-grey-50); }
   .dch-badge--ok       { background: #052e16; color: #86efac; }
 }
+
+/* Driver conduct's tabs: the report, pending cases, cases with action taken, and
+   what operators logged — one period and one search above them all (operator,
+   15 Dec 2026). Built on the day tabs above, on the same gutter as the table. */
+.rpt-tabs { padding: 10px var(--sp4-gutter) 2px; flex-wrap: wrap; align-items: center; }
+.rpt-tabs__n {
+  margin-left: 6px; padding: 0 6px; border-radius: 9px;
+  font-variant-numeric: tabular-nums; font-size: 11px; line-height: 17px;
+  background: rgb(0 0 0 / 8%);                       /* reads on both the plain and the picked chip */
+}
+.rpt-tabs__back { margin-left: auto; }
+/* "8 cases are outside this period. Show all cases" — a word in a sentence, not a button to hunt for */
+.oi-link {
+  border: 0; padding: 0; background: none; cursor: pointer;
+  color: var(--sp4-accent, #257de0); font: inherit; text-decoration: underline;
+}
+.oi-link:hover { text-decoration: none; }

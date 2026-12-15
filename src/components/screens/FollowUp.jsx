@@ -8,6 +8,7 @@ import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ACTIONS, incidentWords, isOverdue, escalations, exportCases, importCases } from '../../lib/followUp';
 import TablePager, { usePager } from '../body/TablePager';
 import { vehicleOrDriver } from '../../lib/reportTables';
+import { outsideWords } from '../../lib/conductTabs';
 
 const fmtAt = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Nairobi', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
 const fmtDay = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Nairobi', day: 'numeric', month: 'short', year: 'numeric' });
@@ -111,8 +112,17 @@ function saveFile(text, filename) {
  * thousand pending rows took a tenth of a second on every tick of the live
  * fleet the Reports page follows (25 Nov 2026).
  */
-export const FollowUpPanel = memo(function FollowUpPanel({ cases, orgCode, onOpen, onReplace, saveFailed, now = Date.now(), find = '' }) {
-  const [show, setShow] = useState('pending');
+/**
+ * The follow-up cases. `view` drives which are listed from outside, for the page's
+ * tabs (operator, 15 Dec 2026); left out, the panel keeps its own Pending / Action
+ * taken / All switch as before. `outside` and `onWiden`, when given, say how many
+ * cases the period leaves out and offer to show them all — pending work older than
+ * the period must not go unseen.
+ */
+export const FollowUpPanel = memo(function FollowUpPanel({ cases, allCases, orgCode, onOpen, onReplace, saveFailed, now = Date.now(), find = '', view = null, title = 'Follow-up', outside = 0, onWiden = null }) {
+  const [own, setOwn] = useState('pending');
+  const show = view ?? own;
+  const setShow = setOwn;
   const [note, setNote] = useState(null);
   const fileRef = useRef(null);
   // The page's vehicle or driver search narrows what is listed; Export and Import keep every case
@@ -130,14 +140,14 @@ export const FollowUpPanel = memo(function FollowUpPanel({ cases, orgCode, onOpe
 
   const doExport = () => {
     const stamp = new Date(Date.now() + 3 * 3600_000).toISOString().slice(0, 16).replace(/[-:T]/g, '');
-    saveFile(exportCases(cases, orgCode), `follow-up-${String(orgCode ?? 'fleet').toLowerCase()}-${stamp}.json`);
+    saveFile(exportCases(allCases ?? cases, orgCode), `follow-up-${String(orgCode ?? 'fleet').toLowerCase()}-${stamp}.json`);
   };
   const doImport = async (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
     try {
-      const r = importCases(cases, await file.text());
+      const r = importCases(allCases ?? cases, await file.text());
       onReplace(r.list);
       setNote(r.added ? `${r.added} case${r.added === 1 ? '' : 's'} added from the file.` : 'The file’s cases were already here; any newer actions were taken in.');
     } catch {
@@ -150,18 +160,21 @@ export const FollowUpPanel = memo(function FollowUpPanel({ cases, orgCode, onOpe
       <header className="oi-panel__head">
         <div>
           <div className="oi-panel__titlerow">
-            <h3 className="oi-panel__title">Follow-up</h3>
+            <h3 className="oi-panel__title">{title}</h3>
             <span className="oi-panel__n">{pending.length} pending</span>
             {overdue > 0 && <span className="conduct-badge conduct-badge--crit">{overdue} overdue</span>}
           </div>
         </div>
         <div className="oi-panel__tools">
-          <div className="oi-seg" role="radiogroup" aria-label="Show">
-            {[['pending', 'Pending'], ['done', 'Action taken'], ['all', 'All']].map(([k, label]) => (
-              <button key={k} type="button" role="radio" aria-checked={show === k}
-                      className={`oi-seg__opt${show === k ? ' oi-seg__opt--on' : ''}`} onClick={() => setShow(k)}>{label}</button>
-            ))}
-          </div>
+          {/* The page's tabs do this when they drive the panel, so the switch would say it twice */}
+          {!view && (
+            <div className="oi-seg" role="radiogroup" aria-label="Show">
+              {[['pending', 'Pending'], ['done', 'Action taken'], ['all', 'All']].map(([k, label]) => (
+                <button key={k} type="button" role="radio" aria-checked={show === k}
+                        className={`oi-seg__opt${show === k ? ' oi-seg__opt--on' : ''}`} onClick={() => setShow(k)}>{label}</button>
+              ))}
+            </div>
+          )}
           <button type="button" className="sp4-ghost-btn" onClick={() => fileRef.current?.click()}>Import</button>
           <button type="button" className="sp4-ghost-btn" onClick={doExport} disabled={!cases.length}>Export</button>
           <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={doImport} />
@@ -169,6 +182,13 @@ export const FollowUpPanel = memo(function FollowUpPanel({ cases, orgCode, onOpe
       </header>
       {saveFailed && <p className="oi-warn" role="alert">{saveFailed}</p>}
       {note && <p className="oi-note" role="status">{note}</p>}
+      {/* Nothing goes unseen because of the period: say what it leaves out, and offer it */}
+      {outside > 0 && onWiden && (
+        <p className="oi-note" role="status">
+          {outsideWords(outside, 'case')}{' '}
+          <button type="button" className="oi-link" onClick={onWiden}>Show all cases</button>
+        </p>
+      )}
 
       {list.length === 0 ? (
         <p className="oi-empty">

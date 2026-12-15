@@ -1,0 +1,68 @@
+// The Driver conduct page's tabs (operator, 15 Dec 2026: "maybe have tab for
+// incidents provided feedback, pending incidents, logged incidents by operators
+// and a tab for the report itself ... everything in them should respect the
+// timerange selected").
+//
+// Until now the Follow-up panel and Logged incidents took only the page's search
+// box and showed every case and every entry ever recorded, whatever period the
+// cards above them were reporting on. That is what this scopes.
+//
+// A case is one vehicle on one fleet day, so a case belongs to the period when its
+// day is one of the period's days — exact, with no rounding at either end. A logged
+// incident carries the moment it happened, so it belongs when that moment is inside
+// the period.
+//
+// Pure: no React, no fetching.
+import { daysCovering } from './fleetReports';
+
+/** The tabs, in the order they are shown. `key` is what the page keeps. */
+export const CONDUCT_TABS = [
+  { key: 'report', label: 'Report' },
+  { key: 'pending', label: 'Pending' },
+  { key: 'done', label: 'Action taken' },
+  { key: 'logged', label: 'Logged by operators' },
+];
+
+/** A period as the report states it; null or an unmade period means "everything". */
+const everything = (period) => !period || !Number.isFinite(period.from) || !Number.isFinite(period.to);
+
+/**
+ * The cases whose fleet day falls in the period, and the count of those outside it.
+ * Pending work older than the period is not silently lost: the page says how much
+ * there is and offers to widen to all of it.
+ */
+export function casesInPeriod(cases, period) {
+  const list = cases ?? [];
+  if (everything(period)) return { inside: list, outside: 0 };
+  const days = new Set(daysCovering(period.from, period.to));
+  const inside = list.filter((c) => days.has(c.day));
+  return { inside, outside: list.length - inside.length };
+}
+
+/** The logged incidents whose moment falls in the period, and the count of those outside it. */
+export function entriesInPeriod(entries, period) {
+  const list = entries ?? [];
+  if (everything(period)) return { inside: list, outside: 0 };
+  const inside = list.filter((e) => e.at >= period.from && e.at < period.to);
+  return { inside, outside: list.length - inside.length };
+}
+
+/**
+ * What each tab says beside its name: the number in the period. The Report tab
+ * carries no count — the strip above it already gives the figures.
+ */
+export function tabCounts(cases, entries, period) {
+  const c = casesInPeriod(cases, period).inside;
+  return {
+    report: null,
+    pending: c.filter((x) => x.status === 'pending').length,
+    done: c.filter((x) => x.status === 'done').length,
+    logged: entriesInPeriod(entries, period).inside.length,
+  };
+}
+
+/** "8 pending cases are outside this period." — said only when there are any. */
+export function outsideWords(n, noun) {
+  if (!n) return '';
+  return `${n.toLocaleString('en-GB')} ${noun}${n === 1 ? '' : 's'} ${n === 1 ? 'is' : 'are'} outside this period.`;
+}

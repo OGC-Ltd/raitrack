@@ -14,6 +14,7 @@ import { toLocalInput, fromLocalInput } from '../../lib/fleetReports';
 import { usePlaceName } from '../../hooks/usePlaceName';
 import TablePager, { usePager } from '../body/TablePager';
 import { vehicleOrDriver } from '../../lib/reportTables';
+import { outsideWords } from '../../lib/conductTabs';
 
 const fmtAt = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Nairobi', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
 const key = (s) => String(s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -175,7 +176,13 @@ function saveFile(text, filename) {
 }
 
 /** The logged incidents, newest first, with edit, delete, export and import. */
-export function LoggedIncidents({ entries, orgCode, onLog, onEdit, onDelete, onReplace, saveFailed, find = '' }) {
+/**
+ * The incidents operators logged by hand. `entries` is what the page's period keeps;
+ * `allEntries`, when given, is every one of them, so Export and Import still work on
+ * the whole record. `outside` and `onWiden` say what the period leaves out and offer
+ * it (operator, 15 Dec 2026).
+ */
+export function LoggedIncidents({ entries, allEntries, orgCode, onLog, onEdit, onDelete, onReplace, saveFailed, find = '', outside = 0, onWiden = null }) {
   const [confirm, setConfirm] = useState(null);
   const [note, setNote] = useState(null);
   const fileRef = useRef(null);
@@ -190,14 +197,14 @@ export function LoggedIncidents({ entries, orgCode, onLog, onEdit, onDelete, onR
 
   const doExport = () => {
     const stamp = new Date(Date.now() + 3 * 3600_000).toISOString().slice(0, 16).replace(/[-:T]/g, '');
-    saveFile(exportJson(entries, orgCode), `operator-incidents-${String(orgCode ?? 'fleet').toLowerCase()}-${stamp}.json`);
+    saveFile(exportJson(allEntries ?? entries, orgCode), `operator-incidents-${String(orgCode ?? 'fleet').toLowerCase()}-${stamp}.json`);
   };
   const doImport = async (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
     try {
-      const { list, added } = importJson(entries, await file.text());
+      const { list, added } = importJson(allEntries ?? entries, await file.text());
       onReplace(list);
       setNote(added ? `${added} incident${added === 1 ? '' : 's'} added from the file.` : 'Every incident in the file was already here.');
     } catch {
@@ -216,6 +223,12 @@ export function LoggedIncidents({ entries, orgCode, onLog, onEdit, onDelete, onR
           <p className="oi-panel__sub">
             Incidents seen on the live cameras.
           </p>
+          {outside > 0 && onWiden && (
+            <p className="oi-note" role="status">
+              {outsideWords(outside, 'incident')}{' '}
+              <button type="button" className="oi-link" onClick={onWiden}>Show all incidents</button>
+            </p>
+          )}
         </div>
         <div className="oi-panel__tools">
           <button type="button" className="sp4-ghost-btn" onClick={() => fileRef.current?.click()}>Import</button>
