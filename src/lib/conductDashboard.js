@@ -350,9 +350,9 @@ const dayMonth = (iso) => longDate(iso).replace(/ \d{4}$/, '');
  * top: the sample's "reported and actioned per week". An SVG string drawn by
  * class (cdc-*), so the page colours it from its tokens and the PDF from its own.
  */
-export function trendBarsSvg(trend) {
+export function trendBarsSvg(trend, { height = 250 } = {}) {
   const rows = trend ?? [];
-  const W = 560; const H = 250; const L = 40; const R = 10; const T = 18; const B = 28;
+  const W = 560; const H = height; const L = 40; const R = 10; const T = 18; const B = 28;
   const { top, ticks } = axis(Math.max(0, ...rows.map((r) => Math.max(r.cases, r.actioned))));
   const y = (v) => T + (H - T - B) * (1 - v / top);
   const slot = (W - L - R) / Math.max(1, rows.length);
@@ -373,10 +373,10 @@ export function trendBarsSvg(trend) {
  * Incidents each day with the rolling average over it, the peak and the last
  * day labelled: the sample's line chart, for a daily series.
  */
-export function dailyLineSvg(daily) {
+export function dailyLineSvg(daily, { height = 250 } = {}) {
   const rows = daily ?? [];
   if (rows.length < 2) return '';
-  const W = 560; const H = 250; const L = 40; const R = 14; const T = 22; const B = 28;
+  const W = 560; const H = height; const L = 40; const R = 14; const T = 22; const B = 28;
   const { top, ticks } = axis(Math.max(0, ...rows.map((r) => Math.max(r.breaches, r.average ?? 0))));
   const x = (i) => L + ((W - L - R) * i) / (rows.length - 1);
   const y = (v) => T + (H - T - B) * (1 - v / top);
@@ -447,14 +447,10 @@ export function kpiTiles(data) {
     },
     {
       key: 'incidents', label: 'Incidents recorded', value: num(kpis.breaches),
-      // No comparison where the period before reaches past the dashcam's 14
-      // days: the change would be the reach, not the drivers
-      sub: change?.text ?? (kpis.breachesPrev === null && meta?.dashcams ? 'Not compared: dashcam alarms reach back 14 days' : null),
+      // The change on the period before, where there is one; nothing else
+      // under the figure (operator, 2026-12-15)
+      sub: change?.text ?? null,
       subTone: change?.tone ?? null,
-      sub2: [
-        kpis.vehicles == null ? null : `On ${num(kpis.vehicles)} ${kpis.vehicles === 1 ? 'vehicle' : 'vehicles'}`,
-        kpis.ratePer1000 == null ? null : `${kpis.ratePer1000.toFixed(2)} per 1,000 km`,
-      ].filter(Boolean).join(', ') || null,
     },
   ];
 }
@@ -513,11 +509,11 @@ export function qualityWords(quality) {
  * reported), with the target drawn across. A week far above the scale sits on
  * its top edge with its figure said, as the sample does.
  */
-export function medianLineSvg(weekly, target = 24) {
+export function medianLineSvg(weekly, target = 24, { height = 250 } = {}) {
   const rows = (weekly ?? []);
   const pts = rows.map((r, i) => ({ i, v: r.medianHours, week: r.weekStart })).filter((p) => p.v != null);
   if (!pts.length) return '';
-  const W = 560; const H = 250; const L = 44; const R = 18; const T = 26; const B = 28;
+  const W = 560; const H = height; const L = 44; const R = 18; const T = 26; const B = 28;
   const highest = Math.max(...pts.map((p) => p.v));
   const { top, ticks } = axis(Math.max(target * 1.25, Math.min(highest, target * 1.5)));
   const x = (i) => L + ((W - L - R) * i) / Math.max(1, rows.length - 1);
@@ -539,8 +535,8 @@ export function medianLineSvg(weekly, target = 24) {
 }
 
 /** The weekly bars: cases reported against first actions recorded, week by week. */
-export function weeklyBarsSvg(weekly) {
-  return trendBarsSvg((weekly ?? []).map((w) => ({ from: w.weekStart, cases: w.reported, actioned: w.actioned })))
+export function weeklyBarsSvg(weekly, opts) {
+  return trendBarsSvg((weekly ?? []).map((w) => ({ from: w.weekStart, cases: w.reported, actioned: w.actioned })), opts)
     .replace('Cases raised and actioned, period by period', 'Cases reported and actioned per week');
 }
 

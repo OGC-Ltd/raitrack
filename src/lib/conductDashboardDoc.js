@@ -11,9 +11,9 @@
 import { renderLetterheadHtml, table, esc } from './letterhead';
 import { reportNumber, CONTACT_LINE } from './reportLetterhead';
 import {
-  num, percent, longDate, periodWords, initials, rating, summaryWords, kpiTiles, hoursText, groupsByOnTime, onTimeKey,
-  statusMatrix, STATUS_COLUMNS, qualityWords, weeklyBarsSvg, weeklyWords, medianLineSvg,
-  dailyLineSvg, dailyWords, coverageWords, reoffenceWords, thingsUnderReview, countingNotes, kindTable,
+  num, percent, longDate, periodWords, initials, rating, summaryWords, kpiTiles, hoursText, groupsByOnTime,
+  statusMatrix, STATUS_COLUMNS, qualityWords, weeklyBarsSvg, medianLineSvg,
+  dailyLineSvg, dailyWords, coverageWords, reoffenceWords, thingsUnderReview, kindTable,
 } from './conductDashboard';
 
 const capitalFirst = (s) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -21,6 +21,13 @@ const capitalFirst = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 /** On paper, as the sample does: the most recent flagged cases and the top repeat offenders. */
 const FLAGGED_ON_PAPER = 8;
 const REPEAT_ON_PAPER = 10;
+
+/**
+ * The charts' height on paper (the page's are 250 high). At 250 the Trends pair
+ * stood about 88 mm and never fitted under the summary and the tiles, so the
+ * pager put it on page 2 and left half of page 1 blank (operator, 15 Dec 2026).
+ */
+const PAPER_CHART = { height: 180 };
 
 const NAVY = '#1f3a56';
 const TEAL = '#2a9d8f';
@@ -110,14 +117,14 @@ export function conductDashboardHtml(data, { companyName, orgCode, logos, now = 
 
   const target = data.handling?.targetHours ?? 24;
   flow.push('<h2>Trends</h2>', `<div class="cd-two">
-    <div class="cd-card"><h3>Cases reported and actioned per week</h3><p class="cd-note">${esc(weeklyWords(data.weekly))}</p>
-      <div class="cd-key"><span><i></i>Reported</span><span><i class="done"></i>Actioned</span></div>${weeklyBarsSvg(data.weekly)}</div>
-    <div class="cd-card"><h3>Median time to first action, by week reported</h3><p class="cd-note">Lower is better. Target: a first action within ${esc(target)} h of the case being reported.</p>
-      ${medianLineSvg(data.weekly, target) || '<p class="none">No case in these eight weeks has an action recorded yet.</p>'}</div>
+    <div class="cd-card"><h3>Cases reported and actioned per week</h3>
+      <div class="cd-key"><span><i></i>Reported</span><span><i class="done"></i>Actioned</span></div>${weeklyBarsSvg(data.weekly, PAPER_CHART)}</div>
+    <div class="cd-card"><h3>Median time to first action, by week reported</h3>
+      ${medianLineSvg(data.weekly, target, PAPER_CHART) || '<p class="none">No case in these eight weeks has an action recorded yet.</p>'}</div>
   </div>`);
 
   const sup = groupsByOnTime(data.groups).filter((g) => g.cases > 0);
-  flow.push('<h2>Supervisor performance</h2>', `<p class="cd-note">${esc(onTimeKey(data.handling))}</p>`);
+  flow.push('<h2>Supervisor performance</h2>');
   flow.push(sup.length
     ? table([
       { h: 'Fleet group', w: '20%' }, { h: 'Assigned', w: '10%', r: true }, { h: 'Actioned', w: '10%', r: true },
@@ -143,7 +150,7 @@ export function conductDashboardHtml(data, { companyName, orgCode, logos, now = 
     q.byGroup.map((g) => [esc(g.group), num(g.blank), num(g.vague), num(g.closedNoAction), num(g.noReason), `<b>${num(g.flagged)}</b>`, percent(g.share)]))
     : '';
   flow.push(`<div class="cd-two cd-plain">
-    <div><h2>Cases by fleet group and status</h2><p class="cd-note">Number of cases; darker means more. On time is a first action within ${esc(target)} h; overdue is open past ${esc(data.handling?.overdueHours ?? 48)} h.</p>${matrix}</div>
+    <div><h2>Cases by fleet group and status</h2>${matrix}</div>
     <div><h2>Action quality</h2><p class="cd-note">${esc(qualityWords(q))}</p>${qualityTable}</div>
   </div>`);
 
@@ -178,16 +185,15 @@ export function conductDashboardHtml(data, { companyName, orgCode, logos, now = 
   }
 
   const repeat = data.repeatOffenders ?? [];
-  flow.push('<h2>Repeat offenders in the last 30 days</h2>');
   if (repeat.length) {
-    flow.push(`<p class="cd-note">${num(repeat.length)} drivers with 3 or more cases in the last 30 days.</p>`, table([
+    flow.push(`<div class="keep-next"><h2>Repeat offenders in the last 30 days</h2><p class="cd-note">${num(repeat.length)} drivers with 3 or more cases in the last 30 days.</p></div>`, table([
       { h: 'Driver', w: '28%' }, { h: 'Fleet group', w: '15%' }, { h: 'Cases', w: '8%', r: true }, { h: 'Still open', w: '9%', r: true },
       { h: 'Closed, no action', w: '12%', r: true }, { h: 'Last action taken', w: '16%' }, { h: 'Most recent', w: '12%' },
     ], (full ? repeat : repeat.slice(0, REPEAT_ON_PAPER)).map((r) => [who(r.driver), esc(r.group ?? '—'), { html: num(r.cases), cls: 'b' }, pill(r.open),
       num(r.dismissed), { html: esc(r.lastAction ?? 'None'), cls: r.lastAction ? '' : 'm' }, esc(r.mostRecent ? longDate(r.mostRecent) : '—')])));
     if (!full && repeat.length > REPEAT_ON_PAPER) flow.push(`<p class="cd-note">Showing the top ${REPEAT_ON_PAPER} of ${num(repeat.length)}. The whole list PDF has them all.</p>`);
   } else {
-    flow.push('<p class="none">No driver reached three cases in the last 30 days.</p>');
+    flow.push('<h2>Repeat offenders in the last 30 days</h2>', '<p class="none">No driver reached three cases in the last 30 days.</p>');
   }
 
   // The incidents as the Driver conduct report counts them, with its notes
@@ -198,11 +204,10 @@ export function conductDashboardHtml(data, { companyName, orgCode, logos, now = 
       ['<b>All kinds</b>', `<b>${num(kinds.total.count)}</b>`, `<b>${num(kinds.total.vehicles)}</b>`],
     ])
     : '<p class="none">Nothing detected in this period.</p>';
-  const counted = countingNotes(data).map((n) => `<p class="cd-note">${esc(n)}</p>`).join('');
   flow.push('<h2>Coverage and incidents</h2>', `<div class="cd-two">
     <div class="cd-card"><h3>Incidents per day</h3><p class="cd-note">${esc(dailyWords(data.daily))}</p>
-      <div class="cd-key"><span><i></i>Incidents</span><span><i class="avg"></i>7-day average</span></div>${dailyLineSvg(data.daily) || '<p class="none">The period is too short to show a daily trend.</p>'}</div>
-    <div class="cd-card"><h3>Incidents by kind</h3><p class="cd-note">As the Driver conduct report counts them.</p>${kindsTable}${counted}</div>
+      <div class="cd-key"><span><i></i>Incidents</span><span><i class="avg"></i>7-day average</span></div>${dailyLineSvg(data.daily, PAPER_CHART) || '<p class="none">The period is too short to show a daily trend.</p>'}</div>
+    <div class="cd-card"><h3>Incidents by kind</h3><p class="cd-note">As the Driver conduct report counts them.</p>${kindsTable}</div>
   </div>`);
   const byIncidents = [...(data.groups ?? [])].sort((a, b) => b.breaches - a.breaches);
   if (byIncidents.length) {
