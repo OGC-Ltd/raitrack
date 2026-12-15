@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { movementDoc, locationFill, FILL } from './movementDoc';
+import { movementDoc, locationFill, FILL, MOVEMENT_COLUMNS, ALL_MOVEMENT_COLUMNS } from './movementDoc';
 import { findDepots } from './movementDepots';
 
 const D = 0.00016; const LAT = -1.3; const LNG = 36.85;
@@ -43,3 +43,41 @@ describe('Movements PDF laid out on the page', () => {
   });
 });
 
+describe('the columns the operator picked', () => {
+  const sheet = (columns) => {
+    const doc = movementDoc([req([{ name: 'Tankers', rows: [row(1, 'to', -0.9, 36.4, 62, 'Naivasha')] }])],
+      { organisation: 'Menengai', orgCode: 'MENENGAI', depots, ...(columns ? { columns } : {}) });
+    return doc.blocks.find((b) => b.kind === 'table');
+  };
+
+  it('keeps every column when none are picked, so an older run is unchanged', () => {
+    expect(sheet(null).head).toEqual(['Grouping', 'Last coordinates', 'Location', 'Speed', 'Distance', 'Direction']);
+    expect(sheet(ALL_MOVEMENT_COLUMNS).head).toEqual(sheet(null).head);
+  });
+
+  it('drops the columns left unticked, from the heading and every row alike', () => {
+    const t = sheet(['distance', 'direction']);
+    expect(t.head).toEqual(['Grouping', 'Distance', 'Direction']);
+    expect(t.rows[0]).toHaveLength(3);
+    expect(t.rows[0][1].text).toBe('-');
+    expect(t.rows[0][2].text).toBe('To MORL');
+    expect(t.cols).toHaveLength(3);
+  });
+
+  it('never drops Grouping, which names the row, even when it is not ticked', () => {
+    expect(sheet([]).head).toEqual(['Grouping']);
+    expect(MOVEMENT_COLUMNS.some((c) => c.key === 'grouping')).toBe(false);
+  });
+
+  it('leaves one column to take up the slack, so the PDF still fills the page', () => {
+    for (const picked of [ALL_MOVEMENT_COLUMNS, ['distance'], ['speed', 'direction'], []]) {
+      expect(sheet(picked).cols.filter((c) => c.w === 0)).toHaveLength(1);
+    }
+  });
+
+  it('keeps the cells under their own headings when Location goes', () => {
+    const t = sheet(['lastAt', 'speed']);
+    expect(t.head).toEqual(['Grouping', 'Last coordinates', 'Speed']);
+    expect(t.rows[0][2].text).toBe('62 km/h');
+  });
+});
