@@ -15,7 +15,7 @@ import { customerName } from './customerName';
 import { fenceContains } from './zoneContainment';
 import { metresToFence } from './movementDepots';
 import { PIN_RADIUS_M, PIN_RADIUS_MIN_M, PIN_RADIUS_MAX_M } from './deliveryPlan';
-import { MAX_MOVEMENT_DAYS, movementWindows } from './movementReport';
+import { MAX_DELIVERY_DAYS, movementWindows } from './movementReport';
 
 /** At least this long inside a customer's geofence is a delivery. */
 export const STOP_MS = 90_000;
@@ -411,7 +411,7 @@ const isNear = (stop, storage) => {
  * @param {Array<{from, to}>} [o.windows]  the hours each day the stops are read over: [from, to] when not given
  */
 /** The fleet days from `from` to `to`, both kept: "2026-11-11" to "2026-11-12" is two days. */
-export function daysFrom(from, to, max = MAX_MOVEMENT_DAYS) {
+export function daysFrom(from, to, max = MAX_DELIVERY_DAYS) {
   const out = [];
   if (!from || !to) return out;
   // Noon UTC steps whole calendar days; the keys are fleet days already

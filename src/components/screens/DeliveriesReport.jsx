@@ -26,7 +26,7 @@ import { fleetDay, periodWords, dayStart, daysCovering, lastSevenDays } from '..
 import { marksOf } from '../../lib/plannerDayMarks';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getDeliveryDay, getDeliveryDays, saveDeliveryDay, lastDeliveryDayBefore, getDeliveryOrders, saveDeliveryOrder } from '../../api/deliveries';
-import { LAST_HOURS, MAX_MOVEMENT_DAYS, windowsProblem } from '../../lib/movementReport';
+import { LAST_HOURS, MAX_DELIVERY_DAYS, windowsProblem } from '../../lib/movementReport';
 import {
   COLUMNS, stamp, LOOKBACK_DAYS, readOrders, MAX_LOOKBACK_DAYS, STOP_MS, STAND_KMH, PASS_COUNTS, PASS_RADIUS_M, middleOf, storageAt, tripOf, dayRuns, daysFrom, findStorages, customersIn, deliveryRow, rowCells, periodDays, spansDays, stopWords, csvTable, deliveriesPdfBody, backShort, matchGeofences, sheetStops, pinCode, fencedPinNames,
 } from '../../lib/deliveriesReport';
@@ -681,7 +681,7 @@ export default function DeliveriesReport({ orgId, vehicles, orgCode, companyName
   const [showStops, setShowStops] = useState(false);      // the pick-up locations on the PDF and JPEG; off until ticked (operator, 13 Nov 2026)
   const runId = useRef(0);
 
-  const daysProblem = windowsProblem({ mode: 'days', ...draft });
+  const daysProblem = windowsProblem({ mode: 'days', ...draft }, Date.now(), MAX_DELIVERY_DAYS);
   const problem = !orgId ? 'Waiting for the organisation to load'
     : daysOpen && daysProblem ? daysProblem
       : !anyListed && !sheets.list.length ? (sheets.status === 'loading' ? 'Looking for the Planner’s sheets' : 'Add the vehicles shared today, or upload their sheets in the Planner')
@@ -1018,7 +1018,7 @@ export default function DeliveriesReport({ orgId, vehicles, orgCode, companyName
         </div>
 
         <DateRangePicker
-          from={draft.fromDay} to={draft.toDay} today={today} maxDays={MAX_MOVEMENT_DAYS} quickPicks={false}
+          from={draft.fromDay} to={draft.toDay} today={today} maxDays={MAX_DELIVERY_DAYS} quickPicks={false}
           label="Days and hours" on={daysOpen} disabled={!orgId}
           text={`${pickedText(draft.fromDay, draft.toDay, today)} · ${hoursText(draft.start, draft.end)}`}
           onChange={(f, t) => { setDaysOpen(true); setDraft((d) => ({ ...d, fromDay: f, toDay: t ?? f })); }}

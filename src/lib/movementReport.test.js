@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { applyEdits, pdfRequest, pdfRequests, splitsByType, byFleetList, NOT_ON_LIST, directionWords, statesFor, isEdited, editedRow, countRows, stamp, isMoving, editCounts, locationChanged, isLoading, movementWindows, windowsProblem, vehicleTypes, defaultTypes, onlyTypes, bySiteKind } from './movementReport';
+import { applyEdits, pdfRequest, pdfRequests, splitsByType, byFleetList, NOT_ON_LIST, directionWords, statesFor, isEdited, editedRow, countRows, stamp, isMoving, editCounts, locationChanged, isLoading, movementWindows, windowsProblem, MAX_DELIVERY_DAYS, vehicleTypes, defaultTypes, onlyTypes, bySiteKind } from './movementReport';
 import { SITE_KINDS, siteKind } from './siteLists';
 
 const row = (vehicleId, state, extra = {}) => ({
@@ -129,11 +129,29 @@ describe('the windows and vehicle types of the Movements report', () => {
 
   it('says why a choice cannot run', () => {
     const sel = { mode: 'days', fromDay: '2026-10-25', toDay: '2026-11-02', start: 7, end: 8 };
-    expect(windowsProblem(sel, now)).toBe('7 days at most');
+    // Nine days: allowed since 15 Dec 2026, when the Movements report was
+    // raised from a week to a month.
+    expect(windowsProblem(sel, now)).toBeNull();
+    expect(windowsProblem({ ...sel, fromDay: '2026-10-01', toDay: '2026-11-02' }, now)).toBe('31 days at most');
     expect(windowsProblem({ ...sel, fromDay: '2026-11-03', toDay: '2026-11-02' }, now)).toBe('The last day is before the first');
     expect(windowsProblem({ ...sel, fromDay: '2026-11-01', start: 7, end: 7 }, now)).toBe('The hours start and end at the same time');
     expect(windowsProblem({ ...sel, fromDay: '2026-11-01', start: 0, end: 24 }, now)).toBeNull();
     expect(windowsProblem({ ...sel, fromDay: '2026-11-02', start: 11, end: 12 }, now)).toBe('These hours have not begun yet');
+  });
+
+  it('runs a month, a day at a time', () => {
+    const sel = { mode: 'days', fromDay: '2026-10-03', toDay: '2026-11-02', start: 0, end: 24 };
+    expect(windowsProblem(sel, now)).toBeNull();
+    expect(movementWindows(sel, now)).toHaveLength(31);
+  });
+
+  it('keeps the Deliveries report at a week, which is its own cost', () => {
+    // Deliveries also reads each tracker's readings to place the stops, so a
+    // month of it is far more work than a month of Movements. Its cap is
+    // passed in rather than shared.
+    const nine = { mode: 'days', fromDay: '2026-10-25', toDay: '2026-11-02', start: 7, end: 8 };
+    expect(windowsProblem(nine, now, MAX_DELIVERY_DAYS)).toBe('7 days at most');
+    expect(movementWindows(nine, now, MAX_DELIVERY_DAYS)).toHaveLength(7);
   });
 
   it('lists the vehicle types CPO first, opens on CPO, and keeps only the picked ones', () => {
