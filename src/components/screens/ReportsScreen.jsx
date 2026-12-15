@@ -102,7 +102,7 @@ import { placeNameAt } from '../../hooks/usePlaceName';
 import { loadHeldDays, movementsHeld } from '../../api/reportDays';
 import { fetchVssCameraCount } from '../../api/vssAlarms';
 import { HELD_AS, HELD_REPORTS, allHeld, heldAsOf, conductFromDays, overspeedFromDays, peakKey, dayWindows, distancesFromDays, rangeTrips } from '../../lib/reportDays';
-import { directionWords, byFleetList, splitsByType, statesFor, TINT, stamp, applyEdits, pdfRequests, isEdited, isMoving, isLoading, locationChanged, distanceText, fuelText, consumptionText, SHOW_CONSUMPTION, SHOW_FUEL_USED, withTrips, withPlaceSwaps, withEventPlaceSwaps, LAST_HOURS, MAX_MOVEMENT_DAYS, SLOW_MOVEMENT_DAYS, movementWindows, windowsProblem, vehicleTypes, defaultTypes, onlyTypes, bySiteKind } from '../../lib/movementReport';
+import { directionWords, byFleetList, splitsByType, statesFor, TINT, stamp, applyEdits, pdfRequests, isEdited, isMoving, isLoading, locationChanged, distanceText, fuelText, consumptionText, SHOW_CONSUMPTION, SHOW_FUEL_USED, withTrips, foldDays, withPlaceSwaps, withEventPlaceSwaps, LAST_HOURS, MAX_MOVEMENT_DAYS, SLOW_MOVEMENT_DAYS, movementWindows, windowsProblem, vehicleTypes, defaultTypes, onlyTypes, bySiteKind } from '../../lib/movementReport';
 import { SITE_KINDS, SITE_LISTS, siteKind } from '../../lib/siteLists';
 import '../body/SensorPanel.css';
 import './FuelReportScreen.css';
@@ -1040,11 +1040,14 @@ function MovementsReport({ orgId, orgCode = null }) {
         if (id !== runId.current) return;
         if (trips) for (let i = 0; i < reports.length; i++) reports[i] = withTrips(reports[i], trips);
       }
-      const all = vehicleTypes(movementsForSite(reports, sitePick));
+      // A range is ONE sheet, each unit once (lib/movementReport foldDays): the days are
+      // how the report is read, not how it is shown. One day folds to itself.
+      const sheets = reports.length > 1 ? [foldDays(reports)] : reports;
+      const all = vehicleTypes(movementsForSite(sheets, sitePick));
       setTypes((t) => (t?.some((x) => all.includes(x)) ? t.filter((x) => all.includes(x)) : defaultTypes(all)));
-      setEdits(reports.map(() => ({})));
-      setDay(reports.length - 1);
-      setRun({ status: 'done', reports, heldAt: held?.at ?? null });
+      setEdits(sheets.map(() => ({})));
+      setDay(sheets.length - 1);
+      setRun({ status: 'done', reports: sheets, heldAt: held?.at ?? null });
     } catch (err) {
       if (id === runId.current) setRun({ status: 'error', message: err?.message ?? String(err) });
     }

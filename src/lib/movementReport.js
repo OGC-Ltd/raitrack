@@ -86,6 +86,55 @@ export function consumptionText(row) {
   return `${(t.km / t.usedL).toFixed(1)} km/L`;
 }
 
+/**
+ * A range's days folded into ONE report, each unit on a single row (operator,
+ * 15 Dec 2026: "why do we have same unit appearing twice in the sheet").
+ *
+ * The report is read a fleet day at a time, which is right for the reading and
+ * wrong for the sheet: a month gave 31 sections of the same units, and once
+ * Distance became the range's total those sections were identical. A range now
+ * answers the questions a range can answer — where each unit was last seen, and
+ * how far it went over the whole range — once per unit.
+ *
+ * A unit keeps the row carrying its NEWEST reading, so Last coordinates, Location,
+ * Speed and Direction are where it was last seen in the range, not where it was on
+ * the first day. A unit that went silent part way through therefore shows the last
+ * position it did report, with the state it had then — Last coordinates carries that
+ * moment, so a date weeks before the report's own says plainly what happened. A unit
+ * that never reported at all keeps the last day's row.
+ *
+ * Groups keep the order they first appear in. One report in, the same report out.
+ */
+export function foldDays(reports) {
+  const list = (reports ?? []).filter(Boolean);
+  if (list.length < 2) return list[0] ?? null;
+  const last = list[list.length - 1];
+  const order = [];
+  const byGroup = new Map();
+  for (const report of list) {
+    for (const g of report.groups ?? []) {
+      if (!byGroup.has(g.name)) { byGroup.set(g.name, new Map()); order.push(g.name); }
+      const rows = byGroup.get(g.name);
+      for (const row of g.rows ?? []) {
+        const seen = rows.get(row.vehicleId);
+        // Later day wins; among readings, the later reading does
+        if (!seen || (row.lastAt ?? -Infinity) >= (seen.lastAt ?? -Infinity)) rows.set(row.vehicleId, row);
+      }
+    }
+  }
+  return {
+    ...last,
+    from: list[0].from,
+    to: last.to,
+    hours: Math.round((last.to - list[0].from) / 3_600_000),
+    groups: order.map((name) => ({
+      ...(last.groups ?? []).find((g) => g.name === name) ?? { name },
+      name,
+      rows: [...byGroup.get(name).values()],
+    })),
+  };
+}
+
 /** Each unit's distance and fuel over the report's whole range, from loadDistances' answer (Map vehicleId → summary). */
 export function withTrips(report, perVehicle) {
   return { ...report, groups: report.groups.map((g) => ({ ...g, rows: g.rows.map((r) => (perVehicle?.has(r.vehicleId) ? { ...r, trip: perVehicle.get(r.vehicleId) } : r)) })) };
