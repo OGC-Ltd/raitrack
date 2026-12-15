@@ -22,8 +22,8 @@ import { isTestAccount, unitRef, deptName, IDLE_ENGINE_H } from './opsReport';
 import { workPlanMap, ISSUED } from './opsReportMap';
 import {
   CSS, esc, n0, n1, pct, kL, dm, drange, andList, proper, card, table, fitWidths, legend, toFixedEven, footed,
-  groupedBars, hbars, dumbbell, gapChart, runPct, runBand, runKey,
-  INK, NAVY, GOLD, STEEL, TINT, LIGHT,
+  groupedBars, hbars, dumbbell, linesChart, runPct, runBand, runKey,
+  INK, NAVY, GOLD, GOLD_TEXT, STEEL, TINT, LIGHT,
 } from './opsReportParts';
 
 const SECTIONS = {
@@ -696,19 +696,19 @@ ${chart1}<div style="height:3mm"></div>`,
   // no note under it (user, 3 Dec 2026: remove the Others list and the judged source)
   { total: tot1 });
   if ((std.shifts?.judged ?? 0) > 0 && std.shiftDays.length > 1) {
-    // The standard across the middle, the burn above it when over and below it when under (user, 16 Dec 2026),
-    // with what the pumps issued to the same machines beside it ("then we need to also have the issued")
+    // Three running totals from zero, as the user drew it (16 Dec 2026): issued, the standard dotted, burned, each
+    // named at its end, the gap between issued and burned shaded
     const last = cumS.length - 1;
-    // a report saved before 16 Dec 2026 has no issued figures: it then draws the burn alone, not a false 0 L
+    // a report saved before 16 Dec 2026 has no issued figures: it then draws the burn and the standard alone
     const hasIssued = std.shiftDays.some((d) => d.issuedL != null);
-    const overWords = (x) => `${n0(Math.abs(x))} L ${x > 0 ? 'over' : 'under'} standard`;
-    const lc = gapChart(std.shiftDays.map((d) => dm(d.day)), [
-      { values: cumC.map((c, i) => c - cumS[i]), stroke: NAVY, width: 2.8, endLabel: `Burned: ${overWords(cumC[last] - cumS[last])}` },
-      hasIssued && { values: cumI.map((c, i) => c - cumS[i]), stroke: STEEL, width: 2.4, endLabel: `Issued: ${overWords(cumI[last] - cumS[last])}` },
-    ].filter(Boolean), { xticksEvery: 3 });
-    blk('s1', `<h2>Judged shifts: fuel burned${hasIssued ? ' and issued' : ''} against standard, cumulative</h2>
-<div class="sub">${n0(std.shifts.judged)} planned shifts with a probe reading at both ends, added up day by day. Standard: tracker engine hours × the register’s L/h, ${n0(cumS[last])} L. Burned: start − end + issued on the shift, ${n0(cumC[last])} L.${hasIssued ? ` Issued: what the pumps put into the machines during those shifts, ${n0(cumI[last])} L.` : ''}</div>
-${legend([['Burned less standard', NAVY, 'line'], hasIssued && ['Issued less standard', STEEL, 'line'], ['Standard', GOLD, 'dash'], ['Burned over standard', 'rgba(163,48,48,.3)'], ['Burned under standard', 'rgba(30,107,58,.28)']].filter(Boolean))}
+    const lc = linesChart(std.shiftDays.map((d) => dm(d.day)), [
+      hasIssued && { name: 'Issued', values: cumI, width: 2.4, stroke: STEEL, label: `Issued ${n0(cumI[last])} L`, labelFill: '#4f6b86' },
+      { name: 'Standard', values: cumS, dash: '3 4', width: 2.2, stroke: GOLD, label: `Standard ${n0(cumS[last])} L`, labelFill: GOLD_TEXT },
+      { name: 'Burned', values: cumC, width: 2.8, stroke: NAVY, label: `Burned ${n0(cumC[last])} L` },
+    ].filter(Boolean), { h: 220, fillBetween: hasIssued ? [0, 2] : [0, 1], xticksEvery: 3 });
+    blk('s1', `<h2>Judged shifts: fuel ${hasIssued ? 'issued, ' : ''}burned and standard, cumulative</h2>
+<div class="sub">${n0(std.shifts.judged)} planned shifts with a probe reading at both ends, added up day by day.${hasIssued ? ` Issued: what the pumps put into the machines during those shifts.` : ''} Standard: tracker engine hours × the register’s L/h. Burned: start − end + issued on the shift. Burned ${n0(Math.abs(cumS[last] - cumC[last]))} L ${cumC[last] <= cumS[last] ? 'under' : 'over'} standard.</div>
+${legend([hasIssued && ['Issued', STEEL, 'line'], ['Standard', GOLD, 'dash'], ['Burned', NAVY, 'line']].filter(Boolean))}
 ${lc}`);
   }
   const topRows = std.top.slice(0, 12).map((t) => {

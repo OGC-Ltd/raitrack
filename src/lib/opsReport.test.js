@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { buildOpsReport, pumpDays, monthDays, fuelPoint, equipmentGroup, unitRef, isTestAccount, deptName, outputUnit, outputChecks } from './opsReport';
 import { opsReportHtml } from './opsReportDoc';
 import { workPlanMap } from './opsReportMap';
-import { toFixedEven, pct, runBand, n1, gapChart } from './opsReportParts';
+import { toFixedEven, pct, runBand, n1, linesChart } from './opsReportParts';
 import { monthUnits } from './monthlyReport';
 import { REPORT_NODES, reportKeysFor, hasOpsReport } from './reportNav';
 
@@ -940,32 +940,19 @@ describe('the Reports entry', () => {
   });
 });
 
-describe('the judged shifts chart puts the standard across the middle (user, 16 Dec 2026)', () => {
-  const ys = (svg, stroke) => [...svg.matchAll(new RegExp(`<line [^>]*y1="([\\d.]+)"[^>]*stroke="${stroke}"`, 'g'))].map((m) => Number(m[1]));
-  it('draws burn over standard above the middle line and under it below', () => {
-    const svg = gapChart(['1 Nov', '2 Nov', '3 Nov'], [
-      { values: [300, -200, -900], endLabel: 'Burned: 900 L under standard' },
-      { values: [100, 50, -100], stroke: '#8fa9c2', endLabel: 'Issued: 100 L under standard' },
-    ], { h: 230 });
-    const [mid] = ys(svg, '#c8963e');
-    // the dashed standard is halfway between the top (22) and the axis (230 - 28)
-    expect(mid).toBeCloseTo(22 + (230 - 22 - 28) / 2, 1);
-    // the burned line is drawn last, on top
-    const pts = [...svg.matchAll(/<polyline points="([^"]+)"/g)].pop()[1].split(' ').map((p) => Number(p.split(',')[1]));
-    expect(pts[0]).toBeLessThan(mid);       // over: above
-    expect(pts[1]).toBeGreaterThan(mid);    // under: below
-    expect(pts[2]).toBeGreaterThan(pts[1]);
-    // the scale reaches as far up as down, labelled with its sign
-    expect(svg).toContain('>+1K L<');
-    expect(svg).toContain('>−1K L<');
-    expect(svg).toContain('>Over standard<');
-    expect(svg).toContain('>Under standard<');
-    expect(svg).toContain('>Burned: 900 L under standard<');
-    expect(svg).toContain('>Issued: 100 L under standard<');
-    expect(svg).toContain('stroke="#8fa9c2"');
+describe('the judged shifts chart: issued, standard and burned from zero (user, 16 Dec 2026, a sketch)', () => {
+  it('names each line at its end, the names kept apart', () => {
+    const svg = linesChart(['1 Nov', '2 Nov', '3 Nov'], [
+      { values: [0, 50, 100], stroke: '#8fa9c2', label: 'Issued 100 L' },
+      { values: [0, 52, 101], dash: '3 4', stroke: '#c8963e', label: 'Standard 101 L' },
+      { values: [0, 30, 60], label: 'Burned 60 L' },
+    ], { h: 220, fillBetween: [0, 2] });
+    for (const t of ['Issued 100 L', 'Standard 101 L', 'Burned 60 L']) expect(svg).toContain(`>${t}<`);
+    const ys = ['Issued 100 L', 'Standard 101 L'].map((t) => Number(new RegExp(`y="([\\d.]+)"[^>]*>${t}<`).exec(svg)[1]));
+    expect(Math.abs(ys[0] - ys[1])).toBeGreaterThanOrEqual(14.9);
+    expect((svg.match(/<polyline /g) ?? []).length).toBe(3);
   });
 });
-
 describe('the judged shifts’ issued litres are their own (user, 16 Dec 2026: "we expect that the amount of issued fuel was less than what was actual burned")', () => {
   it('adds up what each judged shift kept as issued, not every fill the machine had that day', () => {
     const shift = (lineId, start, consumedL, issuedL) => ({ lineId, machine: 'EX-18', day: '2026-11-15', windowStart: `2026-11-15T${start}:00Z`, windowEnd: '2026-11-15T23:00:00Z', hours: 6, consumedL, issuedL });
