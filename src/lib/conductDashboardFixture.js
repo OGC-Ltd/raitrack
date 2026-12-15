@@ -2,16 +2,28 @@
 // only (lib/conductDashboard.test, lib/conductDashboardDoc.test). Names are
 // invented; the shape follows fleet-server ConductDashboard.
 
-const days = Array.from({ length: 28 }, (_, i) => {
-  const d = new Date(Date.UTC(2026, 10, 17 + i));
+// Thirteen whole days, 2–14 December: the trend line stays inside the dashcam's 14 days
+const days = Array.from({ length: 13 }, (_, i) => {
+  const d = new Date(Date.UTC(2026, 11, 2 + i));
   return { day: d.toISOString().slice(0, 10), breaches: 40 + ((i * 7) % 23), average: i < 6 ? null : 50 };
 });
 
 export const SAMPLE = {
-  meta: { from: '2026-12-08T00:00:00.000Z', to: '2026-12-14T16:00:00.000Z', days: 7, builtAt: '2026-12-15T05:00:00.000Z', organisation: { id: 'org_1', name: 'Sukari Industries' } },
+  meta: {
+    from: '2026-12-08T00:00:00.000Z', to: '2026-12-14T16:00:00.000Z', days: 7, builtAt: '2026-12-15T05:00:00.000Z', organisation: { id: 'org_1', name: 'Sukari Industries' },
+    dashcamFrom: null, cornerCounted: false, dashcams: true,
+  },
   coverage: { activeUnits: 644, reportingUnits: 198, reportingUnitsPrev: 208, percent: 31, byGroup: {} },
-  kpis: { breaches: 1833, breachesPrev: 2192, cases: 120, acted: 36, dismissed: 10, stillOpen: 74, overdue: 61, repeatOffenders: 9, km: 81234, ratePer1000: 22.56, actionRate: 30 },
-  breachesByType: [{ type: 'Overspeeding', count: 900 }, { type: 'Harsh braking', count: 400 }],
+  kpis: { breaches: 1833, breachesPrev: 2192, vehicles: 109, logged: 2, cases: 120, acted: 36, dismissed: 10, stillOpen: 74, overdue: 61, repeatOffenders: 9, km: 81234, ratePer1000: 22.56, actionRate: 30 },
+  // The Driver conduct report's six kinds, in its order
+  breachesByType: [
+    { type: 'Harsh acceleration', count: 1100, vehicles: 80 },
+    { type: 'Harsh braking', count: 400, vehicles: 45 },
+    { type: 'Harsh cornering', count: 0, vehicles: 0 },
+    { type: 'No seatbelt', count: 250, vehicles: 33 },
+    { type: 'On phone', count: 17, vehicles: 12 },
+    { type: 'Camera covered', count: 66, vehicles: 4 },
+  ],
   groups: [
     { group: 'Tractors', breaches: 800, cases: 50, acted: 10, dismissed: 2, overdue: 30, actionRate: 20, km: 20000, ratePer1000: 40, coverage: { active: 200, reporting: 70 }, onTime: 6, onTimeRate: 12, medianHours: 40.5, open: 38, closedOnTime: 6, closedLate: 6, openWithin: 8 },
     { group: 'Trucks', breaches: 500, cases: 40, acted: 30, dismissed: 1, overdue: 5, actionRate: 75, km: 30000, ratePer1000: 16.67, coverage: { active: 150, reporting: 60 }, onTime: 28, onTimeRate: 70, medianHours: 12.2, open: 9, closedOnTime: 28, closedLate: 3, openWithin: 4 },
@@ -53,5 +65,5 @@ export const SAMPLE = {
     repeatedlyActioned: [{ driver: 'Peter Otieno', group: 'Tractors', actions: 5, measures: ['Supervisor informed (4)', 'Driver called (1)'] }],
   },
   repeatOffenders: [{ driver: 'Peter Otieno', group: 'Tractors', cases: 12, acted: 3, dismissed: 2, open: 7, measures: [], lastAction: 'Supervisor informed', mostRecent: '2026-12-12T07:00:00.000Z' }],
-  integrity: { casesWithoutDriver: 40, casesOnOtherFleets: 0, deviceEvents: 0, duplicates: 0 },
+  integrity: { casesWithoutDriver: 40, casesOnOtherFleets: 0, untypedAlarms: 0 },
 };

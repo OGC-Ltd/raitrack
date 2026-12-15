@@ -9,7 +9,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   num, percent, shortDate, coverageWords, breachChange, dailyWords,
-  reoffenceWords, thingsUnderReview, barShares, chartPoints,
+  reoffenceWords, thingsUnderReview, chartPoints, countingNotes, kindTable,
 } from './conductDashboard';
 
 describe('figures', () => {
@@ -46,7 +46,7 @@ describe('the coverage statement', () => {
 });
 
 describe('the change against the period before', () => {
-  it('reads fewer breaches as good news and more as bad', () => {
+  it('reads fewer incidents as good news and more as bad', () => {
     expect(breachChange(1833, 2192, 7)).toEqual({ tone: 'good', text: '▼ 359 vs previous 7 days' });
     expect(breachChange(2192, 1833, 7)).toEqual({ tone: 'bad', text: '▲ 359 vs previous 7 days' });
   });
@@ -61,30 +61,10 @@ describe('the change against the period before', () => {
 });
 
 describe('the daily chart subtitle', () => {
-  const series = (values) => values.map((v, i) => ({ day: `d${i}`, breaches: v, average: v }));
-
-  it('speaks in weeks, not in windows and moving averages', () => {
-    const words = dailyWords(series(Array(15).fill(100)));
-    expect(words).toContain('Breaches each day for the last four weeks.');
-    expect(words).not.toContain('28');
-    expect(words).not.toContain('moving average');
-  });
-
-  it('turns the direction word with the data', () => {
-    // Eight points: the last is 87 against 100 a week earlier.
-    const falling = series([100, 100, 100, 100, 100, 100, 100, 87]);
-    expect(dailyWords(falling)).toContain('This week is 13% lower than last week.');
-
-    const rising = series([100, 100, 100, 100, 100, 100, 100, 113]);
-    expect(dailyWords(rising)).toContain('This week is 13% higher than last week.');
-
-    const level = series([100, 100, 100, 100, 100, 100, 100, 100]);
-    expect(dailyWords(level)).toContain('This week is level with last week.');
-  });
-
-  it('claims no comparison before there is a week to compare with', () => {
-    expect(dailyWords(series([100, 100]))).toBe('Breaches each day for the last four weeks.');
-    expect(dailyWords([])).toBe('Breaches each day for the last four weeks.');
+  it('says which days the line shows, not how it was drawn', () => {
+    expect(dailyWords([{ day: '2026-12-02' }, { day: '2026-12-14' }])).toBe('Incidents each day, 2–14 December 2026.');
+    expect(dailyWords([{ day: '2026-11-28' }, { day: '2026-12-10' }])).toBe('Incidents each day, 28 November – 10 December 2026.');
+    expect(dailyWords([])).toBe('Incidents each day.');
   });
 });
 
@@ -117,15 +97,38 @@ describe('things under review', () => {
   });
 });
 
-describe('bars', () => {
-  it('measures each bar against the largest value, not against the total', () => {
-    const rows = barShares([{ type: 'a', count: 50 }, { type: 'b', count: 25 }]);
-    expect(rows[0].share).toBe(100);
-    expect(rows[1].share).toBe(50);
+describe('the incidents, as the Driver conduct report counts them', () => {
+  it('gives the six kinds with their vehicles, and the vehicles in the period under them', () => {
+    const { rows, total } = kindTable(SAMPLE);
+    expect(rows.map((r) => r.type)).toEqual(['Harsh acceleration', 'Harsh braking', 'Harsh cornering', 'No seatbelt', 'On phone', 'Camera covered']);
+    expect(rows[0]).toEqual({ type: 'Harsh acceleration', count: 1100, vehicles: 80 });
+    // A vehicle with two kinds is one vehicle: the total is not the column's sum
+    expect(total).toEqual({ count: 1833, vehicles: 109 });
   });
 
-  it('does not divide by zero when nothing was detected', () => {
-    expect(barShares([{ type: 'a', count: 0 }])[0].share).toBe(0);
+  const meta = { from: '2026-11-15T21:00:00Z', to: '2026-12-15T10:00:00Z', dashcams: true, cornerCounted: false, dashcamFrom: '2026-12-01T10:00:00Z' };
+
+  it('carries the report\'s own notes on how they were counted', () => {
+    const notes = countingNotes({ meta, kpis: { logged: 2 }, integrity: { untypedAlarms: 1288 } });
+    expect(notes).toHaveLength(4);
+    expect(notes[0]).toBe('Harsh cornering is counted for periods of up to one day; it is not counted in this report.');
+    expect(notes[1]).toMatch(/^No seatbelt, on phone and camera covered are from the dashcam from 1 Dec 13:00 only; before that they count what operators logged\.$/);
+    expect(notes[2]).toBe('1,288 dashcam alarms had no type from the dashcam system and are not counted.');
+    expect(notes[3]).toContain('Operator entries are counted once');
+  });
+
+  it('says when the fleet has no dashcams, or the period is older than the 14 days they keep', () => {
+    expect(countingNotes({ meta: { ...meta, dashcams: false, cornerCounted: true } }))
+      .toEqual(['This fleet has no dashcams: no seatbelt, on phone and camera covered count only what operators logged.']);
+    expect(countingNotes({ meta: { ...meta, cornerCounted: true, dashcamFrom: '2026-12-16T00:00:00Z' } })[0])
+      .toContain('none of this period is within them');
+    expect(countingNotes({ meta: { ...meta, cornerCounted: true, dashcamFailed: true } }))
+      .toEqual(['The dashcam alarms could not be read: no seatbelt, on phone and camera covered count only what operators logged.']);
+  });
+
+  it('says nothing for a period the dashcam covers whole, over a day or less', () => {
+    expect(countingNotes({ meta: { ...meta, cornerCounted: true, dashcamFrom: null }, kpis: { logged: 0 }, integrity: { untypedAlarms: 0 } })).toEqual([]);
+    expect(countingNotes(null)).toEqual([]);
   });
 });
 
@@ -188,7 +191,7 @@ describe('the sample layout pieces', () => {
     const words = summaryWords(SAMPLE);
     expect(words).toBe(
       'From 8–14 December 2026, only 198 out of 644 active units (31%) reported data. ' +
-      'A total of 1,833 breaches were recorded, 359 fewer than the previous week. ' +
+      'A total of 1,833 driver conduct incidents were recorded on 109 vehicles, 359 fewer than the previous week. ' +
       'There were 120 cases reported, but action has only been taken on 30% of them. ' +
       'Another 61 cases have remained unattended for more than 48 hours, with Tractors accounting for the highest number (30). ' +
       'More follow-up is needed in Tractors, where action has been taken on only 20% of reported cases, below the 70% target.',
@@ -208,9 +211,10 @@ describe('the sample layout pieces', () => {
       'all below the 70% target.');
   });
 
-  it('says "speed limit breaches" only when every breach was one', () => {
-    expect(summaryWords({ ...SAMPLE, breachesByType: [{ type: 'Overspeed', count: 5 }] })).toContain('speed limit breaches');
-    expect(summaryWords(SAMPLE)).not.toContain('speed limit');
+  it('makes no comparison where the period before is not like this one', () => {
+    const words = summaryWords({ ...SAMPLE, kpis: { ...SAMPLE.kpis, breachesPrev: null } });
+    expect(words).toContain('A total of 1,833 driver conduct incidents were recorded on 109 vehicles. ');
+    expect(words).not.toContain('fewer');
   });
 
   it('writes the period as a range, across months, one day, or separate days', () => {
@@ -219,17 +223,19 @@ describe('the sample layout pieces', () => {
     expect(periodWords({ from: '2026-12-07T21:00:00Z', to: '2026-12-08T21:00:00Z', days: 1 })).toBe('on 8 December 2026');
     expect(periodWords({ dates: ['2026-12-10', '2026-11-28', '2026-12-04'] })).toBe('on 28 November, 4 and 10 December 2026');
     expect(summaryWords({ ...SAMPLE, meta: { ...SAMPLE.meta, dates: ['2026-12-02', '2026-12-11'], from: '2026-12-01T21:00:00Z', to: '2026-12-11T21:00:00Z' } }))
-      .toContain('On 2 and 11 December 2026, only 198 out of 644 active units (31%) reported data. A total of 1,833 breaches were recorded, 359 fewer than the same days 10 days earlier.');
+      .toContain('On 2 and 11 December 2026, only 198 out of 644 active units (31%) reported data. A total of 1,833 driver conduct incidents were recorded on 109 vehicles, 359 fewer than the same days 10 days earlier.');
   });
 
   it('gives six tiles, tinting only what the figures call for', () => {
     const tiles = kpiTiles(SAMPLE);
     expect(tiles.map((t) => t.label)).toEqual([
-      'Cases reported', 'Action taken', 'Median time to first action', 'Overdue', 'Fleet coverage', 'Breaches recorded',
+      'Cases reported', 'Action taken', 'Median time to first action', 'Overdue', 'Fleet coverage', 'Incidents recorded',
     ]);
     expect(tiles.find((t) => t.key === 'acted')).toMatchObject({ value: '30%', sub: '36 with an action recorded', tone: 'bad', bar: 30 });
     expect(tiles.find((t) => t.key === 'median')).toMatchObject({ value: '17.1 h', sub: 'Target 24 h', tone: 'good' });
-    expect(tiles.find((t) => t.key === 'breaches').sub2).toBe('22.56 per 1,000 km');
+    expect(tiles.find((t) => t.key === 'incidents')).toMatchObject({ value: '1,833', sub: '▼ 359 vs previous 7 days', sub2: 'On 109 vehicles, 22.56 per 1,000 km' });
+    const unlike = kpiTiles({ ...SAMPLE, kpis: { ...SAMPLE.kpis, breachesPrev: null } }).find((t) => t.key === 'incidents');
+    expect(unlike.sub).toBe('Not compared: dashcam alarms reach back 14 days');
     expect(tiles.find((t) => t.key === 'overdue').tone).toBe('bad');
     expect(kpiTiles({ ...SAMPLE, kpis: { ...SAMPLE.kpis, overdue: 0 } }).find((t) => t.key === 'overdue').tone).toBeNull();
   });
@@ -247,7 +253,8 @@ describe('the sample layout pieces', () => {
     expect(bars).toContain('>150<');
     expect(bars).toContain('>17 Nov<');
     const line = dailyLineSvg(SAMPLE.daily);
-    expect(line.match(/<circle/g)).toHaveLength(28);
+    expect(line.match(/<circle/g)).toHaveLength(13);
+    expect(line).toContain('aria-label="Incidents each day"');
     expect(line).toContain('class="cdc-avg"');
     expect(dailyLineSvg(SAMPLE.daily.slice(0, 1))).toBe('');
   });
