@@ -472,3 +472,67 @@ export function linesChart(xlabels, series, { w = FULL_W, h = 210, unit = ' L', 
   }
   return svg(w, h, out.join(''));
 }
+
+let gapIds = 0;
+/**
+ * A running total against its standard, the standard as the line across the middle (user, 16 Dec 2026: "we expect
+ * the standard to be in the middle and burn above the standard to be above the standard vice versa"): each day's
+ * cumulative burned − cumulative standard, so a line above the middle is fuel over standard, below it under. The
+ * scale is the same distance up as down, so the middle stays the standard whichever way the month went.
+ */
+export function gapChart(xlabels, lines, { w = FULL_W, h = 230, unit = ' L', xticksEvery = 3 } = {}) {
+  // lines: [{ values, stroke, width, dash, endLabel }]; the first is shaded against the standard
+  const gaps = lines[0]?.values ?? [];
+  const left = 66; const right = 30; const top = 22; const bottom = 28;
+  const pw = w - left - right; const ph = h - top - bottom;
+  const mx = Math.max(0, ...lines.flatMap((l) => l.values).filter((v) => v != null).map(Math.abs));
+  // three ticks each way: a round step a little over a third of the widest gap
+  const raw = (mx || 1) / 3;
+  const mag = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((x) => x >= raw);
+  const topv = step * Math.max(1, Math.ceil(mx / step - 1e-9));
+  const n = xlabels.length;
+  const X = (i) => left + (n > 1 ? (pw * i) / (n - 1) : pw / 2);
+  const Y = (v) => top + ph / 2 - ((ph / 2) * v) / topv;
+  const u = unit.trim() ? ` ${unit.trim()}` : '';
+  const id = `gap${++gapIds}`;
+  const out = [];
+  for (let t = -topv; t <= topv + 1e-9; t += step) {
+    const v = Number(t.toFixed(6));
+    if (!v) continue;
+    out.push(`<line x1="${left}" x2="${w - right}" y1="${f1(Y(v))}" y2="${f1(Y(v))}" stroke="${GRID}" stroke-width="0.8"/>`);
+    out.push(`<text x="${left - 7}" y="${f1(Y(v) + 4)}" text-anchor="end" fill="${MUT}" font-size="12">${v > 0 ? '+' : '−'}${tickLabel(Math.abs(v), u)}</text>`);
+  }
+  // the area between the line and the standard: red where over, green where under
+  const pts = gaps.map((v, i) => `${f1(X(i))},${f1(Y(v ?? 0))}`);
+  const area = [`${f1(X(0))},${f1(Y(0))}`, ...pts, `${f1(X(n - 1))},${f1(Y(0))}`].join(' ');
+  out.push(`<clipPath id="${id}o"><rect x="${left}" y="${top}" width="${pw}" height="${f1(ph / 2)}"/></clipPath>`);
+  out.push(`<clipPath id="${id}u"><rect x="${left}" y="${f1(Y(0))}" width="${pw}" height="${f1(ph / 2)}"/></clipPath>`);
+  out.push(`<polygon points="${area}" fill="${ADV}" fill-opacity=".16" stroke="none" clip-path="url(#${id}o)"/>`);
+  out.push(`<polygon points="${area}" fill="${FAV}" fill-opacity=".14" stroke="none" clip-path="url(#${id}u)"/>`);
+  // which side is which, at the left of each half
+  out.push(`<text x="${left + 6}" y="${top + 13}" fill="${ADV}" font-size="11.5" font-weight="700">Over standard</text>`);
+  out.push(`<text x="${left + 6}" y="${top + ph - 6}" fill="${FAV}" font-size="11.5" font-weight="700">Under standard</text>`);
+  // the standard across the middle
+  out.push(`<line x1="${left}" x2="${w - right}" y1="${f1(Y(0))}" y2="${f1(Y(0))}" stroke="${GOLD}" stroke-width="2.2" stroke-dasharray="7 4"/>`);
+  out.push(`<text x="${left - 7}" y="${f1(Y(0) + 4)}" text-anchor="end" fill="${GOLD_TEXT}" font-size="12" font-weight="700">Standard</text>`);
+  for (const l of [...lines].reverse()) {
+    out.push(`<polyline points="${l.values.map((v, i) => `${f1(X(i))},${f1(Y(v ?? 0))}`).join(' ')}" fill="none" stroke="${l.stroke ?? NAVY}" stroke-width="${l.width ?? 2.8}" stroke-linejoin="round"${l.dash ? ` stroke-dasharray="${l.dash}"` : ''}/>`);
+  }
+  xlabels.forEach((lab, i) => {
+    if (i % xticksEvery === 0 || i === n - 1) {
+      out.push(`<line x1="${f1(X(i))}" x2="${f1(X(i))}" y1="${top + ph}" y2="${top + ph + 4}" stroke="${MUT}"/>`);
+      out.push(`<text x="${f1(X(i))}" y="${top + ph + 18}" text-anchor="middle" fill="${INK}" font-size="12">${esc(lab)}</text>`);
+    }
+  });
+  out.push(`<line x1="${left}" x2="${w - right}" y1="${top + ph}" y2="${top + ph}" stroke="${MUT}" stroke-width="1"/>`);
+  // each line's end figure, stacked at the right of the half the lines do not end in, so none sits on a line
+  const labelled = n ? lines.filter((l) => l.endLabel) : [];
+  const below = labelled.some((l) => (l.values[n - 1] ?? 0) > 0) && labelled.every((l) => (l.values[n - 1] ?? 0) >= 0);
+  labelled.forEach((l, i) => {
+    const y = below ? top + ph - 8 - (labelled.length - 1 - i) * 17 : top + 14 + i * 17;
+    out.push(`<line x1="${f1(w - right - 4)}" x2="${f1(w - right - 22)}" y1="${f1(y - 4)}" y2="${f1(y - 4)}" stroke="${l.stroke ?? NAVY}" stroke-width="${l.width ?? 2.8}"/>`);
+    out.push(`<text x="${f1(w - right - 28)}" y="${f1(y)}" text-anchor="end" font-weight="700" fill="${INK}" font-size="12.5">${esc(l.endLabel)}</text>`);
+  });
+  return svg(w, h, out.join(''));
+}
