@@ -18,7 +18,7 @@
  */
 
 import { reportNumber } from './reportLetterhead';
-import { isTestAccount, unitRef, deptName, IDLE_ENGINE_H } from './opsReport';
+import { isTestAccount, unitRef, deptName, IDLE_ENGINE_H, kmRated } from './opsReport';
 import { workPlanMap, ISSUED } from './opsReportMap';
 import {
   CSS, esc, n0, n1, pct, kL, dm, drange, andList, proper, card, table, fitWidths, legend, toFixedEven, footed,
@@ -359,7 +359,7 @@ export function opsReportHtml(rep, { companyName, orgCode, logos, now = Date.now
   // A machine's standard for the work it was judged on, and its × std worked from the litres printed, so the row can
   // be checked: Judged ÷ Standard (user, 3 Dec 2026: DG-21 printed the review's 4.31×, the median of its refills,
   // where its row gives 2,030 ÷ 475 = 4.27×)
-  const stdOf = (t) => t.standardL ?? (t.rate ? (t.basis === 'KM' ? t.work / t.rate : t.work * t.rate) : null);
+  const stdOf = (t) => t.standardL ?? (t.rate ? (kmRated(t.basis) ? t.work / t.rate : t.work * t.rate) : null);
   const xStdOf = (t) => {
     const s = Number(toFixedEven(stdOf(t) ?? 0, 0));
     return s > 0 ? Number(toFixedEven(t.judgedL ?? 0, 0)) / s : (t.ratio ?? null);
@@ -374,7 +374,7 @@ export function opsReportHtml(rep, { companyName, orgCode, logos, now = Date.now
   const ontime = plans.cells ? plans.onTimeTotal / plans.cells : null;
   const qty = pts.total.qtyFlagged;
   const top = std.top[0] ?? null;
-  const topHours = top?.basis !== 'KM';
+  const topHours = !kmRated(top?.basis);
   const bytype = Object.fromEntries(br.byType);
   const high = br.high;
   const approvedPlans = plans.headers.APPROVED ?? 0;
@@ -706,7 +706,7 @@ ${chart1}<div style="height:3mm"></div>`,
       { name: 'Standard', values: cumS, dash: '3 4', width: 2.2, stroke: GOLD, label: `Standard ${n0(cumS[last])} L`, labelFill: GOLD_TEXT },
       { name: 'Burned', values: cumC, width: 2.8, stroke: NAVY, label: `Burned ${n0(cumC[last])} L` },
     ].filter(Boolean), { h: 220, fillBetween: hasIssued ? [0, 2] : [0, 1], xticksEvery: 3 });
-    blk('s1', `<h2>Judged shifts: fuel ${hasIssued ? 'issued, ' : ''}burned and standard, cumulative</h2>
+    blk('s1', `<h2>Machines rated in L/h, judged shifts: fuel ${hasIssued ? 'issued, ' : ''}burned and standard, cumulative</h2>
 <div class="sub">${n0(std.shifts.judged)} planned shifts with a probe reading at both ends, added up day by day.${hasIssued ? ` Issued: what the pumps put into the machines during those shifts.` : ''} Standard: tracker engine hours × the register’s L/h. Burned: start − end + issued on the shift. Burned ${n0(Math.abs(cumS[last] - cumC[last]))} L ${cumC[last] <= cumS[last] ? 'under' : 'over'} standard.</div>
 ${legend([hasIssued && ['Issued', STEEL, 'line'], ['Standard', GOLD, 'dash'], ['Burned', NAVY, 'line']].filter(Boolean))}
 ${lc}`);
@@ -716,7 +716,7 @@ ${lc}`);
     return [`<b>${esc(t.ref)}</b>`, esc(t.group), esc(t.dept), t.judgedOn === 'refills' ? 'refills' : `${t.shifts} shift${s_(t.shifts)}`,
       n1(t.work), n0(t.judgedL), n0(standard), `<b>${n0(t.excessL)}</b>`, ratioX(xStdOf(t))];
   });
-  tblk('s1', 'Machines with the most fuel above standard', `<h2>Machines with the most fuel above standard: start the reconciliation here</h2>
+  tblk('s1', 'Machines rated in L/h with the most fuel above standard', `<h2>Machines rated in L/h with the most fuel above standard: start the reconciliation here</h2>
 <div class="sub">Above standard: on each judged shift (or usable refill), the litres over the standard, added up. × std: litres judged over the standard for them.</div>`,
   ['Machine', 'Type', 'Department', 'Judged on', 'Work (h)', 'Judged (L)', 'Standard (L)', 'Above std (L)', '× std'], topRows,
   { align: ['l', 'l', 'l', 'l', 'r', 'r', 'r', 'r', 'r'], widths: ['11%', '17%', '12%', '10%', '9%', '10%', '11%', '11%', '9%'] });
@@ -729,6 +729,47 @@ ${lc}`);
     blk('s1', `<div class="box alert"><b class="h">Finding: ${loose ? `standards and one ${singular(top.group)}` : `one ${singular(top.group)}`}</b>
 ${first}${loose ? ` Elsewhere machines burned well under their standard: ${pct(shiftRatio)} of it across ${n0(std.shifts.judged)} judged shifts, so a loss of ${lossWords(1 - shiftRatio)} would still read as “within standard”.` : ''}
 Confirm ${esc(top.ref)}’s rating with a dip test${loose ? ', and re-rate the classes that run far below their standard' : ''}.</div>`);
+  }
+  // ── The vehicles rated in km/L, apart from the machines rated in L/h (user, 16 Dec 2026) ──
+  const km = std.km ?? { units: [], days: [], vehicles: 0, judged: 0, tracked: 0 };
+  if (km.vehicles > 0) {
+    const kd = km.days.filter((d) => !fuel.from || d.day >= fuel.from);
+    let ki = 0; let ks = 0;
+    const cumKI = []; const cumKS = [];
+    for (const d of kd) { ki += d.issuedL; ks += d.standardL; cumKI.push(ki); cumKS.push(ks); }
+    const kmTot = kd.reduce((t, d) => t + d.km, 0);
+    const kl = kd.length - 1;
+    const kmGap = ks - ki;
+    const kc = km.tracked > 0 && kd.length > 1 && ks > 0 ? linesChart(kd.map((d) => dm(d.day)), [
+      { name: 'Issued', values: cumKI, width: 2.8, stroke: NAVY, label: `Issued ${n0(cumKI[kl])} L` },
+      { name: 'Standard', values: cumKS, dash: '3 4', width: 2.2, stroke: GOLD, label: `Standard ${n0(cumKS[kl])} L`, labelFill: GOLD_TEXT },
+    ], { h: 210, fillBetween: [0, 1], xticksEvery: 3 }) : '';
+    blk('s1', `<h2>Vehicles rated in km/L, apart from the machines rated in L/h</h2>
+<div class="sub">${n0(km.vehicles)} vehicle${s_(km.vehicles)} with a km/L rate on the register drew ${n0(km.litres)} L. They are judged apart from the machines rated in L/h: on the km they cover between fills, at the register’s km/L. ${n0(km.judged)} had enough usable refills to be judged${km.excessL ? `, ${n0(km.excessL)} L above standard` : ''}.</div>`, { kwn: true });
+    if (kc) {
+      blk('s1', `<h2>Vehicles rated in km/L: fuel issued against standard, cumulative</h2>
+<div class="sub">The ${n0(km.tracked)} vehicle${s_(km.tracked)} the trackers followed, day by day: litres the pumps issued to them, against the km they drove (${n0(kmTot)} km) ÷ each one’s register km/L. Issued ${n0(Math.abs(kmGap))} L ${kmGap >= 0 ? 'under' : 'over'} standard.</div>
+${legend([['Issued', NAVY, 'line'], ['Standard', GOLD, 'dash']])}
+${kc}`);
+    }
+    const kj = km.units.filter((u) => u.actual != null).sort((a, b) => a.actual / a.rate - b.actual / b.rate).slice(0, 15);
+    if (kj.length) {
+      const kbars = hbars(kj.map((u) => ({
+        label: u.ref, value: Number(toFixedEven(u.actual, 1)), alt: u.actual < u.rate,
+        note: `${n1(u.actual)} km/L · register ${n1(u.rate)} km/L`,
+      })), { row: 26, labelW: 110, right: 200, fmt: (v) => `${String(Number(Number(v).toFixed(1)))} km/L` });
+      blk('s1', `<h2>Vehicles rated in km/L: km per litre against the register</h2>
+<div class="sub">Each judged vehicle’s km per litre on its usable refills, the worst against its register rate first. Gold: fewer km per litre than the register allows, more fuel than standard.</div>
+${legend([['At or above the register', NAVY], ['Below the register', GOLD]])}
+${kbars}`);
+    }
+    const kRows = km.units.slice(0, 15).map((u) => [`<b>${esc(u.ref)}</b>`, esc(u.group), esc(u.dept), u.standardL != null ? `${n0(u.refills)} refills` : 'not judged',
+      n0(u.km), n0(u.litres), u.standardL != null ? n0(u.judgedL) : '–', u.standardL != null ? n0(u.standardL) : '–',
+      u.excessL ? `<b>${n0(u.excessL)}</b>` : '–', u.actual != null ? n1(u.actual) : '–', n1(u.rate)]);
+    tblk('s1', 'Vehicles rated in km/L', `<h2>Vehicles rated in km/L: the most fuel above standard first</h2>
+<div class="sub">Distance: km between the fills judged, from the pump’s odometer or the tracker. Standard: that distance ÷ the register’s km/L. Above std: the litres over it, refill by refill.</div>`,
+    ['Vehicle', 'Type', 'Department', 'Judged on', 'Distance (km)', 'Issued (L)', 'Judged (L)', 'Standard (L)', 'Above std (L)', 'km/L', 'Register km/L'], kRows,
+    { align: ['l', 'l', 'l', 'l', 'r', 'r', 'r', 'r', 'r', 'r', 'r'] });
   }
   const typeRows = [...(std.groups ?? [])].sort((a, b) => b.litres - a.litres)
     .map((g) => [esc(g.group), n0(g.units), n0(g.assessed), n0(g.litres), g.excessL ? n0(g.excessL) : '–', g.ratio != null ? ratioX(g.ratio) : '–']);

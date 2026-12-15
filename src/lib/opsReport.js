@@ -265,7 +265,10 @@ function fuelFigures(fills, lastDay, tanks = new Map()) {
 
 // ── Against standard (Fuel › Performance review) ────────────────────────────────
 
-function standardFigures(review, fills, kept, days, trackedRefs) {
+/** A register rate in km per litre: light vehicles and trucks (the review's DISTANCE basis). */
+export const kmRated = (basis) => basis === 'DISTANCE' || basis === 'KM';
+
+function standardFigures(review, fills, kept, days, trackedRefs, usage = null, machines = []) {
   const U = review?.units ?? [];
   const t = review?.totals ?? {};
   const pick = ['litres', 'judgedL', 'excessL', 'excessShare', 'consumedL', 'shiftStandardL', 'units', 'unitsWithStandard', 'assessedUnits'];
@@ -333,6 +336,45 @@ function standardFigures(review, fills, kept, days, trackedRefs) {
     cons += k.consumedL; std += s; n += 1;
   }
   out.shiftDays = days.map((d) => ({ day: d, consumedL: r1(perDay.get(d)[0]), standardL: r1(perDay.get(d)[1]), issuedL: r1(perDay.get(d)[3]), shifts: perDay.get(d)[2] }));
+  // The vehicles rated in km/L, apart from the machines rated in L/h (user, 16 Dec 2026: "now we have light vehicles
+  // which those are using l/km hence we do not need to have that reflecting on the same chart as those that do l/h
+  // we need to handle them separately and represented in their separate charts and visuals"). The review judges them
+  // on their refills: km between fills against the litres each fill put back, at the register's km/L.
+  const kmU = U.filter((u) => kmRated(u.basis) && u.rate > 0 && (u.litres ?? 0) > 0);
+  const vidOf = new Map((machines ?? []).filter((m) => m.vehicleId).map((m) => [normRef(m.reference), m.vehicleId]));
+  const daysOf = (u) => getOf(usage, u.id)?.days ?? getOf(usage, vidOf.get(normRef(u.ref)))?.days ?? null;
+  const kmRows = sortBy(kmU.map((u) => {
+    const judged = u.judgedOn && (u.judgedL ?? 0) > 0;
+    return {
+      ref: u.ref, group: u.group, dept: deptName(unitDept.get(u.id)), rate: u.rate, judgedOn: u.judgedOn ?? null,
+      km: r1(u.work ?? 0), litres: r1(u.litres ?? 0), judgedL: r1(u.judgedL ?? 0), refills: u.usableRefills ?? 0, fills: u.refills ?? 0,
+      standardL: judged ? r1((u.work ?? 0) / u.rate) : null, excessL: r1(u.excessL ?? 0),
+      // the km/L it gave on the refills judged, against the register's
+      actual: judged && u.work > 0 ? u.work / u.judgedL : null,
+      tracked: trackedRefs.has(normRef(u.ref)),
+    };
+  }), (r) => [-(r.excessL ?? 0), -r.litres]);
+  // Day by day, the vehicles the trackers followed: what the pumps issued to them against the km they drove ÷ km/L
+  const onTrack = kmU.filter((u) => daysOf(u));
+  const kmDay = new Map(days.map((d) => [d, { issuedL: 0, standardL: 0, km: 0 }]));
+  const refsOnTrack = new Set(onTrack.map((u) => normRef(u.ref)));
+  for (const u of onTrack) {
+    for (const [d, x] of Object.entries(daysOf(u))) {
+      const at = kmDay.get(d);
+      if (!at) continue;
+      at.km += x.km ?? 0; at.standardL += (x.km ?? 0) / u.rate;
+    }
+  }
+  for (const f of fills) if (kmDay.has(f.day) && refsOnTrack.has(normRef(f.machine))) kmDay.get(f.day).issuedL += f.litres ?? 0;
+  out.km = {
+    units: kmRows,
+    vehicles: kmU.length, judged: kmRows.filter((r) => r.standardL != null).length,
+    litres: r1(sum(kmU, (u) => u.litres ?? 0)), excessL: r1(sum(kmU, (u) => u.excessL ?? 0)),
+    tracked: onTrack.length,
+    days: days.map((d) => ({ day: d, issuedL: r1(kmDay.get(d).issuedL), standardL: r1(kmDay.get(d).standardL), km: r1(kmDay.get(d).km) })),
+  };
+  // The machines rated in L/h only: Section 1's table of the most above standard keeps the km-rated apart
+  out.top = out.top.filter((t) => !kmRated(t.basis));
   // The same shifts as the review judged: if not, the cumulative chart is not the review's
   out.shiftDaysMatch = n === (out.shifts.judged ?? 0) && Math.abs(cons - (t.consumedL ?? 0)) < 1 && Math.abs(std - (t.shiftStandardL ?? 0)) < 1;
   return out;
@@ -1040,7 +1082,7 @@ export function buildOpsReport(o) {
   for (const d of fuel.byDept) d.burnedL = r1(burnAt.get(d.key) ?? 0);
   fuel.burned = burned;
   const trackedRefs = trackedRefsOf(o.fuel, o.units);
-  const standard = standardFigures(o.review, fills, kept, fuel.days, trackedRefs);
+  const standard = standardFigures(o.review, fills, kept, fuel.days, trackedRefs, o.usage, o.fuel?.machines);
   const points = pointFigures(fills);
   const plans = planFigures(o.ops, firstDay, lastDay);
   const standing = standingRefsOf(lines, o.ops?.register);

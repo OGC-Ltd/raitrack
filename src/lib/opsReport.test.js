@@ -468,7 +468,7 @@ describe('the document', () => {
       excessL: 336.6, ratio: 508.6 / 172.3, litres: 493, shifts: 1, refills: 0, tracked: true };
     const rep = { ...base, standard: { ...base.standard, judgedL: 44271, excessL: 5185, top: [dg, ex] } };
     const html = printed(opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html);
-    const at = html.indexOf('<h2>Machines with the most fuel above standard');
+    const at = html.indexOf('<h2>Machines rated in L/h with the most fuel above standard');
     const t = html.slice(html.indexOf('<table', at), html.indexOf('</table>', at));
     const rows = [...t.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)].map((m) => [...m[1].matchAll(/<t[hd][^>]*>([\s\S]*?)<\/t[hd]>/g)].map((c) => c[1].replace(/<[^>]+>/g, '').trim()));
     expect(rows.slice(1).map((r) => r.slice(4))).toEqual([
@@ -969,5 +969,39 @@ describe('the judged shifts’ issued litres are their own (user, 16 Dec 2026: "
     const d = rep.standard.shiftDays.find((x) => x.day === '2026-11-15');
     expect(d).toMatchObject({ consumedL: 160, standardL: 120, issuedL: 60, shifts: 2 });
     expect(d.issuedL).toBeLessThan(d.consumedL);
+  });
+});
+
+describe('vehicles rated in km/L apart from machines rated in L/h (user, 16 Dec 2026: "we need to handle them separately and represented in their separate charts and visuals")', () => {
+  const review = {
+    totals: { litres: 900, judgedL: 700, excessL: 140, consumedL: 0, shiftStandardL: 0, shifts: { judged: 0 } },
+    units: [
+      // a light vehicle: 900 km between fills at 9 km/L allows 100 L; it took 160 L
+      { id: 'v2', ref: 'T136ERL', group: 'Light vehicles', basis: 'DISTANCE', rate: 9, judgedOn: 'refills', work: 900, judgedL: 160, excessL: 60, litres: 200, usableRefills: 5, refills: 6 },
+      // a generator rated in L/h
+      { id: 'v3', ref: 'DG-21', group: 'Diesel generators', basis: 'HOURS', rate: 5, judgedOn: 'refills', work: 95, judgedL: 555, excessL: 80, litres: 700, usableRefills: 7, refills: 8 },
+    ],
+  };
+  const rep = report({
+    review,
+    usage: new Map([['v2', { days: { '2026-11-15': { km: 180 }, '2026-11-16': { km: 90 } } }]]),
+    ops: { ...OPS, fills: [fill({ id: 'a', machine: 'T136ERL', litres: 30, day: '2026-11-15' }), fill({ id: 'b', machine: 'T136ERL', litres: 12, day: '2026-11-16' })] },
+  });
+  it('keeps the km-rated out of the L/h table and works their standard as km ÷ km/L', () => {
+    expect(rep.standard.top.map((t) => t.ref)).toEqual(['DG-21']);
+    const [v] = rep.standard.km.units;
+    expect(v).toMatchObject({ ref: 'T136ERL', km: 900, standardL: 100, judgedL: 160, excessL: 60, rate: 9 });
+    expect(v.actual).toBeCloseTo(900 / 160, 6);
+    const d = rep.standard.km.days.filter((x) => x.km);
+    expect(d).toEqual([{ day: '2026-11-15', issuedL: 30, standardL: 20, km: 180 }, { day: '2026-11-16', issuedL: 12, standardL: 10, km: 90 }]);
+  });
+  it('gives them their own section, chart and table', () => {
+    const html = printed(opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html);
+    expect(html).toContain('<h2>Vehicles rated in km/L, apart from the machines rated in L/h</h2>');
+    expect(html).toContain('<h2>Vehicles rated in km/L: km per litre against the register</h2>');
+    expect(html).toContain('>5.6 km/L · register 9.0 km/L</text>');
+    expect(html).toContain('<h2>Vehicles rated in km/L: the most fuel above standard first</h2>');
+    const l = html.indexOf('<h2>Machines rated in L/h with the most fuel above standard');
+    expect(html.slice(l, html.indexOf('</table>', l))).not.toContain('T136ERL');
   });
 });
