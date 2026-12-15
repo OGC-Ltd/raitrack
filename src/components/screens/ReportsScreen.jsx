@@ -102,7 +102,7 @@ import { placeNameAt } from '../../hooks/usePlaceName';
 import { loadHeldDays, movementsHeld } from '../../api/reportDays';
 import { fetchVssCameraCount } from '../../api/vssAlarms';
 import { HELD_AS, HELD_REPORTS, allHeld, heldAsOf, conductFromDays, overspeedFromDays, peakKey, dayWindows, distancesFromDays, rangeTrips } from '../../lib/reportDays';
-import { directionWords, byFleetList, splitsByType, statesFor, TINT, stamp, applyEdits, pdfRequests, isEdited, isMoving, isLoading, locationChanged, distanceText, fuelText, consumptionText, SHOW_CONSUMPTION, SHOW_FUEL_USED, withTrips, foldDays, withPlaceSwaps, withEventPlaceSwaps, LAST_HOURS, MAX_MOVEMENT_DAYS, SLOW_MOVEMENT_DAYS, movementWindows, windowsProblem, vehicleTypes, defaultTypes, onlyTypes, bySiteKind } from '../../lib/movementReport';
+import { directionWords, byFleetList, splitsByType, statesFor, TINT, stamp, applyEdits, pdfRequest, pdfRequests, isEdited, isMoving, isLoading, locationChanged, distanceText, fuelText, consumptionText, SHOW_CONSUMPTION, SHOW_FUEL_USED, withTrips, foldDays, withPlaceSwaps, withEventPlaceSwaps, LAST_HOURS, MAX_MOVEMENT_DAYS, SLOW_MOVEMENT_DAYS, movementWindows, windowsProblem, vehicleTypes, defaultTypes, onlyTypes, bySiteKind } from '../../lib/movementReport';
 import { SITE_KINDS, SITE_LISTS, siteKind } from '../../lib/siteLists';
 import '../body/SensorPanel.css';
 import './FuelReportScreen.css';
@@ -1199,8 +1199,17 @@ function MovementsReport({ orgId, orgCode = null }) {
         keepRow: (...labels) => sitePick.keepRow(...labels) && labels.some((l) => l && list.test.test(l)),
         fleetWords: () => list.label,
       };
-      const forSite = movementsForSite(reportsAll, only);
-      const requests = pdfRequests(forSite, edits, picked);
+      // ONE list on a site's tab: its units together, not split again into Saloons,
+      // Plant and Other with an overview apiece (operator, 15 Dec 2026: "i expect a
+      // continuous list of the units of that particular site without those breakes").
+      // The tab already says which site it is, so the vehicle type is not a heading
+      // worth a break; the PDF still splits by type, where there is no tab to say it.
+      const forSite = movementsForSite(reportsAll, only).map((r) => {
+        const kept = onlyTypes(r, picked);
+        const rows = (kept.groups ?? []).flatMap((g) => g.rows ?? []);
+        return { ...kept, groups: rows.length ? [{ name: list.label, rows }] : [] };
+      });
+      const requests = forSite.map((r, i) => pdfRequest(r, edits[i] ?? {}));
       if (!requests.some((q) => q.groups?.some((g) => g.rows.length))) continue;   // a site with no unit gets no tab
       parts.push({ name: list.label, doc: movementDoc(requests, {
         organisation: list.label, orgCode: reports?.[0]?.orgCode, depots: depots.found, columns: cols, highlight,
