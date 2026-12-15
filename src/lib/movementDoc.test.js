@@ -81,3 +81,37 @@ describe('the columns the operator picked', () => {
     expect(t.rows[0][2].text).toBe('62 km/h');
   });
 });
+
+describe('the state colours switched off', () => {
+  const sheet = (opts) => {
+    const doc = movementDoc([req([{ name: 'Van Sales', rows: [
+      row(1, 'to', -0.9, 36.4, 62, 'Naivasha'),
+      row(2, 'at', -0.33, 36.07, 0, null),
+      row(3, 'stopped', LAT, LNG, 0, 'Industrial Area, Nairobi'),
+    ] }])], { organisation: 'Menengai', orgCode: 'MENENGAI', depots, ...opts });
+    return { doc, table: doc.blocks.find((b) => b.kind === 'table') };
+  };
+
+  it('fills the rows and the Location cell while it is on, as it always has', () => {
+    const { table } = sheet({});
+    expect(table.rows[0].some((c) => c.fill)).toBe(true);
+    expect(table.rows[2][2].fill).toBe('#9cc7f5');
+  });
+
+  it('prints every cell plain when it is off', () => {
+    const { table } = sheet({ highlight: false });
+    expect(table.rows.flat().some((c) => c.fill)).toBe(false);
+  });
+
+  it('keeps the words, so a plain sheet still says where each unit was going', () => {
+    const { table } = sheet({ highlight: false });
+    expect(table.rows[0][0].bold).toBe(true);
+    expect(table.rows[0][5].text).toBe('To MORL');
+    expect(table.rows[1][2].text).toBe('MORL');
+  });
+
+  it('drops the note explaining the blue, there being no blue left', () => {
+    expect(sheet({}).doc.blocks.some((b) => b.kind === 'note' && /^Blue:/.test(b.text))).toBe(true);
+    expect(sheet({ highlight: false }).doc.blocks.some((b) => b.kind === 'note' && /^Blue:/.test(b.text))).toBe(false);
+  });
+});
