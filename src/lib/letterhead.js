@@ -104,6 +104,9 @@ const PAGER = `
   function due() { return performance.now() - t0 > SLICE; }
   function later(fn) { setTimeout(function () { t0 = performance.now(); fn(); }, 0); }
   function room() { return body.scrollHeight <= body.clientHeight + 1; }
+  // A heading, or a block marked keep-next (a heading with its note), goes to
+  // the next page with what follows it rather than stay at the foot of this one
+  function keepsNext(el) { return /^H[23]$/.test(el.tagName) || el.classList.contains('keep-next'); }
   // An empty copy of a list table: its columns and header, no rows. Copying
   // the whole table for each page made a long one cost rows x pages
   // (operator, 17 Nov 2026: 2,511 weighbridge tickets froze the page).
@@ -137,7 +140,7 @@ const PAGER = `
     var head = null;
     if (i === from) {
       body.removeChild(part);
-      head = body.lastElementChild && /^H[23]$/.test(body.lastElementChild.tagName) ? body.lastElementChild : null;
+      head = body.lastElementChild && keepsNext(body.lastElementChild) ? body.lastElementChild : null;
       // Not one row fits on an empty page: it goes on its own page as it is
       if (!body.children.length || (head && body.children.length === 1)) {
         pb.appendChild(rows[i]); body.appendChild(part); i += 1;
@@ -160,7 +163,7 @@ const PAGER = `
     if (tbl && rows.length > 1) { fillTable(tbl, rows, 0, done); return; }
     var prev = body.lastElementChild;
     newPage();
-    if (prev && /^H[23]$/.test(prev.tagName)) { body.appendChild(prev); }
+    if (prev && keepsNext(prev)) { body.appendChild(prev); }
     body.appendChild(el);
     done();
   }

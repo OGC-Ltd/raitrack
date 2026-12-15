@@ -21,8 +21,8 @@ import { companyLogo } from '../../lib/companyLogos';
 import { getConductDashboard } from '../../api/conductDashboard';
 import {
   num, percent, longDate, periodWords, fleetDayOf, initials, rating, summaryWords, kpiTiles, hoursText,
-  groupsByOnTime, onTimeKey, statusMatrix, STATUS_COLUMNS, qualityWords, weeklyBarsSvg, weeklyWords, medianLineSvg,
-  dailyWords, reoffenceWords, thingsUnderReview, dailyLineSvg, countingNotes, kindTable,
+  groupsByOnTime, statusMatrix, STATUS_COLUMNS, qualityWords, weeklyBarsSvg, medianLineSvg,
+  dailyWords, reoffenceWords, thingsUnderReview, dailyLineSvg, kindTable,
 } from '../../lib/conductDashboard';
 import EmptyNote from '../shared/EmptyNote';
 // The Shift report's frame, bar and buttons (sp4-*, rpt-*, frp-run), whichever screen loaded first
@@ -94,8 +94,8 @@ export default function DriverConductDashboard() {
             <Title meta={data.meta} />
             <Summary data={data} />
             <Trends data={data} />
-            <Supervisors groups={data.groups} handling={data.handling} />
-            <StatusAndQuality groups={data.groups} quality={data.quality} handling={data.handling} />
+            <Supervisors groups={data.groups} />
+            <StatusAndQuality groups={data.groups} quality={data.quality} />
             <Flagged quality={data.quality} />
             <Effect effect={data.effect} meta={data.meta} />
             <Feedback rows={data.feedback} />
@@ -243,7 +243,6 @@ function Trends({ data }) {
       <div className="dcd-two">
         <div className="dcd-card">
           <h3>Cases reported and actioned per week</h3>
-          <div className="dcd-sub">{weeklyWords(data.weekly)}</div>
           <div className="dcd-key">
             <span><i className="dcd-swatch" /> Reported</span>
             <span><i className="dcd-swatch dcd-swatch--done" /> Actioned</span>
@@ -254,7 +253,6 @@ function Trends({ data }) {
         </div>
         <div className="dcd-card">
           <h3>Median time to first action, by week reported</h3>
-          <div className="dcd-sub">Lower is better. Target: a first action within {target} h of the case being reported.</div>
           {line
             ? <div className="dcd-chart" dangerouslySetInnerHTML={{ __html: line }} />
             : <EmptyNote>No case in these eight weeks has an action recorded yet.</EmptyNote>}
@@ -268,12 +266,11 @@ function Trends({ data }) {
  * The sample's supervisor table. Nothing records who supervises a fleet
  * group, so it is one row per fleet group, rated on cases acted on in time.
  */
-function Supervisors({ groups, handling }) {
+function Supervisors({ groups }) {
   const rows = groupsByOnTime(groups).filter((g) => g.cases > 0);
   return (
     <section aria-labelledby="dcd-sup">
       <h2 className="dcd-sec" id="dcd-sup">Supervisor performance</h2>
-      <p className="dcd-note">{onTimeKey(handling)}</p>
       {rows.length ? (
         <div className="dcd-x">
           <table className="dcd-table">
@@ -309,16 +306,12 @@ function Supervisors({ groups, handling }) {
 }
 
 /** Cases by fleet group and status, shaded; beside it, the action quality table. */
-function StatusAndQuality({ groups, quality, handling }) {
+function StatusAndQuality({ groups, quality }) {
   const { rows, total } = statusMatrix(groups);
   return (
     <div className="dcd-two">
       <section aria-labelledby="dcd-status">
         <h2 className="dcd-sec" id="dcd-status">Cases by fleet group and status</h2>
-        <p className="dcd-note">
-          Number of cases; darker means more. On time is a first action within {handling?.targetHours ?? 24} h;
-          overdue is open past {handling?.overdueHours ?? 48} h.
-        </p>
         {rows.length ? (
           <div className="dcd-x">
             <table className="dcd-table dcd-heat">
@@ -559,7 +552,6 @@ function CoverageAndIncidents({ data }) {
   const line = useMemo(() => dailyLineSvg(data.daily), [data.daily]);
   const groups = [...(data.groups ?? [])].sort((a, b) => b.breaches - a.breaches);
   const kinds = kindTable(data);
-  const notes = countingNotes(data);
   return (
     <section aria-labelledby="dcd-cover">
       <h2 className="dcd-sec" id="dcd-cover">Coverage and incidents</h2>
@@ -597,7 +589,6 @@ function CoverageAndIncidents({ data }) {
               </div>
             )
             : <EmptyNote>Nothing detected in this period.</EmptyNote>}
-          {notes.map((n) => <p key={n} className="dcd-sub">{n}</p>)}
         </div>
       </div>
       {!!groups.length && (

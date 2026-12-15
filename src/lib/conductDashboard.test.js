@@ -233,9 +233,10 @@ describe('the sample layout pieces', () => {
     ]);
     expect(tiles.find((t) => t.key === 'acted')).toMatchObject({ value: '30%', sub: '36 with an action recorded', tone: 'bad', bar: 30 });
     expect(tiles.find((t) => t.key === 'median')).toMatchObject({ value: '17.1 h', sub: 'Target 24 h', tone: 'good' });
-    expect(tiles.find((t) => t.key === 'incidents')).toMatchObject({ value: '1,833', sub: '▼ 359 vs previous 7 days', sub2: 'On 109 vehicles, 22.56 per 1,000 km' });
+    expect(tiles.find((t) => t.key === 'incidents')).toMatchObject({ value: '1,833', sub: '▼ 359 vs previous 7 days' });
+    expect(tiles.find((t) => t.key === 'incidents').sub2).toBeUndefined();
     const unlike = kpiTiles({ ...SAMPLE, kpis: { ...SAMPLE.kpis, breachesPrev: null } }).find((t) => t.key === 'incidents');
-    expect(unlike.sub).toBe('Not compared: dashcam alarms reach back 14 days');
+    expect(unlike.sub).toBeNull();
     expect(tiles.find((t) => t.key === 'overdue').tone).toBe('bad');
     expect(kpiTiles({ ...SAMPLE, kpis: { ...SAMPLE.kpis, overdue: 0 } }).find((t) => t.key === 'overdue').tone).toBeNull();
   });
