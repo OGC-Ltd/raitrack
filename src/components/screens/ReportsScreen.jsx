@@ -101,7 +101,7 @@ import { placeNameAt } from '../../hooks/usePlaceName';
 import { loadHeldDays, movementsHeld } from '../../api/reportDays';
 import { fetchVssCameraCount } from '../../api/vssAlarms';
 import { HELD_AS, HELD_REPORTS, allHeld, heldAsOf, conductFromDays, overspeedFromDays, peakKey, dayWindows, distancesFromDays, dayTrips } from '../../lib/reportDays';
-import { directionWords, byFleetList, splitsByType, statesFor, TINT, stamp, applyEdits, pdfRequests, isEdited, isMoving, isLoading, locationChanged, distanceText, fuelText, consumptionText, SHOW_CONSUMPTION, SHOW_FUEL_USED, withTrips, withPlaceSwaps, withEventPlaceSwaps, LAST_HOURS, MAX_MOVEMENT_DAYS, movementWindows, windowsProblem, vehicleTypes, defaultTypes, onlyTypes, bySiteKind } from '../../lib/movementReport';
+import { directionWords, byFleetList, splitsByType, statesFor, TINT, stamp, applyEdits, pdfRequests, isEdited, isMoving, isLoading, locationChanged, distanceText, fuelText, consumptionText, SHOW_CONSUMPTION, SHOW_FUEL_USED, withTrips, withPlaceSwaps, withEventPlaceSwaps, LAST_HOURS, MAX_MOVEMENT_DAYS, SLOW_MOVEMENT_DAYS, movementWindows, windowsProblem, vehicleTypes, defaultTypes, onlyTypes, bySiteKind } from '../../lib/movementReport';
 import { SITE_KINDS, siteKind } from '../../lib/siteLists';
 import '../body/SensorPanel.css';
 import './FuelReportScreen.css';
@@ -1126,6 +1126,14 @@ function MovementsReport({ orgId, orgCode = null }) {
   // A new run replaces the tables: with edits on them, ask first.
   const guard = (words, go) => (changed ? setConfirm({ words, go }) : go());
   const daysProblem = windowsProblem({ mode: 'days', ...draft });
+  /** How many days the draft covers, and a warning once that is a long run. */
+  const slowRun = useMemo(() => {
+    if (!draft.fromDay || !draft.toDay) return '';
+    const days = movementWindows({ mode: 'days', ...draft }).length;
+    return days > SLOW_MOVEMENT_DAYS
+      ? `${days} days: this reads each day in turn and takes a few minutes.`
+      : '';
+  }, [draft]);
   const problem = daysOpen ? daysProblem : null;
   const runDays = () => guard('Make the report for these days', () => execute({ mode: 'days', ...draft }));
 
@@ -1225,7 +1233,7 @@ function MovementsReport({ orgId, orgCode = null }) {
 
         {/* One field for the days and the hours: a day or a range on the calendar, the hours under it */}
         <DateRangePicker
-          from={draft.fromDay} to={draft.toDay} today={today} maxDays={MAX_MOVEMENT_DAYS} spans={[MAX_MOVEMENT_DAYS]}
+          from={draft.fromDay} to={draft.toDay} today={today} maxDays={MAX_MOVEMENT_DAYS} spans={[7, MAX_MOVEMENT_DAYS]}
           label="Days and hours" on={daysOpen} disabled={!orgId}
           text={`${pickedText(draft.fromDay, draft.toDay, today)} · ${hoursText(draft.start, draft.end)}`}
           onChange={(f, t) => { setDaysOpen(true); setDraft((d) => ({ ...d, fromDay: f, toDay: t })); }}
@@ -1236,6 +1244,12 @@ function MovementsReport({ orgId, orgCode = null }) {
                           onChange={(s, e) => { setDaysOpen(true); setDraft((d) => ({ ...d, start: s, end: e })); }} />
               <div className="mvr-hours__foot">
                 {daysProblem && <span className="rpt-problem" role="status">{daysProblem}</span>}
+                {/* A long range reads one day at a time and most of them are
+                    not cached, so it takes minutes. Said before the run, not
+                    discovered during it. */}
+                {!daysProblem && slowRun && (
+                  <span className="rpt-note" role="status">{slowRun}</span>
+                )}
                 <button type="button" className="sp4-submit-btn frp-run"
                         disabled={run.status === 'loading' || Boolean(daysProblem)}
                         onClick={() => { close(); runDays(); }}>

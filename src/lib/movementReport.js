@@ -251,8 +251,32 @@ export function pdfRequests(reports, edits, picked) {
 // ── windows and vehicle types (operator, 2026-11-02) ─────────────────────────
 
 const HOUR = 3_600_000;
-/** A range of days at most this long: one PDF of them stays under the server's body limit. */
-export const MAX_MOVEMENT_DAYS = 7;
+/**
+ * The longest range the Movements report will run (operator, 15 Dec 2026:
+ * "custom range where I can generate a report even for a month").
+ *
+ * It was 7 for as long as the Movements PDF posted the whole report back to a
+ * route holding the default 1 MB body; a month of a large fleet does not fit
+ * in that. The route takes the same 8 MB the Geofences, TAT and Speed reports
+ * already have (fleet-server app.ts), so the limit is now what a run costs,
+ * not what the body allows.
+ *
+ * A long range is SLOW and deliberately so: the report reads one request per
+ * day, in order, plus a distance-and-fuel read per day, and the day cache
+ * holds only the last 8 days. A month is around 60 requests, most of them
+ * cold. The page says so before the run rather than appearing to hang.
+ */
+export const MAX_MOVEMENT_DAYS = 31;
+/** Beyond this many days, the page warns that the run will take a while. */
+export const SLOW_MOVEMENT_DAYS = 8;
+/**
+ * The Deliveries report keeps the old 7.
+ *
+ * It is a different shape of work: every day it also reads each tracker's
+ * readings to place the stops, so a month of it is far more than a month of
+ * Movements. Raising that is its own decision, with its own measurement.
+ */
+export const MAX_DELIVERY_DAYS = 7;
 /** The last-hours windows, shortest first: the page opens on the first. */
 export const LAST_HOURS = [1, 2, 4];
 
@@ -263,10 +287,10 @@ export const LAST_HOURS = [1, 2, 4];
  * running stops at now; one not yet begun is left out.
  * @param {{ mode: 'last', hours: number } | { mode: 'days', fromDay: string, toDay: string, start: number, end: number }} sel
  */
-export function movementWindows(sel, now = Date.now()) {
+export function movementWindows(sel, now = Date.now(), maxDays = MAX_MOVEMENT_DAYS) {
   if (sel.mode === 'last') return [{ from: now - sel.hours * HOUR, to: now }];
   const out = [];
-  for (let d = sel.fromDay; d <= sel.toDay && out.length < MAX_MOVEMENT_DAYS; d = nextDay(d)) {
+  for (let d = sel.fromDay; d <= sel.toDay && out.length < maxDays; d = nextDay(d)) {
     const from = dayStart(d) + sel.start * HOUR;
     const to = dayStart(d) + (sel.end > sel.start ? sel.end : sel.end + 24) * HOUR;
     if (from < now) out.push({ from, to: Math.min(to, now) });
@@ -276,14 +300,14 @@ export function movementWindows(sel, now = Date.now()) {
 const nextDay = (key) => new Date(Date.parse(`${key}T12:00:00Z`) + 24 * HOUR).toISOString().slice(0, 10);
 
 /** Why a days-and-hours choice cannot run, or null. */
-export function windowsProblem(sel, now = Date.now()) {
+export function windowsProblem(sel, now = Date.now(), maxDays = MAX_MOVEMENT_DAYS) {
   if (sel.mode === 'last') return null;
   if (!sel.fromDay || !sel.toDay) return 'Pick the first and last day';
   if (sel.toDay < sel.fromDay) return 'The last day is before the first';
   const days = Math.round((dayStart(sel.toDay) - dayStart(sel.fromDay)) / (24 * HOUR)) + 1;
-  if (days > MAX_MOVEMENT_DAYS) return `${MAX_MOVEMENT_DAYS} days at most`;
+  if (days > maxDays) return `${maxDays} days at most`;
   if (sel.start === sel.end % 24 && !(sel.start === 0 && sel.end === 24)) return 'The hours start and end at the same time';
-  if (!movementWindows(sel, now).length) return 'These hours have not begun yet';
+  if (!movementWindows(sel, now, maxDays).length) return 'These hours have not begun yet';
   return null;
 }
 
