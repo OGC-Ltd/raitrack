@@ -96,8 +96,8 @@ function keptColumns(columns) {
 /** Do the event kinds picked put counts on the unit tables? Then the PDF and JPEG are landscape. */
 export const sheetIsWide = (kinds) => SHEET_COUNTS.some((k) => kinds?.includes(k.key));
 
-/** One request's overview and sections, numbered from `n`, with the columns picked. */
-function partBlocks(q, n, depots, events, columns) {
+/** One request's overview and sections, numbered from `n`, with the columns picked and, unless `highlight` is off, the state colours. */
+function partBlocks(q, n, depots, events, columns, highlight) {
   const site = q.site || 'MORL';
   const words = directionWords(site);
   const c = countRows(q.groups);
@@ -143,10 +143,14 @@ function partBlocks(q, n, depots, events, columns) {
       cols: spread((c, isCount) => (isCount ? { w: c.w, align: 'right' } : c.col)),
       head: spread((c) => c.head),
       rows: g.rows.map((row) => {
-        const tint = TINT[row.state];
+        // With highlighting off the sheet is printed plain: no row tint, no filled
+        // Location cell (operator, 15 Dec 2026: "in case i dont want the yellow and
+        // greenish colors"). Bold and flagged text stay — they are not colour, and
+        // Direction still says in words what the colour was saying.
+        const tint = highlight ? TINT[row.state] : undefined;
         const silentRow = row.stale || row.state === 'no-fix';
         const cell = (text, extra = {}) => ({ text: String(text ?? DASH), ...(tint ? { fill: tint } : {}), ...extra });
-        const place = locationFill(row, g.name, depots);
+        const place = highlight ? locationFill(row, g.name, depots) : undefined;
         const made = {
           grouping: () => cell(row.grouping ?? row.plate, { bold: true, ...(silentRow ? { tone: 'flag' } : {}) }),
           lastAt: () => cell(row.lastAt != null ? stamp(row.lastAt) : DASH, row.stale ? { tone: 'flag' } : {}),
@@ -192,7 +196,7 @@ function partBlocks(q, n, depots, events, columns) {
  * @param {object[]} requests  lib/movementReport pdfRequests
  * @param {{ organisation: string, orgCode: string, depots?: object[], events?: { kinds: string[], list: object[] } }} o
  */
-export function movementDoc(requests, { organisation, orgCode, depots = [], notes = [], events = null, columns = null }) {
+export function movementDoc(requests, { organisation, orgCode, depots = [], notes = [], events = null, columns = null, highlight = true }) {
   const list = requests.filter((q) => q.groups?.some((g) => g.rows.length));
   const all = list.length ? list : requests.slice(0, 1);
   const first = all[0];
@@ -206,14 +210,15 @@ export function movementDoc(requests, { organisation, orgCode, depots = [], note
 
   const blocks = [];
   if (!list.length) blocks.push({ kind: 'none', text: 'No units in the report.' });
-  else if (!many) blocks.push(...partBlocks(first, 1, depots, events, columns).blocks);
+  else if (!many) blocks.push(...partBlocks(first, 1, depots, events, columns, highlight).blocks);
   else {
     all.forEach((q) => {
       blocks.push({ kind: 'bar', title: q.groups.length === 1 ? `${q.groups[0].name} · ${longDay(q.from)}` : longDay(q.from), aside: `${hm(q.from)} – ${hm(q.to)}` });
-      blocks.push(...partBlocks(q, 1, depots, events, columns).blocks);
+      blocks.push(...partBlocks(q, 1, depots, events, columns, highlight).blocks);
     });
   }
-  const marked = depots.filter((d) => all.some((q) => q.groups.some((g) => g.rows.some((r) => depotAt(r, g.name, [d])))));
+  // With highlighting off nothing is blue, so the note explaining the blue goes too
+  const marked = highlight ? depots.filter((d) => all.some((q) => q.groups.some((g) => g.rows.some((r) => depotAt(r, g.name, [d]))))) : [];
   for (const d of marked) blocks.push({ kind: 'note', text: `Blue: ${d.who ?? 'units'} at the ${d.label}, inside its geofence or within ${d.radiusM / 1000} km of it.` });
   for (const text of notes) if (text) blocks.push({ kind: 'note', text });
 

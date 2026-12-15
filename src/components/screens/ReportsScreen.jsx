@@ -971,6 +971,10 @@ function MovementsReport({ orgId, orgCode = null }) {
   // to begin with, so the report is what it always was until a column is unticked.
   // The table on this page keeps all of them: it is also where the sheet is edited.
   const [cols, setCols] = useState(saved?.cols ?? ALL_MOVEMENT_COLUMNS);
+  // The state colours — green to, pink from, yellow at, and the filled Location cell
+  // — on the page and in what is generated (operator, 15 Dec 2026: "in case i dont
+  // want the yellow and greenish colors"). On, as the report has always been.
+  const [highlight, setHighlight] = useState(saved?.highlight ?? true);
   const [eventRead, setEventRead] = useState({ status: 'idle', list: [], notes: [], message: null });
   const eventsHeld = useRef(new Map());                      // by window and kind: ticking one more reads only that
   const [pdf, setPdf] = useState({ busy: false, error: null });
@@ -981,9 +985,9 @@ function MovementsReport({ orgId, orgCode = null }) {
   // back finds them as they were. Only finished tables are kept.
   useEffect(() => {
     if (!orgId) return;
-    if (run.status === 'done') movementsKept.set(orgId, { sel, draft, reports: run.reports, edits, day, types, eventKinds, cols, site: sitePick.site });
+    if (run.status === 'done') movementsKept.set(orgId, { sel, draft, reports: run.reports, edits, day, types, eventKinds, cols, highlight, site: sitePick.site });
     else movementsKept.delete(orgId);
-  }, [orgId, sel, draft, run, edits, day, types, eventKinds, cols, sitePick.site]);
+  }, [orgId, sel, draft, run, edits, day, types, eventKinds, cols, highlight, sitePick.site]);
 
   const execute = async (next, { held: openHeld = false } = {}) => {
     if (!orgId) return;
@@ -1151,14 +1155,14 @@ function MovementsReport({ orgId, orgCode = null }) {
   // The PDF is laid out here and drawn by the server from the document
   // (operator, 4 Nov 2026), so the depots' blue is in it (lib/movementDoc)
   const movementSheet = () => movementDoc(pdfRequests(reports, edits, picked), {
-    organisation: reports?.[0]?.organisation, orgCode: reports?.[0]?.orgCode, depots: depots.found, columns: cols,
+    organisation: reports?.[0]?.organisation, orgCode: reports?.[0]?.orgCode, depots: depots.found, columns: cols, highlight,
     events: eventKinds.length ? { kinds: eventKinds, list: eventRead.list } : null,
     notes: eventKinds.length ? eventNotes(eventRead.notes) : [],
   });
   // Every text on the sheet editable before the PDF or JPEG (operator, 5 Nov 2026: "make each data
   // editable before generating a PDF or JPEG"), in the editor the other reports use (ReportEditor).
   // A new run, a table edit, another type or other events start the sheet over.
-  const sheetSource = useMemo(() => ({}), [reports, edits, picked, eventKinds, eventRead, depots, cols]); // eslint-disable-line react-hooks/exhaustive-deps
+  const sheetSource = useMemo(() => ({}), [reports, edits, picked, eventKinds, eventRead, depots, cols, highlight]); // eslint-disable-line react-hooks/exhaustive-deps
   const editor = useReportEditor({ orgId, source: sheetSource, build: () => movementSheet() });
   const theSheet = () => (editor.edited ? pdfDoc(editor.doc) : movementSheet());
   const makeMovementPdf = (landscape) => (editor.edited ? editor.make(landscape) : makeReportDoc({ orgId, landscape, doc: movementSheet() }));
@@ -1293,6 +1297,13 @@ function MovementsReport({ orgId, orgCode = null }) {
         <CheckPicker icon="ti-columns-3" label="Columns" noun="columns" allWord="All columns" minOne
                      options={MOVEMENT_COLUMNS.map((c) => ({ value: c.key, label: c.label }))} picked={cols}
                      onChange={(v) => setCols(v ?? ALL_MOVEMENT_COLUMNS)} />
+
+        {/* The state colours, on the page and in the PDF, Excel and CSV alike, so what is
+            seen here is what comes out. Off prints plain; Direction still says in words
+            what the colour said. */}
+        <ChoicePicker icon="ti-palette" label="Highlight" align="right" value={highlight ? 'on' : 'off'}
+                      options={[{ value: 'on', label: 'State colours' }, { value: 'off', label: 'No highlight' }]}
+                      onChange={(v) => setHighlight(v !== 'off')} />
 
         <button type="button" className="sp4-submit-btn frp-run rpt-run"
                 onClick={daysOpen ? runDays : () => guard('Run the report again', () => execute(sel))}
@@ -1434,10 +1445,10 @@ function MovementsReport({ orgId, orgCode = null }) {
                           const silent = row.stale || row.state === 'no-fix';
                           return (
                             <tr key={row.vehicleId} className={`sp4-tr${out ? ' mvr-row--out' : ''}`}
-                                style={!out && TINT[state] ? { background: TINT[state] } : undefined}>
+                                style={highlight && !out && TINT[state] ? { background: TINT[state] } : undefined}>
                               <td className={`rpt-unit${silent ? ' mvr-silent' : ''}`}>{row.grouping}</td>
                               <td className={row.stale ? 'mvr-silent' : undefined}>{stamp(row.lastAt)}</td>
-                              <td className={out ? undefined : isLoading(row) ? 'mvr-cell--loading' : state === 'at' ? 'mvr-cell--morl'
+                              <td className={!highlight || out ? undefined : isLoading(row) ? 'mvr-cell--loading' : state === 'at' ? 'mvr-cell--morl'
                                 : depotAt(row, g.name, depots.found) ? 'mvr-cell--depot' : isMoving({ ...row, state }) ? 'mvr-cell--moving' : undefined}
                                   title={!out && depotAt(row, g.name, depots.found) ? `At the ${depotAt(row, g.name, depots.found).label} (within ${depotAt(row, g.name, depots.found).radiusM / 1000} km)` : undefined}>
                                 <input type="text" className={`mvr-edit${locationChanged(row, location) ? ' mvr-edit--changed' : ''}`}
