@@ -161,7 +161,7 @@ describe('the daily line', () => {
 
 // ── The director's layout (15 Dec 2026) ─────────────────────────────────────
 import {
-  longDate, initials, rating, groupsWorstFirst, summaryWords, periodWords, hoursText, groupsByOnTime, statusMatrix, qualityWords, weeklyBarsSvg, medianLineSvg, kpiTiles, axis, trendBarsSvg, dailyLineSvg,
+  longDate, initials, rating, groupsWorstFirst, summaryWords, periodWords, hoursText, groupsByActionRate, statusMatrix, qualityWords, weeklyBarsSvg, medianLineSvg, kpiTiles, axis, trendBarsSvg, dailyLineSvg,
 } from './conductDashboard';
 import { SAMPLE } from './conductDashboardFixture';
 
@@ -192,9 +192,9 @@ describe('the sample layout pieces', () => {
     expect(words).toBe(
       'From 8–14 December 2026, only 198 out of 644 active units (31%) reported data. ' +
       'A total of 1,833 driver conduct incidents were recorded on 109 vehicles, 359 fewer than the previous week. ' +
-      'There were 120 cases reported, but action has only been taken on 30% of them. ' +
-      'Another 61 cases have remained unattended for more than 48 hours, with Tractors accounting for the highest number (30). ' +
-      'More follow-up is needed in Tractors, where action has been taken on only 20% of reported cases, below the 70% target.',
+      'There were 120 cases reported, but feedback was recorded on only 30% of them. ' +
+      '61 cases have remained unattended for more than 48 hours, with Tractors accounting for the highest number (30). ' +
+      'More follow-up is needed in Tractors, where feedback was recorded on only 20% of reported cases, below the 70% target.',
     );
   });
 
@@ -207,7 +207,7 @@ describe('the sample layout pieces', () => {
     ];
     expect(summaryWords({ ...SAMPLE, groups })).toContain(
       'with Company Vehicles accounting for the highest number (39). More follow-up is needed in Company Vehicles, ' +
-      'Trucks and Prime Movers, where action has been taken on only 15%, 15% and 25% of reported cases, respectively, ' +
+      'Trucks and Prime Movers, where feedback was recorded on only 15%, 15% and 25% of reported cases, respectively, ' +
       'all below the 70% target.');
   });
 
@@ -226,19 +226,30 @@ describe('the sample layout pieces', () => {
       .toContain('On 2 and 11 December 2026, only 198 out of 644 active units (31%) reported data. A total of 1,833 driver conduct incidents were recorded on 109 vehicles, 359 fewer than the same days 10 days earlier.');
   });
 
-  it('gives six tiles, tinting only what the figures call for', () => {
+  // The median tile came off the page on 15 Dec 2026 ("remove this card"),
+  // and the one-hour target it was judged against went with it. The server's
+  // own 24-hour target still drives "Actioned within target" in Supervisor
+  // performance, which is a different figure.
+  it('no longer offers a median tile', () => {
+    expect(kpiTiles(SAMPLE).some((t) => t.key === 'median')).toBe(false);
+  });
+
+  it('gives five tiles, tinting only what the figures call for', () => {
     const tiles = kpiTiles(SAMPLE);
     expect(tiles.map((t) => t.label)).toEqual([
-      'Cases reported', 'Action taken', 'Median time to first action', 'Overdue', 'Fleet coverage', 'Incidents recorded',
+      'Cases reported', 'Action taken', 'Overdue', 'Fleet coverage', 'Incidents recorded',
     ]);
-    expect(tiles.find((t) => t.key === 'acted')).toMatchObject({ value: '30%', sub: '36 with an action recorded', tone: 'bad', bar: 30 });
-    expect(tiles.find((t) => t.key === 'median')).toMatchObject({ value: '17.1 h', sub: 'Target 24 h', tone: 'good' });
-    expect(tiles.find((t) => t.key === 'incidents')).toMatchObject({ value: '1,833', sub: '▼ 359 vs previous 7 days' });
-    expect(tiles.find((t) => t.key === 'incidents').sub2).toBeUndefined();
-    const unlike = kpiTiles({ ...SAMPLE, kpis: { ...SAMPLE.kpis, breachesPrev: null } }).find((t) => t.key === 'incidents');
-    expect(unlike.sub).toBeNull();
+    expect(tiles.find((t) => t.key === 'acted')).toMatchObject({ value: '30%', sub: '36 with feedback recorded', tone: 'bad', bar: 30 });
     expect(tiles.find((t) => t.key === 'overdue').tone).toBe('bad');
     expect(kpiTiles({ ...SAMPLE, kpis: { ...SAMPLE.kpis, overdue: 0 } }).find((t) => t.key === 'overdue').tone).toBeNull();
+  });
+
+  // Taken off on 15 Dec 2026 and asked back the same evening.
+  it('counts incidents as the report counts them, with the change on the period before', () => {
+    const tile = kpiTiles(SAMPLE).find((t) => t.key === 'incidents');
+    expect(tile).toMatchObject({ value: '1,833', sub: '▼ 359 vs previous 7 days' });
+    const unlike = kpiTiles({ ...SAMPLE, kpis: { ...SAMPLE.kpis, breachesPrev: null } }).find((t) => t.key === 'incidents');
+    expect(unlike.sub).toBeNull();
   });
 
   it('rounds an axis up to four even steps', () => {
@@ -268,8 +279,17 @@ describe('the second sample (operator, 15 Dec 2026)', () => {
     expect(hoursText(null)).toBe('—');
   });
 
-  it('ranks fleet groups on cases acted on within the target, worst first', () => {
-    expect(groupsByOnTime(SAMPLE.groups).map((g) => g.group)).toEqual(['Tractors', 'Trucks', 'Light vehicles']);
+  // Ranked on "Actioned within target" until 15 Dec 2026, when that column
+  // came off the table; it now follows the actioned rate the table shows.
+  it('ranks fleet groups on the share actioned, worst first', () => {
+    expect(groupsByActionRate(SAMPLE.groups).map((g) => g.group)).toEqual(['Tractors', 'Trucks', 'Light vehicles']);
+    // Not the same order as the old rate would give on every fixture: this one
+    // agrees, so pin a case where they differ.
+    const groups = [
+      { group: 'A', actionRate: 90, onTimeRate: 10, overdue: 0 },
+      { group: 'B', actionRate: 20, onTimeRate: 95, overdue: 0 },
+    ];
+    expect(groupsByActionRate(groups).map((g) => g.group)).toEqual(['B', 'A']);
   });
 
   it('shades the status matrix by size and totals it', () => {

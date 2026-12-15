@@ -52,9 +52,14 @@ export function coverageWords(coverage) {
 }
 
 /**
- * The change in incidents against the period before, as the tile says it.
+ * The change in incidents against the period before, as the tile said it.
  * Fewer incidents is good news and reads as such; the direction is never left
  * to a bare minus sign.
+ *
+ * Nothing draws this now: the "Incidents recorded" tile it was written for was
+ * taken off the page (operator, 15 Dec 2026). Kept because it is the only
+ * place that knows how to word a change, and the server still sends
+ * `breachesPrev` for a short period.
  */
 export function breachChange(now, before, days) {
   if (before == null || now == null) return null;
@@ -231,13 +236,20 @@ export function summaryWords(data) {
   if (kpis.cases) {
     const rate = kpis.actionRate;
     const low = rate != null && rate < TARGET;
+    // Every case raised in the period, handled or not; actioned means the
+    // feedback column names someone (15 Dec 2026). The sentence says which,
+    // so the rate cannot be read as "nothing was done".
     out.push(`There ${kpis.cases === 1 ? 'was 1 case' : `were ${num(kpis.cases)} cases`} reported` +
       (rate == null ? '.' : low
-        ? `, but action has only been taken on ${rate}% of ${kpis.cases === 1 ? 'it' : 'them'}.`
-        : `, and action has been taken on ${rate}% of ${kpis.cases === 1 ? 'it' : 'them'}.`));
+        ? `, but feedback was recorded on only ${rate}% of ${kpis.cases === 1 ? 'it' : 'them'}.`
+        : `, and feedback was recorded on ${rate}% of ${kpis.cases === 1 ? 'it' : 'them'}.`));
+    // Cases nobody has touched are on the report and are named here. This
+    // sentence was dropped for an hour on 15 Dec, while the report covered
+    // closed cases only; it then read "none left unattended" purely because
+    // the unattended ones had been filtered out.
     if (kpis.overdue) {
       const top = [...(data.groups ?? [])].sort((a, b) => b.overdue - a.overdue)[0];
-      out.push(`Another ${kpis.overdue === 1 ? 'case has' : `${num(kpis.overdue)} cases have`} remained unattended for more than 48 hours` +
+      out.push(`${kpis.overdue === 1 ? '1 case has' : `${num(kpis.overdue)} cases have`} remained unattended for more than 48 hours` +
         (top && top.overdue > 0 ? `, with ${top.group} accounting for the highest number (${num(top.overdue)}).` : '.'));
     } else {
       out.push('No case has been left unattended for more than 48 hours.');
@@ -246,7 +258,7 @@ export function summaryWords(data) {
     if (behind.length) {
       const names = listWords(behind.map((g) => g.group));
       const rates = listWords(behind.map((g) => `${g.actionRate}%`));
-      out.push(`More follow-up is needed in ${names}, where action has been taken on only ${rates} of reported cases` +
+      out.push(`More follow-up is needed in ${names}, where feedback was recorded on only ${rates} of reported cases` +
         (behind.length === 1 ? `, below the ${TARGET}% target.`
           : `, respectively, ${behind.length === 2 ? 'both' : 'all'} below the ${TARGET}% target.`));
     }
@@ -260,6 +272,14 @@ export function summaryWords(data) {
 
 /** The action-taken mark a group or the fleet is held to. */
 const TARGET = 70;
+/*
+ * There was a MEDIAN_TARGET_HOURS here, one hour, held on the page rather
+ * than the server (15 Dec 2026, "our target should be 1hr or less"). The tile
+ * it judged - Median time to first action - came off the page the same
+ * evening ("remove this card"), so the constant went with it. The server
+ * still counts "Actioned within target" against its own FIRST_ACTION_HOURS,
+ * which is 24: that column, and the sentence under it, are unaffected.
+ */
 
 const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -408,9 +428,10 @@ export function hoursText(h) {
 
 /**
  * The six tiles under the summary, as the page and the PDF both draw them:
- * the sample's four on cases (operator, 15 Dec 2026), then fleet coverage and
- * incidents, which the operator chose to keep. `tone` tints the tile; `bar` is
- * a share drawn under the figure; `subTone` colours only the line under it.
+ * the sample's four on cases (operator, 15 Dec 2026), then fleet coverage.
+ * Incidents recorded was the sixth and came off the page the same evening
+ * ("remove this card"). `tone` tints the tile; `bar` is a share drawn under
+ * the figure; `subTone` colours only the line under it.
  */
 export function kpiTiles(data) {
   const { kpis, coverage, meta, handling } = data ?? {};
@@ -419,8 +440,6 @@ export function kpiTiles(data) {
   // Separate days are compared with the same days one span earlier, not with
   // "the previous N days", and the tile says so.
   if (change && meta?.dates?.length) change.text = change.text.replace(/previous \d+ days/, 'the same days earlier');
-  const target = handling?.targetHours ?? 24;
-  const median = handling?.medianFirstActionHours ?? null;
   return [
     {
       key: 'cases', label: 'Cases reported', value: num(kpis.cases),
@@ -428,12 +447,10 @@ export function kpiTiles(data) {
     },
     {
       key: 'acted', label: 'Action taken', value: percent(kpis.actionRate),
-      sub: kpis.actionRate == null ? 'No cases reported' : `${num(kpis.acted)} with an action recorded`,
+      // Actioned counts cases with a value in the feedback column (operator,
+      // 15 Dec 2026), and the line under the figure says which.
+      sub: kpis.actionRate == null ? 'No cases reported' : `${num(kpis.acted)} with feedback recorded`,
       bar: kpis.actionRate, tone: rating(kpis.actionRate)?.tone ?? null,
-    },
-    {
-      key: 'median', label: 'Median time to first action', value: hoursText(median),
-      sub: `Target ${target} h`, tone: median == null ? null : median <= target ? 'good' : 'bad',
     },
     {
       key: 'overdue', label: 'Overdue', value: num(kpis.overdue),
@@ -445,21 +462,31 @@ export function kpiTiles(data) {
       sub: `${num(coverage?.reportingUnits)} of ${num(coverage?.activeUnits)} active units reported`,
       bar: coverage?.percent ?? null,
     },
+    // Taken off on 15 Dec 2026 and asked back the same evening ("bring back
+    // the incidents card"). It counts incidents as the Driver conduct report
+    // counts them, which is events from the feeds, not cases - the two are
+    // different measures and do not reconcile with one another.
     {
       key: 'incidents', label: 'Incidents recorded', value: num(kpis.breaches),
-      // The change on the period before, where there is one; nothing else
-      // under the figure (operator, 2026-12-15)
       sub: change?.text ?? null,
       subTone: change?.tone ?? null,
     },
   ];
 }
 
-/** Fleet groups worst first on the share acted on within the target. No rate goes last. */
-export function groupsByOnTime(groups) {
+/**
+ * Fleet groups worst first on the share actioned. No rate goes last.
+ *
+ * It sorted on "Actioned within target" until 15 December 2026, when that
+ * column came off the table ("remove what i have circled"). Sorting a table
+ * by a figure it no longer shows reads as an arbitrary order, so both the
+ * order and the Rating beside it now follow the actioned rate, which is on
+ * the table in the two columns either side of it.
+ */
+export function groupsByActionRate(groups) {
   return [...(groups ?? [])].sort((a, b) => {
-    if (a.onTimeRate == null || b.onTimeRate == null) return (a.onTimeRate == null) - (b.onTimeRate == null);
-    return a.onTimeRate - b.onTimeRate || b.overdue - a.overdue || a.group.localeCompare(b.group);
+    if (a.actionRate == null || b.actionRate == null) return (a.actionRate == null) - (b.actionRate == null);
+    return a.actionRate - b.actionRate || b.overdue - a.overdue || a.group.localeCompare(b.group);
   });
 }
 
@@ -467,6 +494,41 @@ export function groupsByOnTime(groups) {
 export function onTimeKey(handling) {
   return `On time = first action within ${handling?.targetHours ?? 24} h of the case being reported. ` +
     'Rating: Green 90% or more, Amber 70–89%, Red under 70%. Worst first.';
+}
+
+/** How many repeat offenders the report lists (operator, 15 Dec 2026: "it should be top ten"). */
+export const TOP_REPEAT = 10;
+
+/** The worst TOP_REPEAT of them. The server sends them worst first. */
+export function topRepeat(rows) {
+  return (rows ?? []).slice(0, TOP_REPEAT);
+}
+
+/**
+ * The line under Repeat offenders: how many are listed against how many there
+ * are, and which fleet group most of them drive for (operator, 15 Dec 2026:
+ * "maybe have a note showing the fleet group dominating"). The group is
+ * counted over ALL of them, not the ten shown, so the note is about the
+ * problem and not about the top of a list.
+ */
+export function repeatWords(rows) {
+  const all = rows ?? [];
+  if (!all.length) return '';
+  const shown = Math.min(all.length, TOP_REPEAT);
+  const head = all.length > shown
+    ? `The ${num(shown)} drivers with the most cases, of ${num(all.length)} with three or more in the last 30 days.`
+    : `${all.length === 1 ? '1 driver' : `${num(all.length)} drivers`} with three or more cases in the last 30 days.`;
+  const byGroup = new Map();
+  for (const r of all) {
+    const g = r.group ?? null;
+    if (g) byGroup.set(g, (byGroup.get(g) ?? 0) + 1);
+  }
+  if (!byGroup.size) return head;
+  const [group, n] = [...byGroup].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0];
+  // Only worth saying where one group actually stands out.
+  if (byGroup.size === 1) return `${head} All of them drive for ${group}.`;
+  if (n * 2 <= all.length) return head;
+  return `${head} ${group} accounts for most of them (${num(n)} of ${num(all.length)}).`;
 }
 
 /** The status matrix's columns, in the sample's order. */
@@ -509,6 +571,8 @@ export function qualityWords(quality) {
  * reported), with the target drawn across. A week far above the scale sits on
  * its top edge with its figure said, as the sample does.
  */
+// Nothing draws this since 15 December 2026, when the operator took the chart off
+// the page and the PDF. Kept, with its tests, so putting it back is one line.
 export function medianLineSvg(weekly, target = 24, { height = 250 } = {}) {
   const rows = (weekly ?? []);
   const pts = rows.map((r, i) => ({ i, v: r.medianHours, week: r.weekStart })).filter((p) => p.v != null);
@@ -543,8 +607,8 @@ export function weeklyBarsSvg(weekly, opts) {
 /** The line under the weekly chart: what "actioned" counts, and the weeks shown. */
 export function weeklyWords(weekly) {
   if (!weekly?.length) return '';
-  return `Actioned = cases with a first action recorded that week. Weeks start on Monday; the last is the week of ${longDate(weekly[weekly.length - 1].weekStart)}.`;
+  return `Actioned = cases reported that week with feedback recorded, so the two bars are the same cases. Weeks start on Monday; the last is the week of ${longDate(weekly[weekly.length - 1].weekStart)}.`;
 }
 
 /** The rating key under the fleet group table, in the sample's words. */
-export const RATING_KEY = 'Rating on the action rate: Green 90% or more, Amber 70–89%, Red under 70%. Worst first.';
+export const RATING_KEY = 'Rating on the share of cases with feedback recorded: Green 90% or more, Amber 70–89%, Red under 70%. Worst first.';

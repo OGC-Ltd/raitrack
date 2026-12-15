@@ -36,8 +36,8 @@ describe('the Driver Conduct dashboard before its figures arrive', () => {
     const html = draw();
     expect(html).toContain('Making the Report');
     // A zero here would be a lie: nothing has been read yet.
-    expect(html).not.toContain('Incidents recorded');
     expect(html).not.toContain('Fleet coverage');
+    expect(html).not.toContain('Cases reported');
     expect(html).not.toContain('Repeat offenders');
   });
 

@@ -267,10 +267,6 @@
 .dcd-total td { border-bottom: 0; padding-top: 10px; }
 
 /* The issue on a flagged case, as a quiet tag */
-.dcd-tag {
-  display: inline-block; padding: 1px 7px; font-size: var(--dcd-fs-label); white-space: nowrap;
-  border: 1px solid var(--dcd-frame); border-radius: 4px; background: var(--dcd-wash); color: var(--dcd-label);
-}
 .dcd-two--gap { margin-top: 22px; }
 .dcd-two > section > .dcd-sec { margin-top: 22px; }
 .dcd-foot { margin: 10px 0 0; font-size: var(--dcd-fs-label); color: var(--dcd-label); }
