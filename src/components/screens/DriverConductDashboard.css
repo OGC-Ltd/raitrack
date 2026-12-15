@@ -1,26 +1,57 @@
-/* Hallmark · new 2026-12-14 · depth: full · shape: app screen · scope: app · theme: brand (the app's sp4 scale, as Dashcam Health and Driver conduct use it) · screen: the Driver Conduct dashboard — coverage, five tiles, fleet group cards, breaches by type, a 28-day line, action taken and the 4-week trend, the effect of action, repeat offenders, things under review · states: loading, failed, busy-refresh, empty panel, full · type: sp4, sentence case */
-/* Critique: the prototype carried a card for every figure we could produce and read as a data dump; the operator cut it panel by panel to coverage first, five tiles, and one question per card — this sheet lays out what survived and nothing else. */
+/* Hallmark · redesign 2026-12-15 · depth: full · shape: app screen · scope: app · theme: the operator's sample (Supervisor Action Dashboard, Dec 2026) on the app's sp4 scale · screen: the Driver Conduct dashboard — a summary for directors, six tiles, the two trends side by side, fleet groups as one rated table worst first, breach patterns, the effect of action with the driver tables in cards, repeat offenders, things under review · signature: the summary for directors, the page's own figures said in one paragraph above the tiles · states: loading, failed, busy-refresh, empty panel, PDF making, PDF failed, full · type: sp4, sentence case · pdf: lib/conductDashboardDoc, the same pieces on the letterhead */
+/* Critique: the first build answered one question per card but read as a stack of equal boxes; the sample a director already reads leads with a paragraph and a tinted row of figures, then pairs the charts and the driver tables side by side, and ranks the groups in one table — this sheet follows it and keeps every figure the page had. */
+
+/* Hallmark · waive 24b · .hallmark/preflight.json records spacing as hand-tuned px, a preserved convention · this page matches its neighbours' px */
+/* Hallmark · waive 3 · the operator's sample puts a navy rule beside the summary · kept on purpose, it is the sample's own mark */
 
 /* ── Tokens ──────────────────────────────────────────────────────────────── */
+/* The values live on :root, as DriverConduct.css keeps its own; the names the
+   page reads are set on .dcd below. The navy is the reports' NAVY
+   (lib/opsReportParts), the teal the sample's "actioned". */
+:root {
+  --dcd-navy-v:   #1f3a56;
+  --dcd-teal-v:   #2a9d8f;
+  --dcd-teal-dk-v: #4fb3a6;
+  --dcd-wash-v:   #f3f5f9;
+  --dcd-track-v:  #e6eaf0;
+  --dcd-good-v:   #1e6b3a;
+  --dcd-warn-v:   #a86a12;
+  --dcd-bad-v:    #b3261e;
+  --dcd-white-v:  #ffffff;
+}
 .dcd {
   --dcd-ink:    var(--sp4-text-1);
   --dcd-label:  var(--sp4-text-3);
   --dcd-quiet:  var(--sp4-text-4);
-  --dcd-frame:  var(--dc-frame-v);
+  --dcd-frame:  var(--dc-frame-v, var(--sp4-line));
   --dcd-card:   var(--sp4-surface);
-  --dcd-accent: var(--accent);
-  --dcd-good:   var(--accent-ok, #15803d);
-  --dcd-warn:   var(--accent-warn, #b45309);
-  --dcd-bad:    var(--accent-crit, #b91c1c);
+  --dcd-navy:   var(--dcd-navy-v);
+  --dcd-teal:   var(--dcd-teal-v);
+  --dcd-wash:   var(--dcd-wash-v);
+  --dcd-track:  var(--dcd-track-v);
+  --dcd-good:   var(--accent-ok, var(--dcd-good-v));
+  --dcd-warn:   var(--accent-warn, var(--dcd-warn-v));
+  --dcd-bad:    var(--accent-crit, var(--dcd-bad-v));
+  --dcd-on-navy: var(--dcd-white-v);
   --dcd-ease:   cubic-bezier(0.2, 0, 0, 1);
 
-  padding: 18px 22px 64px;
+  max-width: 1440px;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  margin: 0 auto;
+  padding: 18px 24px 64px;
   color: var(--dcd-ink);
 }
 .app--dark .dcd {
-  --dcd-good: var(--tone-up);
-  --dcd-warn: var(--tone-speed);
-  --dcd-bad:  var(--tone-theft);
+  --dcd-navy:  var(--sp4-text-1);
+  --dcd-teal:  var(--dcd-teal-dk-v);
+  --dcd-wash:  color-mix(in srgb, var(--sp4-text-1) 6%, transparent);
+  --dcd-track: color-mix(in srgb, var(--sp4-text-1) 12%, transparent);
+  --dcd-good:  var(--tone-up);
+  --dcd-warn:  var(--tone-speed);
+  --dcd-bad:   var(--tone-theft);
+  --dcd-on-navy: var(--sp4-surface);
 }
 
 /* A refresh keeps the figures on screen and dims them, rather than throwing
@@ -30,158 +61,156 @@
 
 /* ── Head ────────────────────────────────────────────────────────────────── */
 .dcd-head {
-  display: flex; align-items: center; justify-content: space-between;
-  gap: 16px; flex-wrap: wrap; margin-bottom: 16px;
+  display: flex; align-items: flex-end; justify-content: space-between;
+  gap: 16px; flex-wrap: wrap; margin-bottom: 6px;
 }
-.dcd-head h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.01em; }
-.dcd-period { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.dcd-dates { font-size: 13px; color: var(--dcd-label); }
-.dcd-dates b { color: var(--dcd-ink); }
+.dcd-title { min-width: 0; }
+.dcd-head h1 { margin: 0; text-wrap: balance; font-size: 22px; font-weight: 700; color: var(--dcd-navy); overflow-wrap: break-word; }
+.dcd-dates { margin: 4px 0 0; font-size: 13px; color: var(--dcd-label); }
+.dcd-dates b { color: var(--dcd-ink); font-weight: 600; }
+.dcd-tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 
 .dcd-days { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--dcd-frame); border-radius: 9px; }
 .dcd-days button {
   border: 0; background: transparent; cursor: pointer;
-  padding: 4px 11px; border-radius: 7px; font: inherit; font-size: 13px;
+  padding: 5px 11px; border-radius: 7px; font: inherit; font-size: 13px;
   color: var(--dcd-label);
   transition: color 120ms var(--dcd-ease), background-color 120ms var(--dcd-ease);
 }
-.dcd-days button:hover { color: var(--dcd-ink); background: color-mix(in srgb, var(--dcd-ink) 5%, transparent); }
-.dcd-days button.is-on { color: var(--dcd-ink); background: var(--dcd-card); box-shadow: 0 1px 2px rgb(0 0 0 / 8%); }
+.dcd-days button:hover { color: var(--dcd-ink); background: var(--dcd-wash); }
+.dcd-days button:active { transform: translateY(1px); }
+.dcd-days button.is-on { color: var(--dcd-on-navy); background: var(--dcd-navy); }
 
-/* ── Cards ───────────────────────────────────────────────────────────────── */
-.dcd-card {
-  background: var(--dcd-card);
-  border: 1px solid var(--dcd-frame);
-  border-radius: 14px;
-  padding: 16px 18px;
-  margin-bottom: 16px;
+.dcd-btn {
+  border: 1px solid var(--dcd-navy); background: var(--dcd-navy); color: var(--dcd-on-navy);
+  border-radius: 8px; padding: 6px 14px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+  transition: opacity 120ms var(--dcd-ease), transform 120ms var(--dcd-ease);
 }
-.dcd-card h3 { margin: 0 0 2px; font-size: 14px; font-weight: 650; }
-.dcd-sub { font-size: 12.5px; color: var(--dcd-quiet); margin-bottom: 12px; }
-.dcd-sec {
-  margin: 22px 0 10px; font-size: 11.5px; font-weight: 700;
-  letter-spacing: 0.08em; text-transform: uppercase; color: var(--dcd-label);
+.dcd-btn:hover { opacity: 0.9; }
+.dcd-btn:active { transform: translateY(1px); }
+.dcd-btn:disabled { opacity: 0.55; cursor: default; transform: none; }
+.dcd-btn[aria-busy="true"] { cursor: progress; }
+.dcd-days button:focus-visible, .dcd-btn:focus-visible {
+  outline: 2px solid var(--dcd-navy); outline-offset: 2px; transition: none;
 }
+.dcd-pdf { display: inline-flex; align-items: center; gap: 8px; }
+.dcd-pdf-error { font-size: 12.5px; color: var(--dcd-bad); }
 
-/* ── Coverage: stated before any count ───────────────────────────────────── */
-.dcd-cov { display: grid; grid-template-columns: minmax(180px, 240px) 1fr; gap: 28px; align-items: center; }
-.dcd-cov-label { font-size: 11px; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; color: var(--dcd-label); }
-.dcd-cov-pc { font-size: 42px; font-weight: 700; line-height: 1.1; color: var(--dcd-accent); }
-.dcd-cov-sub { font-size: 12.5px; color: var(--dcd-quiet); }
-.dcd-cov-say p { margin: 0 0 6px; font-size: 13.5px; line-height: 1.55; }
-.dcd-tail { color: var(--dcd-quiet); font-size: 12.5px; }
+/* ── Sections ────────────────────────────────────────────────────────────── */
+.dcd-sec { margin: 22px 0 10px; font-size: 17px; font-weight: 700; color: var(--dcd-navy); }
+.dcd-note { margin: -4px 0 10px; font-size: 13px; color: var(--dcd-quiet); }
 
-.dcd-bar { height: 10px; border-radius: 999px; background: color-mix(in srgb, var(--dcd-ink) 8%, transparent); overflow: hidden; margin: 10px 0 8px; }
-.dcd-bar i { display: block; height: 100%; border-radius: 999px; background: var(--dcd-accent); }
-.dcd-bar--thin { height: 5px; margin: 8px 0 12px; }
-
-.dcd-key { display: flex; gap: 18px; flex-wrap: wrap; font-size: 12px; color: var(--dcd-quiet); }
-.dcd-key span { display: inline-flex; align-items: center; gap: 6px; }
-.dcd-dot { width: 9px; height: 9px; border-radius: 3px; background: color-mix(in srgb, var(--dcd-ink) 12%, transparent); }
-.dcd-dot--on { background: var(--dcd-accent); }
+/* The summary for directors: one paragraph with the navy rule beside it. */
+.dcd-sum {
+  margin: 0 0 14px; padding: 14px 18px;
+  background: var(--dcd-wash); border-left: 4px solid var(--dcd-navy); border-radius: 0 10px 10px 0;
+  font-size: 15px; line-height: 1.6; max-width: 120ch;
+}
 
 /* ── Tiles ───────────────────────────────────────────────────────────────── */
-.dcd-kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; margin-bottom: 16px; }
-.dcd-kpi { background: var(--dcd-card); border: 1px solid var(--dcd-frame); border-radius: 14px; padding: 14px 16px; }
-.dcd-kpi-label { font-size: 12.5px; color: var(--dcd-label); margin-bottom: 4px; }
-.dcd-kpi-value { font-size: 30px; font-weight: 700; line-height: 1.15; letter-spacing: -0.02em; }
-.dcd-kpi-value.is-good { color: var(--dcd-good); }
-.dcd-kpi-value.is-warn { color: var(--dcd-warn); }
-.dcd-kpi-value.is-bad  { color: var(--dcd-bad); }
-.dcd-kpi-sub { font-size: 12px; color: var(--dcd-quiet); margin-top: 4px; }
-.dcd-kpi-sub.is-good { color: var(--dcd-good); font-weight: 600; }
-.dcd-kpi-sub.is-bad  { color: var(--dcd-bad); font-weight: 600; }
-
-/* ── Fleet group cards ───────────────────────────────────────────────────── */
-.dcd-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
-.dcd-group { margin-bottom: 0; }
-.dcd-group-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-.dcd-group-name { font-size: 15px; font-weight: 650; }
-.dcd-group-owner { font-size: 11.5px; font-style: italic; color: var(--dcd-quiet); margin-top: 2px; }
-.dcd-group-rate { text-align: right; }
-.dcd-group-rate b { display: block; font-size: 22px; font-weight: 700; }
-.dcd-group-rate span { font-size: 10.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--dcd-label); }
-.dcd-rows { width: 100%; border-collapse: collapse; font-size: 13px; }
-.dcd-rows td { padding: 7px 0; border-top: 1px solid var(--dcd-frame); }
-.dcd-rows td:last-child { text-align: right; font-weight: 600; }
-.dcd-rows tr:first-child td { border-top: 0; }
-.dcd-group-foot { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--dcd-frame); font-size: 12px; color: var(--dcd-quiet); }
-.dcd-pill {
-  display: inline-block; min-width: 26px; padding: 1px 8px; border-radius: 999px;
-  background: color-mix(in srgb, var(--dcd-bad) 12%, transparent); color: var(--dcd-bad);
-  font-size: 12px; font-weight: 650;
+.dcd-kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 1180px) { .dcd-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 620px)  { .dcd-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.dcd-kpi {
+  background: var(--dcd-card); border: 1px solid var(--dcd-frame); border-radius: 10px;
+  padding: 12px 14px; min-width: 0;
 }
+.dcd-kpi-label { font-size: 13px; color: var(--dcd-label); }
+.dcd-kpi-value { margin-top: 4px; font-size: 26px; font-weight: 700; color: var(--dcd-navy); font-variant-numeric: tabular-nums; }
+.dcd-kpi-sub { margin-top: 2px; font-size: 12.5px; color: var(--dcd-quiet); }
+.dcd-kpi-sub.is-good { color: var(--dcd-good); }
+.dcd-kpi-sub.is-bad  { color: var(--dcd-bad); }
+.dcd-kpi-bar { margin-top: 8px; height: 4px; border-radius: 2px; background: var(--dcd-track); overflow: hidden; }
+.dcd-kpi-bar i { display: block; height: 100%; background: var(--dcd-navy); }
+.dcd-kpi.is-bad  { border-color: var(--dcd-bad);  background: color-mix(in srgb, var(--dcd-bad) 6%, var(--dcd-card)); }
+.dcd-kpi.is-warn { border-color: var(--dcd-warn); background: color-mix(in srgb, var(--dcd-warn) 6%, var(--dcd-card)); }
+.dcd-kpi.is-good { border-color: var(--dcd-good); background: color-mix(in srgb, var(--dcd-good) 6%, var(--dcd-card)); }
+.dcd-kpi.is-bad .dcd-kpi-value  { color: var(--dcd-bad); }
+.dcd-kpi.is-warn .dcd-kpi-value { color: var(--dcd-warn); }
+.dcd-kpi.is-good .dcd-kpi-value { color: var(--dcd-good); }
+.dcd-kpi.is-bad .dcd-kpi-bar i  { background: var(--dcd-bad); }
+.dcd-kpi.is-warn .dcd-kpi-bar i { background: var(--dcd-warn); }
+.dcd-kpi.is-good .dcd-kpi-bar i { background: var(--dcd-good); }
 
-/* ── Bars and tables ─────────────────────────────────────────────────────── */
-.dcd-hbars { list-style: none; margin: 0; padding: 0; display: grid; gap: 9px; }
-.dcd-hbars li { display: grid; grid-template-columns: minmax(120px, 190px) 1fr auto; gap: 12px; align-items: center; font-size: 13px; }
-.dcd-hbar-track { height: 9px; border-radius: 999px; background: color-mix(in srgb, var(--dcd-ink) 7%, transparent); overflow: hidden; }
-.dcd-hbar-track i { display: block; height: 100%; border-radius: 999px; background: var(--dcd-accent); }
-.dcd-hbar-value { font-weight: 650; font-variant-numeric: tabular-nums; }
+/* ── Cards ───────────────────────────────────────────────────────────────── */
+.dcd-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-bottom: 16px; }
+@media (max-width: 980px) { .dcd-two { grid-template-columns: minmax(0, 1fr); } }
+.dcd-card {
+  background: var(--dcd-card); border: 1px solid var(--dcd-frame); border-radius: 12px;
+  padding: 16px 18px; min-width: 0;
+}
+.dcd-card h3, .dcd-card-title { margin: 0 0 2px; font-size: 16px; font-weight: 700; color: var(--dcd-ink); }
+.dcd-card--wide { margin: 22px 0 16px; }
+.dcd-sub { font-size: 13px; color: var(--dcd-quiet); margin-bottom: 10px; }
 
-.dcd-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+/* ── Charts (lib/conductDashboard draws them; these colour them) ─────────── */
+.dcd-key { display: flex; gap: 16px; font-size: 13px; margin-bottom: 4px; }
+.dcd-key span { display: inline-flex; align-items: center; gap: 6px; }
+.dcd-swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; background: var(--dcd-navy); }
+.dcd-swatch--done { background: var(--dcd-teal); }
+.dcd-swatch--avg { height: 3px; border-radius: 2px; background: var(--dcd-teal); }
+.dcd-chart svg { display: block; width: 100%; height: auto; }
+.dcd-chart .cdc-grid { stroke: var(--dcd-track); stroke-width: 1; }
+.dcd-chart .cdc-tick { fill: var(--dcd-quiet); font-size: 10px; }
+.dcd-chart .cdc-val  { fill: var(--dcd-ink); font-size: 10px; }
+.dcd-chart .cdc-bar  { fill: var(--dcd-navy); }
+.dcd-chart .cdc-bar--done { fill: var(--dcd-teal); }
+.dcd-chart .cdc-line { fill: none; stroke: var(--dcd-navy); stroke-width: 1.8; }
+.dcd-chart .cdc-avg  { fill: none; stroke: var(--dcd-teal); stroke-width: 1.6; stroke-dasharray: 5 4; }
+.dcd-chart .cdc-dot  { fill: var(--dcd-navy); }
+
+/* ── Bars by type ────────────────────────────────────────────────────────── */
+.dcd-hbars { list-style: none; margin: 8px 0 0; padding: 0; }
+.dcd-hbars li { display: grid; grid-template-columns: minmax(0, 38%) minmax(0, 1fr) 56px; align-items: center; gap: 10px; padding: 4px 0; font-size: 13.5px; }
+.dcd-hbar-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dcd-hbar-track { height: 12px; border-radius: 3px; background: var(--dcd-track); overflow: hidden; }
+.dcd-hbar-track i { display: block; height: 100%; background: var(--dcd-navy); }
+.dcd-hbar-value { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+/* ── Tables: the sample's navy rule under the heads ──────────────────────── */
+.dcd-scroll { overflow-x: auto; }
+.dcd-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .dcd-table th {
-  text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--dcd-frame);
-  font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--dcd-label);
+  text-align: left; font-weight: 700; font-size: 13px; color: var(--dcd-navy);
+  padding: 6px 8px; border-bottom: 2px solid var(--dcd-navy); white-space: nowrap;
 }
-.dcd-table td { padding: 8px; border-bottom: 1px solid color-mix(in srgb, var(--dcd-frame) 60%, transparent); }
+.dcd-table td { padding: 7px 8px; border-bottom: 1px solid var(--dcd-frame); vertical-align: top; }
+.dcd-table th:first-child, .dcd-table td:first-child { padding-left: 0; }
 .dcd-table .r { text-align: right; font-variant-numeric: tabular-nums; }
-.dcd-table tr.is-heavy td { background: color-mix(in srgb, var(--dcd-warn) 9%, transparent); }
+.dcd-table .b { font-weight: 700; }
+.dcd-table .nw { white-space: nowrap; }
+.dcd-table .q { color: var(--dcd-quiet); }
 
-.dcd-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-.dcd-two > .dcd-card { margin-bottom: 16px; }
-
-/* ── The daily line ──────────────────────────────────────────────────────── */
-.dcd-chart { position: relative; height: 190px; }
-.dcd-chart svg { width: 100%; height: 100%; display: block; overflow: visible; }
-.dcd-line { fill: none; stroke: var(--dcd-accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
-.dcd-line--avg { stroke: var(--dcd-warn); stroke-width: 2; stroke-dasharray: 5 4; }
-.dcd-chart-dots { position: absolute; inset: 0; pointer-events: none; }
-.dcd-dot-point {
-  position: absolute; width: 8px; height: 8px; margin: -4px 0 0 -4px;
-  border-radius: 50%; background: var(--dcd-accent);
-  border: 2px solid var(--dcd-card); pointer-events: auto;
+.dcd-pill {
+  display: inline-block; min-width: 28px; padding: 0 8px; text-align: center;
+  border: 1px solid var(--dcd-frame); border-radius: 999px; background: var(--dcd-wash);
+  font-weight: 700; font-variant-numeric: tabular-nums;
 }
-.dcd-chart-foot {
-  display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
-  margin-top: 12px; font-size: 12px; color: var(--dcd-quiet);
+.dcd-rate { display: inline-block; padding: 0 10px; border: 1.5px solid; border-radius: 999px; font-size: 12.5px; font-weight: 700; }
+.dcd-rate.is-good { color: var(--dcd-good); }
+.dcd-rate.is-warn { color: var(--dcd-warn); }
+.dcd-rate.is-bad  { color: var(--dcd-bad); }
+
+.dcd-who { display: inline-flex; align-items: flex-start; gap: 8px; }
+.dcd-av {
+  flex: none; min-width: 26px; padding: 1px 4px; text-align: center;
+  font-size: 10.5px; font-weight: 700; color: var(--dcd-label);
+  background: var(--dcd-wash); border: 1px solid var(--dcd-frame); border-radius: 5px;
 }
-.dcd-chart-key { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; color: var(--dcd-quiet); }
-.dcd-swatch { width: 10px; height: 10px; border-radius: 3px; background: var(--dcd-accent); }
-.dcd-swatch--avg { background: var(--dcd-warn); }
-.dcd-swatch--done { background: var(--dcd-good); }
 
-/* ── The 4-week grouped bars ─────────────────────────────────────────────── */
-.dcd-grouped { display: flex; align-items: flex-end; gap: 18px; height: 150px; margin-bottom: 10px; }
-.dcd-grouped-col { flex: 1; display: flex; flex-direction: column; height: 100%; }
-.dcd-grouped-bars { flex: 1; display: flex; align-items: flex-end; justify-content: center; gap: 4px; }
-.dcd-gb { display: block; width: 26px; max-width: 32%; border-radius: 4px 4px 0 0; min-height: 2px; }
-.dcd-gb--cases { background: var(--dcd-accent); }
-.dcd-gb--done { background: var(--dcd-good); }
-.dcd-grouped-label { text-align: center; font-size: 11.5px; color: var(--dcd-quiet); padding-top: 8px; }
-
-/* ── The re-offence callout ──────────────────────────────────────────────── */
+/* ── Effect ──────────────────────────────────────────────────────────────── */
 .dcd-callout {
-  display: grid; grid-template-columns: auto 1fr; gap: 20px; align-items: center;
-  background: color-mix(in srgb, var(--dcd-bad) 7%, var(--dcd-card));
-  border: 1px solid color-mix(in srgb, var(--dcd-bad) 22%, transparent);
-  border-radius: 14px; padding: 16px 20px; margin-bottom: 16px;
+  display: flex; align-items: center; gap: 18px; margin-bottom: 16px;
+  padding: 14px 18px; background: var(--dcd-wash); border-left: 4px solid var(--dcd-navy); border-radius: 0 10px 10px 0;
 }
-.dcd-callout-figure { font-size: 40px; font-weight: 700; line-height: 1; color: var(--dcd-bad); }
-.dcd-callout p { margin: 0; font-size: 13.5px; line-height: 1.55; }
+.dcd-callout-figure { font-size: 32px; font-weight: 700; color: var(--dcd-navy); font-variant-numeric: tabular-nums; }
+.dcd-callout p { margin: 0; font-size: 15px; line-height: 1.55; }
 
-/* ── Things under review ─────────────────────────────────────────────────── */
+/* ── Under review ────────────────────────────────────────────────────────── */
 .dcd-review ul { margin: 8px 0 0; padding-left: 18px; }
-.dcd-review li { font-size: 13px; line-height: 1.6; color: var(--dcd-label); }
+.dcd-review li { margin: 4px 0; font-size: 14px; line-height: 1.5; }
 
-/* ── Narrower screens ────────────────────────────────────────────────────── */
-@media (max-width: 1200px) {
-  .dcd-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .dcd-two { grid-template-columns: 1fr; }
-  .dcd-cov { grid-template-columns: 1fr; gap: 14px; }
-}
-@media (max-width: 720px) {
-  .dcd { padding: 14px 14px 56px; }
-  .dcd-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .dcd-hbars li { grid-template-columns: minmax(96px, 1fr) 1fr auto; }
+@media (prefers-reduced-motion: reduce) {
+  .dcd--busy, .dcd-days button, .dcd-btn { transition: none; }
+  .dcd-days button:active, .dcd-btn:active { transform: none; }
 }

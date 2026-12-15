@@ -156,3 +156,69 @@ describe('the daily line', () => {
     expect(chartPoints(null).points).toEqual([]);
   });
 });
+
+// ── The director's layout (15 Dec 2026) ─────────────────────────────────────
+import {
+  longDate, initials, rating, groupsWorstFirst, summaryWords, kpiTiles, axis, trendBarsSvg, dailyLineSvg,
+} from './conductDashboard';
+import { SAMPLE } from './conductDashboardFixture';
+
+describe('the sample layout pieces', () => {
+  it('writes a running-text date and a driver chip', () => {
+    expect(longDate('2026-12-14T09:00:00.000Z')).toBe('14 Dec 2026');
+    expect(initials('Daniel Mmani Atete Mukabana')).toBe('DM');
+    expect(initials('Osoobra')).toBe('O');
+    expect(initials('')).toBe('');
+  });
+
+  it('rates an action rate as the sample does, and leaves no rate unrated', () => {
+    expect(rating(90)).toEqual({ tone: 'good', label: 'Green' });
+    expect(rating(89)).toEqual({ tone: 'warn', label: 'Amber' });
+    expect(rating(70)).toEqual({ tone: 'warn', label: 'Amber' });
+    expect(rating(69)).toEqual({ tone: 'bad', label: 'Red' });
+    expect(rating(null)).toBeNull();
+  });
+
+  it('lists fleet groups worst first', () => {
+    expect(groupsWorstFirst(SAMPLE.groups).map((g) => g.group)).toEqual(['Tractors', 'Trucks', 'Light vehicles']);
+    expect(groupsWorstFirst([{ group: 'A', actionRate: null, overdue: 0 }, { group: 'B', actionRate: 50, overdue: 0 }])
+      .map((g) => g.group)).toEqual(['B', 'A']);
+  });
+
+  it('says the summary from the page\'s own figures, coverage first', () => {
+    const words = summaryWords(SAMPLE);
+    expect(words.startsWith('198 of 644 active units reported between 8 Dec 2026 and 14 Dec 2026 (31%)')).toBe(true);
+    expect(words).toContain('1,833 breaches were recorded, 359 fewer than the previous 7 days.');
+    expect(words).toContain('120 cases were raised; 30% have action taken, and 61 are overdue with no action within 48 h, the most in Tractors (30).');
+    expect(words).toContain('Follow-up is needed with Tractors (20%), below the 70% mark for action taken.');
+    expect(words).toContain('9 drivers have 3 or more cases in the last 30 days.');
+  });
+
+  it('gives six tiles, tinting only what the figures call for', () => {
+    const tiles = kpiTiles(SAMPLE);
+    expect(tiles.map((t) => t.label)).toEqual([
+      'Fleet coverage', 'Breaches recorded', 'Action taken', 'Overdue actions', 'Repeat offenders', 'Breach rate / 1,000 km',
+    ]);
+    expect(tiles.find((t) => t.key === 'acted')).toMatchObject({ value: '30%', sub: '36 of 120 cases', tone: 'bad', bar: 30 });
+    expect(tiles.find((t) => t.key === 'overdue').tone).toBe('bad');
+    expect(kpiTiles({ ...SAMPLE, kpis: { ...SAMPLE.kpis, overdue: 0 } }).find((t) => t.key === 'overdue').tone).toBeNull();
+  });
+
+  it('rounds an axis up to four even steps', () => {
+    expect(axis(276)).toEqual({ top: 400, ticks: [0, 100, 200, 300, 400] });
+    expect(axis(39)).toEqual({ top: 40, ticks: [0, 10, 20, 30, 40] });
+    expect(axis(0).top).toBe(4);
+  });
+
+  it('draws the charts with every value it was given, and nothing for too few days', () => {
+    const bars = trendBarsSvg(SAMPLE.trend);
+    expect(bars.match(/class="cdc-bar"/g)).toHaveLength(4);
+    expect(bars.match(/class="cdc-bar cdc-bar--done"/g)).toHaveLength(4);
+    expect(bars).toContain('>150<');
+    expect(bars).toContain('>17 Nov<');
+    const line = dailyLineSvg(SAMPLE.daily);
+    expect(line.match(/<circle/g)).toHaveLength(28);
+    expect(line).toContain('class="cdc-avg"');
+    expect(dailyLineSvg(SAMPLE.daily.slice(0, 1))).toBe('');
+  });
+});

@@ -1,0 +1,39 @@
+import { describe, it, expect } from 'vitest';
+import { conductDashboardHtml } from './conductDashboardDoc';
+import { SAMPLE } from './conductDashboardFixture';
+
+const logos = { rai: 'rai.png', ogc: 'ogc.png' };
+const now = Date.UTC(2026, 11, 15, 5, 0);
+
+describe('the Driver Conduct dashboard PDF', () => {
+  const doc = conductDashboardHtml(SAMPLE, { logos, now });
+
+  it('is named for the fleet and the period, landscape on the letterhead', () => {
+    expect(doc.filename).toBe('driver-conduct-sukari-industries-2026-12-08-to-2026-12-14.pdf');
+    expect(doc.reportNo).toMatch(/^DCD-SUKARIIN-20261215-/);
+    expect(doc.html).toContain('size: A4 landscape');
+    expect(doc.html).toContain('DRIVER CONDUCT REPORT DASHBOARD');
+  });
+
+  it('carries the page\'s sections in the page\'s order', () => {
+    const order = ['Summary for directors', 'Trends', 'Fleet group performance', 'Breach patterns',
+      'Effect of action taken', 'Driver conduct following action', 'Drivers actioned more than three times',
+      'Repeat offenders — 30-day view', 'Things under review'];
+    const at = order.map((h) => doc.html.indexOf(h));
+    expect(at.every((i) => i > 0)).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+  });
+
+  it('prints the same figures and charts as the screen', () => {
+    expect(doc.html).toContain('1,833 breaches were recorded');
+    expect(doc.html).toContain('<span class="cd-rate is-bad">Red</span>');
+    expect(doc.html).toContain('<span class="cd-av">PO</span>Peter Otieno');
+    expect(doc.html.match(/class="cdc-bar"/g)).toHaveLength(4);
+  });
+
+  it('escapes what the records hold', () => {
+    const odd = conductDashboardHtml({ ...SAMPLE, repeatOffenders: [{ ...SAMPLE.repeatOffenders[0], driver: '<b>x</b>' }] }, { logos, now });
+    expect(odd.html).not.toContain('<b>x</b>');
+    expect(odd.html).toContain('&lt;b&gt;x&lt;/b&gt;');
+  });
+});
