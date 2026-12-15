@@ -107,6 +107,17 @@ export function equipmentGroup(category, name) {
   return 'Other equipment';
 }
 
+/**
+ * A km/L vehicle's type as the km/L section prints it (user, 16 Dec 2026: "for KSPBUS it a bus under its type, for
+ * light vehicles use LMV"): a bus by its register category or its reference, LMV for the light vehicles.
+ */
+export function kmType(category, name, group) {
+  const c = String(category ?? '').toLowerCase();
+  if (/\bbus/.test(c) || /BUS/.test(unitRef(name).toUpperCase())) return 'Bus';
+  const g = category ? equipmentGroup(category, name) : group ?? equipmentGroup(null, name);
+  return g === 'Light vehicles' ? 'LMV' : g;
+}
+
 /** A fuel point as the report names it: FactorySuite spells the pumps "Logisitics", and some bowsers without the dash ("DB04"). */
 export function fuelPoint(name) {
   const s = String(name ?? '').trim();
@@ -268,7 +279,7 @@ function fuelFigures(fills, lastDay, tanks = new Map()) {
 /** A register rate in km per litre: light vehicles and trucks (the review's DISTANCE basis). */
 export const kmRated = (basis) => basis === 'DISTANCE' || basis === 'KM';
 
-function standardFigures(review, fills, kept, days, trackedRefs, usage = null, machines = []) {
+function standardFigures(review, fills, kept, days, trackedRefs, usage = null, machines = [], register = []) {
   const U = review?.units ?? [];
   const t = review?.totals ?? {};
   const pick = ['litres', 'judgedL', 'excessL', 'excessShare', 'consumedL', 'shiftStandardL', 'units', 'unitsWithStandard', 'assessedUnits'];
@@ -342,11 +353,12 @@ function standardFigures(review, fills, kept, days, trackedRefs, usage = null, m
   // on their refills: km between fills against the litres each fill put back, at the register's km/L.
   const kmU = U.filter((u) => kmRated(u.basis) && u.rate > 0 && (u.litres ?? 0) > 0);
   const vidOf = new Map((machines ?? []).filter((m) => m.vehicleId).map((m) => [normRef(m.reference), m.vehicleId]));
+  const catOf = new Map((register ?? []).map((m) => [normUnit(m.reference), m.category]));
   const daysOf = (u) => getOf(usage, u.id)?.days ?? getOf(usage, vidOf.get(normRef(u.ref)))?.days ?? null;
   const kmRows = sortBy(kmU.map((u) => {
     const judged = u.judgedOn && (u.judgedL ?? 0) > 0;
     return {
-      ref: u.ref, group: u.group, dept: deptName(unitDept.get(u.id)), rate: u.rate, judgedOn: u.judgedOn ?? null,
+      ref: u.ref, group: kmType(catOf.get(normUnit(u.ref)), u.ref, u.group), dept: deptName(unitDept.get(u.id)), rate: u.rate, judgedOn: u.judgedOn ?? null,
       km: r1(u.work ?? 0), litres: r1(u.litres ?? 0), judgedL: r1(u.judgedL ?? 0), refills: u.usableRefills ?? 0, fills: u.refills ?? 0,
       standardL: judged ? r1((u.work ?? 0) / u.rate) : null, excessL: r1(u.excessL ?? 0),
       // the km/L it gave on the refills judged, against the register's
@@ -1082,7 +1094,7 @@ export function buildOpsReport(o) {
   for (const d of fuel.byDept) d.burnedL = r1(burnAt.get(d.key) ?? 0);
   fuel.burned = burned;
   const trackedRefs = trackedRefsOf(o.fuel, o.units);
-  const standard = standardFigures(o.review, fills, kept, fuel.days, trackedRefs, o.usage, o.fuel?.machines);
+  const standard = standardFigures(o.review, fills, kept, fuel.days, trackedRefs, o.usage, o.fuel?.machines, o.ops?.register);
   const points = pointFigures(fills);
   const plans = planFigures(o.ops, firstDay, lastDay);
   const standing = standingRefsOf(lines, o.ops?.register);

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildOpsReport, pumpDays, monthDays, fuelPoint, equipmentGroup, unitRef, isTestAccount, deptName, outputUnit, outputChecks } from './opsReport';
+import { buildOpsReport, pumpDays, monthDays, fuelPoint, equipmentGroup, kmType, unitRef, isTestAccount, deptName, outputUnit, outputChecks } from './opsReport';
 import { opsReportHtml } from './opsReportDoc';
 import { workPlanMap } from './opsReportMap';
 import { toFixedEven, pct, runBand, n1, linesChart } from './opsReportParts';
@@ -990,7 +990,7 @@ describe('vehicles rated in km/L apart from machines rated in L/h (user, 16 Dec 
   it('keeps the km-rated out of the L/h table and works their standard as km ÷ km/L', () => {
     expect(rep.standard.top.map((t) => t.ref)).toEqual(['DG-21']);
     const [v] = rep.standard.km.units;
-    expect(v).toMatchObject({ ref: 'T136ERL', km: 900, standardL: 100, judgedL: 160, excessL: 60, rate: 9 });
+    expect(v).toMatchObject({ ref: 'T136ERL', group: 'LMV', km: 900, standardL: 100, judgedL: 160, excessL: 60, rate: 9 });
     expect(v.actual).toBeCloseTo(900 / 160, 6);
     const d = rep.standard.km.days.filter((x) => x.km);
     expect(d).toEqual([{ day: '2026-11-15', issuedL: 30, standardL: 20, km: 180 }, { day: '2026-11-16', issuedL: 12, standardL: 10, km: 90 }]);
@@ -1003,5 +1003,15 @@ describe('vehicles rated in km/L apart from machines rated in L/h (user, 16 Dec 
     expect(html).toContain('<h2>Vehicles rated in km/L: the most fuel above standard first</h2>');
     const l = html.indexOf('<h2>Machines rated in L/h with the most fuel above standard');
     expect(html.slice(l, html.indexOf('</table>', l))).not.toContain('T136ERL');
+  });
+});
+
+describe('kmType', () => {
+  it('names a bus a bus and the light vehicles LMV', () => {
+    expect(kmType(null, 'KSPBUS-03', 'Other equipment')).toBe('Bus');
+    expect(kmType('BUSES', 'KSP 12', 'Other equipment')).toBe('Bus');
+    expect(kmType('LMV', 'T136ERL', 'Other equipment')).toBe('LMV');
+    expect(kmType(null, 'T136ERL', 'Light vehicles')).toBe('LMV');
+    expect(kmType(null, 'FTT 05', 'Trucks')).toBe('Trucks');
   });
 });
