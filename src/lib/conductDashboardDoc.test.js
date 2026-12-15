@@ -33,6 +33,25 @@ describe('the Driver Conduct dashboard PDF', () => {
     expect(doc.html).toContain('<span class="cd-tag">No action, no reason given</span>');
   });
 
+  it('prints every flagged case and repeat offender on the whole list', () => {
+    const many = (n, f) => Array.from({ length: n }, (_, i) => f(i));
+    const big = {
+      ...SAMPLE,
+      quality: { ...SAMPLE.quality, flagged: 30, events: many(30, (i) => ({ ...SAMPLE.quality.events[0], plate: `KZZ ${100 + i}A` })) },
+      repeatOffenders: many(25, (i) => ({ ...SAMPLE.repeatOffenders[0], driver: `Driver Number${i}` })),
+    };
+    const short = conductDashboardHtml(big, { logos, now });
+    const whole = conductDashboardHtml(big, { logos, now, full: true });
+    const rows = (html, re) => (html.match(re) ?? []).length;
+    expect(rows(short.html, /KZZ 1\d\dA/g)).toBe(8);
+    expect(rows(whole.html, /KZZ 1\d\dA/g)).toBe(30);
+    expect(rows(short.html, /Driver Number\d+/g)).toBe(10);
+    expect(rows(whole.html, /Driver Number\d+/g)).toBe(25);
+    expect(short.html).toContain('The whole list PDF has them all.');
+    expect(whole.html).not.toContain('The whole list PDF has them all.');
+    expect(whole.filename).toBe('driver-conduct-sukari-industries-2026-12-08-to-2026-12-14-whole-list.pdf');
+  });
+
   it('escapes what the records hold', () => {
     const odd = conductDashboardHtml({ ...SAMPLE, repeatOffenders: [{ ...SAMPLE.repeatOffenders[0], driver: '<b>x</b>' }] }, { logos, now });
     expect(odd.html).not.toContain('<b>x</b>');

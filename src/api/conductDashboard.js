@@ -15,6 +15,8 @@ import { apiFetch } from '../services/api';
  *
  * `period` is a number of days up to now, or { days }, or a range of fleet
  * days { from, to } ('YYYY-MM-DD', both included), or separate days { dates }.
+ * `full: true` lists every flagged case rather than the most recent 50 (the
+ * whole-list PDF).
  */
 export async function getConductDashboard(orgId, period, signal) {
   const p = typeof period === 'number' ? { days: period } : (period ?? {});
@@ -22,6 +24,7 @@ export async function getConductDashboard(orgId, period, signal) {
   if (p.dates?.length) q.set('dates', [...p.dates].sort().join(','));
   else if (p.from && p.to) { q.set('from', p.from); q.set('to', p.to); }
   else q.set('days', String(p.days ?? 7));
+  if (p.full) q.set('full', '1');
   const path = `/api/v1/organisations/${orgId}/reports/driver-conduct-dashboard?${q}`;
   return (await apiFetch(path, signal ? { signal } : undefined)).data;
 }

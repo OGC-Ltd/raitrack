@@ -217,10 +217,8 @@ export function summaryWords(data) {
   } else {
     out.push('No cases were reported in this period.');
   }
-  if (kpis.repeatOffenders) {
-    out.push(`Additionally, ${kpis.repeatOffenders === 1 ? 'one driver has' : `${num(kpis.repeatOffenders)} drivers have`} ` +
-      'recorded three or more cases in the last 30 days.');
-  }
+  // The summary ends on the groups behind target (operator, 15 Dec 2026:
+  // "remove the text all below the 70% target"); repeat offenders have their own table.
   return out.join(' ');
 }
 

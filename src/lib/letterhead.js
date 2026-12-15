@@ -49,6 +49,8 @@ html, body { background:var(--bg); color:var(--ink); font-family:Calibri, Carlit
 .page { width:${landscape ? '297mm' : '210mm'}; height:${landscape ? '210mm' : '297mm'}; display:flex; flex-direction:column; overflow:hidden; background:var(--bg); position:relative }
 .lh { background:var(--band); height:21mm; display:flex; align-items:center; justify-content:space-between; padding:0 12mm; flex:none }
 .lh .rai { height:15.5mm } .lh .ogc { height:9.5mm; opacity:.78 }
+.lh .co { display:flex; align-items:center; height:15.5mm; padding:1mm 3mm; background:#fff; border-radius:1.5mm; box-sizing:border-box }
+.lh .co img { max-height:13.5mm; max-width:52mm; object-fit:contain }
 .lh2 { display:flex; justify-content:space-between; align-items:baseline; border-bottom:1.2pt solid var(--ink); margin:6mm 13mm 0; padding-bottom:1.2mm; flex:none }
 .lh2 b { font-size:10pt; letter-spacing:.04em } .lh2 span { color:var(--mut); font-size:7.6pt }
 .body { padding:5mm 13mm 0; flex:1; min-height:0; overflow:hidden }
@@ -201,7 +203,12 @@ export function renderLetterheadHtml({ title, reportNo, date, companyName, info 
     rows.push(`<tr><th>${esc(a[0])}</th><td>${a[1]}</td>${b ? `<th>${esc(b[0])}</th><td>${b[1]}</td>` : '<th></th><td></td>'}</tr>`);
   }
   const foot = `<div class="foot"><span>${esc(footNote)}</span><span class="pn"></span></div>`;
-  const first = `<div class="lh"><img class="rai" src="${logos.rai}" alt="RAI Group"><img class="ogc" src="${logos.ogc}" alt="OGC Monitoring"></div>
+  // A report may carry the company's own logo in the RAI Group's place (logos.company,
+  // Driver Conduct since 15 Dec 2026), on a light tile so a dark logo reads on the band.
+  const lead = logos.company
+    ? `<span class="co"><img src="${logos.company}" alt="${esc(companyName)}"></span>`
+    : `<img class="rai" src="${logos.rai}" alt="RAI Group">`;
+  const first = `<div class="lh">${lead}<img class="ogc" src="${logos.ogc}" alt="OGC Monitoring"></div>
 <div class="body">
   <div class="title"><h1>${esc(title)}</h1><div class="ref">Report no. <b>${esc(reportNo)}</b> &nbsp;·&nbsp; Date <b>${esc(date)}</b></div></div>
   <table class="info">${rows.join('')}</table>

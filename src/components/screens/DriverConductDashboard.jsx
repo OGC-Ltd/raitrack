@@ -16,6 +16,8 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useFleetLiveShared } from '../../context/FleetLiveContext';
+import { useCompanies } from '../../context/AppContext';
+import { companyLogo } from '../../lib/companyLogos';
 import { getConductDashboard } from '../../api/conductDashboard';
 import {
   num, percent, longDate, periodWords, fleetDayOf, initials, rating, summaryWords, kpiTiles, hoursText,
@@ -23,6 +25,10 @@ import {
   dailyWords, reoffenceWords, thingsUnderReview, barShares, dailyLineSvg,
 } from '../../lib/conductDashboard';
 import EmptyNote from '../shared/EmptyNote';
+// The Shift report's frame, bar and buttons (sp4-*, rpt-*, frp-run), whichever screen loaded first
+import '../body/SensorPanel.css';
+import './FuelReportScreen.css';
+import './ReportsScreen.css';
 import ConductPeriodPicker from './ConductPeriodPicker';
 import './DriverConductDashboard.css';
 
@@ -41,6 +47,7 @@ export default function DriverConductDashboard() {
   // { kind: 'days', days } | { kind: 'range', from, to } | { kind: 'dates', dates }
   const [period, setPeriod] = useState({ kind: 'days', days: 7 });
   const [state, setState] = useState({ status: 'loading', data: null, error: '' });
+  const [again, setAgain] = useState(0);                 // Refresh and Try again: the same period, read anew
   const periodKey = JSON.stringify(period);
 
   useEffect(() => {
@@ -55,30 +62,36 @@ export default function DriverConductDashboard() {
       });
     return () => ac.abort();
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [orgId, periodKey]);
+  }, [orgId, periodKey, again]);
 
   const { status, data, error } = state;
-  const header = (shown) => (
-    <Header period={period} onPeriod={setPeriod} data={status === 'ready' ? shown : null} meta={shown?.meta} />
-  );
+  const busy = status === 'loading';
 
+  // Laid out as the Shift report is (operator, 15 Dec 2026: "the loader theme
+  // and size should match that in the shift report … so as the buttons"): the
+  // app's filter bar with its buttons on top, and under it a body that holds
+  // either the one centred note ("Making the Report") or the report itself.
   // The panel the page sits in does not scroll (App.css .app-tab-panel), so
-  // the page brings its own scroller, full width so the wheel works in the
-  // gutters too. The ring sits over it, in the middle of what is in view,
-  // and never scrolls away.
+  // the body is the scroller.
   return (
-    <div className="dcd-frame">
-      <div className="dcd-page">
-        {status === 'failed' ? (
+    <div className="sp4-root rpt-root dcd-root" aria-label="Driver Conduct report dashboard">
+      <Toolbar period={period} onPeriod={setPeriod} busy={busy} onRefresh={() => setAgain((n) => n + 1)}
+               data={status === 'ready' ? data : null} orgId={orgId} query={asQuery(period)} />
+      <div className="sp4-body rpt-body dcd-page">
+        {busy && (
+          <EmptyNote icon="ti-loader-2" tone="busy" title="Making the Report">
+            The server is gathering the period. It takes a few seconds.
+          </EmptyNote>
+        )}
+        {status === 'failed' && (
+          <EmptyNote icon="ti-alert-triangle" tone="error" title="The Report Could Not Be Made"
+                     action={{ label: 'Try again', onClick: () => setAgain((n) => n + 1) }}>
+            {error}
+          </EmptyNote>
+        )}
+        {status === 'ready' && data && (
           <div className="dcd">
-            {header(null)}
-            <EmptyNote>{error}</EmptyNote>
-          </div>
-        ) : !data ? (
-          <div className="dcd">{header(null)}</div>
-        ) : (
-          <div className={`dcd${status === 'loading' ? ' dcd--busy' : ''}`} aria-busy={status === 'loading'}>
-            {header(data)}
+            <Title meta={data.meta} />
             <Summary data={data} />
             <Trends data={data} />
             <Supervisors groups={data.groups} handling={data.handling} />
@@ -93,92 +106,100 @@ export default function DriverConductDashboard() {
           </div>
         )}
       </div>
-      {status === 'loading' && <Loader first={!data} />}
     </div>
   );
 }
 
-/**
- * The loader: one ring in the middle of the page, the arc running round a
- * faint track. Over figures already on screen it sits on a light veil, so
- * the old numbers read as old; with nothing yet it stands alone.
- */
-function Loader({ first }) {
-  return (
-    <div className={`dcd-veil${first ? ' is-first' : ''}`} role="status" aria-live="polite">
-      <svg className="dcd-ring" viewBox="0 0 48 48" aria-hidden="true">
-        <circle className="dcd-ring-track" cx="24" cy="24" r="20" />
-        <circle className="dcd-ring-arc" cx="24" cy="24" r="20" pathLength="100" />
-      </svg>
-      <span className="dcd-veil-words">Reading the period…</span>
-    </div>
-  );
-}
-
-function Header({ period, onPeriod, data, meta = data?.meta }) {
-  const today = fleetDayOf(new Date().toISOString());
+/** The report's title and period, at the head of the report as the Shift sheet has its own. */
+function Title({ meta }) {
   return (
     <header className="dcd-head">
-      <div className="dcd-title">
-        <h1>Driver Conduct report dashboard</h1>
-        {meta && (
-          <p className="dcd-dates">
-            Reporting period <b>{periodWords(meta).replace(/^(from|on) /, '')}</b>, data as at {longDate(meta.builtAt)}
-          </p>
-        )}
-      </div>
-      <div className="dcd-tools">
-        <div className="dcd-days" role="group" aria-label="Reporting period">
-          {PERIODS.map((p) => (
-            <button
-              key={p.days}
-              type="button"
-              className={period.kind === 'days' && p.days === period.days ? 'is-on' : ''}
-              aria-pressed={period.kind === 'days' && p.days === period.days}
-              onClick={() => onPeriod({ kind: 'days', days: p.days })}
-            >
-              {p.label}
-            </button>
-          ))}
-        </div>
-        <ConductPeriodPicker period={period} today={today} onPick={onPeriod} />
-        <PdfButton data={data} />
-      </div>
+      <h1>Driver Conduct report dashboard</h1>
+      {meta && (
+        <p className="dcd-dates">
+          Reporting period <b>{periodWords(meta).replace(/^(from|on) /, '')}</b>, data as at {longDate(meta.builtAt)}
+        </p>
+      )}
     </header>
   );
 }
 
+/** The Shift report's bar: the period, Refresh, then the downloads at the far end. */
+function Toolbar({ period, onPeriod, busy, onRefresh, data, orgId, query }) {
+  const today = fleetDayOf(new Date().toISOString());
+  return (
+    <div className="sp4-filterbar frp-filterbar rpt-filterbar dcd-bar">
+      <div className="dcd-days" role="group" aria-label="Reporting period">
+        {PERIODS.map((p) => {
+          const on = period.kind === 'days' && p.days === period.days;
+          return (
+            <button key={p.days} type="button" className={`sp4-ghost-btn rpt-log${on ? ' is-on' : ''}`} aria-pressed={on}
+                    onClick={() => onPeriod({ kind: 'days', days: p.days })}>
+              {p.label}
+            </button>
+          );
+        })}
+      </div>
+      <ConductPeriodPicker period={period} today={today} onPick={onPeriod} />
+      <button type="button" className="sp4-ghost-btn rpt-log" onClick={onRefresh} disabled={busy} title="Read the period again, up to now">
+        <i className="ti ti-refresh" aria-hidden="true" /> Refresh
+      </button>
+      <PdfButtons data={data} orgId={orgId} query={query} />
+    </div>
+  );
+}
+
 /**
- * The page as a PDF, on the report letterhead. Loaded only when pressed: the
- * letterhead, html2canvas and jsPDF are a weight the page itself never needs.
+ * The page as a PDF, on the report letterhead, two ways (operator, 15 Dec
+ * 2026: "an option of generating a report with the whole list"): as the
+ * sample has it, the most recent flagged cases and the top repeat offenders;
+ * or the whole list, every flagged case (read again with ?full=1, as the page
+ * holds the most recent 50) and every repeat offender. Loaded only when
+ * pressed: the letterhead, html2canvas and jsPDF are a weight the page itself
+ * never needs.
  */
-function PdfButton({ data }) {
-  const [pdf, setPdf] = useState({ busy: false, words: '', error: '' });
-  useEffect(() => { setPdf({ busy: false, words: '', error: '' }); }, [data]);
-  const make = async () => {
+function PdfButtons({ data, orgId, query }) {
+  // The company's own logo heads the letterhead, in the RAI Group's place (operator, 15 Dec 2026)
+  const { activeCompany } = useCompanies();
+  const [pdf, setPdf] = useState({ busy: null, words: '', error: '' });
+  useEffect(() => { setPdf({ busy: null, words: '', error: '' }); }, [data]);
+  const make = async (full) => {
     if (!data || pdf.busy) return;
-    setPdf({ busy: true, words: 'Making the PDF', error: '' });
+    const which = full ? 'full' : 'short';
+    setPdf({ busy: which, words: full ? 'Reading the whole list' : 'Making the PDF', error: '' });
     try {
-      const [{ conductDashboardHtml }, { saveLetterheadPdf, letterheadLogos }] = await Promise.all([
+      const [{ conductDashboardHtml }, { saveLetterheadPdf, letterheadLogos }, whole] = await Promise.all([
         import('../../lib/conductDashboardDoc'), import('../../api/letterheadPdf'),
+        full ? getConductDashboard(orgId, { ...query, full: true }) : null,
       ]);
-      const doc = conductDashboardHtml(data, { logos: letterheadLogos() });
+      const mine = companyLogo(activeCompany);
+      const logos = { ...letterheadLogos(), ...(mine ? { company: new URL(mine, window.location.href).href } : {}) };
+      const doc = conductDashboardHtml(whole ?? data, { logos, full });
+      setPdf((p) => ({ ...p, words: 'Making the PDF' }));
       await saveLetterheadPdf(doc.html, {
         filename: doc.filename, landscape: true,
         onProgress: (words) => setPdf((p) => (p.busy ? { ...p, words } : p)),
       });
-      setPdf({ busy: false, words: '', error: '' });
+      setPdf({ busy: null, words: '', error: '' });
     } catch (err) {
-      setPdf({ busy: false, words: '', error: `The PDF could not be made: ${err?.message ?? err}` });
+      setPdf({ busy: null, words: '', error: `The PDF could not be made: ${err?.message ?? err}` });
     }
   };
+  const off = !data || Boolean(pdf.busy);
   return (
-    <span className="dcd-pdf">
-      <button type="button" className="dcd-btn" onClick={make} disabled={!data || pdf.busy} aria-busy={pdf.busy}>
-        {pdf.busy ? pdf.words : 'Download PDF'}
+    <>
+      {pdf.error && <span className="rpt-problem" role="alert">{pdf.error}</span>}
+      <button type="button" className="sp4-ghost-btn rpt-log dcd-full" onClick={() => make(true)} disabled={off}
+              aria-busy={pdf.busy === 'full' || undefined} title="Every flagged case and every repeat offender, as a PDF">
+        <i className={`ti ${pdf.busy === 'full' ? 'ti-loader-2 dcd-spin' : 'ti-list-details'}`} aria-hidden="true" />
+        {' '}{pdf.busy === 'full' ? `${pdf.words}…` : 'Whole list PDF'}
       </button>
-      {pdf.error && <span className="dcd-pdf-error" role="alert">{pdf.error}</span>}
-    </span>
+      <button type="button" className="sp4-submit-btn frp-run dcd-pdf" onClick={() => make(false)} disabled={off}
+              aria-busy={pdf.busy === 'short' || undefined} title="The report as a PDF">
+        <i className={`ti ${pdf.busy === 'short' ? 'ti-loader-2 dcd-spin' : 'ti-file-type-pdf'}`} aria-hidden="true" />
+        {' '}{pdf.busy === 'short' ? `${pdf.words}…` : 'Download PDF'}
+      </button>
+    </>
   );
 }
 

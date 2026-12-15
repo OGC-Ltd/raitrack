@@ -1,4 +1,4 @@
-/* Hallmark · redesign 2026-12-15 · depth: full · shape: app screen · scope: app · theme: the operator's sample (Supervisor Action Dashboard, Dec 2026) on the app's sp4 scale · screen: the Driver Conduct dashboard — a summary for directors, six tiles, the two trends side by side, fleet groups as one rated table worst first, breach patterns, the effect of action with the driver tables in cards, repeat offenders, things under review · signature: the summary for directors, the page's own figures said in one paragraph above the tiles · states: loading (one centred ring, veiled over old figures on a refresh), custom dates (a range or separate days), failed, empty panel, PDF making, PDF failed, full · type: sp4, sentence case · pdf: lib/conductDashboardDoc, the same pieces on the letterhead */
+/* Hallmark · redesign 2026-12-15 · depth: full · shape: app screen · scope: app · theme: the operator's sample (Supervisor Action Dashboard, Dec 2026) on the app's sp4 scale · screen: the Driver Conduct dashboard — a summary for directors, six tiles, the two trends side by side, fleet groups as one rated table worst first, breach patterns, the effect of action with the driver tables in cards, repeat offenders, things under review · signature: the summary for directors, the page's own figures said in one paragraph above the tiles · states: loading (the Shift report's busy note, centred in the body), custom dates (a range or separate days), failed, empty panel, PDF making, PDF failed, full · type: sp4, sized as the Shift sheet (title 20, sections 14, body 12, labels 11), sentence case · chrome: the Shift report's filter bar, ghost buttons and one filled Download PDF; a Whole list PDF beside it · pdf: lib/conductDashboardDoc, the same pieces on the letterhead */
 /* Critique: the first build answered one question per card but read as a stack of equal boxes; the sample a director already reads leads with a paragraph and a tinted row of figures, then pairs the charts and the driver tables side by side, and ranks the groups in one table — this sheet follows it and keeps every figure the page had. */
 
 /* Hallmark · waive 24b · .hallmark/preflight.json records spacing as hand-tuned px, a preserved convention · this page matches its neighbours' px */
@@ -19,17 +19,20 @@
   --dcd-bad-v:    #b3261e;
   --dcd-white-v:  #ffffff;
 }
-.dcd-frame, .dcd {
+.dcd-root, .dcd {
   --dcd-ink:    var(--sp4-text-1);
-  --dcd-label:  var(--sp4-text-3);
-  --dcd-quiet:  var(--sp4-text-4);
+  /* Every small line reads in the body grey (operator, 15 Dec 2026: "make all
+     text clearly visible"): no figure's words sit in the faint hint tiers. */
+  --dcd-label:  var(--sp4-text-2);
+  --dcd-quiet:  var(--sp4-text-2);
   --dcd-frame:  var(--dc-frame-v, var(--sp4-line));
   --dcd-card:   var(--sp4-surface, var(--dcd-white-v));
-  /* The app's own type scale (SensorPanel.css): five sizes, Inter from the body. */
+  /* Sized as the Shift report's sheet (ShiftDocument.css): its title 20, its
+     section heads 14, its body 12, labels on the app's 11; Inter from the body. */
   --dcd-fs-label:  var(--sp4-label, 11px);
-  --dcd-fs-body:   var(--sp4-body, 12.5px);
-  --dcd-fs-strong: var(--sp4-strong, 14px);
-  --dcd-fs-title:  var(--sp4-title, 18px);
+  --dcd-fs-body:   12px;
+  --dcd-fs-strong: 14px;
+  --dcd-fs-title:  20px;
   --dcd-fs-num:    var(--sp4-num, 26px);
   --dcd-navy:   var(--dcd-navy-v);
   --dcd-teal:   var(--dcd-teal-v);
@@ -42,23 +45,9 @@
   --dcd-ease:   cubic-bezier(0.2, 0, 0, 1);
 }
 
-/* The panel the page sits in clips (App.css .app-tab-panel), so the page
-   scrolls itself: the frame fills the panel, the scroller spans its full
-   width so the wheel works in the gutters, and the column sits centred in it. */
-.dcd-frame {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-.dcd-page {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overflow-x: clip;
-  overscroll-behavior: contain;
-}
+/* The Shift report's frame (ReportsScreen: sp4-root, the filter bar, an
+   rpt-body that scrolls); the report is a column centred in the body. */
+.dcd-page { display: flex; flex-direction: column; overflow-x: clip; overscroll-behavior: contain; }
 .dcd {
   max-width: 1440px;
   width: 100%;
@@ -67,94 +56,46 @@
   margin: 0 auto;
   padding: 18px 24px 64px;
   color: var(--dcd-ink);
-}
-.app--dark .dcd-frame, .app--dark .dcd {
-  --dcd-navy:  var(--sp4-text-1);
-  --dcd-teal:  var(--dcd-teal-dk-v);
-  --dcd-wash:  color-mix(in srgb, var(--sp4-text-1) 6%, transparent);
-  --dcd-track: color-mix(in srgb, var(--sp4-text-1) 12%, transparent);
-  --dcd-good:  var(--tone-up);
-  --dcd-warn:  var(--tone-speed);
-  --dcd-bad:   var(--tone-theft);
-  --dcd-on-navy: var(--sp4-surface);
+  background: var(--dcd-card);
 }
 
-/* A refresh keeps the figures on screen and dims them, rather than throwing
-   the page away and showing a spinner where numbers were. */
-.dcd--busy { opacity: 0.45; transition: opacity 160ms var(--dcd-ease); }
-
-/* ── Loader ──────────────────────────────────────────────────────────────── */
-/* One ring, centred in the panel whatever the scroll: a faint full track and
-   a navy arc a quarter long running round it. Over figures on screen it sits
-   on a veil of the card colour so the old numbers read as old; on a first
-   load there is nothing to veil. Clicks pass through to the period buttons. */
-.dcd-veil {
-  position: absolute; inset: 0; z-index: 5;
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
-  background: color-mix(in srgb, var(--dcd-card) 55%, transparent);
-  pointer-events: none;
+/* ── Bar ─────────────────────────────────────────────────────────────────── */
+/* The Shift report's buttons: rpt-log ghosts, 32 px, and one filled Download
+   PDF at the far end. A picked period reads as the lead button EmptyNote has. */
+.dcd-days { display: inline-flex; gap: 6px; }
+.sp4-ghost-btn.rpt-log { display: inline-flex; align-items: center; gap: 5px; }
+.dcd-bar .sp4-ghost-btn.is-on {
+  color: var(--sp4-accent);
+  border-color: color-mix(in srgb, var(--sp4-accent) 40%, transparent);
+  background: color-mix(in srgb, var(--sp4-accent) 8%, transparent);
 }
-.dcd-veil.is-first { background: transparent; }
-.dcd-ring { width: 56px; height: 56px; animation: dcd-spin 900ms linear infinite; }
-.dcd-ring circle { fill: none; stroke-width: 4; }
-.dcd-ring-track { stroke: var(--dcd-track); }
-.dcd-ring-arc {
-  stroke: var(--dcd-navy); stroke-linecap: round;
-  stroke-dasharray: 26 100; transform: rotate(-90deg); transform-origin: 50% 50%;
-}
-.dcd-veil-words { font-size: var(--dcd-fs-body); color: var(--dcd-label); }
+.dcd-bar .sp4-ghost-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.dcd-bar .sp4-ghost-btn:active:not(:disabled), .dcd-bar .sp4-submit-btn:active:not(:disabled) { transform: translateY(1px); }
+.dcd-full { margin-left: auto; }
+.dcd-bar > .rpt-problem { margin-left: auto; }
+.dcd-bar > .rpt-problem + .dcd-full { margin-left: 0; }
+.dcd-pdf { display: inline-flex; align-items: center; gap: 5px; }
+.dcd-spin { animation: dcd-spin 1s linear infinite; }
 @keyframes dcd-spin { to { transform: rotate(360deg); } }
 
 /* ── Head ────────────────────────────────────────────────────────────────── */
-.dcd-head {
-  display: flex; align-items: flex-end; justify-content: space-between;
-  gap: 16px; flex-wrap: wrap; margin-bottom: 6px;
-}
-.dcd-title { min-width: 0; }
-.dcd-head h1 { margin: 0; text-wrap: balance; font-size: var(--dcd-fs-title); font-weight: 700; color: var(--dcd-navy); overflow-wrap: break-word; }
-.dcd-dates { margin: 4px 0 0; font-size: var(--dcd-fs-body); color: var(--dcd-label); }
+.dcd-head { margin-bottom: 6px; padding-bottom: 6px; }
+.dcd-head h1 { margin: 0; text-wrap: balance; font-size: var(--dcd-fs-title); font-weight: 700; color: var(--dcd-navy); overflow-wrap: break-word; min-width: 0; }
+.dcd-dates { margin: 4px 0 0; font-size: var(--dcd-fs-label); color: var(--dcd-label); }
 .dcd-dates b { color: var(--dcd-ink); font-weight: 600; }
-.dcd-tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 
-.dcd-days { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--dcd-frame); border-radius: 9px; }
-.dcd-days button {
-  border: 0; background: transparent; cursor: pointer;
-  padding: 5px 11px; border-radius: 7px; font: inherit; font-size: var(--dcd-fs-body);
-  color: var(--dcd-label);
-  transition: color 120ms var(--dcd-ease), background-color 120ms var(--dcd-ease);
-}
-.dcd-days button:hover { color: var(--dcd-ink); background: var(--dcd-wash); }
-.dcd-days button:active { transform: translateY(1px); }
-.dcd-days button.is-on { color: var(--dcd-on-navy); background: var(--dcd-navy); }
-
-.dcd-btn {
-  border: 1px solid var(--dcd-navy); background: var(--dcd-navy); color: var(--dcd-on-navy);
-  border-radius: 8px; padding: 6px 14px; font: inherit; font-size: var(--dcd-fs-body); font-weight: 600; cursor: pointer;
-  transition: opacity 120ms var(--dcd-ease), transform 120ms var(--dcd-ease);
-}
-.dcd-btn:hover { opacity: 0.9; }
-.dcd-btn:active { transform: translateY(1px); }
-.dcd-btn:disabled { opacity: 0.55; cursor: default; transform: none; }
-.dcd-btn[aria-busy="true"] { cursor: progress; }
-.dcd-days button:focus-visible, .dcd-btn:focus-visible {
-  outline: 2px solid var(--dcd-navy); outline-offset: 2px; transition: none;
-}
 /* ── Custom dates ────────────────────────────────────────────────────────── */
 .dcd-pick { position: relative; }
-.dcd-pick-field {
-  display: inline-flex; align-items: center; gap: 7px;
-  border: 1px solid var(--dcd-frame); background: transparent; color: var(--dcd-label);
-  border-radius: 9px; padding: 6px 11px; font: inherit; font-size: var(--dcd-fs-body); cursor: pointer;
-  transition: color 120ms var(--dcd-ease), background-color 120ms var(--dcd-ease), border-color 120ms var(--dcd-ease);
-}
+/* The field is an rpt-log ghost (ConductPeriodPicker); only its picked state is its own. */
 .dcd-pick-field .ti { font-size: var(--dcd-fs-strong); }
-.dcd-pick-field:hover { color: var(--dcd-ink); background: var(--dcd-wash); }
-.dcd-pick-field:active { transform: translateY(1px); }
-.dcd-pick-field.is-on { color: var(--dcd-on-navy); background: var(--dcd-navy); border-color: var(--dcd-navy); font-weight: 600; }
-.dcd-pick-field:disabled { opacity: 0.55; cursor: default; }
+.dcd-pick-field.is-on {
+  color: var(--sp4-accent);
+  border-color: color-mix(in srgb, var(--sp4-accent) 40%, transparent);
+  background: color-mix(in srgb, var(--sp4-accent) 8%, transparent);
+}
 
 .dcd-pick-pop {
-  position: absolute; top: calc(100% + 6px); right: 0; z-index: 30;
+  position: absolute; top: calc(100% + 6px); left: 0; z-index: 30;
   width: 300px; padding: 12px;
   border-radius: 10px; background: var(--dcd-card);
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--dcd-navy) 8%, transparent), 0 12px 32px color-mix(in srgb, var(--dcd-navy) 18%, transparent);
@@ -202,13 +143,10 @@
 }
 .dcd-pick-clear:hover:not(:disabled) { background: var(--dcd-wash); color: var(--dcd-ink); }
 .dcd-pick-clear:disabled { opacity: 0.4; cursor: default; }
-.dcd-pick-field:focus-visible, .dcd-pick-modes button:focus-visible, .dcd-pick-nav:focus-visible,
+.dcd-pick-modes button:focus-visible, .dcd-pick-nav:focus-visible,
 .dcd-pick-day:focus-visible, .dcd-pick-clear:focus-visible {
   outline: 2px solid var(--dcd-navy); outline-offset: 1px; border-radius: 6px; transition: none;
 }
-
-.dcd-pdf { display: inline-flex; align-items: center; gap: 8px; }
-.dcd-pdf-error { font-size: var(--dcd-fs-body); color: var(--dcd-bad); }
 
 /* ── Sections ────────────────────────────────────────────────────────────── */
 .dcd-sec { margin: 22px 0 10px; font-size: var(--dcd-fs-strong); font-weight: 700; color: var(--dcd-navy); }
@@ -231,7 +169,7 @@
 }
 .dcd-kpi-label { font-size: var(--dcd-fs-label); color: var(--dcd-label); }
 .dcd-kpi-value { margin-top: 4px; font-size: var(--dcd-fs-num); font-weight: 700; color: var(--dcd-navy); font-variant-numeric: tabular-nums; }
-.dcd-kpi-sub { margin-top: 2px; font-size: var(--dcd-fs-label); color: var(--dcd-quiet); }
+.dcd-kpi-sub { margin-top: 3px; font-size: var(--dcd-fs-body); font-weight: 500; color: var(--dcd-ink); }
 .dcd-kpi-sub.is-good { color: var(--dcd-good); }
 .dcd-kpi-sub.is-bad  { color: var(--dcd-bad); }
 .dcd-kpi-bar { margin-top: 8px; height: 4px; border-radius: 2px; background: var(--dcd-track); overflow: hidden; }
@@ -350,9 +288,8 @@
 .dcd-review li { margin: 4px 0; font-size: var(--dcd-fs-body); line-height: 1.5; }
 
 @media (prefers-reduced-motion: reduce) {
-  .dcd--busy, .dcd-days button, .dcd-btn, .dcd-pick-field { transition: none; }
-  .dcd-days button:active, .dcd-btn:active, .dcd-pick-field:active { transform: none; }
-  /* The ring stops turning and shows whole, at rest. */
-  .dcd-ring { animation: none; }
-  .dcd-ring-arc { stroke-dasharray: 100 100; opacity: 0.6; }
+  .dcd-pick-modes button { transition: none; }
+  .dcd-bar .sp4-ghost-btn:active, .dcd-bar .sp4-submit-btn:active { transform: none; }
+  /* The busy icon stops turning; the words still say what is happening. */
+  .dcd-spin { animation: none; }
 }
