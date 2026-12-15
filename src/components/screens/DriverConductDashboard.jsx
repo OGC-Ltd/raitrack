@@ -2,22 +2,24 @@
 // we can see, what it did, what was done about it, and whether that changed
 // anything.
 //
-// Built from a prototype rendered against live Sukari data and approved panel
-// by panel. The panel order, the wording and what was deliberately LEFT OFF
-// are recorded in fleet-server prototypes/DRIVER-CONDUCT-SPEC.md.
+// Laid out since 15 Dec 2026 after the Supervisor Action Dashboard sample the
+// operator shared: a summary for directors, six tiles, the trends side by
+// side, fleet groups as one rated table worst first, then the effect of
+// action and the driver tables in cards. The same layout downloads as a PDF
+// (lib/conductDashboardDoc on the report letterhead).
 //
 // This file draws and nothing more. Every definition — what counts as a
 // breach, an action against a dismissal, whose vehicles these are, which
 // group a unit belongs to, who is in the re-offence cohort — is applied on
-// the server (fleet-server conduct-dashboard.service). Working any of it out
-// again here is how the page and the figures drift apart.
+// the server (fleet-server conduct-dashboard.service). Every sentence, tile
+// and chart is shaped in lib/conductDashboard, which the PDF reads too.
 
 import { useEffect, useMemo, useState } from 'react';
 import { useFleetLiveShared } from '../../context/FleetLiveContext';
 import { getConductDashboard } from '../../api/conductDashboard';
 import {
-  num, percent, shortDate, coverageWords, breachChange, dailyWords,
-  reoffenceWords, thingsUnderReview, barShares, chartPoints,
+  num, percent, shortDate, longDate, initials, rating, groupsWorstFirst, summaryWords, kpiTiles,
+  RATING_KEY, dailyWords, reoffenceWords, thingsUnderReview, barShares, trendBarsSvg, dailyLineSvg,
 } from '../../lib/conductDashboard';
 import EmptyNote from '../shared/EmptyNote';
 import './DriverConductDashboard.css';
@@ -52,7 +54,7 @@ export default function DriverConductDashboard() {
   if (status === 'failed') {
     return (
       <div className="dcd">
-        <Header days={days} onDays={setDays} meta={null} />
+        <Header days={days} onDays={setDays} data={null} />
         <EmptyNote>{error}</EmptyNote>
       </div>
     );
@@ -60,7 +62,7 @@ export default function DriverConductDashboard() {
   if (!data) {
     return (
       <div className="dcd">
-        <Header days={days} onDays={setDays} meta={null} />
+        <Header days={days} onDays={setDays} data={null} />
         <div className="dcd-loading">Reading the period…</div>
       </div>
     );
@@ -68,13 +70,11 @@ export default function DriverConductDashboard() {
 
   return (
     <div className={`dcd${status === 'loading' ? ' dcd--busy' : ''}`}>
-      <Header days={days} onDays={setDays} meta={data.meta} />
-      <Coverage coverage={data.coverage} />
-      <Kpis kpis={data.kpis} days={data.meta.days} />
+      <Header days={days} onDays={setDays} data={status === 'ready' ? data : null} meta={data.meta} />
+      <Summary data={data} />
+      <Trends data={data} />
       <Groups groups={data.groups} />
-      <BreachTypes rows={data.breachesByType} />
-      <DailyChart daily={data.daily} />
-      <ActionsAndTrend actions={data.actionsByType} trend={data.trend} days={data.meta.days} />
+      <Patterns types={data.breachesByType} actions={data.actionsByType} />
       <Effect effect={data.effect} meta={data.meta} />
       <RepeatOffenders rows={data.repeatOffenders} />
       <UnderReview integrity={data.integrity} />
@@ -82,245 +82,225 @@ export default function DriverConductDashboard() {
   );
 }
 
-function Header({ days, onDays, meta }) {
+function Header({ days, onDays, data, meta = data?.meta }) {
   return (
-    <div className="dcd-head">
-      <h1>Driver Conduct report dashboard</h1>
-      <div className="dcd-period">
+    <header className="dcd-head">
+      <div className="dcd-title">
+        <h1>Driver Conduct report dashboard</h1>
         {meta && (
-          <span className="dcd-dates">
-            Reporting period <b>{shortDate(meta.from)} – {shortDate(meta.to)}</b>
-          </span>
+          <p className="dcd-dates">
+            Reporting period <b>{shortDate(meta.from)} – {shortDate(meta.to)}</b>, data as at {longDate(meta.builtAt)}
+          </p>
         )}
+      </div>
+      <div className="dcd-tools">
         <div className="dcd-days" role="group" aria-label="Reporting period">
           {PERIODS.map((p) => (
             <button
               key={p.days}
               type="button"
               className={p.days === days ? 'is-on' : ''}
+              aria-pressed={p.days === days}
               onClick={() => onDays(p.days)}
             >
               {p.label}
             </button>
           ))}
         </div>
+        <PdfButton data={data} />
       </div>
-    </div>
-  );
-}
-
-/** Coverage comes before any count, deliberately (see lib coverageWords). */
-function Coverage({ coverage }) {
-  const pc = coverage?.percent ?? 0;
-  return (
-    <section className="dcd-card dcd-cov">
-      <div className="dcd-cov-figure">
-        <div className="dcd-cov-label">Fleet coverage</div>
-        <div className="dcd-cov-pc">{percent(coverage?.percent)}</div>
-        <div className="dcd-cov-sub">
-          {num(coverage?.reportingUnits)} of {num(coverage?.activeUnits)} active units reported
-        </div>
-      </div>
-      <div className="dcd-cov-say">
-        <p><b>Fleet coverage.</b> {coverageWords(coverage)}</p>
-        <p className="dcd-tail">All figures reflect reporting units only.</p>
-        <div className="dcd-bar" role="img"
-          aria-label={`${coverage?.reportingUnits ?? 0} of ${coverage?.activeUnits ?? 0} units reported`}>
-          <i style={{ width: `${pc}%` }} />
-        </div>
-        <div className="dcd-key">
-          <span><i className="dcd-dot dcd-dot--on" /> Reported — {num(coverage?.reportingUnits)} units</span>
-          <span><i className="dcd-dot" /> No data — {num((coverage?.activeUnits ?? 0) - (coverage?.reportingUnits ?? 0))} units</span>
-        </div>
-      </div>
-    </section>
-  );
-}
-
-function Kpis({ kpis, days }) {
-  const change = breachChange(kpis.breaches, kpis.breachesPrev, days);
-  return (
-    <div className="dcd-kpis">
-      <Tile label="Breaches recorded" value={num(kpis.breaches)}
-        sub={change?.text} tone={change?.tone} />
-      <Tile label="Action taken" value={num(kpis.acted)} valueTone="good"
-        sub={kpis.actionRate == null ? 'No cases raised' : `${kpis.actionRate}% of ${num(kpis.cases)} cases`} />
-      <Tile label="Overdue actions" value={num(kpis.overdue)} valueTone="bad"
-        sub="No action within 48 h" />
-      <Tile label="Repeat offenders" value={num(kpis.repeatOffenders)} valueTone="warn"
-        sub="3 or more cases in 30 days" />
-      <Tile label="Breach rate / 1,000 km" value={kpis.ratePer1000 == null ? '—' : kpis.ratePer1000.toFixed(2)}
-        sub={`${num(kpis.km)} km driven`} />
-    </div>
-  );
-}
-
-function Tile({ label, value, sub, tone, valueTone }) {
-  return (
-    <div className="dcd-kpi">
-      <div className="dcd-kpi-label">{label}</div>
-      <div className={`dcd-kpi-value${valueTone ? ` is-${valueTone}` : ''}`}>{value}</div>
-      {sub && <div className={`dcd-kpi-sub${tone ? ` is-${tone}` : ''}`}>{sub}</div>}
-    </div>
-  );
-}
-
-function Groups({ groups }) {
-  if (!groups?.length) return null;
-  return (
-    <>
-      <h2 className="dcd-sec">Fleet group performance</h2>
-      <div className="dcd-groups">
-        {groups.map((g) => (
-          <section className="dcd-card dcd-group" key={g.group}>
-            <div className="dcd-group-head">
-              <div>
-                <div className="dcd-group-name">{g.group}</div>
-                {/* Nothing records who supervises a fleet group. Rather than
-                    print a plausible name, the page says it is not set. */}
-                <div className="dcd-group-owner">Supervisor not assigned</div>
-              </div>
-              <div className="dcd-group-rate">
-                <b>{percent(g.actionRate)}</b>
-                <span>Action rate</span>
-              </div>
-            </div>
-            <div className="dcd-bar dcd-bar--thin">
-              <i style={{ width: `${g.actionRate ?? 0}%` }} />
-            </div>
-            <table className="dcd-rows">
-              <tbody>
-                <tr><td>Cases raised</td><td>{num(g.cases)}</td></tr>
-                <tr><td>Action taken</td><td>{num(g.acted)}</td></tr>
-                <tr><td>Overdue actions</td><td><span className="dcd-pill">{num(g.overdue)}</span></td></tr>
-              </tbody>
-            </table>
-            <div className="dcd-group-foot">
-              Coverage: {num(g.coverage?.reporting)} of {num(g.coverage?.active)} units
-            </div>
-          </section>
-        ))}
-      </div>
-    </>
-  );
-}
-
-function BreachTypes({ rows }) {
-  return (
-    <>
-      <h2 className="dcd-sec">Breach patterns</h2>
-      <section className="dcd-card">
-        <h3>Breaches by type</h3>
-        {rows?.length
-          ? (
-            <ul className="dcd-hbars">
-              {barShares(rows).map((r) => (
-                <li key={r.type}>
-                  <span className="dcd-hbar-label">{r.type}</span>
-                  <span className="dcd-hbar-track"><i style={{ width: `${r.share}%` }} /></span>
-                  <span className="dcd-hbar-value">{num(r.count)}</span>
-                </li>
-              ))}
-            </ul>
-          )
-          : <EmptyNote>Nothing detected in this period.</EmptyNote>}
-      </section>
-    </>
+    </header>
   );
 }
 
 /**
- * Whole fleet days only, with the average drawn over them.
- *
- * The prototype first drew the trailing seven days and the line always fell
- * at the right-hand end — the first and last days of that window were
- * partial, so the chart reported the window and not the fleet.
+ * The page as a PDF, on the report letterhead. Loaded only when pressed: the
+ * letterhead, html2canvas and jsPDF are a weight the page itself never needs.
  */
-function DailyChart({ daily }) {
-  const { points, average, max } = useMemo(() => chartPoints(daily), [daily]);
-  if (points.length < 2) {
-    return (
-      <section className="dcd-card">
-        <h3>Breaches per day</h3>
-        <EmptyNote>The period is too short to show a daily trend.</EmptyNote>
-      </section>
-    );
-  }
-  const path = (list) => list.map((p, i) => `${i ? 'L' : 'M'}${p.x} ${p.y}`).join(' ');
+function PdfButton({ data }) {
+  const [pdf, setPdf] = useState({ busy: false, words: '', error: '' });
+  useEffect(() => { setPdf({ busy: false, words: '', error: '' }); }, [data]);
+  const make = async () => {
+    if (!data || pdf.busy) return;
+    setPdf({ busy: true, words: 'Making the PDF', error: '' });
+    try {
+      const [{ conductDashboardHtml }, { saveLetterheadPdf, letterheadLogos }] = await Promise.all([
+        import('../../lib/conductDashboardDoc'), import('../../api/letterheadPdf'),
+      ]);
+      const doc = conductDashboardHtml(data, { logos: letterheadLogos() });
+      await saveLetterheadPdf(doc.html, {
+        filename: doc.filename, landscape: true,
+        onProgress: (words) => setPdf((p) => (p.busy ? { ...p, words } : p)),
+      });
+      setPdf({ busy: false, words: '', error: '' });
+    } catch (err) {
+      setPdf({ busy: false, words: '', error: `The PDF could not be made: ${err?.message ?? err}` });
+    }
+  };
   return (
-    <section className="dcd-card">
-      <h3>Breaches per day</h3>
-      <div className="dcd-sub">{dailyWords(daily)}</div>
-      <div className="dcd-chart">
-        <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-          <path className="dcd-line" d={path(points)} vectorEffect="non-scaling-stroke" />
-          {average.length > 1 && (
-            <path className="dcd-line dcd-line--avg" d={path(average)} vectorEffect="non-scaling-stroke" />
-          )}
-        </svg>
-        <div className="dcd-chart-dots">
-          {points.map((p) => (
-            <span key={p.day} className="dcd-dot-point"
-              style={{ left: `${p.x}%`, top: `${p.y}%` }}
-              title={`${shortDate(p.day)} — ${num(p.value)} breaches`} />
-          ))}
-        </div>
-      </div>
-      <div className="dcd-chart-foot">
-        <span>{shortDate(points[0].day)}</span>
-        <span className="dcd-chart-key">
-          <i className="dcd-swatch" /> Breaches
-          <i className="dcd-swatch dcd-swatch--avg" /> 7-day average
-        </span>
-        <span>{shortDate(points[points.length - 1].day)} · peak {num(max)}</span>
+    <span className="dcd-pdf">
+      <button type="button" className="dcd-btn" onClick={make} disabled={!data || pdf.busy} aria-busy={pdf.busy}>
+        {pdf.busy ? pdf.words : 'Download PDF'}
+      </button>
+      {pdf.error && <span className="dcd-pdf-error" role="alert">{pdf.error}</span>}
+    </span>
+  );
+}
+
+/** Coverage leads the summary, deliberately (see lib coverageWords). */
+function Summary({ data }) {
+  return (
+    <section aria-labelledby="dcd-summary">
+      <h2 className="dcd-sec" id="dcd-summary">Summary for directors</h2>
+      <p className="dcd-sum">{summaryWords(data)}</p>
+      <div className="dcd-kpis">
+        {kpiTiles(data).map((t) => (
+          <div key={t.key} className={`dcd-kpi${t.tone ? ` is-${t.tone}` : ''}`}>
+            <div className="dcd-kpi-label">{t.label}</div>
+            <div className="dcd-kpi-value">{t.value}</div>
+            {t.sub && <div className={`dcd-kpi-sub${t.subTone ? ` is-${t.subTone}` : ''}`}>{t.sub}</div>}
+            {t.bar != null && (
+              <div className="dcd-kpi-bar" role="img" aria-label={`${t.bar}%`}>
+                <i style={{ width: `${Math.max(0, Math.min(100, t.bar))}%` }} />
+              </div>
+            )}
+          </div>
+        ))}
       </div>
     </section>
   );
 }
 
-function ActionsAndTrend({ actions, trend, days }) {
-  const max = Math.max(1, ...(trend ?? []).map((t) => t.cases));
+/**
+ * The two charts, drawn as SVG by lib/conductDashboard so the PDF draws the
+ * very same ones. The daily line covers whole fleet days only (see the
+ * server): a partial first or last day made the line fall at the end.
+ */
+function Trends({ data }) {
+  const bars = useMemo(() => trendBarsSvg(data.trend), [data.trend]);
+  const line = useMemo(() => dailyLineSvg(data.daily), [data.daily]);
   return (
-    <div className="dcd-two">
-      <section className="dcd-card">
-        <h3>Action taken, by type</h3>
-        <div className="dcd-sub">{num(actions?.reduce((s, a) => s + a.count, 0) ?? 0)} actions closed this period</div>
-        {actions?.length
-          ? (
-            <table className="dcd-table">
-              <thead><tr><th>Action</th><th className="r">Count</th></tr></thead>
-              <tbody>
-                {actions.map((a) => (
-                  <tr key={a.action}><td>{a.action}</td><td className="r">{num(a.count)}</td></tr>
-                ))}
-              </tbody>
-            </table>
-          )
-          : <EmptyNote>No case in this period has been closed with an action recorded.</EmptyNote>}
-      </section>
+    <section aria-labelledby="dcd-trends">
+      <h2 className="dcd-sec" id="dcd-trends">Trends</h2>
+      <div className="dcd-two">
+        <div className="dcd-card">
+          <h3>Cases raised and actioned</h3>
+          <div className="dcd-sub">Cases raised against those actioned, {data.meta.days} days at a time</div>
+          <div className="dcd-key">
+            <span><i className="dcd-swatch" /> Cases raised</span>
+            <span><i className="dcd-swatch dcd-swatch--done" /> Action taken</span>
+          </div>
+          {data.trend?.length
+            ? <div className="dcd-chart" dangerouslySetInnerHTML={{ __html: bars }} />
+            : <EmptyNote>No cases were raised in the last four periods.</EmptyNote>}
+        </div>
+        <div className="dcd-card">
+          <h3>Breaches per day</h3>
+          <div className="dcd-sub">{dailyWords(data.daily)}</div>
+          <div className="dcd-key">
+            <span><i className="dcd-swatch" /> Breaches</span>
+            <span><i className="dcd-swatch dcd-swatch--avg" /> 7-day average</span>
+          </div>
+          {line
+            ? <div className="dcd-chart" dangerouslySetInnerHTML={{ __html: line }} />
+            : <EmptyNote>The period is too short to show a daily trend.</EmptyNote>}
+        </div>
+      </div>
+    </section>
+  );
+}
 
-      <section className="dcd-card">
-        <h3>Cases &amp; actions — 4-week trend</h3>
-        <div className="dcd-sub">Cases raised against those actioned, {days} days at a time</div>
-        <div className="dcd-grouped">
-          {(trend ?? []).map((t) => (
-            <div className="dcd-grouped-col" key={t.from}>
-              <div className="dcd-grouped-bars">
-                <i className="dcd-gb dcd-gb--cases" style={{ height: `${(t.cases / max) * 100}%` }}
-                  title={`${num(t.cases)} cases raised`} />
-                <i className="dcd-gb dcd-gb--done" style={{ height: `${(t.actioned / max) * 100}%` }}
-                  title={`${num(t.actioned)} actioned`} />
-              </div>
-              <div className="dcd-grouped-label">{shortDate(t.from).slice(0, 5)}</div>
-            </div>
-          ))}
+/** The sample's supervisor table: one row per fleet group, rated, worst first. */
+function Groups({ groups }) {
+  if (!groups?.length) return null;
+  return (
+    <section aria-labelledby="dcd-groups">
+      <h2 className="dcd-sec" id="dcd-groups">Fleet group performance</h2>
+      {/* Nothing records who supervises a fleet group. Rather than print a
+          plausible name, the page says so. */}
+      <p className="dcd-note">{RATING_KEY} Nothing records who supervises a fleet group yet.</p>
+      <div className="dcd-scroll">
+        <table className="dcd-table">
+          <thead>
+            <tr>
+              <th>Fleet group</th><th className="r">Units reporting</th><th className="r">Breaches</th>
+              <th className="r">Cases raised</th><th className="r">Action taken</th><th className="r">Action rate</th>
+              <th className="r">Overdue</th><th className="r">Per 1,000 km</th><th>Rating</th>
+            </tr>
+          </thead>
+          <tbody>
+            {groupsWorstFirst(groups).map((g) => {
+              const r = rating(g.actionRate);
+              return (
+                <tr key={g.group}>
+                  <td className="b">{g.group}</td>
+                  <td className="r">{g.coverage ? `${num(g.coverage.reporting)} of ${num(g.coverage.active)}` : '—'}</td>
+                  <td className="r">{num(g.breaches)}</td>
+                  <td className="r">{num(g.cases)}</td>
+                  <td className="r">{num(g.acted)}</td>
+                  <td className="r">{percent(g.actionRate)}</td>
+                  <td className="r">{g.overdue ? <span className="dcd-pill">{num(g.overdue)}</span> : '0'}</td>
+                  <td className="r">{g.ratePer1000 == null ? '—' : g.ratePer1000.toFixed(2)}</td>
+                  <td>{r ? <span className={`dcd-rate is-${r.tone}`}>{r.label}</span> : '—'}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+function Patterns({ types, actions }) {
+  return (
+    <section aria-labelledby="dcd-patterns">
+      <h2 className="dcd-sec" id="dcd-patterns">Breach patterns</h2>
+      <div className="dcd-two">
+        <div className="dcd-card">
+          <h3>Breaches by type</h3>
+          {types?.length
+            ? (
+              <ul className="dcd-hbars">
+                {barShares(types).map((r) => (
+                  <li key={r.type}>
+                    <span className="dcd-hbar-label">{r.type}</span>
+                    <span className="dcd-hbar-track"><i style={{ width: `${r.share}%` }} /></span>
+                    <span className="dcd-hbar-value">{num(r.count)}</span>
+                  </li>
+                ))}
+              </ul>
+            )
+            : <EmptyNote>Nothing detected in this period.</EmptyNote>}
         </div>
-        <div className="dcd-chart-key">
-          <i className="dcd-swatch" /> Cases raised
-          <i className="dcd-swatch dcd-swatch--done" /> Action taken
+        <div className="dcd-card">
+          <h3>Action taken, by type</h3>
+          <div className="dcd-sub">{num(actions?.reduce((s, a) => s + a.count, 0) ?? 0)} actions closed this period</div>
+          {actions?.length
+            ? (
+              <table className="dcd-table">
+                <thead><tr><th>Action</th><th className="r">Count</th></tr></thead>
+                <tbody>
+                  {actions.map((a) => (
+                    <tr key={a.action}><td>{a.action}</td><td className="r">{num(a.count)}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+            )
+            : <EmptyNote>No case in this period has been closed with an action recorded.</EmptyNote>}
         </div>
-      </section>
-    </div>
+      </div>
+    </section>
+  );
+}
+
+/** A driver's name with the sample's initials chip. */
+function Driver({ name }) {
+  return (
+    <span className="dcd-who">
+      <span className="dcd-av" aria-hidden="true">{initials(name)}</span>
+      {name}
+    </span>
   );
 }
 
@@ -328,16 +308,16 @@ function ActionsAndTrend({ actions, trend, days }) {
 function Effect({ effect, meta }) {
   const words = reoffenceWords(effect, meta);
   return (
-    <>
-      <h2 className="dcd-sec">Effect of action taken</h2>
+    <section aria-labelledby="dcd-effect">
+      <h2 className="dcd-sec" id="dcd-effect">Effect of action taken</h2>
       {words && (
-        <section className="dcd-callout">
+        <div className="dcd-callout">
           <div className="dcd-callout-figure">{percent(effect.rate)}</div>
           <p>{words}</p>
-        </section>
+        </div>
       )}
       <div className="dcd-two">
-        <section className="dcd-card">
+        <div className="dcd-card">
           <h3>Re-offence by action taken</h3>
           {effect?.byAction?.length
             ? (
@@ -355,110 +335,120 @@ function Effect({ effect, meta }) {
               </table>
             )
             : <EmptyNote>No driver was subject to action in the cohort window.</EmptyNote>}
-        </section>
-
-        <section className="dcd-card">
-          <h3>Comparison — actioned vs not actioned</h3>
+        </div>
+        <div className="dcd-card">
+          <h3>Actioned against not actioned</h3>
           <div className="dcd-sub">Re-offence rate across all tracked drivers</div>
           <table className="dcd-table">
+            <thead><tr><th>Drivers</th><th className="r">Count</th><th className="r">Re-offended</th></tr></thead>
             <tbody>
               <tr>
                 <td>Drivers actioned</td>
                 <td className="r">{num(effect?.cohort)}</td>
-                <td className="r">{percent(effect?.rate)} re-offended</td>
+                <td className="r">{percent(effect?.rate)}</td>
               </tr>
               <tr>
                 <td>Drivers not actioned</td>
                 <td className="r">{num(effect?.control?.drivers)}</td>
-                <td className="r">{percent(effect?.control?.rate)} re-offended</td>
+                <td className="r">{percent(effect?.control?.rate)}</td>
               </tr>
             </tbody>
           </table>
-        </section>
+        </div>
       </div>
 
-      {!!effect?.drivers?.length && (
-        <section className="dcd-card">
-          <h3>Driver conduct following action</h3>
-          <table className="dcd-table">
-            <thead>
-              <tr>
-                <th>Driver</th><th>Fleet group</th><th>Action</th><th>Taken</th>
-                <th className="r">Subsequent cases</th><th className="r">Days to first</th>
-              </tr>
-            </thead>
-            <tbody>
-              {effect.drivers.map((r) => (
-                <tr key={`${r.driver}|${r.actedAt}`} className={r.since >= 3 ? 'is-heavy' : ''}>
-                  <td>{r.driver}</td>
-                  <td>{r.group ?? '—'}</td>
-                  <td>{r.action}</td>
-                  <td>{shortDate(r.actedAt)}</td>
-                  <td className="r">{num(r.since)}</td>
-                  <td className="r">{r.daysTo == null ? '—' : r.daysTo}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
+      {(!!effect?.drivers?.length || !!effect?.repeatedlyActioned?.length) && (
+        <div className="dcd-two">
+          {!!effect?.drivers?.length && (
+            <div className="dcd-card">
+              <h3>Driver conduct following action</h3>
+              <div className="dcd-sub">Cases recorded after action, driver by driver</div>
+              <div className="dcd-scroll">
+                <table className="dcd-table">
+                  <thead>
+                    <tr>
+                      <th>Driver</th><th>Fleet group</th><th>Action taken</th><th>Date</th>
+                      <th className="r">Cases after action</th><th className="r">Days to first</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {effect.drivers.map((r) => (
+                      <tr key={`${r.driver}|${r.actedAt}`}>
+                        <td><Driver name={r.driver} /></td>
+                        <td>{r.group ?? '—'}</td>
+                        <td>{r.action}</td>
+                        <td className="nw">{longDate(r.actedAt)}</td>
+                        <td className="r"><span className="dcd-pill">{num(r.since)}</span></td>
+                        <td className="r">{r.daysTo == null ? '—' : r.daysTo}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+          {!!effect?.repeatedlyActioned?.length && (
+            <div className="dcd-card">
+              <h3>Drivers actioned more than three times</h3>
+              <div className="dcd-sub">Candidates for escalation</div>
+              <div className="dcd-scroll">
+                <table className="dcd-table">
+                  <thead><tr><th>Driver</th><th>Fleet group</th><th className="r">Actions</th><th>Measures used</th></tr></thead>
+                  <tbody>
+                    {effect.repeatedlyActioned.map((r) => (
+                      <tr key={r.driver}>
+                        <td><Driver name={r.driver} /></td>
+                        <td>{r.group ?? '—'}</td>
+                        <td className="r b">{num(r.actions)}</td>
+                        <td>{r.measures.join(', ')}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
       )}
-
-      {!!effect?.repeatedlyActioned?.length && (
-        <section className="dcd-card">
-          <h3>Drivers actioned more than three times</h3>
-          <table className="dcd-table">
-            <thead><tr><th>Driver</th><th>Fleet group</th><th className="r">Actions</th><th>Measures used</th></tr></thead>
-            <tbody>
-              {effect.repeatedlyActioned.map((r) => (
-                <tr key={r.driver}>
-                  <td>{r.driver}</td>
-                  <td>{r.group ?? '—'}</td>
-                  <td className="r">{num(r.actions)}</td>
-                  <td>{r.measures.join(', ')}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
-      )}
-    </>
+    </section>
   );
 }
 
 /** Last of the tables, by his instruction on 14 Dec. */
 function RepeatOffenders({ rows }) {
   return (
-    <>
-      <h2 className="dcd-sec">Repeat offenders — 30-day view</h2>
-      <section className="dcd-card">
-        {rows?.length
-          ? (
+    <section className="dcd-card dcd-card--wide" aria-labelledby="dcd-repeat">
+      <h2 className="dcd-card-title" id="dcd-repeat">Repeat offenders — 30-day view</h2>
+      <div className="dcd-sub">Drivers with 3 or more cases in the last 30 days</div>
+      {rows?.length
+        ? (
+          <div className="dcd-scroll">
             <table className="dcd-table">
               <thead>
                 <tr>
                   <th>Driver</th><th>Fleet group</th><th className="r">Cases</th>
-                  <th className="r">Action taken</th><th className="r">Closed, no action</th>
-                  <th className="r">Still open</th><th>Measures used</th>
+                  <th className="r">Still open</th><th className="r">Action taken</th>
+                  <th className="r">Closed, no action</th><th>Measures used</th>
                 </tr>
               </thead>
               <tbody>
                 {rows.map((r) => (
                   <tr key={r.driver}>
-                    <td>{r.driver}</td>
+                    <td><Driver name={r.driver} /></td>
                     <td>{r.group ?? '—'}</td>
-                    <td className="r">{num(r.cases)}</td>
+                    <td className="r b">{num(r.cases)}</td>
+                    <td className="r"><span className="dcd-pill">{num(r.open)}</span></td>
                     <td className="r">{num(r.acted)}</td>
                     <td className="r">{num(r.dismissed)}</td>
-                    <td className="r">{num(r.open)}</td>
-                    <td>{r.measures.length ? r.measures.join(', ') : '—'}</td>
+                    <td className={r.measures.length ? '' : 'q'}>{r.measures.length ? r.measures.join(', ') : 'None'}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
-          )
-          : <EmptyNote>No driver reached three cases in the last 30 days.</EmptyNote>}
-      </section>
-    </>
+          </div>
+        )
+        : <EmptyNote>No driver reached three cases in the last 30 days.</EmptyNote>}
+    </section>
   );
 }
 
@@ -467,8 +457,8 @@ function UnderReview({ integrity }) {
   const notes = thingsUnderReview(integrity);
   if (!notes.length) return null;
   return (
-    <section className="dcd-card dcd-review">
-      <h3>Things under review</h3>
+    <section className="dcd-card dcd-review" aria-labelledby="dcd-review">
+      <h2 className="dcd-card-title" id="dcd-review">Things under review</h2>
       <ul>{notes.map((n) => <li key={n}>{n}</li>)}</ul>
     </section>
   );

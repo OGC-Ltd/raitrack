@@ -1,5 +1,37 @@
 [
   {
+    "date": "2026-12-15",
+    "prompt": "redesign the Driver Conduct page to the operator's Supervisor Action Dashboard sample, and download it as a PDF",
+    "entry": "redesign",
+    "mode": "redesign",
+    "depth": "full",
+    "scope": "app",
+    "shape": "app screen",
+    "theme": "the operator's sample (navy headings, tinted tiles, paired cards) on the sp4 scale",
+    "genre": "modern-minimal",
+    "hero": "none (app screen): summary for directors leads",
+    "nav": "app shell",
+    "footer": "app shell",
+    "imagery": "none",
+    "photos": [],
+    "sections": [
+      "head: period buttons, Download PDF",
+      "summary for directors + six tiles",
+      "trends: cases raised and actioned bars, breaches per day line",
+      "fleet group performance: one rated table, worst first",
+      "breach patterns: by type, action by type",
+      "effect of action: callout, re-offence tables, driver cards",
+      "repeat offenders card",
+      "things under review"
+    ],
+    "signature": "the summary for directors: the page's own figures in one paragraph above the tiles",
+    "waived": [
+      "24b",
+      "3"
+    ],
+    "fingerprint": "dcd-sample-2026-12-15"
+  },
+  {
     "date": "2026-12-10",
     "prompt": "every report's stats cards as Driver conduct's: lead figure with facts and mix, charts, ranked lists",
     "entry": "redesign",
