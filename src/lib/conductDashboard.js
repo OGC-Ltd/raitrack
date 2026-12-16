@@ -562,7 +562,7 @@ export function kpiTiles(data) {
     // particular unit in a particular day. we should be brief and clear").
     {
       key: 'cases', label: 'Cases reported', value: num(kpis.cases),
-      sub: 'One unit on one day, dashcam and system incidents together',
+      sub: "A case is one vehicle's incidents on a single day",
     },
     // The count leads and the share sits under it (operator, 16 Dec 2026:
     // "the 7 should be up and the percentage go down"): seven cases answered

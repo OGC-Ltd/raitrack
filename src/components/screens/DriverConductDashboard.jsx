@@ -405,7 +405,7 @@ function CoverageAndIncidents({ data }) {
             ? (
               <div className="dcd-x">
                 <table className="dcd-table">
-                  <thead><tr><th>Kind</th><th className="r">Incidents</th><th className="r">Vehicles</th></tr></thead>
+                  <thead><tr><th>Type</th><th className="r">Incidents</th><th className="r">Vehicles</th></tr></thead>
                   <tbody>
                     {kinds.groups.map((g) => (
                       <Fragment key={g.family}>

@@ -350,7 +350,7 @@ describe('the sample layout pieces', () => {
   it('says what a case is on the case tile itself', () => {
     const tile = kpiTiles(SAMPLE).find((t) => t.key === 'cases');
     expect(tile).toMatchObject({
-      value: '120', sub: 'One unit on one day, dashcam and system incidents together',
+      value: '120', sub: "A case is one vehicle's incidents on a single day",
     });
   });
 
