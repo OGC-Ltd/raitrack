@@ -1,0 +1,299 @@
+/* Users › IAM › Supervisors (ConductSupervisorsPanel).
+ *
+ * Set as its neighbours Unit Status and Deactivated Units are, so the IAM tabs
+ * read as one page: a masthead carrying the page's name, its counts and the
+ * organisation; a bar with the one thing this page is for (adding somebody);
+ * then framed, inset tables whose heads stay pinned while the rows scroll.
+ * The scale and the tokens are copied, not referenced, because neither of
+ * those files is loaded wherever this panel is.
+ *
+ * On a desk `.uadm-page__body` is a fixed-height flex column, and only the
+ * panels it names may take the space (UserAdminScreen.css). `.cs` is in that
+ * list; without it this panel would run past the bottom of a screen that
+ * cannot scroll.
+ *
+ * ## Why the controls are this panel's own
+ *
+ * The sp4-* controls (sp4-input, sp4-submit-btn, the sp4-modal shell) are
+ * styled in SensorPanel.css, and NOTHING on the IAM page loads that file —
+ * neither this panel's neighbours nor the screen itself. Using them here drew
+ * an unstyled dialog: no card, barely visible labels, buttons as bare text.
+ * So every control below is defined here, in the scale its neighbours use
+ * (UnitStatusPanel's .us__btn). Importing another screen's stylesheet would
+ * work until somebody split it.
+ *
+ * Hallmark · waive 26b · this panel styles its own button, input and
+ * :disabled states below, in one place, because no shared ones reach here */
+
+.cs {
+  --cs-text-1: #0f172a;
+  --cs-text-2: #334155;
+  --cs-text-3: #64748b;
+  --cs-surface: #ffffff;
+  --cs-raised: #f5f7fa;
+  --cs-line: #e6e9ee;
+  --cs-accent: #0369a1;
+  --cs-crit: #b91c1c;
+  --cs-gutter: 32px;
+
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--cs-surface);
+  color: var(--cs-text-1);
+  font-size: 13px;
+}
+
+/* ── Masthead ──────────────────────────────────────────────────────────── */
+
+.cs__masthead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  padding: 18px var(--cs-gutter) 14px;
+  flex-shrink: 0;
+}
+
+.cs__label {
+  color: var(--cs-text-3);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.cs__tools { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
+.cs__org { display: flex; flex-direction: column; gap: 4px; }
+.cs__org select {
+  height: 32px;
+  min-width: 210px;
+  padding: 0 8px;
+  border: 1px solid var(--cs-line);
+  border-radius: 6px;
+  background: var(--cs-surface);
+  color: inherit;
+  font: inherit;
+}
+.cs__org select:focus-visible { outline: 2px solid var(--cs-accent); outline-offset: 2px; }
+
+.cs__problem {
+  flex-shrink: 0;
+  margin: 10px var(--cs-gutter) 0;
+  padding: 8px 12px;
+  border: 1px solid #fecaca;
+  border-radius: 6px;
+  color: var(--cs-crit);
+  background: #fef2f2;
+}
+
+/* ── The groups ────────────────────────────────────────────────────────── */
+
+.cs__scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-height: 0;
+  padding: 16px var(--cs-gutter) 24px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+@media (min-width: 768px) {
+  .cs__scroll { flex: 1 1 auto; }
+}
+
+.cs__block { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.cs__blockhead { display: flex; flex-direction: column; gap: 3px; }
+.cs__h2 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: 0.01em; }
+
+.cs__count {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 10px;
+  background: var(--cs-raised);
+  border: 1px solid var(--cs-line);
+  color: var(--cs-text-3);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.cs__note { margin: 0; max-width: 86ch; color: var(--cs-text-3); line-height: 1.45; }
+
+.cs__tablewrap {
+  min-width: 0;
+  border: 1px solid var(--cs-line);
+  border-radius: 8px;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+
+.cs__table {
+  width: 100%;
+  min-width: 540px;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+.cs__table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--cs-line);
+  background: var(--cs-raised);
+  color: var(--cs-text-3);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.cs__table td {
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--cs-line);
+  color: var(--cs-text-2);
+  vertical-align: middle;
+}
+
+.cs__table tbody tr:last-child td { border-bottom: 0; }
+.cs__table tbody tr:hover { background: rgba(0, 0, 0, 0.022); }
+
+.cs__table th:first-child,
+.cs__table td:first-child { padding-left: 18px; }
+.cs__table th:last-child,
+.cs__table td:last-child { padding-right: 18px; }
+
+.cs__name { color: var(--cs-text-1); font-weight: 600; }
+.cs__muted { color: var(--cs-text-3); }
+.cs__num { width: 1%; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cs__do { width: 1%; white-space: nowrap; text-align: right; }
+.cs__do > * + * { margin-left: 8px; }
+
+/* Retired rows read as past, not as a fault: the text recedes, nothing is
+   struck through or tinted red. They are people, not errors. */
+.cs__row--off .cs__name,
+.cs__row--off td { color: var(--cs-text-3); }
+
+@media (max-width: 767px) {
+  .cs { --cs-gutter: 20px; }
+  .cs__masthead { align-items: flex-start; }
+}
+
+/* ── Controls ──────────────────────────────────────────────────────────── */
+
+.cs__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border: 1px solid var(--cs-line);
+  border-radius: 6px;
+  background: var(--cs-surface);
+  color: var(--cs-text-1);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.cs__btn:hover:not(:disabled) { background: var(--cs-raised); }
+.cs__btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.cs__btn:focus-visible { outline: 2px solid var(--cs-accent); outline-offset: 1px; }
+
+.cs__btn--lead {
+  padding: 6px 14px;
+  border-color: var(--cs-accent);
+  background: var(--cs-accent);
+  color: #fff;
+}
+.cs__btn--lead:hover:not(:disabled) { background: #075985; border-color: #075985; }
+
+.cs__input {
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--cs-line);
+  border-radius: 6px;
+  background: var(--cs-surface);
+  color: var(--cs-text-1);
+  font: inherit;
+  font-size: 13px;
+}
+.cs__input::placeholder { color: #9aa6b4; }
+.cs__input:focus-visible { outline: 2px solid var(--cs-accent); outline-offset: 1px; border-color: var(--cs-accent); }
+
+/* ── The dialog ────────────────────────────────────────────────────────── *
+ *
+ * A small card over a dimmed page: the two things being asked for, and the
+ * two ways out. Nothing else — it is opened by a deliberate click to type one
+ * name.
+ */
+.cs__scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(15, 23, 42, 0.45);
+}
+
+.cs__dialog {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 420px;
+  border: 1px solid var(--cs-line);
+  border-radius: 10px;
+  background: var(--cs-surface);
+  box-shadow: 0 18px 48px rgba(15, 23, 42, 0.22);
+  overflow: hidden;
+}
+
+.cs__dialoghead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--cs-line);
+}
+
+.cs__dialogtitle { margin: 0; font-size: 14px; font-weight: 700; color: var(--cs-text-1); }
+
+.cs__x {
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--cs-text-3);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+.cs__x:hover { background: var(--cs-raised); color: var(--cs-text-1); }
+.cs__x:focus-visible { outline: 2px solid var(--cs-accent); outline-offset: 1px; }
+
+.cs__dialogbody { display: flex; flex-direction: column; gap: 14px; padding: 18px; }
+.cs__field { display: flex; flex-direction: column; gap: 5px; }
+.cs__dialogproblem { margin: 0; color: var(--cs-crit); font-size: 12px; font-weight: 600; }
+
+.cs__dialogfoot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 12px 18px;
+  border-top: 1px solid var(--cs-line);
+  background: var(--cs-raised);
+}

@@ -42,10 +42,16 @@ describe('ActionDialog: feedback provided by', () => {
     expect(html).not.toContain('31 cases');
   });
 
-  it('prompts for a name and offers "Someone else…"', () => {
+  it('prompts for a name', () => {
+    expect(draw()).toContain('Choose a name');
+  });
+
+  it('offers the list only: there is no way to type somebody not on it', () => {
     const html = draw();
-    expect(html).toContain('Choose a name');
-    expect(html).toContain('Someone else');
+    expect(html).not.toContain('Someone else');
+    expect(html).not.toContain('Their name');
+    // The only free-text box left in the dialog is the feedback itself.
+    expect(html.match(/<input/g) ?? []).toHaveLength(0);
   });
 
   it('opens on the prompt for a case with no name', () => {
@@ -74,8 +80,10 @@ describe('ActionDialog: feedback provided by', () => {
     expect(html).toContain('<option value="Imtiaz" selected="">Imtiaz</option>');
   });
 
-  it('does not open the name box until "Someone else…" is chosen', () => {
-    expect(draw()).not.toContain('Their name');
+  it('still offers the plain box when there is no list at all, so work is never blocked', () => {
+    const html = draw({ people: [] });
+    expect(html).toContain('<input');
+    expect(html).not.toContain('<select');
   });
 
   it('leaves the rest of the form alone', () => {
