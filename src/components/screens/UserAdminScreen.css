@@ -151,6 +151,7 @@
   .uadm-page__body > .ua-login,
   .uadm-page__body > .ua-iam,
   .uadm-page__body > .dua,
+  .uadm-page__body > .cs,
   .uadm-page__body > .us {
     flex: 1 1 auto;
     min-height: 0;

@@ -5,7 +5,7 @@
  */
 
 import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { ACTIONS, incidentWords, isOverdue, escalations, exportCases, importCases } from '../../lib/followUp';
+import { actionOptions, incidentWords, isOverdue, escalations, exportCases, importCases, feedbackOptions } from '../../lib/followUp';
 import TablePager, { usePager } from '../body/TablePager';
 import { vehicleOrDriver } from '../../lib/reportTables';
 import { outsideWords } from '../../lib/conductTabs';
@@ -21,7 +21,7 @@ export function openFor(ms) {
 }
 
 /** Record what was done about one case, change it, or put it back to pending. */
-export function ActionDialog({ kase, onSave, onClose }) {
+export function ActionDialog({ kase, onSave, onClose, people = [] }) {
   const titleId = useId();
   const [action, setAction] = useState(kase.action ?? null);
   const [note, setNote] = useState(kase.note ?? '');
@@ -37,11 +37,21 @@ export function ActionDialog({ kase, onSave, onClose }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
+  // The name the case already holds is always among them, so a case recorded
+  // before the list existed can be saved without its name being changed.
+  const options = useMemo(() => feedbackOptions(people, kase.feedbackBy ?? ''), [people, kase.feedbackBy]);
+  // A case recorded under an action no longer offered keeps it, so saving it
+  // again cannot rewrite what was actually done.
+  const actions = useMemo(() => actionOptions(kase.action ?? null), [kase.action]);
+  // Nothing is recorded until all three are there: an action, what the
+  // feedback was, and who gave it (operator, 16 Dec 2026).
+  const ready = Boolean(action) && note.trim().length > 0 && feedbackBy.trim().length > 0;
+
   const save = (e) => {
     e.preventDefault();
     setTried(true);
-    if (!action) return;
-    onSave({ action, note, feedbackBy: feedbackBy.trim() });
+    if (!ready) return;
+    onSave({ action, note: note.trim(), feedbackBy: feedbackBy.trim() });
   };
 
   return (
@@ -65,7 +75,7 @@ export function ActionDialog({ kase, onSave, onClose }) {
           <div className="oi-field">
             <span className="oi-label" id={`${titleId}-a`}>Action taken</span>
             <div className="oi-seg oi-seg--wrap" role="radiogroup" aria-labelledby={`${titleId}-a`}>
-              {ACTIONS.map((a, i) => (
+              {actions.map((a, i) => (
                 <button key={a} type="button" role="radio" aria-checked={action === a} ref={i === 0 ? first : undefined}
                         className={`oi-seg__opt${action === a ? ' oi-seg__opt--on' : ''}`} onClick={() => setAction(a)}>{a}</button>
               ))}
@@ -73,25 +83,48 @@ export function ActionDialog({ kase, onSave, onClose }) {
           </div>
 
           <label className="oi-field">
-            <span className="oi-label">Note</span>
+            <span className="oi-label">Feedback received</span>
             <textarea className="sp4-textarea" rows={3} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)}
-                      placeholder="What was said or done, e.g. called at 11:40, driver says the belt buckle is faulty" />
+                      placeholder="Driver called and warned" />
           </label>
 
           <label className="oi-field">
             <span className="oi-label">Feedback provided by</span>
-            <input className="sp4-input" type="text" maxLength={200} value={feedbackBy} onChange={(e) => setFeedbackBy(e.target.value)}
-                   placeholder="Name of person who provided the feedback, e.g. Site Manager" />
+            {options.length === 0 ? (
+              /* No list and no name ever used here — a new organisation, or
+                 the list could not be read. The plain box rather than a
+                 dropdown of nothing: feedback is needed before an action can
+                 be saved, so an empty list must never stop the work. */
+              <input className="sp4-input" type="text" maxLength={200} value={feedbackBy} onChange={(e) => setFeedbackBy(e.target.value)}
+                     placeholder="Name of person who provided the feedback, e.g. Site Manager" />
+            ) : (
+              /* The list only (operator, 16 Dec 2026): there is no "Someone
+                 else…" now that an administrator can add a person under
+                 IAM › Supervisors. That is what stops 23 people becoming 101
+                 spellings again. The name alone — what they do and how many
+                 cases they are on belong on the IAM list, not here, though the
+                 count still decides the order. */
+              <select className="sp4-input" value={feedbackBy} onChange={(e) => setFeedbackBy(e.target.value)}>
+                <option value="">Choose a name</option>
+                {options.map((o) => <option key={o.name} value={o.name}>{o.name}</option>)}
+              </select>
+            )}
           </label>
         </div>
 
         <div className="sp4-modal-foot">
-          {tried && !action && <span className="oi-problem" role="alert">Choose the action taken</span>}
+          {tried && !ready && (
+            <span className="oi-problem" role="alert">
+              {!action ? 'Choose the action taken'
+                : !note.trim() ? 'Write the feedback received'
+                : 'Say who provided the feedback'}
+            </span>
+          )}
           {kase.status === 'done' && (
             <button type="button" className="sp4-ghost-btn fu-reopen" onClick={() => onSave({ action: null })}>Reopen</button>
           )}
           <button type="button" className="sp4-ghost-btn" onClick={onClose}>Cancel</button>
-          <button type="submit" className="sp4-submit-btn">Save action</button>
+          <button type="submit" className="sp4-submit-btn" disabled={!ready}>Save action</button>
         </div>
       </form>
     </div>

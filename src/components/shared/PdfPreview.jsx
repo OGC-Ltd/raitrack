@@ -26,8 +26,12 @@ const kb = (bytes) => (bytes < 1_000_000 ? `${Math.max(1, Math.round(bytes / 100
  * whose zoom differs from one browser to another; print, a tab of its own and
  * download sit in the head with what the file is: its window, pages, size and
  * edits.
+ *
+ * `aside` is an optional panel beside the pages — the table tabs put the rows
+ * there, each with a cross, so a row can be cut and the PDF redrawn without
+ * leaving the preview (operator, 16 Dec 2026).
  */
-export default function PdfPreview({ state, title = 'Movement report', caption, edited, onRetry, onClose }) {
+export default function PdfPreview({ state, title = 'Movement report', caption, edited, onRetry, onClose, aside = null }) {
   const [url, setUrl] = useState(null);
   const [pages, setPages] = useState(null);
   const [drawError, setDrawError] = useState(null);
@@ -80,6 +84,8 @@ export default function PdfPreview({ state, title = 'Movement report', caption, 
           </div>
         </header>
 
+        <div className={'mvr-pv__body' + (aside ? ' mvr-pv__body--aside' : '')}>
+        {aside}
         <div className="mvr-pv__desk" aria-busy={state.status === 'loading'}>
           {state.status === 'loading' && (
             <div className="mvr-pv__note" role="status">
@@ -103,6 +109,7 @@ export default function PdfPreview({ state, title = 'Movement report', caption, 
               <span>The PDF was made but could not be shown here: {drawError}. Download or open it in a tab.</span>
             </div>
           )}
+        </div>
         </div>
       </div>
     </div>

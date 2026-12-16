@@ -22,7 +22,12 @@ import { useReportEditor } from './ReportEditor';
 import ReportStrip, { topRows } from './ReportStrip';
 
 const COLUMNS = ['Registration', 'Recovery type', 'Distance (km)', 'Fuel consumed (L)', 'Stops'];
-const RECOVERY_VEHICLES = ['KDX 130Y', 'KCS 969P', 'KDC 099U', 'KDX 131Y'];
+/* The recovery fleet, for the vehicle picker. The report itself is built from
+   the server's own list (fleet-server reports/recovery-fleet), which is where a
+   vehicle's kind — mechanical or puncture — is set; a plate added there is
+   added here so the picker can ask for it.
+   KDM 337M added 16 Dec 2026 on the operator's word. */
+const RECOVERY_VEHICLES = ['KDX 130Y', 'KCS 969P', 'KDC 099U', 'KDM 337M', 'KDX 131Y'];
 const EMPTY_VEHICLES = [];
 const fmt = (n, digits = 0) => n == null ? '–' : n.toLocaleString('en-GB', { minimumFractionDigits: digits, maximumFractionDigits: digits });
 const TIME = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Nairobi', hour: '2-digit', minute: '2-digit', hour12: false });

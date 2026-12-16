@@ -34,10 +34,15 @@ import TableToolbar from "./TableToolbar";
 import TablePager, { usePager, withMore } from "./TablePager";
 import { downloadTableCsv } from "../../utils/tableExport";
 // PDFs on the report letterhead, named for the organisation on screen (operator, 17 Nov 2026).
-import { downloadLetterheadTablePdf } from "../../api/tableLetterheadPdf";
+import { downloadLetterheadTablePdf, makeLetterheadTablePdf } from "../../api/tableLetterheadPdf";
 import { useLetterheadFleet } from "../../hooks/useLetterheadFleet";
 import DetailSidebar, { DetailSidebarIdent, DetailSidebarSection } from "../shared/DetailSidebar";
+import PdfPreview from "../shared/PdfPreview";
+import { usePdfPreview } from "../../hooks/usePdfPreview";
 import "./IncidentReport.css";
+// The preview dialog's own styles (ReportsScreen.css's mvr-pv rules): this
+// panel lives under Maintenance, which never loads the Reports page.
+import "../screens/ReportsScreen.css";
 
 /* Rendered by the panel that owns this report, not by the report itself — the
    window and the sort live in the panel's filter bar alongside the search and
@@ -278,6 +283,86 @@ function Detail({ unit, columns, fetchPage, range, reportTitle, exportSlug, capt
   );
 }
 
+/**
+ * The rows that are going into the PDF, listed beside it.
+ *
+ * A reader looks at the preview and finds a unit that does not belong in the
+ * report — a test rig, a unit already sold. The cross takes it out and the PDF
+ * is drawn again, so the heading, the "Units in report" card and the row count
+ * follow by themselves: they are counted from what is left, never typed in.
+ * Nothing here touches the table on the page, and a cut row can be put back.
+ */
+export function PreviewRows({ rows, dropped, onCut, onRestore, onRestoreAll, subColumn }) {
+  const out = dropped.size;
+  /* A long report runs to fifty units and more, and cutting one meant scrolling
+     for it (operator, 16 Dec 2026). This narrows the LIST only: it is a way of
+     reaching a row, not a filter on the report, so the count above still reads
+     against the whole report and the PDF is untouched until a cross is clicked. */
+  const [find, setFind] = useState("");
+  const needle = find.replace(/\s+/g, "").toLowerCase();
+  const listed = needle
+    ? rows.filter((r) => `${r.plate ?? ""}|${r.name ?? ""}|${subColumn ? cellText(subColumn, r) : ""}`
+      .replace(/\s+/g, "").toLowerCase().includes(needle))
+    : rows;
+  return (
+    <aside className="mvr-pv-rows" aria-label="Rows in this report">
+      <div className="mvr-pv-rows__head">
+        <h3 className="mvr-pv-rows__title">Rows in this report</h3>
+        <p className="mvr-pv-rows__note">
+          {rows.length - out} of {rows.length} kept{out ? `, ${out} taken out` : ""}
+        </p>
+        <div className="mvr-pv-rows__find">
+          <i className="ti ti-search" aria-hidden="true" />
+          <input
+            type="search"
+            className="mvr-pv-rows__search"
+            placeholder="Find a unit…"
+            aria-label="Find a unit in this list"
+            value={find}
+            onChange={(e) => setFind(e.target.value)}
+          />
+          {find && (
+            <button type="button" className="mvr-pv-rows__findx" onClick={() => setFind("")} aria-label="Clear the search">
+              <i className="ti ti-x" aria-hidden="true" />
+            </button>
+          )}
+        </div>
+        {out > 0 && (
+          <button type="button" className="mvr-pv-rows__restore" onClick={onRestoreAll}>
+            Put them all back
+          </button>
+        )}
+      </div>
+      <ul className="mvr-pv-rows__list">
+        {needle && listed.length === 0 && (
+          <li className="mvr-pv-rows__none">No unit on this report matches &ldquo;{find.trim()}&rdquo;.</li>
+        )}
+        {listed.map((r) => {
+          const gone = dropped.has(r.vehicleId);
+          const label = r.plate ?? r.name ?? r.vehicleId;
+          return (
+            <li key={r.vehicleId} className={"mvr-pv-rows__row" + (gone ? " mvr-pv-rows__row--out" : "")}>
+              <span className="mvr-pv-rows__text">
+                <span className="mvr-pv-rows__plate">{label}</span>
+                {subColumn && <span className="mvr-pv-rows__sub">{cellText(subColumn, r)}</span>}
+              </span>
+              <button
+                type="button"
+                className="mvr-pv-rows__cut"
+                title={gone ? `Put ${label} back` : `Take ${label} out of the report`}
+                aria-label={gone ? `Put ${label} back` : `Take ${label} out of the report`}
+                onClick={() => (gone ? onRestore(r.vehicleId) : onCut(r.vehicleId))}
+              >
+                <i className={gone ? "ti ti-arrow-back-up" : "ti ti-x"} aria-hidden="true" />
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </aside>
+  );
+}
+
 export default function IncidentReport({
   orgId,
   range,              // { from, to } ISO instants — see lib/analyticsFilter rangeFor
@@ -358,11 +443,51 @@ export default function IncidentReport({
     [rows, needle],
   );
   const pager = usePager(shown, `${orgId}|${range.from}|${range.to}|${sort}|${needle}|${filterKey}`);
+
+  /* Rows the reader took out of the PDF in the preview, by vehicle.
+     They are the PDF's business only: the table on the page still shows every
+     unit, and a new list (another window, sort or filter) starts over rather
+     than carrying yesterday's cuts into today's report. */
+  const [dropped, setDropped] = useState(() => new Set());
+  useEffect(() => {
+    setDropped(new Set());
+  }, [orgId, range.from, range.to, sort, q, filterKey]);
+  const cut = useCallback((id) => setDropped((d) => new Set(d).add(id)), []);
+  const restore = useCallback((id) => setDropped((d) => { const n = new Set(d); n.delete(id); return n; }), []);
+  const restoreAll = useCallback(() => setDropped(new Set()), []);
+  const kept = useMemo(() => shown.filter((r) => !dropped.has(r.vehicleId)), [shown, dropped]);
   const lastPage = pager.page === pager.pageCount - 1;
   // As in the unit's cases: the next batch is read when the last page is reached.
   useEffect(() => {
     if (lastPage && more && !loading && !error) void load(cursor);
   }, [lastPage, more, loading, error, load, cursor]);
+  /* One spec, counted from the rows that are left — so there is no second
+     place where "18 units" could be written down and go stale. */
+  const pdfSpec = useCallback(() => ({
+    ...fleet,
+    reportTitle,
+    sectionTitle: `${kept.length} unit${kept.length === 1 ? "" : "s"}`,
+    filterNote: `${caption}${needle ? `, matching "${search.trim()}"` : ""}.`
+      + ` ${dropped.size ? `${dropped.size} unit${dropped.size === 1 ? " was" : "s were"} taken out before this file was made.` : ""}`
+      + ` ${more ? "More units are available, load them before exporting for a complete file." : "Every unit in the window."}`,
+    cards: [{ label: "Units in report", value: String(kept.length) }],
+    ...tableFor(summaryColumns, kept),
+    filenameSlug: exportSlug,
+  }), [fleet, reportTitle, kept, caption, needle, search, dropped.size, more, summaryColumns, exportSlug]);
+
+  const makePdf = useCallback(() => makeLetterheadTablePdf(pdfSpec()), [pdfSpec]);
+  const preview = usePdfPreview(makePdf);
+
+  /* Cutting a row redraws the file that is on screen. Debounced, because a
+     reader cutting several in a row would otherwise start a worker per click. */
+  const previewing = preview.state != null;
+  useEffect(() => {
+    if (!previewing) return undefined;
+    const t = setTimeout(() => preview.retry(), 250);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dropped]);
+
   const closeUnit = useCallback(() => setUnit(null), []);
   // Stable per tab, so the open unit's cases are not read again on a re-render.
   const fetchUnitPage = useCallback((args) => fetchDetail({ orgId, ...args }), [fetchDetail, orgId]);
@@ -417,17 +542,32 @@ export default function IncidentReport({
           ...tableFor(summaryColumns, shown),
           filenameSlug: exportSlug,
         })}
-        onPdf={() => downloadLetterheadTablePdf({
-          ...fleet,
-          reportTitle,
-          sectionTitle: `${shown.length} unit${shown.length === 1 ? "" : "s"}`,
-          filterNote: `${caption}${needle ? `, matching "${search.trim()}"` : ""}. ${more ? "More units are available, load them before exporting for a complete file." : "Every unit in the window."}`,
-          cards: [{ label: "Units in report", value: String(shown.length) }],
-          ...tableFor(summaryColumns, shown),
-          filenameSlug: exportSlug,
-        })}
+        /* The PDF is looked at before it is kept (operator, 16 Dec 2026:
+           "need a pdf viewer before generating"). Download, in the preview's
+           head, saves the file on screen — so what was read is what is filed. */
+        onPdf={() => preview.open(false)}
         disabled={!shown.length}
       />
+      {preview.state && (
+        <PdfPreview
+          state={preview.state}
+          title={reportTitle}
+          caption={caption}
+          edited={dropped.size}
+          onRetry={preview.retry}
+          onClose={preview.close}
+          aside={(
+            <PreviewRows
+              rows={shown}
+              dropped={dropped}
+              onCut={cut}
+              onRestore={restore}
+              onRestoreAll={restoreAll}
+              subColumn={summaryColumns.find((c, i) => i > 0 && exportable(c))}
+            />
+          )}
+        />
+      )}
 
       {error && <Failed>Could not load the report.</Failed>}
       {!error && loading && shown.length === 0 && <Loading label={loadingLabel} />}

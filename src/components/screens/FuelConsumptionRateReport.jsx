@@ -22,7 +22,8 @@ import { loadFuelConsumptionRate, makeReportDoc } from '../../api/reports';
 import { weekOr } from '../../api/reportDays';
 import { saveFile } from '../../api/tripReport';
 import { savePdfAsJpeg } from '../../api/pdfJpeg';
-import { fcrDoc } from '../../lib/reportDocs';
+import { fcrDoc, FCR_COLUMNS, FCR_COLUMN_KEYS } from '../../lib/reportDocs';
+import ReportColumnsPicker from './ReportColumnsPicker';
 import { useReportEditor } from './ReportEditor';
 import DateRangePicker from '../layout/DateRangePicker';
 import EmptyNote from '../shared/EmptyNote';
@@ -117,8 +118,14 @@ export default function FuelConsumptionRateReport({ orgId, orgCode, companyName,
   // Menengai's own sheet, their columns and colours (operator, 13 Nov 2026); the general one elsewhere
   const morl = isMorlFcr(orgCode);
   const fleetWords = group ? `${fleet} · ${group}` : fleet;
+  /* The columns the PDF, the JPEG and the preview carry (operator, 16 Dec 2026).
+     Every one of them until someone says otherwise, and complete again on every
+     visit: a report quietly short of a column is worse than a wide one. The
+     table, the CSV and the Excel file are not narrowed — they are the record.
+     Menengai's bespoke sheet has its own fifteen columns and is left alone. */
+  const [printCols, setPrintCols] = useState(FCR_COLUMN_KEYS);
   const sheet = () => (morl ? fcrMorlDoc(rows, { from: done.from, to: done.to, fleet: fleetWords, orgCode })
-    : fcrDoc(rows, { from: done.from, to: done.to, fleet: fleetWords, orgCode, totals }));
+    : fcrDoc(rows, { from: done.from, to: done.to, fleet: fleetWords, orgCode, totals, columns: printCols }));
   const editor = useReportEditor({ orgId, source: rows, build: sheet });
 
   // Menengai's fifteen columns are laid out across a landscape page (lib/fuelRateMorl): the server turns
@@ -244,6 +251,15 @@ export default function FuelConsumptionRateReport({ orgId, orgCode, companyName,
             onCsv={saveCsv}
             onPdf={file.busy ? undefined : (landscape) => save('pdf', landscape)} pdfWays
             actions={<>
+              {!morl && (
+                <ReportColumnsPicker
+                  columns={FCR_COLUMNS}
+                  value={printCols}
+                  onChange={setPrintCols}
+                  guard={editor.guard}
+                  disabled={Boolean(file.busy)}
+                />
+              )}
               {editor.button}
               {file.busy
                 ? <span className="rpt-sub">{file.busy === 'jpeg' ? 'Making the JPEG…' : 'Making the PDF…'}</span>

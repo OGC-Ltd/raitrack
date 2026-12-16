@@ -28,14 +28,31 @@
 
 import { behaviourRows, fleetDay, dayStart, daysCovering } from './fleetReports';
 
+/**
+ * What may be recorded as done about a case. "Supervisor informed" and "No
+ * action needed" were dropped on 16 Dec 2026 (operator): neither is an action
+ * on the driver, and together they were closing cases without anything having
+ * been done. Cases already carrying them keep them — see actionOptions.
+ */
 export const ACTIONS = [
   'Driver called',
   'Verbal warning',
   'Written warning',
-  'Supervisor informed',
   'Referred for training',
-  'No action needed',
+  // Added 16 Dec 2026: many of these drivers work for a haulier, not the
+  // customer, so telling their employer IS the action taken.
+  'Reported to employer',
 ];
+
+/**
+ * The actions to offer on one case: the list, plus whatever that case already
+ * holds if it is no longer on it. Without this, opening a case recorded as
+ * "Supervisor informed" would show no action chosen, and saving would quietly
+ * replace a true record of what was done.
+ */
+export function actionOptions(current = null) {
+  return current && !ACTIONS.includes(current) ? [...ACTIONS, current] : ACTIONS;
+}
 
 export const CASE_HARSH_MIN = 5;
 export const ESCALATE_CASES = 3;
@@ -255,4 +272,25 @@ export function importCases(list, text) {
     if ((c.actedAt ?? 0) > (old.actedAt ?? 0)) byId.set(c.id, { ...old, ...c });
   }
   return { list: [...byId.values()].sort((x, y) => x.openedAt - y.openedAt), added };
+}
+
+/**
+ * The names the Record action dialog offers under "Feedback provided by"
+ * (fleet-server reports/conduct-supervisors): the organisation's list merged
+ * with the names already used on its cases, most-used first.
+ *
+ * `current` is what the case holds now. It is always among the options, even
+ * when it is on neither list — a case recorded before the list existed, or by
+ * someone whose name has since been taken off it, must still be able to be
+ * saved unchanged. Without this the dialog would quietly replace that name
+ * with whichever option happened to be first.
+ */
+export function feedbackOptions(people, current = '') {
+  const list = (people ?? []).filter((p) => p && typeof p.name === 'string' && p.name.trim())
+    .map((p) => ({ name: p.name.trim(), title: p.title ?? '', cases: p.cases ?? 0, onList: Boolean(p.onList) }));
+  const name = (current ?? '').trim();
+  if (name && !list.some((p) => p.name === name)) {
+    list.unshift({ name, title: '', cases: 0, onList: false });
+  }
+  return list;
 }

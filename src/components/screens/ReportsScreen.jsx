@@ -1810,6 +1810,10 @@ function ReportPage({ only = null, active = true, picker = false } = {}) {
   const [storeError, setStoreError] = useState(null);
   const [dialog, setDialog] = useState(null);   // null | { entry? }
   const [acting, setActing] = useState(null);   // the case id in the action form
+  // The names "Feedback provided by" offers. Read once per organisation, not
+  // on the live tick; if it cannot be read the dialog falls back to its plain
+  // text box, so recording an action never depends on this request.
+  const [people, setPeople] = useState([]);
   const [now, setNow] = useState(() => Date.now());
   const activeRef = useRef(active);
   activeRef.current = active;
@@ -1829,6 +1833,16 @@ function ReportPage({ only = null, active = true, picker = false } = {}) {
     document.addEventListener('visibilitychange', onShow);
     return () => { live = false; clearInterval(tick); document.removeEventListener('visibilitychange', onShow); };
   }, [orgId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    setPeople([]);
+    if (!orgId) return undefined;
+    const stop = new AbortController();
+    conductApi.listSupervisors(orgId, stop.signal)
+      .then((list) => setPeople(Array.isArray(list) ? list : []))
+      .catch(() => {});   // the dialog manages without it
+    return () => stop.abort();
+  }, [orgId]);
 
   const saveEntry = (e) => {
     const entry = upsert([], e)[0];   // checked, with an id
@@ -2551,7 +2565,7 @@ function ReportPage({ only = null, active = true, picker = false } = {}) {
       </>)}
 
       {actingCase && (
-        <ActionDialog key={actingCase.id} kase={actingCase} onClose={() => setActing(null)}
+        <ActionDialog key={actingCase.id} kase={actingCase} people={people} onClose={() => setActing(null)}
                       onSave={(a) => { saveAction(actingCase.id, a); setActing(null); }} />
       )}
       {dialog && (
