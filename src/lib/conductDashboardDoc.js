@@ -11,26 +11,35 @@
 import { renderLetterheadHtml, table, esc } from './letterhead';
 import { reportNumber, CONTACT_LINE } from './reportLetterhead';
 import {
-  num, percent, longDate, periodWords, initials, rating, summaryWords, kpiTiles, hoursText, groupsByOnTime,
-  statusMatrix, STATUS_COLUMNS, qualityWords, weeklyBarsSvg, medianLineSvg,
-  dailyLineSvg, dailyWords, coverageWords, reoffenceWords, thingsUnderReview, kindTable,
+  num, longDate, periodWords, initials, summaryWords, kpiTiles, groupsByActionRate,
+  topRepeat, repeatWords, TOP_REPEAT,
+  weeklyBarsSvg,
+  coverageWords, reoffenceWords, thingsUnderReview, kindTable,
 } from './conductDashboard';
 
 const capitalFirst = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
-/** On paper, as the sample does: the most recent flagged cases and the top repeat offenders. */
-const FLAGGED_ON_PAPER = 8;
-const REPEAT_ON_PAPER = 10;
+
 
 /**
- * The charts' height on paper (the page's are 250 high). At 250 the Trends pair
- * stood about 88 mm and never fitted under the summary and the tiles, so the
- * pager put it on page 2 and left half of page 1 blank (operator, 15 Dec 2026).
+ * The charts' height on paper (the page's are 250 high), as a viewBox height
+ * against the charts' 560 width. The pager deals a block whole, so a block
+ * taller than what is left of a page jumps to the next one and leaves the
+ * rest blank.
+ *
+ * 250 put the Trends pair on page 2 and left half of page 1 empty; 180 still
+ * did, once the pair became one chart running the full width - on A4
+ * LANDSCAPE a full-width chart is about 267 mm across, so 180/560 of that is
+ * 86 mm of height, and under the title block, the summary and the tiles there
+ * is not that much page left. At 120 it stands about 57 mm and fits
+ * (operator, 15 Dec 2026: "fix the blank spaces and arrange the pages well").
  */
-const PAPER_CHART = { height: 180 };
+const PAPER_CHART = { height: 120 };
 
 const NAVY = '#1f3a56';
 const TEAL = '#2a9d8f';
+// The third series, validated against the other two for colour-vision separation.
+const OCHRE = '#b45309';
 const GOOD = '#1e6b3a';
 const WARN = '#a86a12';
 const BAD = '#b3261e';
@@ -56,11 +65,11 @@ h3 { font-size:9.6pt; font-weight:700; color:${NAVY}; margin:3.6mm 0 .6mm }
 .cd-card h3 { margin-top:0 }
 .cd-key { display:flex; gap:4mm; font-size:7.6pt; color:var(--ink); margin:1mm 0 .6mm }
 .cd-key i { display:inline-block; width:3mm; height:3mm; border-radius:.6mm; vertical-align:-.5mm; margin-right:1.2mm; background:${NAVY} }
-.cd-key i.done { background:${TEAL} } .cd-key i.avg { height:.6mm; vertical-align:.8mm; background:${TEAL} }
+.cd-key i.done { background:${TEAL} } .cd-key i.sys { background:${OCHRE} } .cd-key i.avg { height:.6mm; vertical-align:.8mm; background:${TEAL} }
 .cdc { width:100%; height:auto; display:block }
 .cdc-grid { stroke:#e3e7ec; stroke-width:1 } .cdc-tick { fill:#6b7480; font-size:10px }
 .cdc-val { fill:#2b3440; font-size:10px }
-.cdc-bar { fill:${NAVY} } .cdc-bar--done { fill:${TEAL} }
+.cdc-bar { fill:${NAVY} } .cdc-bar--done { fill:${TEAL} } .cdc-bar--sys { fill:${OCHRE} }
 .cdc-line { fill:none; stroke:${NAVY}; stroke-width:1.8 } .cdc-avg { fill:none; stroke:${TEAL}; stroke-width:1.6; stroke-dasharray:5 4 }
 .cdc-dot { fill:${NAVY} }
 .cd-t { width:100%; border-collapse:collapse }
@@ -70,8 +79,6 @@ h3 { font-size:9.6pt; font-weight:700; color:${NAVY}; margin:3.6mm 0 .6mm }
 .lst th { color:${NAVY}; border-bottom:1.2pt solid ${NAVY}; font-size:7.8pt }
 .lst td { padding-top:.9mm; padding-bottom:.9mm }
 .cd-pill { display:inline-block; min-width:6mm; text-align:center; padding:0 1.6mm; border:.5pt solid #c9d0d9; border-radius:3mm; font-weight:700; background:#f4f6f8 }
-.cd-rate { display:inline-block; padding:0 2mm; border-radius:3mm; border:.6pt solid; font-weight:700; font-size:7.4pt }
-.cd-rate.is-good { color:${GOOD}; border-color:${GOOD} } .cd-rate.is-warn { color:${WARN}; border-color:${WARN} } .cd-rate.is-bad { color:${BAD}; border-color:${BAD} }
 .cd-av { display:inline-block; width:5.4mm; height:4.2mm; line-height:4.2mm; text-align:center; font-size:6pt; font-weight:700; color:#5c6670; background:#eef1f5; border:.4pt solid #d6dbe2; border-radius:1mm; margin-right:1.6mm }
 .cd-callout { display:flex; gap:4mm; align-items:center; border:.5pt solid #d6dbe2; border-radius:2mm; padding:2.4mm 3.4mm; margin-bottom:2mm }
 .cd-callout strong { font-size:17pt; color:${NAVY} }
@@ -83,7 +90,6 @@ h3 { font-size:9.6pt; font-weight:700; color:${NAVY}; margin:3.6mm 0 .6mm }
 .cell.warn.s1 { background:#f6ecda } .cell.warn.s2 { background:#ecd5aa } .cell.warn.s3, .cell.warn.s4 { background:${WARN}; color:#fff }
 .cd-heat tr.tot td { border-bottom:0; padding-top:1.6mm }
 .cd-plain > div { flex:1; min-width:0 }
-.cd-tag { display:inline-block; padding:0 1.6mm; border:.5pt solid #c9d0d9; border-radius:1mm; background:#f4f6f8; font-size:7pt; white-space:nowrap }
 .cdc-target { stroke:${BAD}; stroke-width:1.2; stroke-dasharray:4 4 }
 .cd-tile span + span { margin-top:.2mm }
 `;
@@ -115,83 +121,53 @@ export function conductDashboardHtml(data, { companyName, orgCode, logos, now = 
 
   flow.push('<h2>Summary for directors</h2>', `<div class="cd-sum">${esc(summaryWords(data))}</div>`, tilesHtml(data));
 
-  const target = data.handling?.targetHours ?? 24;
-  flow.push('<h2>Trends</h2>', `<div class="cd-two">
-    <div class="cd-card"><h3>Cases reported and actioned per week</h3>
-      <div class="cd-key"><span><i></i>Reported</span><span><i class="done"></i>Actioned</span></div>${weeklyBarsSvg(data.weekly, PAPER_CHART)}</div>
-    <div class="cd-card"><h3>Median time to first action, by week reported</h3>
-      ${medianLineSvg(data.weekly, target, PAPER_CHART) || '<p class="none">No case in these eight weeks has an action recorded yet.</p>'}</div>
-  </div>`);
+  // "Median time to first action, by week reported" was taken off on 15 December 2026
+  // at the operator's word. The weekly bars now run the width of the page.
+  flow.push('<h2>Trends</h2>', `<div class="cd-card"><h3>Incidents and actions per week</h3>
+    <div class="cd-key"><span><i></i>Dashcam incidents</span><span><i class="sys"></i>System incidents</span><span><i class="done"></i>Cases actioned</span></div>${weeklyBarsSvg(data.weekly, PAPER_CHART)}</div>`);
 
-  const sup = groupsByOnTime(data.groups).filter((g) => g.cases > 0);
+  const sup = groupsByActionRate(data.groups).filter((g) => g.cases > 0);
   flow.push('<h2>Supervisor performance</h2>');
   flow.push(sup.length
     ? table([
-      { h: 'Fleet group', w: '20%' }, { h: 'Assigned', w: '10%', r: true }, { h: 'Actioned', w: '10%', r: true },
-      { h: 'Actioned within target', w: '15%', r: true }, { h: 'Median response', w: '13%', r: true },
-      { h: 'Open', w: '9%', r: true }, { h: 'Overdue', w: '10%', r: true }, { h: 'Rating', w: '13%' },
-    ], sup.map((g) => {
-      const r = rating(g.onTimeRate);
-      return [{ html: esc(g.group), cls: 'b' }, num(g.cases), num(g.acted), percent(g.onTimeRate), esc(hoursText(g.medianHours)),
-        num(g.open), num(g.overdue), r ? `<span class="cd-rate is-${r.tone}">${r.label}</span>` : '—'];
-    }))
+      // "Median response" came off on 16 Dec 2026 ("let remove this"). The
+      // server still works the figure out; nothing prints it.
+      // "Overdue" came off on 16 Dec 2026 with "Median response"; "Open" is
+      // headed "No feedback", which is what it counts now that a case closes
+      // on the feedback column alone.
+      { h: 'Fleet group', w: '40%' }, { h: 'Number of cases', w: '22%', r: true }, { h: 'Actioned', w: '19%', r: true },
+      { h: 'No feedback', w: '19%', r: true },
+    ], sup.map((g) => [{ html: esc(g.group), cls: 'b' }, num(g.cases), num(g.acted), num(g.open)]))
     : '<p class="none">No cases were reported in this period.</p>');
 
-  const { rows: mrows, total } = statusMatrix(data.groups);
-  const matrix = mrows.length
-    ? `<table class="cd-t cd-heat"><thead><tr><th>Fleet group</th>${STATUS_COLUMNS.map((c) => `<th class="c">${esc(c.label)}</th>`).join('')}<th class="r">Total</th></tr></thead><tbody>` +
-      mrows.map((r) => `<tr><td>${esc(r.group)}</td>${STATUS_COLUMNS.map((c) => `<td class="c cell ${c.tone} s${r.shades[c.key]}">${num(r[c.key])}</td>`).join('')}<td class="r"><b>${num(r.total)}</b></td></tr>`).join('') +
-      `<tr class="tot"><td><b>Total</b></td>${STATUS_COLUMNS.map((c) => `<td class="c"><b>${num(total[c.key])}</b></td>`).join('')}<td class="r"><b>${num(total.total)}</b></td></tr></tbody></table>`
-    : '<p class="none">No cases were reported in this period.</p>';
-  const q = data.quality;
-  const qualityTable = q?.byGroup?.length
-    ? smallTable([{ h: 'Fleet group' }, { h: 'Blank', r: true }, { h: 'Vague', r: true }, { h: 'Closed, no action', r: true },
-      { h: 'No action, no reason', r: true }, { h: 'Flagged', r: true }, { h: 'Share', r: true }],
-    q.byGroup.map((g) => [esc(g.group), num(g.blank), num(g.vague), num(g.closedNoAction), num(g.noReason), `<b>${num(g.flagged)}</b>`, percent(g.share)]))
-    : '';
-  flow.push(`<div class="cd-two cd-plain">
-    <div><h2>Cases by fleet group and status</h2>${matrix}</div>
-    <div><h2>Action quality</h2><p class="cd-note">${esc(qualityWords(q))}</p>${qualityTable}</div>
-  </div>`);
+  // "Cases by fleet group and status" came off on 15 December 2026 ("remove
+  // this card"), with "Action quality" that stood beside it. The server still
+  // works both out; nothing prints them.
 
-  const flagged = full ? (q?.events ?? []) : (q?.events ?? []).slice(0, FLAGGED_ON_PAPER);
-  if (flagged.length) {
-    flow.push('<h2>Flagged cases</h2>', table([
-      { h: 'Reported', w: '11%' }, { h: 'Unit', w: '11%' }, { h: 'Fleet group', w: '14%' }, { h: 'Driver', w: '19%' },
-      { h: 'Status', w: '8%' }, { h: 'Action recorded', w: '16%' }, { h: 'Issue', w: '21%' },
-    ], flagged.map((r) => [esc(longDate(r.openedAt)), esc(r.plate), esc(r.group ?? '—'), esc(r.driver || 'Not recorded'),
-      r.status === 'done' ? 'Closed' : 'Open', esc(r.action ? `“${r.action}”` : 'None'), `<span class="cd-tag">${esc(r.issue)}</span>`])));
-    if (q.flagged > flagged.length) {
-      flow.push(`<p class="cd-note">Showing the ${num(flagged.length)} most recent of ${num(q.flagged)} flagged cases. ${full ? 'The rest could not be read.' : 'The whole list PDF has them all.'}</p>`);
-    }
-  }
-
+  // Put back the same evening it was cut by accident while "Cases by fleet
+  // group and status" was being removed: the Effect panel sat between the two
+  // and went with the slice. It is the only thing on the report that asks
+  // whether action changes how a driver drives.
   const words = reoffenceWords(effect, meta);
-  flow.push(`<div class="cd-two" style="margin-top:4mm">
+  flow.push(`<div style="margin-top:4mm">
     <div class="cd-card"><h3>Driver conduct following action</h3><p class="cd-note">Cases recorded in the 30 days after action</p>${effect?.drivers?.length
     ? smallTable([{ h: 'Driver' }, { h: 'Fleet group' }, { h: 'Action taken' }, { h: 'Date' }, { h: 'Cases after action', r: true }],
       effect.drivers.map((r) => [who(r.driver), esc(r.group ?? '—'), esc(r.action), esc(longDate(r.actedAt)), pill(r.since)]))
     : '<p class="none">No driver was subject to action in the cohort window.</p>'}${words ? `<p class="cd-note" style="margin-top:2mm">${esc(words)}</p>` : ''}</div>
-    <div class="cd-card"><h3>Drivers actioned more than three times</h3><p class="cd-note">Candidates for escalation, over the last 90 days</p>${effect?.repeatedlyActioned?.length
-    ? smallTable([{ h: 'Driver' }, { h: 'Fleet group' }, { h: 'Actions', r: true }, { h: 'Measures used' }],
-      effect.repeatedlyActioned.map((r) => [who(r.driver), esc(r.group ?? '—'), `<b>${num(r.actions)}</b>`, esc(r.measures.join(', '))]))
-    : '<p class="none">No driver was actioned more than three times in 90 days.</p>'}</div>
   </div>`);
 
-  if (data.feedback?.length) {
-    flow.push('<h2>Feedback provided by</h2>', table([
-      { h: 'Name', w: '60%' }, { h: 'Cases', w: '15%', r: true }, { h: 'Most recent', w: '25%' },
-    ], data.feedback.map((r) => [{ html: who(r.name), cls: 'b' }, num(r.cases), esc(longDate(r.mostRecent))])));
-  }
+  // "Feedback provided by" came off on 16 Dec 2026 ("remove this"). The
+  // server still works the list out; nothing prints it.
 
   const repeat = data.repeatOffenders ?? [];
   if (repeat.length) {
-    flow.push(`<div class="keep-next"><h2>Repeat offenders in the last 30 days</h2><p class="cd-note">${num(repeat.length)} drivers with 3 or more cases in the last 30 days.</p></div>`, table([
-      { h: 'Driver', w: '28%' }, { h: 'Fleet group', w: '15%' }, { h: 'Cases', w: '8%', r: true }, { h: 'Still open', w: '9%', r: true },
-      { h: 'Closed, no action', w: '12%', r: true }, { h: 'Last action taken', w: '16%' }, { h: 'Most recent', w: '12%' },
-    ], (full ? repeat : repeat.slice(0, REPEAT_ON_PAPER)).map((r) => [who(r.driver), esc(r.group ?? '—'), { html: num(r.cases), cls: 'b' }, pill(r.open),
-      num(r.dismissed), { html: esc(r.lastAction ?? 'None'), cls: r.lastAction ? '' : 'm' }, esc(r.mostRecent ? longDate(r.mostRecent) : '—')])));
-    if (!full && repeat.length > REPEAT_ON_PAPER) flow.push(`<p class="cd-note">Showing the top ${REPEAT_ON_PAPER} of ${num(repeat.length)}. The whole list PDF has them all.</p>`);
+    flow.push(`<div class="keep-next"><h2>Repeat offenders in the last 30 days</h2><p class="cd-note">${esc(repeatWords(repeat))}</p></div>`, table([
+      // "Still open" and "Closed, no action" came off on 16 Dec 2026.
+      { h: 'Driver', w: '34%' }, { h: 'Fleet group', w: '30%' }, { h: 'Cases', w: '14%', r: true },
+      { h: 'Most recent', w: '22%', r: true },
+    ], (full ? repeat : topRepeat(repeat)).map((r) => [who(r.driver), esc(r.group ?? '—'), { html: num(r.cases), cls: 'b' },
+      esc(r.mostRecent ? longDate(r.mostRecent) : '—')])));
+    if (!full && repeat.length > TOP_REPEAT) flow.push('<p class="cd-note">The whole list PDF has them all.</p>');
   } else {
     flow.push('<h2>Repeat offenders in the last 30 days</h2>', '<p class="none">No driver reached three cases in the last 30 days.</p>');
   }
@@ -200,14 +176,20 @@ export function conductDashboardHtml(data, { companyName, orgCode, logos, now = 
   const kinds = kindTable(data);
   const kindsTable = kinds.rows.length
     ? smallTable([{ h: 'Kind' }, { h: 'Incidents', r: true }, { h: 'Vehicles', r: true }], [
-      ...kinds.rows.map((k) => [esc(k.type), num(k.count), num(k.vehicles)]),
+      // The six kinds under their two families, each with its own subtotal,
+      // as the page shows them.
+      ...kinds.groups.flatMap((g) => [
+        ...g.rows.map((k) => [esc(k.type), num(k.count), num(k.vehicles)]),
+        [`<b>${esc(g.family)}</b>`, `<b>${num(g.subtotal.count)}</b>`,
+          `<b>${g.subtotal.vehicles == null ? '&mdash;' : num(g.subtotal.vehicles)}</b>`],
+      ]),
       ['<b>All kinds</b>', `<b>${num(kinds.total.count)}</b>`, `<b>${num(kinds.total.vehicles)}</b>`],
     ])
     : '<p class="none">Nothing detected in this period.</p>';
+  // "Incidents and actions per day" came off on 16 Dec 2026 ("remove"); the
+  // weekly chart under Trends is the one that stayed.
   flow.push('<h2>Coverage and incidents</h2>', `<div class="cd-two">
-    <div class="cd-card"><h3>Incidents per day</h3><p class="cd-note">${esc(dailyWords(data.daily))}</p>
-      <div class="cd-key"><span><i></i>Incidents</span><span><i class="avg"></i>7-day average</span></div>${dailyLineSvg(data.daily, PAPER_CHART) || '<p class="none">The period is too short to show a daily trend.</p>'}</div>
-    <div class="cd-card"><h3>Incidents by kind</h3><p class="cd-note">As the Driver conduct report counts them.</p>${kindsTable}</div>
+    <div class="cd-card"><h3>Incidents breakdown</h3>${kindsTable}</div>
   </div>`);
   const byIncidents = [...(data.groups ?? [])].sort((a, b) => b.breaches - a.breaches);
   if (byIncidents.length) {
@@ -223,7 +205,7 @@ export function conductDashboardHtml(data, { companyName, orgCode, logos, now = 
   flow.push(`<div class="contact">${esc(CONTACT_LINE)}</div>`);
 
   const html = renderLetterheadHtml({
-    title: 'DRIVER CONDUCT REPORT DASHBOARD',
+    title: 'SUPERVISOR ACTION REPORT',
     reportNo,
     date: longDate(new Date(now).toISOString()),
     companyName: company,
@@ -232,14 +214,14 @@ export function conductDashboardHtml(data, { companyName, orgCode, logos, now = 
       ['Reporting period', esc(capitalFirst(periodWords(meta).replace(/^(from|on) /, '')))],
       ['Coverage', esc(coverageWords(coverage).split('. ')[0])],
       ['Data as at', esc(longDate(meta.builtAt))],
-      ...(full ? [['Lists', 'Whole list: every flagged case and every repeat offender']] : []),
+      ...(full ? [['Lists', 'Whole list: every repeat offender']] : []),
     ],
     flow,
-    footNote: `Driver Conduct report dashboard, ${company}. Contains staff names: not for distribution beyond the intended recipients.`,
+    footNote: `Supervisor Action report, ${company}. Contains staff names: not for distribution beyond the intended recipients.`,
     logos,
     landscape: true,
   }).replace('</style>', `${css}</style>`);
 
   const day = (iso) => String(iso ?? '').slice(0, 10);
-  return { html, reportNo, filename: `driver-conduct-${company.replace(/[^A-Za-z0-9]+/g, '-').toLowerCase()}-${day(meta.from)}-to-${day(meta.to)}${full ? '-whole-list' : ''}.pdf` };
+  return { html, reportNo, filename: `supervisor-action-${company.replace(/[^A-Za-z0-9]+/g, '-').toLowerCase()}-${day(meta.from)}-to-${day(meta.to)}${full ? '-whole-list' : ''}.pdf` };
 }

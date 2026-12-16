@@ -26,7 +26,7 @@ const draw = () => renderToStaticMarkup(<DriverConductDashboard />);
 describe('the Driver Conduct dashboard before its figures arrive', () => {
   it('names itself and offers the three periods', () => {
     const html = draw();
-    expect(html).toContain('Driver Conduct report dashboard');
+    expect(html).toContain('Supervisor Action report');
     expect(html).toContain('7 days');
     expect(html).toContain('14 days');
     expect(html).toContain('30 days');
@@ -36,8 +36,8 @@ describe('the Driver Conduct dashboard before its figures arrive', () => {
     const html = draw();
     expect(html).toContain('Making the Report');
     // A zero here would be a lie: nothing has been read yet.
-    expect(html).not.toContain('Incidents recorded');
     expect(html).not.toContain('Fleet coverage');
+    expect(html).not.toContain('Dashcam alarms');
     expect(html).not.toContain('Repeat offenders');
   });
 

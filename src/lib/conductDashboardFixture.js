@@ -5,7 +5,16 @@
 // Thirteen whole days, 2–14 December: the trend line stays inside the dashcam's 14 days
 const days = Array.from({ length: 13 }, (_, i) => {
   const d = new Date(Date.UTC(2026, 11, 2 + i));
-  return { day: d.toISOString().slice(0, 10), breaches: 40 + ((i * 7) % 23), average: i < 6 ? null : 50 };
+  // The three series the charts draw: the two incident families and the cases
+  // somebody came back on. `breaches` stays as their sum, as the server sends it.
+  const dashcam = 6 + ((i * 3) % 7);
+  const system = 34 + ((i * 7) % 23) - dashcam + 6;
+  return {
+    day: d.toISOString().slice(0, 10),
+    dashcam, system, actioned: i % 4,
+    breaches: dashcam + system,
+    average: i < 6 ? null : 50,
+  };
 });
 
 export const SAMPLE = {
@@ -51,10 +60,10 @@ export const SAMPLE = {
   feedback: [{ name: 'Osoobra', cases: 10, mostRecent: '2026-12-06T09:00:00.000Z' }, { name: 'Safety Trainer', cases: 4, mostRecent: '2026-11-13T09:00:00.000Z' }],
   daily: days,
   trend: [
-    { from: '2026-11-17T00:00:00.000Z', to: '2026-11-23T21:00:00.000Z', cases: 150, actioned: 30 },
-    { from: '2026-11-24T00:00:00.000Z', to: '2026-11-30T21:00:00.000Z', cases: 140, actioned: 40 },
-    { from: '2026-12-01T00:00:00.000Z', to: '2026-12-07T21:00:00.000Z', cases: 130, actioned: 45 },
-    { from: '2026-12-08T00:00:00.000Z', to: '2026-12-14T21:00:00.000Z', cases: 120, actioned: 36 },
+    { from: '2026-11-17T00:00:00.000Z', to: '2026-11-23T21:00:00.000Z', cases: 150, dashcam: 150, system: 420, actioned: 30 },
+    { from: '2026-11-24T00:00:00.000Z', to: '2026-11-30T21:00:00.000Z', cases: 140, dashcam: 140, system: 390, actioned: 40 },
+    { from: '2026-12-01T00:00:00.000Z', to: '2026-12-07T21:00:00.000Z', cases: 130, dashcam: 130, system: 365, actioned: 45 },
+    { from: '2026-12-08T00:00:00.000Z', to: '2026-12-14T21:00:00.000Z', cases: 120, dashcam: 120, system: 340, actioned: 36 },
   ],
   actionsByType: [{ action: 'Supervisor informed', count: 30 }, { action: 'Verbal warning', count: 6 }],
   effect: {
