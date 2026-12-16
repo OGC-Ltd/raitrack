@@ -5,7 +5,7 @@
  */
 
 import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { ACTIONS, incidentWords, isOverdue, escalations, exportCases, importCases } from '../../lib/followUp';
+import { ACTIONS, incidentWords, isOverdue, escalations, exportCases, importCases, feedbackOptions, feedbackHint } from '../../lib/followUp';
 import TablePager, { usePager } from '../body/TablePager';
 import { vehicleOrDriver } from '../../lib/reportTables';
 import { outsideWords } from '../../lib/conductTabs';
@@ -20,14 +20,24 @@ export function openFor(ms) {
   return h < 48 ? `${h} h` : `${Math.floor(h / 24)} d ${h % 24} h`;
 }
 
+/**
+ * The value of the select option that opens the free-text box. Not a name, so
+ * it cannot be saved as one; the string is deliberately unlike anything an
+ * operator would type for a person.
+ */
+const OTHER = '__someone_else__';
+
 /** Record what was done about one case, change it, or put it back to pending. */
-export function ActionDialog({ kase, onSave, onClose }) {
+export function ActionDialog({ kase, onSave, onClose, people = [] }) {
   const titleId = useId();
   const [action, setAction] = useState(kase.action ?? null);
   const [note, setNote] = useState(kase.note ?? '');
   // Who gave the feedback (a site manager, the driver), as the operator types it.
   // The server keeps it apart from who recorded the action (kase.by).
   const [feedbackBy, setFeedbackBy] = useState(kase.feedbackBy ?? '');
+  // Someone not on the list: the select keeps its place and a text box opens
+  // under it. Not held as a name, so choosing it does not wipe what is typed.
+  const [other, setOther] = useState(false);
   const [tried, setTried] = useState(false);
   const first = useRef(null);
   useEffect(() => { first.current?.focus(); }, []);
@@ -36,6 +46,10 @@ export function ActionDialog({ kase, onSave, onClose }) {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
+
+  // The name the case already holds is always among them, so a case recorded
+  // before the list existed can be saved without its name being changed.
+  const options = useMemo(() => feedbackOptions(people, kase.feedbackBy ?? ''), [people, kase.feedbackBy]);
 
   const save = (e) => {
     e.preventDefault();
@@ -80,9 +94,33 @@ export function ActionDialog({ kase, onSave, onClose }) {
 
           <label className="oi-field">
             <span className="oi-label">Feedback provided by</span>
-            <input className="sp4-input" type="text" maxLength={200} value={feedbackBy} onChange={(e) => setFeedbackBy(e.target.value)}
-                   placeholder="Name of person who provided the feedback, e.g. Site Manager" />
+            {options.length === 0 ? (
+              // No list and no name used here yet: the plain box, as before.
+              <input className="sp4-input" type="text" maxLength={200} value={feedbackBy} onChange={(e) => setFeedbackBy(e.target.value)}
+                     placeholder="Name of person who provided the feedback, e.g. Site Manager" />
+            ) : (
+              <select className="sp4-input" value={other ? OTHER : feedbackBy}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        if (v === OTHER) { setOther(true); setFeedbackBy(''); }
+                        else { setOther(false); setFeedbackBy(v); }
+                      }}>
+                <option value="">Not recorded</option>
+                {options.map((o) => (
+                  <option key={o.name} value={o.name}>{feedbackHint(o) ? `${o.name} — ${feedbackHint(o)}` : o.name}</option>
+                ))}
+                <option value={OTHER}>Someone else…</option>
+              </select>
+            )}
           </label>
+          {options.length > 0 && other && (
+            <label className="oi-field">
+              <span className="oi-label">Their name</span>
+              <input className="sp4-input" type="text" maxLength={200} value={feedbackBy} autoFocus
+                     onChange={(e) => setFeedbackBy(e.target.value)}
+                     placeholder="Name of person who provided the feedback, e.g. Site Manager" />
+            </label>
+          )}
         </div>
 
         <div className="sp4-modal-foot">

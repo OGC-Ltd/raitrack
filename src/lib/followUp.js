@@ -256,3 +256,32 @@ export function importCases(list, text) {
   }
   return { list: [...byId.values()].sort((x, y) => x.openedAt - y.openedAt), added };
 }
+
+/**
+ * The names the Record action dialog offers under "Feedback provided by"
+ * (fleet-server reports/conduct-supervisors): the organisation's list merged
+ * with the names already used on its cases, most-used first.
+ *
+ * `current` is what the case holds now. It is always among the options, even
+ * when it is on neither list — a case recorded before the list existed, or by
+ * someone whose name has since been taken off it, must still be able to be
+ * saved unchanged. Without this the dialog would quietly replace that name
+ * with whichever option happened to be first.
+ */
+export function feedbackOptions(people, current = '') {
+  const list = (people ?? []).filter((p) => p && typeof p.name === 'string' && p.name.trim())
+    .map((p) => ({ name: p.name.trim(), title: p.title ?? '', cases: p.cases ?? 0, onList: Boolean(p.onList) }));
+  const name = (current ?? '').trim();
+  if (name && !list.some((p) => p.name === name)) {
+    list.unshift({ name, title: '', cases: 0, onList: false });
+  }
+  return list;
+}
+
+/** "Site manager", "31 cases", or both — what to show beside a name. */
+export function feedbackHint({ title, cases }) {
+  const parts = [];
+  if (title) parts.push(title);
+  if (cases > 0) parts.push(cases === 1 ? '1 case' : `${cases} cases`);
+  return parts.join(' · ');
+}

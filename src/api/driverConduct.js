@@ -53,6 +53,15 @@ export async function importCases(orgId, cases) {
   return out;
 }
 
+/**
+ * The names "Feedback provided by" may be chosen from: this organisation's
+ * list plus the names already on its cases, most-used first
+ * ({ name, title, cases, onList }). Read-only.
+ */
+export async function listSupervisors(orgId, signal) {
+  return (await apiFetch(`${base(orgId)}/supervisors`, signal ? { signal } : undefined)).data.people;
+}
+
 export async function listIncidents(orgId) {
   return (await apiFetch(`${base(orgId)}/incidents`)).data;
 }

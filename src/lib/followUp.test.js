@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import {
   casesFromRun, mergeCases, recordAction, isOverdue, needsEscalation, escalations, statusWord, periodCases,
   opensCase, incidentWords, importCases, exportCases, loadCases, saveCases, camKnown,
+  feedbackOptions, feedbackHint,
 } from './followUp';
 import { scopeUnits } from './fleetGroups';
 import { REPORTS, dashcamWindowWords, dashcamReachWords, DASHCAM_NONE_WORDS, CORNER_MAX_MS } from './reportTables';
@@ -303,5 +304,60 @@ describe('the stretch of time the dashcam alarms cover (operator, 24 Nov 2026)',
     const { html } = reportHtml(REPORTS.behaviour, done, { companyName: 'Aquamist', orgCode: 'AQUAMIST', groupWords: 'All groups', periodWords: '1 Nov 2026 – 24 Nov 2026', logos: { rai: 'r', ogc: 'o' }, now: t });
     expect(html).toContain('Dashcam alarms');
     expect(html).toContain('10 Nov 2026 14:05 to 24 Nov 2026 14:12');
+  });
+});
+
+describe('feedbackOptions', () => {
+  const people = [
+    { name: 'Hance', title: 'Site manager', cases: 619, onList: true },
+    { name: 'Michael', title: '', cases: 31, onList: false },
+  ];
+
+  it('keeps the server order and shape', () => {
+    expect(feedbackOptions(people).map((p) => p.name)).toEqual(['Hance', 'Michael']);
+    expect(feedbackOptions(people)[0]).toEqual({ name: 'Hance', title: 'Site manager', cases: 619, onList: true });
+  });
+
+  it('puts the name the case already holds first when it is on neither list', () => {
+    const out = feedbackOptions(people, 'Someone Long Gone');
+    expect(out.map((p) => p.name)).toEqual(['Someone Long Gone', 'Hance', 'Michael']);
+    expect(out[0].onList).toBe(false);
+  });
+
+  it('does not repeat the case own name when it is already an option', () => {
+    expect(feedbackOptions(people, 'Michael').map((p) => p.name)).toEqual(['Hance', 'Michael']);
+  });
+
+  it('matches the case name after trimming, so a stray space adds nothing', () => {
+    expect(feedbackOptions(people, '  Hance  ').map((p) => p.name)).toEqual(['Hance', 'Michael']);
+  });
+
+  it('answers with nothing for no people and no name', () => {
+    expect(feedbackOptions([], '')).toEqual([]);
+    expect(feedbackOptions(null)).toEqual([]);
+    expect(feedbackOptions(undefined, '   ')).toEqual([]);
+  });
+
+  it('drops a malformed entry rather than offering a blank option', () => {
+    expect(feedbackOptions([null, { name: '   ' }, { title: 'No name' }, { name: 'Real' }]).map((p) => p.name))
+      .toEqual(['Real']);
+  });
+
+  it('defaults a missing title, case count and list flag', () => {
+    expect(feedbackOptions([{ name: 'Bare' }])).toEqual([{ name: 'Bare', title: '', cases: 0, onList: false }]);
+  });
+});
+
+describe('feedbackHint', () => {
+  it('names what they do and how many cases they are on', () => {
+    expect(feedbackHint({ title: 'Site manager', cases: 619 })).toBe('Site manager · 619 cases');
+  });
+
+  it('says one case in the singular', () => {
+    expect(feedbackHint({ title: '', cases: 1 })).toBe('1 case');
+  });
+
+  it('says nothing for a name on the list that nobody has used yet', () => {
+    expect(feedbackHint({ title: '', cases: 0 })).toBe('');
   });
 });
