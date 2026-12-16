@@ -85,10 +85,14 @@ describe('the re-offence sentence', () => {
 describe('things under review', () => {
   it('names what the page cannot show rather than leaving a silent gap', () => {
     const notes = thingsUnderReview({ casesWithoutDriver: 332, casesOnOtherFleets: 2308 });
-    expect(notes[0]).toContain('332 cases were recorded without a driver name');
+    expect(notes[0]).toContain('332 cases carry no driver name');
+    // The line says why the name is missing, not just that it is (16 Dec 2026).
+    expect(notes[0]).toContain('signed out at the gate');
+    expect(notes[0]).toContain('within the premises');
     expect(notes[0]).toContain('cannot be attributed to an individual');
-    expect(notes[1]).toContain('2,308 cases');
-    expect(notes[1]).toContain('another company');
+    // The note about cases carrying another company's vehicles came off on
+    // 16 Dec 2026 ("remove this wording"). The figure is still on the payload.
+    expect(notes).toHaveLength(1);
   });
 
   it('says nothing when there is nothing to say', () => {
@@ -108,26 +112,22 @@ describe('the incidents, as the Driver conduct report counts them', () => {
 
   const meta = { from: '2026-11-15T21:00:00Z', to: '2026-12-15T10:00:00Z', dashcams: true, cornerCounted: false, dashcamFrom: '2026-12-01T10:00:00Z' };
 
-  it('carries the report\'s own notes on how they were counted', () => {
+  // Four notes came off on 16 Dec 2026 with the feeds they described: the
+  // dashcam's 14-day reach, cornering over a day or less, alarms with no type,
+  // and operator entries counted once. Everything is counted from the cases
+  // now, so none of them limits what a period shows.
+  it('no longer carries the notes about how the feeds were read', () => {
     const notes = countingNotes({ meta, kpis: { logged: 2 }, integrity: { untypedAlarms: 1288 } });
-    expect(notes).toHaveLength(4);
-    expect(notes[0]).toBe('Harsh cornering is counted for periods of up to one day; it is not counted in this report.');
-    expect(notes[1]).toMatch(/^No seatbelt, on phone and camera covered are from the dashcam from 1 Dec 13:00 only; before that they count what operators logged\.$/);
-    expect(notes[2]).toBe('1,288 dashcam alarms had no type from the dashcam system and are not counted.');
-    expect(notes[3]).toContain('Operator entries are counted once');
+    expect(notes).toEqual([]);
   });
 
-  it('says when the fleet has no dashcams, or the period is older than the 14 days they keep', () => {
-    expect(countingNotes({ meta: { ...meta, dashcams: false, cornerCounted: true } }))
-      .toEqual(['This fleet has no dashcams: no seatbelt, on phone and camera covered count only what operators logged.']);
-    expect(countingNotes({ meta: { ...meta, cornerCounted: true, dashcamFrom: '2026-12-16T00:00:00Z' } })[0])
-      .toContain('none of this period is within them');
-    expect(countingNotes({ meta: { ...meta, cornerCounted: true, dashcamFailed: true } }))
-      .toEqual(['The dashcam alarms could not be read: no seatbelt, on phone and camera covered count only what operators logged.']);
+  it('still says when the fleet has no dashcams at all', () => {
+    expect(countingNotes({ meta: { ...meta, dashcams: false } }))
+      .toEqual(['This fleet has no dashcams: no seatbelt, on phone and camera covered are zero.']);
   });
 
-  it('says nothing for a period the dashcam covers whole, over a day or less', () => {
-    expect(countingNotes({ meta: { ...meta, cornerCounted: true, dashcamFrom: null }, kpis: { logged: 0 }, integrity: { untypedAlarms: 0 } })).toEqual([]);
+  it('says nothing for a fleet that has dashcams', () => {
+    expect(countingNotes({ meta: { ...meta, dashcams: true } })).toEqual([]);
     expect(countingNotes(null)).toEqual([]);
   });
 });
@@ -161,7 +161,7 @@ describe('the daily line', () => {
 
 // ── The director's layout (15 Dec 2026) ─────────────────────────────────────
 import {
-  longDate, initials, rating, groupsWorstFirst, summaryWords, periodWords, hoursText, groupsByActionRate, statusMatrix, qualityWords, weeklyBarsSvg, medianLineSvg, kpiTiles, axis, trendBarsSvg, dailyLineSvg,
+  longDate, initials, rating, groupsWorstFirst, summaryWords, periodWords, hoursText, groupsByActionRate, statusMatrix, qualityWords, weeklyBarsSvg, medianLineSvg, kpiTiles, kindSplit, axis, trendBarsSvg, dailyLineSvg,
 } from './conductDashboard';
 import { SAMPLE } from './conductDashboardFixture';
 
@@ -193,8 +193,8 @@ describe('the sample layout pieces', () => {
       'From 8–14 December 2026, only 198 out of 644 active units (31%) reported data. ' +
       'A total of 1,833 driver conduct incidents were recorded on 109 vehicles, 359 fewer than the previous week. ' +
       'There were 120 cases reported, but feedback was recorded on only 30% of them. ' +
-      '61 cases have remained unattended for more than 48 hours, with Tractors accounting for the highest number (30). ' +
-      'More follow-up is needed in Tractors, where feedback was recorded on only 20% of reported cases, below the 70% target.',
+      // The unattended sentence came off on 16 Dec 2026, with the Overdue card.
+      'More follow-up is needed in Tractors, where feedback was recorded on only 20% of cases, below the 70% target.',
     );
   });
 
@@ -205,10 +205,53 @@ describe('the sample layout pieces', () => {
       { group: 'Trucks', actionRate: 15, overdue: 20 },
       { group: 'Tractors', actionRate: 90, overdue: 0 },
     ];
+    // Rates differ, so each sits beside its own group and "respectively" goes.
     expect(summaryWords({ ...SAMPLE, groups })).toContain(
-      'with Company Vehicles accounting for the highest number (39). More follow-up is needed in Company Vehicles, ' +
-      'Trucks and Prime Movers, where feedback was recorded on only 15%, 15% and 25% of reported cases, respectively, ' +
+      'More follow-up is needed in Company Vehicles (15%), Trucks (15%) and Prime Movers (25%), ' +
       'all below the 70% target.');
+    expect(summaryWords({ ...SAMPLE, groups })).not.toContain('respectively');
+    expect(summaryWords({ ...SAMPLE, groups })).not.toContain('unattended');
+  });
+
+  // "on only 0%, 0% and 0% ... respectively" repeated a figure that says more
+  // in words (operator, 16 Dec 2026).
+  it('says it in words when no group behind target has any feedback at all', () => {
+    const groups = [
+      { group: 'Tractors', actionRate: 0, acted: 0, cases: 258, overdue: 0 },
+      { group: 'Trucks', actionRate: 0, acted: 0, cases: 218, overdue: 0 },
+      { group: 'Plant', actionRate: 0, acted: 0, cases: 30, overdue: 0 },
+    ];
+    const words = summaryWords({ ...SAMPLE, groups });
+    expect(words).toContain('No feedback was recorded on any case in Plant, Tractors or Trucks, against the 70% target.');
+    expect(words).not.toMatch(/\b0%/);
+  });
+
+  // 0% is a ROUNDED rate. Trucks answered one case of 218 and still reads 0%,
+  // so "no feedback on any case" would be untrue of it (operator, 16 Dec 2026:
+  // "but in trucks we have one case").
+  it('does not claim nothing was answered when a rounded 0% hides a case', () => {
+    const groups = [
+      { group: 'Tractors', actionRate: 0, acted: 0, cases: 258, overdue: 0 },
+      { group: 'Trucks', actionRate: 0, acted: 1, cases: 218, overdue: 0 },
+      { group: 'Plant', actionRate: 0, acted: 0, cases: 30, overdue: 0 },
+    ];
+    const words = summaryWords({ ...SAMPLE, groups });
+    expect(words).toContain(
+      'More follow-up is needed in Plant, Tractors and Trucks, where feedback was recorded on just 1 of 506 cases, ' +
+      'far below the 70% target.');
+    expect(words).not.toContain('No feedback was recorded on any case');
+    expect(words).not.toMatch(/\b0%/);
+  });
+
+  // One figure, said once.
+  it('gives a shared rate once rather than group by group', () => {
+    const groups = [
+      { group: 'Tractors', actionRate: 12, acted: 6, cases: 50, overdue: 0 },
+      { group: 'Trucks', actionRate: 12, acted: 6, cases: 50, overdue: 0 },
+    ];
+    expect(summaryWords({ ...SAMPLE, groups })).toContain(
+      'More follow-up is needed in Tractors and Trucks, where feedback was recorded on only 12% of cases in each, ' +
+      'both below the 70% target.');
   });
 
   it('makes no comparison where the period before is not like this one', () => {
@@ -237,19 +280,78 @@ describe('the sample layout pieces', () => {
   it('gives five tiles, tinting only what the figures call for', () => {
     const tiles = kpiTiles(SAMPLE);
     expect(tiles.map((t) => t.label)).toEqual([
-      'Cases reported', 'Action taken', 'Overdue', 'Fleet coverage', 'Incidents recorded',
+      'Cases reported', 'Action taken', 'Dashcam alarms', 'System incidents', 'Fleet coverage',
     ]);
-    expect(tiles.find((t) => t.key === 'acted')).toMatchObject({ value: '30%', sub: '36 with feedback recorded', tone: 'bad', bar: 30 });
-    expect(tiles.find((t) => t.key === 'overdue').tone).toBe('bad');
-    expect(kpiTiles({ ...SAMPLE, kpis: { ...SAMPLE.kpis, overdue: 0 } }).find((t) => t.key === 'overdue').tone).toBeNull();
+    // The count leads, the share sits under it.
+    expect(tiles.find((t) => t.key === 'acted')).toMatchObject({
+      value: '36', sub: '30% of cases reported', tone: 'bad', bar: 30,
+    });
   });
 
-  // Taken off on 15 Dec 2026 and asked back the same evening.
-  it('counts incidents as the report counts them, with the change on the period before', () => {
-    const tile = kpiTiles(SAMPLE).find((t) => t.key === 'incidents');
-    expect(tile).toMatchObject({ value: '1,833', sub: '▼ 359 vs previous 7 days' });
-    const unlike = kpiTiles({ ...SAMPLE, kpis: { ...SAMPLE.kpis, breachesPrev: null } }).find((t) => t.key === 'incidents');
-    expect(unlike.sub).toBeNull();
+  // Taken off the row on 16 Dec 2026 ("remove this card"). The figure is still
+  // counted: the fleet group table and the status matrix both show it.
+  it('no longer offers an overdue tile', () => {
+    expect(kpiTiles(SAMPLE).some((t) => t.key === 'overdue')).toBe(false);
+  });
+
+  it('counts the dashcam tile from the camera kinds alone', () => {
+    const tile = kpiTiles(SAMPLE).find((t) => t.key === 'dashcam');
+    // 250 + 17 + 66, not the 120 cases and not the 1,833 of every kind.
+    expect(tile).toMatchObject({ value: '333', sub: 'No seatbelt 250, On phone 17, Camera covered 66' });
+  });
+
+  // The whole point of the pair: the two tiles are the period's incidents
+  // split in two, so they add back to it. This is the check the operator ran
+  // by hand on 16 Dec 2026 (6,390 total, 5,601 system, so 789 dashcam).
+  it('makes the two incident tiles add up to every incident counted', () => {
+    const tiles = kpiTiles(SAMPLE);
+    const n = (key) => Number(tiles.find((t) => t.key === key).value.replace(/,/g, ''));
+    expect(n('dashcam') + n('system')).toBe(SAMPLE.kpis.breaches);
+  });
+
+  it('counts the system tile from the tracker kinds alone', () => {
+    const tile = kpiTiles(SAMPLE).find((t) => t.key === 'system');
+    // 1,100 + 400 + 0.
+    expect(tile).toMatchObject({ value: '1,500', sub: 'Harsh acceleration 1,100, Harsh braking 400, Harsh cornering 0' });
+  });
+
+  // The two families together are every kind the report counts: no incident
+  // falls outside both tiles, and none is counted on both.
+  it('splits every kind into exactly one of the two families', () => {
+    const { dashcam, system } = kindSplit(SAMPLE);
+    const named = [...dashcam.parts, ...system.parts].map((k) => k.type);
+    expect(new Set(named).size).toBe(named.length);
+    expect(named.sort()).toEqual(SAMPLE.breachesByType.map((k) => k.type).sort());
+    expect(dashcam.count + system.count).toBe(SAMPLE.kpis.breaches);
+  });
+
+  // A period that carries no cornering at all (the server counts it only over
+  // a day or less) must still show the kind, at zero.
+  it('shows a kind the payload omits as zero rather than dropping it', () => {
+    const thin = { ...SAMPLE, breachesByType: [{ type: 'No seatbelt', count: 4, vehicles: 2 }] };
+    const tiles = kpiTiles(thin);
+    expect(tiles.find((t) => t.key === 'system')).toMatchObject({
+      value: '0', sub: 'Harsh acceleration 0, Harsh braking 0, Harsh cornering 0',
+    });
+  });
+
+  it('draws no tile at all without figures to put on one', () => {
+    expect(kpiTiles({ breachesByType: SAMPLE.breachesByType })).toEqual([]);
+  });
+
+  // Both counts the row used to carry are gone: the combined total repeated
+  // the two families added together, and the case count moved into the subs.
+  // The combined "Incidents recorded" tile stays off: it was the two incident
+  // tiles added together, so it repeated the row.
+  it('no longer offers a combined-incidents tile', () => {
+    expect(kpiTiles(SAMPLE).map((t) => t.key)).not.toContain('incidents');
+  });
+
+  it('says what a case is on the case tile itself', () => {
+    const tile = kpiTiles(SAMPLE).find((t) => t.key === 'cases');
+    expect(tile).toMatchObject({
+      value: '120', sub: 'One unit on one day, dashcam and system incidents together',
+    });
   });
 
   it('rounds an axis up to four even steps', () => {
@@ -260,14 +362,21 @@ describe('the sample layout pieces', () => {
 
   it('draws the charts with every value it was given, and nothing for too few days', () => {
     const bars = trendBarsSvg(SAMPLE.trend);
+    // Three series a period now, not two.
     expect(bars.match(/class="cdc-bar"/g)).toHaveLength(4);
+    expect(bars.match(/class="cdc-bar cdc-bar--sys"/g)).toHaveLength(4);
     expect(bars.match(/class="cdc-bar cdc-bar--done"/g)).toHaveLength(4);
     expect(bars).toContain('>150<');
-    expect(bars).toContain('>17 Nov<');
+    // A week is named by both its ends, on two lines.
+    expect(bars).toContain('>17 Nov \u2013<');
+    expect(bars).toContain('>23 Nov<');
     const line = dailyLineSvg(SAMPLE.daily);
-    expect(line.match(/<circle/g)).toHaveLength(13);
-    expect(line).toContain('aria-label="Incidents each day"');
-    expect(line).toContain('class="cdc-avg"');
+    // Bars a day, three of them, in place of the old line and its average.
+    expect(line.match(/class="cdc-bar"/g)).toHaveLength(13);
+    expect(line.match(/class="cdc-bar cdc-bar--sys"/g)).toHaveLength(13);
+    expect(line.match(/class="cdc-bar cdc-bar--done"/g)).toHaveLength(13);
+    expect(line).toContain('aria-label="Dashcam incidents, system incidents and cases actioned each day"');
+    expect(line).not.toContain('class="cdc-avg"');
     expect(dailyLineSvg(SAMPLE.daily.slice(0, 1))).toBe('');
   });
 });

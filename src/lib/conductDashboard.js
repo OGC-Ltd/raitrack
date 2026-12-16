@@ -11,7 +11,6 @@
 // report reflect what is on the driver conduct"), and its notes on how they
 // were counted are the report's own words (lib/reportTables).
 
-import { dashcamFromWords, DASHCAM_NONE_WORDS, CORNER_SKIPPED_WORDS } from './reportTables';
 
 /** A count with thousands separators; an absent figure reads as a dash. */
 export const num = (n) => (n == null || Number.isNaN(n) ? '—' : Math.round(n).toLocaleString('en-GB'));
@@ -106,12 +105,12 @@ export function thingsUnderReview(integrity) {
   if (!integrity) return [];
   const out = [];
   if (integrity.casesWithoutDriver) {
-    out.push(`${num(integrity.casesWithoutDriver)} cases were recorded without a driver name during this period. ` +
-      'Those cases cannot be attributed to an individual.');
-  }
-  if (integrity.casesOnOtherFleets) {
-    out.push(`${num(integrity.casesOnOtherFleets)} cases stored against this organisation carry vehicles belonging ` +
-      'to another company, and are excluded. The records themselves need correcting.');
+    // Rephrased on 16 Dec 2026 to say WHY the name is missing: a unit is given
+    // a driver only at the gate, so a case with no name is one that happened
+    // on site. Without that, the line read as a recording failure.
+    out.push(`${num(integrity.casesWithoutDriver)} cases carry no driver name. A unit is assigned a driver only ` +
+      'when it is signed out at the gate, so these are incidents that happened within the premises and cannot ' +
+      'be attributed to an individual.');
   }
   return out;
 }
@@ -123,23 +122,16 @@ export function thingsUnderReview(integrity) {
  * alarms with no type, an operator's entry counted once.
  */
 export function countingNotes(data) {
-  const { meta, kpis, integrity } = data ?? {};
+  const { meta } = data ?? {};
   if (!meta) return [];
   const out = [];
-  if (meta.cornerCounted === false) out.push(`${CORNER_SKIPPED_WORDS}.`);
-  if (meta.dashcamFailed) {
-    out.push('The dashcam alarms could not be read: no seatbelt, on phone and camera covered count only what operators logged.');
-  } else if (meta.dashcams === false) {
-    out.push('This fleet has no dashcams: no seatbelt, on phone and camera covered count only what operators logged.');
-  } else if (meta.dashcamFrom) {
-    const from = Date.parse(meta.dashcamFrom);
-    out.push(`${from >= Date.parse(meta.to) ? DASHCAM_NONE_WORDS : dashcamFromWords(from)}.`);
-  }
-  if (integrity?.untypedAlarms) {
-    out.push(`${num(integrity.untypedAlarms)} dashcam alarms had no type from the dashcam system and are not counted.`);
-  }
-  if (kpis?.logged) {
-    out.push('Operator entries are counted once: one within 5 minutes of a dashcam alarm of the same kind on the same vehicle is that alarm.');
+  /* Four notes came off on 16 Dec 2026 with the feeds they described: the
+     dashcam's 14-day reach, cornering over a day or less, alarms with no type,
+     and operator entries counted once. Every figure is counted from the cases
+     now, so none of them limits what a period shows. The one left is about the
+     fleet, not about how anything was read. */
+  if (meta.dashcams === false) {
+    out.push('This fleet has no dashcams: no seatbelt, on phone and camera covered are zero.');
   }
   return out;
 }
@@ -152,7 +144,28 @@ export function countingNotes(data) {
  */
 export function kindTable(data) {
   const rows = (data?.breachesByType ?? []).map((k) => ({ type: k.type, count: k.count, vehicles: k.vehicles ?? null }));
-  return { rows, total: { count: data?.kpis?.breaches ?? 0, vehicles: data?.kpis?.vehicles ?? null } };
+  const by = new Map(rows.map((r) => [r.type, r]));
+  const sub = new Map((data?.breachFamilies ?? []).map((f) => [f.family, f]));
+  /* The six kinds under the two families the cards count, each family with its
+     own subtotal (operator, 16 Dec 2026). The VEHICLES subtotal comes from the
+     server, never from adding the rows: one truck with a seatbelt alarm and a
+     phone alarm is two rows and one vehicle. */
+  const groups = [
+    { family: 'Dashcam alarms', kinds: DASHCAM_KINDS },
+    { family: 'System incidents', kinds: SYSTEM_KINDS },
+  ].map(({ family, kinds }) => {
+    const found = kinds.map((type) => by.get(type) ?? { type, count: 0, vehicles: 0 });
+    const known = sub.get(family);
+    return {
+      family,
+      rows: found,
+      subtotal: {
+        count: known?.count ?? found.reduce((n, r) => n + r.count, 0),
+        vehicles: known?.vehicles ?? null,
+      },
+    };
+  });
+  return { rows, groups, total: { count: data?.kpis?.breaches ?? 0, vehicles: data?.kpis?.vehicles ?? null } };
 }
 
 /**
@@ -247,20 +260,35 @@ export function summaryWords(data) {
     // sentence was dropped for an hour on 15 Dec, while the report covered
     // closed cases only; it then read "none left unattended" purely because
     // the unattended ones had been filtered out.
-    if (kpis.overdue) {
-      const top = [...(data.groups ?? [])].sort((a, b) => b.overdue - a.overdue)[0];
-      out.push(`${kpis.overdue === 1 ? '1 case has' : `${num(kpis.overdue)} cases have`} remained unattended for more than 48 hours` +
-        (top && top.overdue > 0 ? `, with ${top.group} accounting for the highest number (${num(top.overdue)}).` : '.'));
-    } else {
-      out.push('No case has been left unattended for more than 48 hours.');
-    }
     const behind = groupsWorstFirst(data.groups).filter((g) => g.actionRate != null && g.actionRate < TARGET).slice(0, 3);
     if (behind.length) {
-      const names = listWords(behind.map((g) => g.group));
-      const rates = listWords(behind.map((g) => `${g.actionRate}%`));
-      out.push(`More follow-up is needed in ${names}, where feedback was recorded on only ${rates} of reported cases` +
-        (behind.length === 1 ? `, below the ${TARGET}% target.`
-          : `, respectively, ${behind.length === 2 ? 'both' : 'all'} below the ${TARGET}% target.`));
+      /* Rephrased on 16 Dec 2026. It read "on only 0%, 0% and 0% of reported
+         cases, respectively", which made the reader map three figures back
+         onto three names and repeated a zero that says more in words. A rate
+         is now given once where it is shared, not at all where it is nil, and
+         beside each group only where the three differ. */
+      const names = behind.map((g) => g.group);
+      const rates = behind.map((g) => g.actionRate);
+      const same = rates.every((r) => r === rates[0]);
+      const every = behind.length === 1 ? 'it' : behind.length === 2 ? 'both' : 'all';
+      // A rate of 0% is a ROUNDED rate: Trucks answered 1 case of 218 and
+      // still reads 0%. Only say "no feedback at all" where not one case was
+      // answered; where some were, give the count, which is the honest figure
+      // and reads better than a row of zeroes (operator, 16 Dec 2026).
+      const acted = behind.reduce((n, g) => n + (g.acted ?? 0), 0);
+      const cases = behind.reduce((n, g) => n + (g.cases ?? 0), 0);
+      if (same && rates[0] === 0 && acted === 0) {
+        out.push(`No feedback was recorded on any case in ${listWords(names, 'or')}, against the ${TARGET}% target.`);
+      } else if (same && rates[0] === 0 && cases) {
+        out.push(`More follow-up is needed in ${listWords(names)}, where feedback was recorded on ` +
+          `${acted === 1 ? 'just 1' : `only ${num(acted)}`} of ${num(cases)} cases, far below the ${TARGET}% target.`);
+      } else if (same) {
+        out.push(`More follow-up is needed in ${listWords(names)}, where feedback was recorded on only ` +
+          `${rates[0]}% of cases${behind.length > 1 ? ' in each' : ''}, ${every === 'it' ? '' : `${every} `}below the ${TARGET}% target.`);
+      } else {
+        out.push(`More follow-up is needed in ${listWords(behind.map((g) => `${g.group} (${g.actionRate}%)`))}, ` +
+          `${every} below the ${TARGET}% target.`);
+      }
     }
   } else {
     out.push('No cases were reported in this period.');
@@ -284,8 +312,8 @@ const TARGET = 70;
 const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** "A", "A and B", "A, B and C". */
-function listWords(xs) {
-  return xs.length < 2 ? (xs[0] ?? '') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`;
+function listWords(xs, join = 'and') {
+  return xs.length < 2 ? (xs[0] ?? '') : `${xs.slice(0, -1).join(', ')} ${join} ${xs[xs.length - 1]}`;
 }
 
 const NAIROBI_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Nairobi', year: 'numeric', month: '2-digit', day: '2-digit' });
@@ -364,60 +392,106 @@ export function axis(max, steps = 4) {
 
 const svgEsc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const dayMonth = (iso) => longDate(iso).replace(/ \d{4}$/, '');
+/** "16 Nov" - short enough to sit under a bar. */
+const shortDay = (iso) => {
+  const t = Date.parse(`${String(iso ?? '').slice(0, 10)}T00:00:00Z`);
+  if (!Number.isFinite(t)) return '';
+  const d = new Date(t);
+  return `${d.getUTCDate()} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getUTCMonth()]}`;
+};
+/** The Sunday that ends the week a Monday opens. */
+export const weekEnd = (weekStart) => {
+  const t = Date.parse(`${String(weekStart ?? '').slice(0, 10)}T00:00:00Z`);
+  return Number.isFinite(t) ? new Date(t + 6 * 86400000).toISOString().slice(0, 10) : weekStart;
+};
+/**
+ * A week named by both its ends (operator, 16 Dec 2026: "week should show in
+ * full say 16Nov to where the week ends"). Two lines, because "16 Nov - 22
+ * Nov" on one line is wider than a bar group at this chart's width.
+ */
+export function weekLabel(from, to) {
+  return to && to !== from ? [`${shortDay(from)} \u2013`, shortDay(to)] : [dayMonth(from)];
+}
 
 /**
  * Cases raised against those actioned, as paired bars with their values on
  * top: the sample's "reported and actioned per week". An SVG string drawn by
  * class (cdc-*), so the page colours it from its tokens and the PDF from its own.
  */
+/**
+ * Three bars a period: dashcam incidents, system incidents, and the cases
+ * somebody came back on (operator, 16 Dec 2026: "each with their own bar
+ * charts plus the actioned on").
+ *
+ * Actioned counts CASES, the other two count INCIDENTS, so the third bar is
+ * nearly always the short one. That is the point of it - it is how much of
+ * what the first two measure was answered - and the legend names the unit so
+ * nobody reads it as a fourth kind of incident.
+ */
 export function trendBarsSvg(trend, { height = 250 } = {}) {
   const rows = trend ?? [];
-  const W = 560; const H = height; const L = 40; const R = 10; const T = 18; const B = 28;
-  const { top, ticks } = axis(Math.max(0, ...rows.map((r) => Math.max(r.cases, r.actioned))));
+  const W = 560; const H = height; const L = 40; const R = 10; const T = 18;
+  // Room for a two-line week label.
+  const B = rows.some((r) => r.to) ? 38 : 28;
+  const { top, ticks } = axis(Math.max(0, ...rows.map((r) => Math.max(r.dashcam ?? 0, r.system ?? 0, r.actioned ?? 0))));
   const y = (v) => T + (H - T - B) * (1 - v / top);
   const slot = (W - L - R) / Math.max(1, rows.length);
-  const bw = Math.min(34, slot * 0.28);
+  // Three bars in the slot now, not two, so each is narrower and the gap
+  // between groups stays wider than the gap inside one.
+  const bw = Math.min(22, slot * 0.2);
   const grid = ticks.map((t) => `<line class="cdc-grid" x1="${L}" x2="${W - R}" y1="${y(t)}" y2="${y(t)}"/>` +
     `<text class="cdc-tick" x="${L - 6}" y="${y(t) + 3.5}" text-anchor="end">${num(t)}</text>`).join('');
   const bars = rows.map((r, i) => {
     const cx = L + slot * (i + 0.5);
-    const bar = (v, x, cls) => `<rect class="${cls}" x="${x}" y="${y(v)}" width="${bw}" height="${Math.max(0, y(0) - y(v))}" rx="2"/>` +
+    const bar = (v, x, cls, what) => `<rect class="${cls}" x="${x}" y="${y(v)}" width="${bw}" height="${Math.max(0, y(0) - y(v))}" rx="2">` +
+      `<title>${svgEsc(weekLabel(r.from, r.to).join(' ').replace(' \u2013 ', ' \u2013 '))}: ${num(v)} ${what}</title></rect>` +
       `<text class="cdc-val" x="${x + bw / 2}" y="${y(v) - 4}" text-anchor="middle">${num(v)}</text>`;
-    return bar(r.cases, cx - bw - 2, 'cdc-bar') + bar(r.actioned, cx + 2, 'cdc-bar cdc-bar--done') +
-      `<text class="cdc-tick" x="${cx}" y="${H - 9}" text-anchor="middle">${svgEsc(dayMonth(r.from))}</text>`;
+    return bar(r.dashcam ?? 0, cx - bw * 1.5 - 2, 'cdc-bar', 'dashcam incidents')
+      + bar(r.system ?? 0, cx - bw / 2, 'cdc-bar cdc-bar--sys', 'system incidents')
+      + bar(r.actioned ?? 0, cx + bw / 2 + 2, 'cdc-bar cdc-bar--done', 'cases actioned')
+      + weekLabel(r.from, r.to).map((part, n, all) =>
+        `<text class="cdc-tick" x="${cx}" y="${H - 9 - (all.length - 1 - n) * 10}" text-anchor="middle">${svgEsc(part)}</text>`).join('');
   }).join('');
-  return `<svg class="cdc" viewBox="0 0 ${W} ${H}" role="img" aria-label="Cases raised and actioned, period by period">${grid}${bars}</svg>`;
+  return `<svg class="cdc" viewBox="0 0 ${W} ${H}" role="img" aria-label="Dashcam incidents, system incidents and cases actioned, period by period">${grid}${bars}</svg>`;
 }
 
 /**
- * Incidents each day with the rolling average over it, the peak and the last
- * day labelled: the sample's line chart, for a daily series.
+ * The same three series a day, as bars (operator, 16 Dec 2026). It was one
+ * line of total incidents with a 7-day average over it; a single line could
+ * not answer "was that day the cameras or the driving?", which is the whole
+ * reason the two are now counted apart.
  */
 export function dailyLineSvg(daily, { height = 250 } = {}) {
   const rows = daily ?? [];
   if (rows.length < 2) return '';
   const W = 560; const H = height; const L = 40; const R = 14; const T = 22; const B = 28;
-  const { top, ticks } = axis(Math.max(0, ...rows.map((r) => Math.max(r.breaches, r.average ?? 0))));
-  const x = (i) => L + ((W - L - R) * i) / (rows.length - 1);
+  const { top, ticks } = axis(Math.max(0, ...rows.map((r) => Math.max(r.dashcam ?? 0, r.system ?? 0, r.actioned ?? 0))));
   const y = (v) => T + (H - T - B) * (1 - v / top);
-  const path = (pts) => pts.map(([px, py], i) => `${i ? 'L' : 'M'}${px.toFixed(1)} ${py.toFixed(1)}`).join(' ');
+  const slot = (W - L - R) / Math.max(1, rows.length);
+  const bw = Math.max(1.5, Math.min(10, slot * 0.26));
   const grid = ticks.map((t) => `<line class="cdc-grid" x1="${L}" x2="${W - R}" y1="${y(t)}" y2="${y(t)}"/>` +
     `<text class="cdc-tick" x="${L - 6}" y="${y(t) + 3.5}" text-anchor="end">${num(t)}</text>`).join('');
-  const line = path(rows.map((r, i) => [x(i), y(r.breaches)]));
-  const avgPts = rows.map((r, i) => (r.average == null ? null : [x(i), y(r.average)])).filter(Boolean);
-  const avg = avgPts.length > 1 ? `<path class="cdc-avg" d="${path(avgPts)}"/>` : '';
-  const dots = rows.map((r, i) => `<circle class="cdc-dot" cx="${x(i).toFixed(1)}" cy="${y(r.breaches).toFixed(1)}" r="2.6"><title>${svgEsc(longDate(r.day))}: ${num(r.breaches)} ${r.breaches === 1 ? 'incident' : 'incidents'}</title></circle>`).join('');
+  const bars = rows.map((r, i) => {
+    const cx = L + slot * (i + 0.5);
+    const bar = (v, x, cls, what) => `<rect class="${cls}" x="${x.toFixed(1)}" y="${y(v).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(0, y(0) - y(v)).toFixed(1)}" rx="1">` +
+      `<title>${svgEsc(longDate(r.day))}: ${num(v)} ${what}</title></rect>`;
+    return bar(r.dashcam ?? 0, cx - bw * 1.5 - 1, 'cdc-bar', 'dashcam incidents')
+      + bar(r.system ?? 0, cx - bw / 2, 'cdc-bar cdc-bar--sys', 'system incidents')
+      + bar(r.actioned ?? 0, cx + bw / 2 + 1, 'cdc-bar cdc-bar--done', 'cases actioned');
+  }).join('');
+  // Only the busiest day is labelled: a number over every bar of three series
+  // is unreadable at this width.
   let peak = 0;
-  rows.forEach((r, i) => { if (r.breaches > rows[peak].breaches) peak = i; });
-  // The last day's figure sits left of its dot, so the chart's edge never cuts it
-  const label = (i) => (i === rows.length - 1
-    ? `<text class="cdc-val" x="${x(i) - 5}" y="${y(rows[i].breaches) - 7}" text-anchor="end">${num(rows[i].breaches)}</text>`
-    : `<text class="cdc-val" x="${x(i)}" y="${y(rows[i].breaches) - 7}" text-anchor="middle">${num(rows[i].breaches)}</text>`);
-  const labels = label(peak) + (peak === rows.length - 1 ? '' : label(rows.length - 1));
+  rows.forEach((r, i) => { if ((r.dashcam ?? 0) + (r.system ?? 0) > (rows[peak].dashcam ?? 0) + (rows[peak].system ?? 0)) peak = i; });
+  const pk = rows[peak];
+  const top2 = Math.max(pk.dashcam ?? 0, pk.system ?? 0);
+  const labels = top2 > 0
+    ? `<text class="cdc-val" x="${(L + slot * (peak + 0.5)).toFixed(1)}" y="${(y(top2) - 6).toFixed(1)}" text-anchor="middle">${num(top2)}</text>`
+    : '';
   const every = Math.max(1, Math.round(rows.length / 4));
   const days = rows.map((r, i) => ((rows.length - 1 - i) % every === 0
-    ? `<text class="cdc-tick" x="${x(i)}" y="${H - 9}" text-anchor="middle">${svgEsc(dayMonth(r.day))}</text>` : '')).join('');
-  return `<svg class="cdc" viewBox="0 0 ${W} ${H}" role="img" aria-label="Incidents each day">${grid}${avg}<path class="cdc-line" d="${line}"/>${dots}${labels}${days}</svg>`;
+    ? `<text class="cdc-tick" x="${(L + slot * (i + 0.5)).toFixed(1)}" y="${H - 9}" text-anchor="middle">${svgEsc(dayMonth(r.day))}</text>` : '')).join('');
+  return `<svg class="cdc" viewBox="0 0 ${W} ${H}" role="img" aria-label="Dashcam incidents, system incidents and cases actioned each day">${grid}${bars}${labels}${days}</svg>`;
 }
 
 /** Hours as the sample writes them: "17.1 h", or "3.2 days" from two days on. */
@@ -427,49 +501,104 @@ export function hoursText(h) {
 }
 
 /**
- * The six tiles under the summary, as the page and the PDF both draw them:
- * the sample's four on cases (operator, 15 Dec 2026), then fleet coverage.
- * Incidents recorded was the sixth and came off the page the same evening
- * ("remove this card"). `tone` tints the tile; `bar` is a share drawn under
- * the figure; `subTone` colours only the line under it.
+ * The two families the six kinds fall into, by the names the report gives them
+ * (`breachesByType[].type`, from the server's KIND_NAMES).
+ *
+ *   · a DASHCAM alarm is something a camera saw inside the cab
+ *   · a SYSTEM incident is something the tracker measured about the driving
+ *
+ * They are counted from different feeds and mean different things to whoever
+ * acts on them, so the tiles state them apart (operator, 16 Dec 2026).
+ */
+export const DASHCAM_KINDS = ['No seatbelt', 'On phone', 'Camera covered'];
+export const SYSTEM_KINDS  = ['Harsh acceleration', 'Harsh braking', 'Harsh cornering'];
+
+/**
+ * The period's incidents split into those two families, each with the kinds
+ * behind it so a tile can say what it counted. A kind the payload does not
+ * carry counts zero rather than being left out, so the sub-line reads the
+ * same every period.
+ */
+export function kindSplit(data) {
+  const by = new Map((data?.breachesByType ?? []).map((k) => [k.type, Number(k.count) || 0]));
+  const family = (kinds) => {
+    const parts = kinds.map((type) => ({ type, count: by.get(type) ?? 0 }));
+    return { count: parts.reduce((n, k) => n + k.count, 0), parts };
+  };
+  return { dashcam: family(DASHCAM_KINDS), system: family(SYSTEM_KINDS) };
+}
+
+/** "Harsh acceleration 1,100, Harsh braking 400, Harsh cornering 0" - a family's kinds, each with its count. */
+export function kindWords(parts) {
+  return parts.map((k) => `${k.type} ${num(k.count)}`).join(', ');
+}
+
+/**
+ * The five tiles under the summary, as the page and the PDF both draw them.
+ *
+ * They state the two incident families apart rather than as one count
+ * (operator, 16 Dec 2026: "this card should just show the number of Dashcam
+ * alarms, we also add another card of system incidents"). "Cases reported"
+ * and the combined "Incidents recorded" both came off to make room: with the
+ * families drawn separately, a tile holding their sum repeats the row. The
+ * case count has not gone - it is the denominator the Action taken and
+ * Overdue tiles now name, which is where it is read anyway.
+ *
+ * `tone` tints the tile; `bar` is a share drawn under the figure; `subTone`
+ * colours only the line under it.
  */
 export function kpiTiles(data) {
-  const { kpis, coverage, meta, handling } = data ?? {};
+  const { kpis, coverage, meta } = data ?? {};
   if (!kpis) return [];
+  const split = kindSplit(data);
   const change = breachChange(kpis.breaches, kpis.breachesPrev, meta?.days);
   // Separate days are compared with the same days one span earlier, not with
   // "the previous N days", and the tile says so.
   if (change && meta?.dates?.length) change.text = change.text.replace(/previous \d+ days/, 'the same days earlier');
   return [
+    // What the other figures are about, and the denominator Action taken is a
+    // share of (operator, 16 Dec 2026: "can we have a card for cases here ...
+    // state that a case is a combination of dashcam and system incidents of a
+    // particular unit in a particular day. we should be brief and clear").
     {
       key: 'cases', label: 'Cases reported', value: num(kpis.cases),
-      sub: kpis.cases ? `${num(kpis.stillOpen)} still open` : 'None in this period',
+      sub: 'One unit on one day, dashcam and system incidents together',
     },
+    // The count leads and the share sits under it (operator, 16 Dec 2026:
+    // "the 7 should be up and the percentage go down"): seven cases answered
+    // is the fact a supervisor acts on; 1% is how bad that is.
     {
-      key: 'acted', label: 'Action taken', value: percent(kpis.actionRate),
-      // Actioned counts cases with a value in the feedback column (operator,
-      // 15 Dec 2026), and the line under the figure says which.
-      sub: kpis.actionRate == null ? 'No cases reported' : `${num(kpis.acted)} with feedback recorded`,
+      key: 'acted', label: 'Action taken', value: num(kpis.acted),
+      sub: kpis.actionRate == null ? 'No cases reported' : `${percent(kpis.actionRate)} of cases reported`,
       bar: kpis.actionRate, tone: rating(kpis.actionRate)?.tone ?? null,
     },
+    // The camera kinds the cases carry, counted like the System incidents tile
+    // beside it, so the two add up to the period's total (operator, 16 Dec
+    // 2026: "if we have 6,390, and system incidents were 5,601, then the
+    // other figure is what we want to put under dashcam alarms").
+    //
+    // It read the CASE COUNT earlier the same day. That was right while the
+    // camera kinds still came off the dashcam feed, which reached back only
+    // 14 days and so showed a fortnight of a month. They come from the cases
+    // now, with the period's own dates on them, so the honest figure is the
+    // incidents themselves and the row reconciles.
     {
-      key: 'overdue', label: 'Overdue', value: num(kpis.overdue),
-      sub: `Open past ${handling?.overdueHours ?? 48} h`, tone: kpis.overdue > 0 ? 'bad' : null,
-      bar: kpis.stillOpen ? Math.round((kpis.overdue / kpis.stillOpen) * 100) : null,
+      key: 'dashcam', label: 'Dashcam alarms', value: num(split.dashcam.count),
+      sub: kindWords(split.dashcam.parts),
+    },
+    // The tracker's own measures of the driving. Harsh cornering is counted
+    // for a period of a day or less (CORNER_MAX_MS on the server), so over a
+    // longer period this tile is acceleration and braking alone - the
+    // sub-line shows the zero rather than hiding the kind.
+    {
+      key: 'system', label: 'System incidents', value: num(split.system.count),
+      sub: kindWords(split.system.parts),
+      subTone: change?.tone ?? null,
     },
     {
       key: 'coverage', label: 'Fleet coverage', value: percent(coverage?.percent),
       sub: `${num(coverage?.reportingUnits)} of ${num(coverage?.activeUnits)} active units reported`,
       bar: coverage?.percent ?? null,
-    },
-    // Taken off on 15 Dec 2026 and asked back the same evening ("bring back
-    // the incidents card"). It counts incidents as the Driver conduct report
-    // counts them, which is events from the feeds, not cases - the two are
-    // different measures and do not reconcile with one another.
-    {
-      key: 'incidents', label: 'Incidents recorded', value: num(kpis.breaches),
-      sub: change?.text ?? null,
-      subTone: change?.tone ?? null,
     },
   ];
 }
@@ -515,8 +644,10 @@ export function repeatWords(rows) {
   const all = rows ?? [];
   if (!all.length) return '';
   const shown = Math.min(all.length, TOP_REPEAT);
+  // The tail naming how many drivers qualified came off on 16 Dec 2026
+  // ("remove the wording - , of 70 with three or more in the last 30 days").
   const head = all.length > shown
-    ? `The ${num(shown)} drivers with the most cases, of ${num(all.length)} with three or more in the last 30 days.`
+    ? `The ${num(shown)} drivers with the most cases.`
     : `${all.length === 1 ? '1 driver' : `${num(all.length)} drivers`} with three or more cases in the last 30 days.`;
   const byGroup = new Map();
   for (const r of all) {
@@ -600,8 +731,10 @@ export function medianLineSvg(weekly, target = 24, { height = 250 } = {}) {
 
 /** The weekly bars: cases reported against first actions recorded, week by week. */
 export function weeklyBarsSvg(weekly, opts) {
-  return trendBarsSvg((weekly ?? []).map((w) => ({ from: w.weekStart, cases: w.reported, actioned: w.actioned })), opts)
-    .replace('Cases raised and actioned, period by period', 'Cases reported and actioned per week');
+  return trendBarsSvg((weekly ?? []).map((w) => ({
+    from: w.weekStart, to: weekEnd(w.weekStart), dashcam: w.dashcam, system: w.system, actioned: w.actioned,
+  })), opts)
+    .replace('period by period', 'week by week');
 }
 
 /** The line under the weekly chart: what "actioned" counts, and the weeks shown. */

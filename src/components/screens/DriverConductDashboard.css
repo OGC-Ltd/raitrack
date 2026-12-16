@@ -12,6 +12,10 @@
   --dcd-navy-v:   #1f3a56;
   --dcd-teal-v:   #2a9d8f;
   --dcd-teal-dk-v: #4fb3a6;
+  /* The third series (system incidents). Checked against navy and teal with
+     the dataviz validator: worst adjacent pair deutan dE 14.3, normal 24.0,
+     both well past the 8 floor, and all three clear 3:1 on white. */
+  --dcd-ochre-v: #b45309;
   --dcd-wash-v:   #f3f5f9;
   --dcd-track-v:  #e6eaf0;
   --dcd-good-v:   #1e6b3a;
@@ -36,6 +40,7 @@
   --dcd-fs-num:    var(--sp4-num, 26px);
   --dcd-navy:   var(--dcd-navy-v);
   --dcd-teal:   var(--dcd-teal-v);
+  --dcd-ochre:  var(--dcd-ochre-v);
   --dcd-wash:   var(--dcd-wash-v);
   --dcd-track:  var(--dcd-track-v);
   --dcd-good:   var(--accent-ok, var(--dcd-good-v));
@@ -200,6 +205,7 @@
 .dcd-key span { display: inline-flex; align-items: center; gap: 6px; }
 .dcd-swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; background: var(--dcd-navy); }
 .dcd-swatch--done { background: var(--dcd-teal); }
+.dcd-swatch--sys  { background: var(--dcd-ochre); }
 .dcd-swatch--avg { height: 3px; border-radius: 2px; background: var(--dcd-teal); }
 .dcd-chart svg { display: block; width: 100%; height: auto; }
 .dcd-chart .cdc-grid { stroke: var(--dcd-track); stroke-width: 1; }
@@ -207,6 +213,7 @@
 .dcd-chart .cdc-val  { fill: var(--dcd-ink); font-size: 10px; }
 .dcd-chart .cdc-bar  { fill: var(--dcd-navy); }
 .dcd-chart .cdc-bar--done { fill: var(--dcd-teal); }
+.dcd-chart .cdc-bar--sys  { fill: var(--dcd-ochre); }
 .dcd-chart .cdc-line { fill: none; stroke: var(--dcd-navy); stroke-width: 1.8; }
 .dcd-chart .cdc-avg  { fill: none; stroke: var(--dcd-teal); stroke-width: 1.6; stroke-dasharray: 5 4; }
 .dcd-chart .cdc-target { stroke: var(--dcd-bad); stroke-width: 1.2; stroke-dasharray: 4 4; }
@@ -265,6 +272,13 @@
 .dcd-cell.s3 { background: color-mix(in srgb, var(--hue) 55%, var(--dcd-card)); color: var(--dcd-on-navy); font-weight: 700; }
 .dcd-cell.s4 { background: var(--hue); color: var(--dcd-on-navy); font-weight: 700; }
 .dcd-total td { border-bottom: 0; padding-top: 10px; }
+/* Columns of one width, which only fixed layout guarantees: under auto layout
+   a <col width> is a hint and long driver names take the row regardless. */
+.dcd-table--even { table-layout: fixed; }
+.dcd-table--even td { overflow-wrap: anywhere; }
+/* A family's subtotal: shaded and ruled, so the eye reads the six kinds as
+   two groups rather than one list of six. */
+.dcd-sub-total td { background: var(--dcd-wash); border-top: 1px solid var(--dcd-navy); }
 
 /* The issue on a flagged case, as a quiet tag */
 .dcd-two--gap { margin-top: 22px; }
