@@ -40,6 +40,7 @@ import UserLoginActivityPanel from "../body/UserLoginActivityPanel";
 import UserIamPanel from "../body/UserIamPanel";
 import UserDeactivatedUnitsPanel from "../body/UserDeactivatedUnitsPanel";
 import UnitStatusPanel from "../body/UnitStatusPanel";
+import ConductSupervisorsPanel from "../body/ConductSupervisorsPanel";
 import "./UserAdminScreen.css";
 
 // IAM's own tabs: [id, tab, name for the error boundary].
@@ -52,9 +53,12 @@ const IAM_VIEWS = [
   ["deactivated-units", "Deactivated Units", "Deactivated units"],
   // Tracker and dashcam state per unit, one organisation at a time (operator, 2026-12-09)
   ["unit-status", "Unit Status", "Unit status"],
+  // The people who may be named under "Feedback provided by" on a driver
+  // conduct case, per organisation (operator, 2026-12-16)
+  ["supervisors", "Supervisors", "Supervisors"],
 ];
 /** The System Administrator's alone, as the server's routes are. */
-const ADMIN_ONLY = new Set(["rights", "deactivated-units", "unit-status"]);
+const ADMIN_ONLY = new Set(["rights", "deactivated-units", "unit-status", "supervisors"]);
 
 export default function UserAdminScreen() {
   const { setUserAdminOpen } = useAppActions();
@@ -144,6 +148,7 @@ export default function UserAdminScreen() {
             : iamView === "rights" && canRights ? <UserIamPanel />
             : iamView === "deactivated-units" && canRights ? <UserDeactivatedUnitsPanel />
             : iamView === "unit-status" && canRights ? <UnitStatusPanel />
+            : iamView === "supervisors" && canRights ? <ConductSupervisorsPanel />
             : <UserAdminPanel />}
         </ErrorBoundary>
       </div>
