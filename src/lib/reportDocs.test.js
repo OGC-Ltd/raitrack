@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   dormantDoc, geofenceDoc, roomForHeads, tatDoc, speedDoc, deliveriesDoc, recoveryDoc,
-  loginActivityDoc, LOGIN_ACTIVITY_PDF_LIMIT, fcrDoc, alarmDistDoc,
+  loginActivityDoc, LOGIN_ACTIVITY_PDF_LIMIT, fcrDoc, FCR_COLUMNS, alarmDistDoc,
 } from './reportDocs';
 import { offlineReport } from './offlineReport';
 import { removeBar } from './shiftDoc';
@@ -210,6 +210,75 @@ describe('the server-worked reports as documents (v47)', () => {
     expect(t.rows[1].map((c) => c.text)).toEqual(['KCX 001A', '—', '12.0', '—', '0.0', '—', '—', '—', '—', 'No fuel probe']);
     expect(t.rows[2][8].text).toBe('6.83');
   });
+  /* Printing only the columns someone is interested in (operator, 16 Dec 2026).
+     Asserted on the document the PDF is drawn from — the heads, the cells, the
+     Total line and the widths — because a column list that looks right and a
+     table that prints right are not the same claim. */
+  describe('printing only some of its columns', () => {
+    const rows = [
+      { vehicleId: 'v1', plate: 'KDA 258J', distanceKm: 64.2, startL: 128, filledL: 10.5, theftL: 0, endL: 129.1, consumedL: 9.4, kmPerL: 3.1, target: { kmPerL: 4.7, words: '4.70' }, belowTarget: true, note: '' },
+      { vehicleId: 'v2', plate: 'KCX 001A', distanceKm: 12, startL: null, filledL: 0, theftL: 0, endL: null, consumedL: null, kmPerL: null, target: null, belowTarget: null, note: 'No fuel probe' },
+    ];
+    const totals = { measured: 1, distanceKm: 64.2, consumedL: 9.4, kmPerL: 6.83 };
+    const doc = (columns) => fcrDoc(rows, { from: '2026-11-06', to: '2026-11-07', fleet: 'Kabras Sugar', orgCode: 'KABRAS', totals, now, columns });
+    const table = (columns) => doc(columns).blocks.find((b) => b.kind === 'table');
+
+    it('prints every column when none is picked', () => {
+      for (const columns of [null, [], undefined]) {
+        expect(table(columns).head).toHaveLength(FCR_COLUMNS.length);
+      }
+    });
+
+    it('prints only what was picked, in the report\'s own order', () => {
+      // Asked for out of order: the report still lays them out as it always does.
+      const t = table(['rate', 'distance', 'plate']);
+      expect(t.head).toEqual(['Registration', 'Distance (km)', 'Rate (km/L)']);
+      expect(t.rows[0].map((c) => c.text)).toEqual(['KDA 258J', '64.2', '3.10']);
+    });
+
+    it('keeps the registration even when it is not asked for', () => {
+      // Figures with nothing to say which unit they belong to are not a report.
+      const t = table(['consumed']);
+      expect(t.head).toEqual(['Registration', 'Consumed (L)']);
+      expect(t.rows[1].map((c) => c.text)).toEqual(['KCX 001A', '—']);
+    });
+
+    it('carries each kept column\'s Total cell, and no other', () => {
+      const t = table(['distance', 'consumed']);
+      expect(t.rows.at(-1).map((c) => c.text)).toEqual(['Total / Fleet', '64.2', '9.4']);
+    });
+
+    it('keeps the below-target flag on the rate wherever the rate lands', () => {
+      const t = table(['comment', 'rate']);
+      expect(t.head).toEqual(['Registration', 'Rate (km/L)', 'Comment']);
+      expect(t.rows[0][1]).toMatchObject({ tone: 'flag', bold: true });
+    });
+
+    it('widens what is left to fill the page instead of printing down one edge', () => {
+      const wide = table(null).cols;
+      const narrow = table(['distance', 'rate']).cols;
+      const sum = (cols) => cols.reduce((n, c) => n + c.w, 0);
+      expect(sum(narrow)).toBeCloseTo(sum(wide), 0);
+      expect(narrow[1].w).toBeGreaterThan(wide[1].w);
+      // The two wrapping columns keep their own widths; only the figures stretch.
+      expect(narrow[0].w).toBe(wide[0].w);
+    });
+
+    it('says on the report that it was printed short, and says nothing when it was not', () => {
+      const note = (columns) => doc(columns).blocks.filter((b) => b.kind === 'note').map((b) => b.text).join(' ');
+      expect(note(['distance', 'rate'])).toMatch(/3 of the report's 10 columns/);
+      expect(note(null)).not.toMatch(/columns, chosen/);
+    });
+
+    it('is the same report otherwise: same title, number, figures and footer', () => {
+      const full = doc(null);
+      const short = doc(['rate']);
+      for (const k of ['title', 'filename', 'reportNo', 'footer', 'landscape']) expect(short[k]).toEqual(full[k]);
+      const figures = (d) => d.blocks.find((b) => b.kind === 'figures').items;
+      expect(figures(short)).toEqual(figures(full));
+    });
+  });
+
   it('Alarm Distribution says on the page when the counts are partial', () => {
     const row = { plate: 'KDA 258J', total: 2, fatigue: 1, phone: 1, smoking: 0, covered: 0, distracted: 0, seatbelt: 0, other: 0 };
     const notes = (o) => alarmDistDoc([row], { from: '2026-11-06', to: '2026-11-06', fleet: 'Sukari', orgCode: 'SUKARI', now, ...o }).blocks.filter((b) => b.kind === 'note');

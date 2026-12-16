@@ -702,38 +702,73 @@ export function uprDoc(rows, { from, to, fleet, orgCode, now = Date.now() }) {
  * the server works it out (fleet-server reports/range-reports): `rows` and
  * `totals` are its answer; nothing is recomputed here.
  */
-export function fcrDoc(rows, { from, to, fleet, orgCode, totals = null, now = Date.now() }) {
+/**
+ * The Fuel Consumption Rate report's columns, in the order they print.
+ *
+ * One definition per column — its heading, how wide it wants to be, what it
+ * puts in a unit's row and what it puts on the Total line — so that leaving a
+ * column out is dropping one entry from this list rather than counting
+ * positions in four parallel arrays. `keep: true` is the registration: a
+ * report of figures with nothing to say which unit they belong to is not a
+ * report, so it cannot be turned off.
+ */
+export const FCR_COLUMNS = [
+  { key: 'plate',    label: 'Registration',  w: 34, wrap: true, keep: true,
+    cell: (r) => textCell(r.plate, true), total: () => ({ text: 'Total / Fleet', bold: true }) },
+  { key: 'target',   label: 'Target (km/L)',
+    cell: (r) => textCell(r.target?.words ?? '—'), total: () => ({ text: '—' }) },
+  { key: 'distance', label: 'Distance (km)',
+    cell: (r, f) => textCell(f.L(r.distanceKm)), total: (t, f) => ({ text: f.L(t.totals?.distanceKm), bold: true }) },
+  { key: 'initial',  label: 'Initial (L)',
+    cell: (r, f) => textCell(f.L(r.startL)), total: () => ({ text: '—' }) },
+  { key: 'filled',   label: 'Filled (L)',
+    cell: (r, f) => textCell(f.L(r.filledL)), total: (t, f) => ({ text: f.L(t.totalFilled), bold: true }) },
+  { key: 'theft',    label: 'Theft (L)',
+    cell: (r, f) => textCell(r.theftL ? f.L(r.theftL) : '—'), total: () => ({ text: '—' }) },
+  { key: 'final',    label: 'Final (L)',
+    cell: (r, f) => textCell(f.L(r.endL)), total: () => ({ text: '—' }) },
+  { key: 'consumed', label: 'Consumed (L)',
+    cell: (r, f) => textCell(f.L(r.consumedL)), total: (t, f) => ({ text: f.L(t.totals?.consumedL), bold: true }) },
+  { key: 'rate',     label: 'Rate (km/L)',
+    cell: (r, f) => (r.belowTarget ? { text: f.R(r.kmPerL), bold: true, tone: 'flag' } : textCell(f.R(r.kmPerL))),
+    total: (t, f) => ({ text: f.R(t.totals?.kmPerL), bold: true }) },
+  { key: 'comment',  label: 'Comment', w: 44, wrap: true,
+    cell: (r, f) => (r.note ? { text: f.words(r), tone: 'mut' } : textCell(f.words(r))),
+    total: (t) => ({ text: t.totals ? `${fmt(t.totals.measured)} of ${fmt(t.rows.length)} measured` : '' }) },
+];
+
+/** Every column's key: what the report prints when nobody has narrowed it. */
+export const FCR_COLUMN_KEYS = FCR_COLUMNS.map((c) => c.key);
+
+/**
+ * @param {string[]|null} columns  the keys to print, in FCR_COLUMNS order; null
+ *   or empty means all of them. The registration is kept whatever is passed.
+ */
+export function fcrDoc(rows, { from, to, fleet, orgCode, totals = null, now = Date.now(), columns = null }) {
   const several = from !== to;
   const period = several ? `${from} – ${to}` : from;
   const L = (n) => (n == null || Number.isNaN(Number(n)) ? '—' : Number(n).toFixed(1));
   const R = (n) => (n == null || Number.isNaN(Number(n)) ? '—' : Number(n).toFixed(2));
   const totalFilled = rows.reduce((s, r) => s + (r.filledL || 0), 0);
   const words = (r) => r.note || (r.belowTarget === true ? 'Below target' : r.belowTarget === false ? 'On target' : '');
+  const f = { L, R, words };
+  const ctx = { rows, totals, totalFilled };
 
-  const nameW = 34;
-  const commentW = 44;
-  const numW = Math.round(((LANDSCAPE_MM - nameW - commentW) / 8) * 10) / 10;
-  const cols = [{ w: nameW, wrap: true }, ...Array(8).fill({ w: numW, align: 'right' }), { w: commentW, wrap: true }];
-  const head = ['Registration', 'Target (km/L)', 'Distance (km)', 'Initial (L)', 'Filled (L)', 'Theft (L)', 'Final (L)', 'Consumed (L)', 'Rate (km/L)', 'Comment'];
-  const tableRows = rows.map((r) => [
-    textCell(r.plate, true),
-    textCell(r.target?.words ?? '—'),
-    textCell(L(r.distanceKm)),
-    textCell(L(r.startL)),
-    textCell(L(r.filledL)),
-    textCell(r.theftL ? L(r.theftL) : '—'),
-    textCell(L(r.endL)),
-    textCell(L(r.consumedL)),
-    r.belowTarget ? { text: R(r.kmPerL), bold: true, tone: 'flag' } : textCell(R(r.kmPerL)),
-    r.note ? { text: words(r), tone: 'mut' } : textCell(words(r)),
-  ]);
-  tableRows.push([
-    { text: 'Total / Fleet', bold: true }, { text: '—' },
-    { text: L(totals?.distanceKm), bold: true }, { text: '—' },
-    { text: L(totalFilled), bold: true }, { text: '—' }, { text: '—' },
-    { text: L(totals?.consumedL), bold: true }, { text: R(totals?.kmPerL), bold: true },
-    { text: totals ? `${fmt(totals.measured)} of ${fmt(rows.length)} measured` : '' },
-  ]);
+  /* The columns asked for, in the report's own order — a picker that could
+     reorder them would be a second way of laying the page out. The widths are
+     worked out from what is left, so a short report fills the page rather than
+     printing four columns down one edge. */
+  const want = columns?.length ? new Set(columns) : null;
+  const printed = FCR_COLUMNS.filter((c) => c.keep || !want || want.has(c.key));
+  const fixed = printed.reduce((n, c) => n + (c.w ?? 0), 0);
+  const flexible = printed.filter((c) => c.w == null).length;
+  const numW = flexible ? Math.round(((LANDSCAPE_MM - fixed) / flexible) * 10) / 10 : 0;
+  const cols = printed.map((c) => (c.w != null
+    ? { w: c.w, ...(c.wrap ? { wrap: true } : {}) }
+    : { w: numW, align: 'right' }));
+  const head = printed.map((c) => c.label);
+  const tableRows = rows.map((r) => printed.map((c) => c.cell(r, f)));
+  tableRows.push(printed.map((c) => c.total(ctx, f)));
   const blocks = [
     { kind: 'h2', title: '1. Overview', aside: period },
     { kind: 'figures', items: [
@@ -746,7 +781,9 @@ export function fcrDoc(rows, { from, to, fleet, orgCode, totals = null, now = Da
     ] },
     { kind: 'h2', title: '2. By vehicle', aside: plural(rows.length, 'vehicle') },
     { kind: 'table', cols, head, size: 7.5, rows: tableRows },
-    { kind: 'note', text: "Each unit's fuel over the whole period: the tank at the start and end, the refills and suspected thefts on record, and the distance driven. The fleet rate counts only units with a measured figure." },
+    { kind: 'note', text: "Each unit's fuel over the whole period: the tank at the start and end, the refills and suspected thefts on record, and the distance driven. The fleet rate counts only units with a measured figure."
+      + (printed.length < FCR_COLUMNS.length
+        ? ` Printed with ${printed.length} of the report's ${FCR_COLUMNS.length} columns, chosen before the file was made.` : '') },
   ];
   return {
     title: 'FUEL CONSUMPTION RATE REPORT',
