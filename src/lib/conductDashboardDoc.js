@@ -175,7 +175,7 @@ export function conductDashboardHtml(data, { companyName, orgCode, logos, now = 
   // The incidents as the Driver conduct report counts them, with its notes
   const kinds = kindTable(data);
   const kindsTable = kinds.rows.length
-    ? smallTable([{ h: 'Kind' }, { h: 'Incidents', r: true }, { h: 'Vehicles', r: true }], [
+    ? smallTable([{ h: 'Type' }, { h: 'Incidents', r: true }, { h: 'Vehicles', r: true }], [
       // The six kinds under their two families, each with its own subtotal,
       // as the page shows them.
       ...kinds.groups.flatMap((g) => [
