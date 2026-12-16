@@ -6,6 +6,10 @@
 // leaves empty.
 //
 // Generated from the client's file by the same rules as the upload.
+//
+// Three statuses corrected since (operator, 16 Dec 2026): KCN 901F Workshop,
+// KBV 493K Workshop, KCB 345K Accident. The rest are as the November file left
+// them, and an upload on the Probe & Sensor Health page still replaces the lot.
 
 /** Plate → { driver, status, type, list } (list: the sheet it is on). */
 export const MORL_FLEET = {
@@ -28,7 +32,7 @@ export const MORL_FLEET = {
   "KCM 123T": { driver: "Timothy Kamau Njuguna", status: "Workshop", type: "TANKER", list: "MORL TANKER FLEET" },
   "KCM 234W": { driver: "", status: "Workshop", type: "TANKER", list: "MORL TANKER FLEET" },
   "KCM 234S": { driver: "John Kiprotich Towet", status: "Workshop", type: "TANKER", list: "MORL TANKER FLEET" },
-  "KCN 901F": { driver: "Thomas Kathanzu Nduva", status: "Operational", type: "TANKER", list: "MORL TANKER FLEET" },
+  "KCN 901F": { driver: "Thomas Kathanzu Nduva", status: "Workshop", type: "TANKER", list: "MORL TANKER FLEET" },
   "KCN 902F": { driver: "", status: "Workshop", type: "TANKER", list: "MORL TANKER FLEET" },
   "KCN 903F": { driver: "Mathew Mwangi Nywiri", status: "Workshop", type: "TANKER", list: "MORL TANKER FLEET" },
   "KCN 904F": { driver: "John M Kibe Wanderi", status: "Operational", type: "TANKER", list: "MORL TANKER FLEET" },
@@ -123,7 +127,7 @@ export const MORL_FLEET = {
   "KCU 259L": { driver: "Samwel Ombeo Onderi", status: "Operational", type: "MANCLA", list: "MORL FG FLEET" },
   "KCW 193E": { driver: "James Murigi Karanja", status: "Operational", type: "MANCLA", list: "MORL FG FLEET" },
   "KCW 475E": { driver: "Daniel Mukuha Ndungu", status: "Operational", type: "MANCLA", list: "MORL FG FLEET" },
-  "KBV 493K": { driver: "Samuel Mburu Ndungu", status: "", type: "TATA", list: "MORL FG FLEET" },
+  "KBV 493K": { driver: "Samuel Mburu Ndungu", status: "Workshop", type: "TATA", list: "MORL FG FLEET" },
   "KBV 493A": { driver: "Kiplangat Maritim David", status: "", type: "TATA", list: "MORL FG FLEET" },
   "KBY 769G": { driver: "", status: "", type: "TATA", list: "MORL FG FLEET" },
   "KCB 101Y": { driver: "", status: "Workshop", type: "TATA", list: "MORL FG FLEET" },
@@ -183,7 +187,7 @@ export const MORL_FLEET = {
   "KCS 088M": { driver: "Edward Cheruiyot Korir", status: "Operational", type: "HINO", list: "MORL VS FLEET" },
   "KCB 123P": { driver: "Peter Muraya", status: "", type: "HYUNDAI", list: "MORL VS FLEET" },
   "KCB 234J": { driver: "Nicholas Abedinego Jimmy", status: "", type: "HYUNDAI", list: "MORL VS FLEET" },
-  "KCB 345K": { driver: "David Nicodemus Aleko", status: "", type: "HYUNDAI", list: "MORL VS FLEET" },
+  "KCB 345K": { driver: "David Nicodemus Aleko", status: "Accident", type: "HYUNDAI", list: "MORL VS FLEET" },
   "KDE 120E": { driver: "Daniel Tanui", status: "Accident", type: "HYUNDAI", list: "MORL VS FLEET" },
   "KDE 121E": { driver: "Zachary Karanja Kiaragana", status: "Workshop", type: "HYUNDAI", list: "MORL VS FLEET" },
   "KDE 122E": { driver: "Henry Kedogo", status: "Operational", type: "HYUNDAI", list: "MORL VS FLEET" },

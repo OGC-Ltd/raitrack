@@ -41,6 +41,13 @@ import { listRepairItems, mayWorkJob, stageLabelOf, stagePillOf } from "../../ap
 import { faultsLabel } from "../../api/repairWorkflow";
 import { faultAction } from "../../api/probeHealth";
 import { usePermissions } from "../../hooks/usePermissions";
+// The client's fleet list, for the unit's operational status (operator, 16 Dec 2026:
+// "when printing the report to have a column of operational status, where we will be
+// showing if its in workshop or whatever"). The same list the Probe & Sensor Health
+// report reads: the Excel uploaded for the organisation, else the one built in.
+import { useFleetList } from "../../hooks/useFleetList";
+import { builtInFleetList } from "../../lib/fleetListFile";
+import { fleetListMap, fleetListEntry } from "../../lib/probeHealthReport";
 import { useOpenRepairs } from "../../hooks/useOpenRepairs";
 import { restoreChoice, persistChoice } from "../../lib/navMemory";
 import { watchTableLabels } from "../../lib/tableLabels";
@@ -1706,8 +1713,58 @@ const WIALON_SUMMARY_COLUMNS = FAULT_SUMMARY_COLUMNS.map((c) => (c.key === "kind
       render: (r) => r.latestDetail ?? "-" }
   : c));
 
+/**
+ * The same columns with the unit's OPERATIONAL STATUS after its plate — is it
+ * in service, in the workshop, off the road after an accident.
+ *
+ * It is a second status column and the two are not the same thing, so neither
+ * is headed plainly "Status": the one at the end of the row is the FAULT's
+ * (open or resolved), this one is the UNIT's. A fault showing open on a truck
+ * that has been in the workshop a fortnight is not a sensor anybody should be
+ * sent out to look at, which is the whole reason this column was asked for.
+ *
+ * Shown only where there is a list to read it from — Menengai's is built in,
+ * every other organisation reads a file uploaded for it — so elsewhere the
+ * report is exactly as it was. "Not on the list" is said out loud rather than
+ * left blank: a blank cell reads as "nothing wrong with it".
+ */
+const OPERATIONAL_STATUS = {
+  key: "opstatus",
+  label: "Operational status",
+  title: "What the fleet list says about the unit itself: Operational, Workshop, Accident. Not the fault's state, which is the Status column at the end of the row",
+};
+
+/** The columns for a panel that knows its organisation's fleet list. */
+export function wialonColumns(fleetList) {
+  if (!fleetList || fleetList.size === 0) return WIALON_SUMMARY_COLUMNS;
+  const words = (r) => {
+    const e = fleetListEntry(r, fleetList);
+    if (!e) return "Not on the list";
+    return e.status || "Not recorded";
+  };
+  const column = {
+    ...OPERATIONAL_STATUS,
+    render: (r) => {
+      const w = words(r);
+      return <span className={w === "Not on the list" || w === "Not recorded" ? "sp4-muted" : undefined}>{w}</span>;
+    },
+    text: words,
+  };
+  const at = WIALON_SUMMARY_COLUMNS.findIndex((c) => c.key === "plate");
+  return [...WIALON_SUMMARY_COLUMNS.slice(0, at + 1), column, ...WIALON_SUMMARY_COLUMNS.slice(at + 1)];
+}
+
 export function WialonFaultsPanel({ headerStart = null } = {}) {
   const { orgId } = useFleetLiveShared();
+  /* The organisation's fleet list, for the Operational status column. The
+     uploaded Excel wins; without one, only Menengai has a list built in. */
+  const { orgCode } = usePermissions();
+  const fleetListShared = useFleetList(orgId);
+  const fleetList = useMemo(
+    () => fleetListMap(fleetListShared.data?.current?.entries ?? builtInFleetList(orgCode) ?? {}),
+    [fleetListShared.data, orgCode],
+  );
+  const summaryColumns = useMemo(() => wialonColumns(fleetList), [fleetList]);
   const [windowKey, setWindowKey] = useState(WIALON_DEFAULT_WINDOW);
   const [faultyFor, setFaultyFor] = useState("");
   const [customHours, setCustomHours] = useState({ min: "", max: "" });
@@ -1842,7 +1899,7 @@ export function WialonFaultsPanel({ headerStart = null } = {}) {
           range={range}
           sort="recent"
           filterKey={filterKey}
-          summaryColumns={WIALON_SUMMARY_COLUMNS}
+          summaryColumns={summaryColumns}
           detailColumns={FAULT_DETAIL_COLUMNS}
           fetchSummary={fetchSummary}
           fetchDetail={fetchDetail}
