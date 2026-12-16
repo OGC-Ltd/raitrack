@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import {
   casesFromRun, mergeCases, recordAction, isOverdue, needsEscalation, escalations, statusWord, periodCases,
   opensCase, incidentWords, importCases, exportCases, loadCases, saveCases, camKnown,
-  feedbackOptions, feedbackHint,
+  feedbackOptions, actionOptions, ACTIONS,
 } from './followUp';
 import { scopeUnits } from './fleetGroups';
 import { REPORTS, dashcamWindowWords, dashcamReachWords, DASHCAM_NONE_WORDS, CORNER_MAX_MS } from './reportTables';
@@ -348,16 +348,24 @@ describe('feedbackOptions', () => {
   });
 });
 
-describe('feedbackHint', () => {
-  it('names what they do and how many cases they are on', () => {
-    expect(feedbackHint({ title: 'Site manager', cases: 619 })).toBe('Site manager · 619 cases');
+describe('actionOptions', () => {
+  it('offers the five actions and nothing else', () => {
+    expect(actionOptions()).toEqual([
+      'Driver called', 'Verbal warning', 'Written warning', 'Referred for training', 'Reported to employer',
+    ]);
+    expect(ACTIONS).not.toContain('Supervisor informed');
+    expect(ACTIONS).not.toContain('No action needed');
   });
 
-  it('says one case in the singular', () => {
-    expect(feedbackHint({ title: '', cases: 1 })).toBe('1 case');
+  it('adds an action the case holds that is no longer offered, at the end', () => {
+    expect(actionOptions('Supervisor informed')).toEqual([...ACTIONS, 'Supervisor informed']);
   });
 
-  it('says nothing for a name on the list that nobody has used yet', () => {
-    expect(feedbackHint({ title: '', cases: 0 })).toBe('');
+  it('does not repeat an action that is still offered', () => {
+    expect(actionOptions('Verbal warning')).toEqual(ACTIONS);
+  });
+
+  it('gives the plain list for a case with no action yet', () => {
+    expect(actionOptions(null)).toEqual(ACTIONS);
   });
 });

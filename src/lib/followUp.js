@@ -28,14 +28,31 @@
 
 import { behaviourRows, fleetDay, dayStart, daysCovering } from './fleetReports';
 
+/**
+ * What may be recorded as done about a case. "Supervisor informed" and "No
+ * action needed" were dropped on 16 Dec 2026 (operator): neither is an action
+ * on the driver, and together they were closing cases without anything having
+ * been done. Cases already carrying them keep them — see actionOptions.
+ */
 export const ACTIONS = [
   'Driver called',
   'Verbal warning',
   'Written warning',
-  'Supervisor informed',
   'Referred for training',
-  'No action needed',
+  // Added 16 Dec 2026: many of these drivers work for a haulier, not the
+  // customer, so telling their employer IS the action taken.
+  'Reported to employer',
 ];
+
+/**
+ * The actions to offer on one case: the list, plus whatever that case already
+ * holds if it is no longer on it. Without this, opening a case recorded as
+ * "Supervisor informed" would show no action chosen, and saving would quietly
+ * replace a true record of what was done.
+ */
+export function actionOptions(current = null) {
+  return current && !ACTIONS.includes(current) ? [...ACTIONS, current] : ACTIONS;
+}
 
 export const CASE_HARSH_MIN = 5;
 export const ESCALATE_CASES = 3;
@@ -276,12 +293,4 @@ export function feedbackOptions(people, current = '') {
     list.unshift({ name, title: '', cases: 0, onList: false });
   }
   return list;
-}
-
-/** "Site manager", "31 cases", or both — what to show beside a name. */
-export function feedbackHint({ title, cases }) {
-  const parts = [];
-  if (title) parts.push(title);
-  if (cases > 0) parts.push(cases === 1 ? '1 case' : `${cases} cases`);
-  return parts.join(' · ');
 }

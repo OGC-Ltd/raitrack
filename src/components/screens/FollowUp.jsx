@@ -5,7 +5,7 @@
  */
 
 import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { ACTIONS, incidentWords, isOverdue, escalations, exportCases, importCases, feedbackOptions, feedbackHint } from '../../lib/followUp';
+import { actionOptions, incidentWords, isOverdue, escalations, exportCases, importCases, feedbackOptions } from '../../lib/followUp';
 import TablePager, { usePager } from '../body/TablePager';
 import { vehicleOrDriver } from '../../lib/reportTables';
 import { outsideWords } from '../../lib/conductTabs';
@@ -50,12 +50,18 @@ export function ActionDialog({ kase, onSave, onClose, people = [] }) {
   // The name the case already holds is always among them, so a case recorded
   // before the list existed can be saved without its name being changed.
   const options = useMemo(() => feedbackOptions(people, kase.feedbackBy ?? ''), [people, kase.feedbackBy]);
+  // A case recorded under an action no longer offered keeps it, so saving it
+  // again cannot rewrite what was actually done.
+  const actions = useMemo(() => actionOptions(kase.action ?? null), [kase.action]);
+  // Nothing is recorded until all three are there: an action, what the
+  // feedback was, and who gave it (operator, 16 Dec 2026).
+  const ready = Boolean(action) && note.trim().length > 0 && feedbackBy.trim().length > 0;
 
   const save = (e) => {
     e.preventDefault();
     setTried(true);
-    if (!action) return;
-    onSave({ action, note, feedbackBy: feedbackBy.trim() });
+    if (!ready) return;
+    onSave({ action, note: note.trim(), feedbackBy: feedbackBy.trim() });
   };
 
   return (
@@ -79,7 +85,7 @@ export function ActionDialog({ kase, onSave, onClose, people = [] }) {
           <div className="oi-field">
             <span className="oi-label" id={`${titleId}-a`}>Action taken</span>
             <div className="oi-seg oi-seg--wrap" role="radiogroup" aria-labelledby={`${titleId}-a`}>
-              {ACTIONS.map((a, i) => (
+              {actions.map((a, i) => (
                 <button key={a} type="button" role="radio" aria-checked={action === a} ref={i === 0 ? first : undefined}
                         className={`oi-seg__opt${action === a ? ' oi-seg__opt--on' : ''}`} onClick={() => setAction(a)}>{a}</button>
               ))}
@@ -87,9 +93,9 @@ export function ActionDialog({ kase, onSave, onClose, people = [] }) {
           </div>
 
           <label className="oi-field">
-            <span className="oi-label">Note</span>
+            <span className="oi-label">Feedback received</span>
             <textarea className="sp4-textarea" rows={3} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)}
-                      placeholder="What was said or done, e.g. called at 11:40, driver says the belt buckle is faulty" />
+                      placeholder="Driver called and warned" />
           </label>
 
           <label className="oi-field">
@@ -105,10 +111,11 @@ export function ActionDialog({ kase, onSave, onClose, people = [] }) {
                         if (v === OTHER) { setOther(true); setFeedbackBy(''); }
                         else { setOther(false); setFeedbackBy(v); }
                       }}>
-                <option value="">Not recorded</option>
-                {options.map((o) => (
-                  <option key={o.name} value={o.name}>{feedbackHint(o) ? `${o.name} — ${feedbackHint(o)}` : o.name}</option>
-                ))}
+                <option value="">Choose a name</option>
+                {/* The name alone. What they do and how many cases they are
+                    on belong on the IAM list, not in a dialog being filled in
+                    (operator, 16 Dec 2026). The count still decides the order. */}
+                {options.map((o) => <option key={o.name} value={o.name}>{o.name}</option>)}
                 <option value={OTHER}>Someone else…</option>
               </select>
             )}
@@ -124,12 +131,18 @@ export function ActionDialog({ kase, onSave, onClose, people = [] }) {
         </div>
 
         <div className="sp4-modal-foot">
-          {tried && !action && <span className="oi-problem" role="alert">Choose the action taken</span>}
+          {tried && !ready && (
+            <span className="oi-problem" role="alert">
+              {!action ? 'Choose the action taken'
+                : !note.trim() ? 'Write the feedback received'
+                : 'Say who provided the feedback'}
+            </span>
+          )}
           {kase.status === 'done' && (
             <button type="button" className="sp4-ghost-btn fu-reopen" onClick={() => onSave({ action: null })}>Reopen</button>
           )}
           <button type="button" className="sp4-ghost-btn" onClick={onClose}>Cancel</button>
-          <button type="submit" className="sp4-submit-btn">Save action</button>
+          <button type="submit" className="sp4-submit-btn" disabled={!ready}>Save action</button>
         </div>
       </form>
     </div>

@@ -28,26 +28,33 @@ const draw = (props) => renderToStaticMarkup(
 );
 
 describe('ActionDialog: feedback provided by', () => {
-  it('offers the names, what they do and how many cases they are on', () => {
+  it('offers the names, most-used first', () => {
     const html = draw();
     expect(html).toContain('<select');
-    expect(html).toContain('Hance — Site manager · 619 cases');
-    expect(html).toContain('Michael — 31 cases');
+    expect(html).toContain('<option value="Hance">Hance</option>');
+    expect(html).toContain('<option value="Michael">Michael</option>');
   });
 
-  it('offers "Not recorded" and "Someone else…"', () => {
+  it('shows the name alone: no title and no case count in the dialog', () => {
     const html = draw();
-    expect(html).toContain('Not recorded');
+    expect(html).not.toContain('Site manager');
+    expect(html).not.toContain('619');
+    expect(html).not.toContain('31 cases');
+  });
+
+  it('prompts for a name and offers "Someone else…"', () => {
+    const html = draw();
+    expect(html).toContain('Choose a name');
     expect(html).toContain('Someone else');
   });
 
-  it('opens on "Not recorded" for a case with no name', () => {
-    expect(draw()).toContain('<option value="" selected="">Not recorded</option>');
+  it('opens on the prompt for a case with no name', () => {
+    expect(draw()).toContain('<option value="" selected="">Choose a name</option>');
   });
 
   it('opens with the name the case already holds chosen', () => {
     expect(draw({ kase: { feedbackBy: 'Michael' } }))
-      .toContain('<option value="Michael" selected="">Michael — 31 cases</option>');
+      .toContain('<option value="Michael" selected="">Michael</option>');
   });
 
   it('keeps a name that is on neither list, chosen, rather than changing it', () => {
@@ -76,5 +83,56 @@ describe('ActionDialog: feedback provided by', () => {
     expect(html).toContain('Record action');
     expect(html).toContain('Action taken');
     expect(html).toContain('Save action');
+  });
+});
+
+describe('ActionDialog: the actions offered', () => {
+  it('no longer offers "Supervisor informed" or "No action needed"', () => {
+    const html = draw();
+    expect(html).not.toContain('Supervisor informed');
+    expect(html).not.toContain('No action needed');
+  });
+
+  it('offers the five that remain', () => {
+    const html = draw();
+    for (const a of ['Driver called', 'Verbal warning', 'Written warning', 'Referred for training', 'Reported to employer']) {
+      expect(html).toContain(a);
+    }
+  });
+
+  it('keeps an action a case already holds that is no longer offered', () => {
+    const html = draw({ kase: { status: 'done', action: 'Supervisor informed', actedAt: Date.now() } });
+    expect(html).toContain('Supervisor informed');
+    expect(html).toContain('aria-checked="true"');
+  });
+});
+
+describe('ActionDialog: nothing saved half-filled', () => {
+  const full = { action: 'Driver called', note: 'Called at 11:40', feedbackBy: 'Hance', status: 'done', actedAt: Date.now() };
+
+  it('greys Save action when the form is empty', () => {
+    expect(draw()).toContain('<button type="submit" class="sp4-submit-btn" disabled="">Save action</button>');
+  });
+
+  it('greys it when the feedback received is missing', () => {
+    expect(draw({ kase: { ...full, note: '' } })).toContain('disabled=""');
+  });
+
+  it('greys it when nobody is named', () => {
+    expect(draw({ kase: { ...full, feedbackBy: '' } })).toContain('disabled=""');
+  });
+
+  it('greys it when the feedback is only spaces', () => {
+    expect(draw({ kase: { ...full, note: '   ' } })).toContain('disabled=""');
+  });
+
+  it('allows Save action once all three are there', () => {
+    const html = draw({ kase: full });
+    expect(html).toContain('<button type="submit" class="sp4-submit-btn">Save action</button>');
+  });
+
+  it('leaves Reopen alone, so a finished case can always be put back', () => {
+    const html = draw({ kase: { ...full, note: '' } });
+    expect(html).toContain('<button type="button" class="sp4-ghost-btn fu-reopen">Reopen</button>');
   });
 });
