@@ -48,8 +48,8 @@ function loadLogos() {
   return logosOnce;
 }
 
-function save(buffer, filename) {
-  const url = URL.createObjectURL(new Blob([buffer], { type: 'application/pdf' }));
+function saveBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
   a.download = filename;
@@ -57,6 +57,43 @@ function save(buffer, filename) {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+/**
+ * The same report as a file in hand, rather than a download: the spec is drawn
+ * by the worker and handed back as a blob, so a preview can show it and a
+ * reader can cut rows out of it before anything is saved (operator, 16 Dec
+ * 2026: "need a pdf viewer before generating").
+ *
+ * `onProgress(share, words)` is optional — the preview shows its own waiting
+ * state, so only the download path passes one.
+ *
+ * @param {Parameters<typeof tableLetterheadSpec>[0]} o
+ * @returns {Promise<{ blob: Blob, filename: string }>}
+ */
+export async function makeLetterheadTablePdf(o, { onProgress = null, onWorker = null } = {}) {
+  const [spec, logos] = await Promise.all([Promise.resolve().then(() => tableLetterheadSpec(o)), loadLogos()]);
+  const worker = new Worker(new URL('../workers/letterheadTablePdf.worker.js', import.meta.url), { type: 'module' });
+  onWorker?.(worker);
+  try {
+    const buffer = await new Promise((resolve, reject) => {
+      worker.onmessage = ({ data: m }) => {
+        if (m.type === 'progress') {
+          // Rows are most of the work: 2% to start, the rows to 95%, saving the last
+          const share = m.phase === 'Saving' ? 0.97 : m.total ? 0.02 + 0.93 * (m.done / m.total) : 0.02;
+          const words = m.phase === 'Saving' ? 'Saving the file…'
+            : m.total ? `${m.done.toLocaleString('en-GB')} of ${m.total.toLocaleString('en-GB')} rows` : 'Starting…';
+          onProgress?.(share, words);
+        } else if (m.type === 'done') resolve(m.buffer);
+        else if (m.type === 'error') reject(new Error(m.message));
+      };
+      worker.onerror = (e) => reject(new Error(e.message || 'The PDF could not be made'));
+      worker.postMessage({ spec, logos });
+    });
+    return { blob: new Blob([buffer], { type: 'application/pdf' }), filename: spec.filename };
+  } finally {
+    worker.terminate();
+  }
 }
 
 /**
@@ -76,32 +113,18 @@ export async function downloadLetterheadTablePdf(o) {
   progress.update(0, `Preparing ${rows.toLocaleString('en-GB')} row${rows === 1 ? '' : 's'}…`);
   try {
     await paint();
-    const [spec, logos] = await Promise.all([Promise.resolve().then(() => tableLetterheadSpec(o)), loadLogos()]);
-    if (cancelled) return;
-    worker = new Worker(new URL('../workers/letterheadTablePdf.worker.js', import.meta.url), { type: 'module' });
-    const buffer = await new Promise((resolve, reject) => {
-      worker.onmessage = ({ data: m }) => {
-        if (m.type === 'progress') {
-          // Rows are most of the work: 2% to start, the rows to 95%, saving the last
-          const share = m.phase === 'Saving' ? 0.97 : m.total ? 0.02 + 0.93 * (m.done / m.total) : 0.02;
-          const words = m.phase === 'Saving' ? 'Saving the file…'
-            : m.total ? `${m.done.toLocaleString('en-GB')} of ${m.total.toLocaleString('en-GB')} rows` : 'Starting…';
-          progress.update(share, words);
-        } else if (m.type === 'done') resolve(m.buffer);
-        else if (m.type === 'error') reject(new Error(m.message));
-      };
-      worker.onerror = (e) => reject(new Error(e.message || 'The PDF could not be made'));
-      worker.postMessage({ spec, logos });
+    const file = await makeLetterheadTablePdf(o, {
+      onProgress: (share, words) => { if (!cancelled) progress.update(share, words); },
+      onWorker: (w) => { worker = w; },
     });
     if (cancelled) return;
-    save(buffer, spec.filename);
+    saveBlob(file.blob, file.filename);
     progress.done('Ready: the file has downloaded');
   } catch (err) {
     if (cancelled) return;
     console.error('Letterhead PDF failed', err);
     progress.fail('The PDF could not be made. Please try again.');
   } finally {
-    worker?.terminate();
     running.delete(key);
   }
 }
