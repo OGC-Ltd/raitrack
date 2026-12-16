@@ -156,10 +156,13 @@ const SPEED_HEADS = ['Registration', 'Group', 'Mileage (km)', 'Max. Speed', 'Lim
 const SPEED_WIDTHS = [50, 15, 20, 18, 15, 20, 28, 19];
 const SPEED_FIGURES = new Set([2, 3, 4, 5, 6, 7]);
 
-export function speedDoc(rows, { day, fleet, group = 'all', orgCode, now = Date.now() }) {
+export function speedDoc(rows, { day, to = day, fleet, group = 'all', orgCode, now = Date.now() }) {
   const s = speedSummary(rows);
-  const date = day.split('-').reverse().join('/');
-  const words = dayWords(day);
+  // Over a range the report is dated by its LAST day, as the TAT and Fuel
+  // report is: a file dated a fortnight ago reads as a fortnight-old report.
+  const several = Boolean(to) && to !== day;
+  const date = (several ? to : day).split('-').reverse().join('/');
+  const words = several ? periodWords(day, to) : dayWords(day);
   // The Registration column takes what is left, so the pages can be turned for the JPEG
   const cols = columns(SPEED_WIDTHS, PORTRAIT_MM, { figures: SPEED_FIGURES, wrap: new Set([0, 1]) }).map((c, i) => (i === 0 ? { ...c, w: 0 } : c));
   const blocks = [
@@ -177,11 +180,18 @@ export function speedDoc(rows, { day, fleet, group = 'all', orgCode, now = Date.
       return { ...textCell(t, k === 0), ...(link ? { link } : {}) };
     })) });
   });
+  // The same sentence the server's own Speed PDF carries over a range, so the
+  // edited file and the plain one do not describe their figures differently.
+  if (several) {
+    blocks.push({ kind: 'note', text: 'Each unit is totalled over the period: its mileage, distance over the limit and occurrences are the sum of its days, '
+      + 'and its highest speed is the highest it reached on any of them.' });
+  }
   return {
     title: 'SPEED REPORT', docName: `Speed Report ${fleet}`, pairs: true,
-    filename: `Speed Report ${fleet} ${day}`,
+    filename: `Speed Report ${fleet} ${day}${several ? ` to ${to}` : ''}`,
     reportNo: reportNumber('SP', orgCode, now), date,
-    meta: meta([['Fleet', fleet], ['Units', group === 'all' ? 'All units' : group], ['Day', words], ['Over the limit', plural(s.units, 'unit')]]),
+    meta: meta([['Fleet', fleet], ['Units', group === 'all' ? 'All units' : group], [several ? 'Days' : 'Day', words],
+      ['Over the limit', plural(s.units, 'unit')]]),
     blocks,
     footer: `${fleet} · Speed Report · ${date}`,
   };
