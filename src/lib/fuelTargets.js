@@ -63,7 +63,12 @@ export function targetForType(type) {
  * judged against it. `entries`: the organisation's fleet list (lib/fleetListFile fleetEntriesFor);
  * none, and the rows are as the server gave them.
  */
-export function withTypeTargets(rows, entries = null) {
+export function withTypeTargets(rows, entries = null, orgCode = null) {
+  /* Menengai is held to its APPROVED OPERATIONAL RATES on the server, and they
+     are the only source of a target there (operator, 17 Dec 2026): a unit whose
+     class has no agreed rate shows none. Filling one in here from the old rate
+     sheet would quietly put back the figures he asked us to drop. */
+  if (String(orgCode ?? '').toUpperCase() === 'MENENGAI') return rows ?? [];
   if (!entries) return rows ?? [];
   const list = fleetListMap(entries);
   return (rows ?? []).map((r) => {

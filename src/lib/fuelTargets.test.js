@@ -21,6 +21,21 @@ describe('a target from the fleet Excel TYPE (operator, 13 Nov 2026)', () => {
     expect(own.target.source).toBe('vehicle');                                // set by registration: kept
     expect(tanker.target).toBeNull();                                         // TANKER names no make
   });
+  /*
+   * Menengai is held to its APPROVED OPERATIONAL RATES, worked out on the
+   * server from the TYPE column of MORL FLEET.xlsx (operator, 17 Dec 2026).
+   * They are the only source of a target there: a unit whose class has no
+   * agreed rate shows none, and filling one in here from the old rate sheet
+   * would put back the very figures he asked us to drop.
+   */
+  it('adds nothing for Menengai, whose rates are the approved ones', () => {
+    const rows = [row('KDE 134E', 11.85), row('KCK 456G', 2)];
+    const out = withTypeTargets(rows, MORL_FLEET, 'MENENGAI');
+    expect(out.map((r) => r.target)).toEqual([null, null]);
+    // Any other organisation is unchanged.
+    expect(withTypeTargets(rows, MORL_FLEET, 'SUKARI')[0].target).toMatchObject({ kmPerL: 7, source: 'type' });
+  });
+
   it('none without a list (another organisation, nothing uploaded)', () => {
     const [r] = withTypeTargets([row('KDE 134E', 11.85)], null);
     expect(r.target).toBeNull();
