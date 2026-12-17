@@ -1,0 +1,167 @@
+/* Hallmark · shape: app screen · genre: modern-minimal · theme: brand (the User Admin scale) · redesign: full (2026-12-18, match IAM › Rights)
+ * nav: the shell, kept (the User Admin section rail) · signature: each account as one band you can read across, who, what they asked for, what they may read · states: loading, empty, error, full, saving, deleted
+ * axes: light/grotesk-sans/cool · contrast: pass · v2.0.0 */
+/* Hallmark · pre-emit critique: P4 H4 E5 S4 R5 V3 · weakest: V, on purpose: a tab of User Admin reads as its neighbours do; the band and the organisation chips are what this tab has */
+/* Hallmark · waive 24b · UserIamPanel.css pads and gaps on 6, 10, 14 and 18px under the same waiver · this tab sits beside it in one shell, so it copies those steps */
+/* Hallmark · dismissed 74 · #0f172a is the app's own ink on every User Admin panel, kept brand */
+
+/* IAM › Developers, set like IAM › Rights: a masthead of figure tiles, then
+   flush bands closed by hairlines instead of cards, 12.5px controls. The
+   scale is copied from UserIamPanel.css rather than referenced, because the
+   files ship apart. If that scale moves, this block moves too. */
+
+:root {
+  --dv-text-1: #0f172a;
+  --dv-text-2: #334155;
+  --dv-text-3: #52606f;
+  --dv-text-4: #64748b;
+  --dv-bg: #f6f8fa;
+  --dv-surface: #ffffff;
+  --dv-raised: #f5f7fa;
+  --dv-line: #e6e9ee;
+  --dv-line-hi: #cbd5e1;
+  --dv-accent: #0369a1;
+  --dv-accent-ink: #075985;
+  --dv-on-accent: #ffffff;
+  --dv-accent-wash: rgba(3, 105, 161, 0.09);
+  --dv-accent-edge: rgba(3, 105, 161, 0.32);
+  --dv-ok-ink: #0f6132;
+  --dv-ok-wash: rgba(21, 128, 61, 0.09);
+  --dv-warn-ink: #8a3d07;
+  --dv-warn-wash: rgba(180, 83, 9, 0.09);
+  --dv-crit: #b91c1c;
+  --dv-crit-wash: rgba(185, 28, 28, 0.07);
+  --dv-press: rgba(0, 0, 0, 0.05);
+}
+
+.ua-dev {
+  --dv-gutter: var(--maint-gutter, 24px);
+  min-height: 100%;
+  background: var(--dv-bg);
+  color: var(--dv-text-2);
+  font-family: var(--font-body);
+  font-size: 12.5px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ── Masthead: what this tab is, and the figures from the list ─────────── */
+.ua-dev__masthead {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px;
+  padding: 18px var(--dv-gutter) 14px;
+  background: var(--dv-surface);
+  border-bottom: 1px solid var(--dv-line);
+}
+.ua-dev__kpis {
+  display: flex; gap: 1px; margin: 0; overflow: hidden;
+  border: 1px solid var(--dv-line); border-radius: 8px; background: var(--dv-line);
+}
+.ua-dev__kpi {
+  /* dt comes first in the markup; the figure sits on top */
+  display: flex; flex-direction: column-reverse; align-items: center; gap: 2px;
+  min-width: 70px; padding: 6px 16px; background: var(--dv-surface);
+}
+.ua-dev__kpi dd {
+  margin: 0; color: var(--dv-text-1);
+  font-size: 26px; font-weight: 900; letter-spacing: -0.04em; line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.ua-dev__kpi--wait dd { color: var(--dv-warn-ink); }
+.ua-dev__kpi--ok dd { color: var(--dv-ok-ink); }
+.ua-dev__kpi dt { color: var(--dv-text-3); font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+.ua-dev__lede { flex: 1 1 320px; max-width: 62ch; margin: 0; color: var(--dv-text-3); }
+.ua-dev__lede a { color: var(--dv-accent-ink); font-weight: 600; }
+.ua-dev__lede a:focus-visible { outline: 2px solid var(--dv-accent); outline-offset: 2px; border-radius: 2px; }
+
+/* ── Bands: one account each, closed by a hairline ─────────────────────── */
+.ua-dev__list { margin: 0; padding: 0; list-style: none; background: var(--dv-surface); }
+.ua-dev__band {
+  display: grid; gap: 14px;
+  padding: 18px var(--dv-gutter);
+  border-bottom: 1px solid var(--dv-line);
+}
+@media (min-width: 960px) {
+  .ua-dev__band { grid-template-columns: minmax(0, 5fr) minmax(0, 4fr); column-gap: 40px; }
+  .ua-dev__orgs, .ua-dev__foot { grid-column: 1 / -1; }
+}
+.ua-dev__band--deleted { background: var(--dv-raised); }
+.ua-dev__band--deleted .ua-dev__name,
+.ua-dev__band--deleted .ua-dev__facts dd { color: var(--dv-text-3); }
+
+.ua-dev__who { display: grid; gap: 4px; align-content: start; min-width: 0; }
+.ua-dev__title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0; }
+.ua-dev__name { color: var(--dv-text-1); font-size: 15px; font-weight: 700; overflow-wrap: break-word; min-width: 0; }
+.ua-dev__company { color: var(--dv-text-2); font-weight: 600; }
+.ua-dev__email { color: var(--dv-text-3); overflow-wrap: anywhere; }
+.ua-dev__use {
+  margin: 6px 0 0; padding-left: 10px; max-width: 60ch;
+  border-left: 2px solid var(--dv-line-hi); color: var(--dv-text-2);
+}
+
+/* Status: a tinted badge, the word says it; no dot */
+.ua-dev__badge {
+  align-self: center;
+  padding: 2px 8px; border-radius: 999px;
+  font-size: 11.5px; font-weight: 700; white-space: nowrap;
+}
+.ua-dev__badge--pending { background: var(--dv-warn-wash); color: var(--dv-warn-ink); }
+.ua-dev__badge--approved { background: var(--dv-ok-wash); color: var(--dv-ok-ink); }
+.ua-dev__badge--suspended,
+.ua-dev__badge--deleted { background: var(--dv-crit-wash); color: var(--dv-crit); }
+
+/* Facts: a two-column ledger, not a dotted run-on line */
+.ua-dev__facts {
+  display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px;
+  margin: 0; align-content: start;
+}
+.ua-dev__facts dt { color: var(--dv-text-3); font-weight: 600; }
+.ua-dev__facts dd { margin: 0; color: var(--dv-text-1); font-variant-numeric: tabular-nums; min-width: 0; overflow-wrap: break-word; }
+
+/* Organisations: each a chip that is a checkbox */
+.ua-dev__orgs { min-width: 0; margin: 0; padding: 0; border: 0; }
+.ua-dev__orgs legend { margin-bottom: 8px; padding: 0; color: var(--dv-text-2); font-weight: 700; }
+.ua-dev__chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.ua-dev__chip { position: relative; display: inline-flex; }
+.ua-dev__chip input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.ua-dev__chip span {
+  display: inline-flex; align-items: center; padding: 5px 11px;
+  border: 1px solid var(--dv-line-hi); border-radius: 999px;
+  background: var(--dv-surface); color: var(--dv-text-3);
+  font-weight: 600; white-space: nowrap;
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+}
+.ua-dev__chip:hover span { color: var(--dv-text-1); border-color: var(--dv-text-4); }
+.ua-dev__chip input:active + span { background: var(--dv-press); }
+.ua-dev__chip input:checked + span { background: var(--dv-accent-wash); border-color: var(--dv-accent-edge); color: var(--dv-accent-ink); }
+.ua-dev__chip input:focus-visible + span { outline: 2px solid var(--dv-accent); outline-offset: 1px; transition: none; }
+.ua-dev__chip input:disabled { cursor: not-allowed; }
+.ua-dev__chip input:disabled + span { background: var(--dv-raised); color: var(--dv-text-3); border-color: var(--dv-line); cursor: not-allowed; }
+
+/* Actions: one primary, then the two that take access away */
+.ua-dev__foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ua-dev__btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  padding: 6px 12px; border: 1px solid var(--dv-line-hi); border-radius: 7px;
+  background: var(--dv-surface); color: var(--dv-text-2);
+  font: inherit; font-size: 12.5px; font-weight: 600; white-space: nowrap; cursor: pointer;
+  transition: color 0.15s, border-color 0.15s, background-color 0.15s;
+}
+.ua-dev__btn:hover:not(:disabled) { color: var(--dv-text-1); border-color: var(--dv-text-4); }
+.ua-dev__btn:active:not(:disabled) { background: var(--dv-raised); }
+.ua-dev__btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.ua-dev__btn:focus-visible { outline: 2px solid var(--dv-accent); outline-offset: 1px; transition: none; }
+.ua-dev__btn--primary { background: var(--dv-accent); border-color: var(--dv-accent); color: var(--dv-on-accent); }
+.ua-dev__btn--primary:hover:not(:disabled) { background: var(--dv-accent-ink); border-color: var(--dv-accent-ink); color: var(--dv-on-accent); }
+.ua-dev__btn--primary:active:not(:disabled) { background: var(--dv-accent-ink); }
+.ua-dev__btn--danger { color: var(--dv-crit); }
+.ua-dev__btn--danger:hover:not(:disabled) { color: var(--dv-crit); border-color: var(--dv-crit); background: var(--dv-crit-wash); }
+.ua-dev__busy { color: var(--dv-text-3); }
+.ua-dev__purge { margin: 0; color: var(--dv-text-3); }
+
+.ua-dev__note { margin: 0; padding: 18px var(--dv-gutter); color: var(--dv-text-3); }
+.ua-dev__error { margin: 0; padding: 10px var(--dv-gutter); color: var(--dv-crit); font-weight: 600; }
+.ua-dev__band .ua-dev__error { grid-column: 1 / -1; padding: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ua-dev * { transition: none !important; }
+}

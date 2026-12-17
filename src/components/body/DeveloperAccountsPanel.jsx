@@ -5,74 +5,100 @@
  * which carry vehicle plates and technicians' names, emails and phone numbers.
  * That is why approval is here, for the System Administrator only, and why it
  * names the organisations explicitly instead of defaulting to all of them.
+ *
+ * Deleting stops the account at once; the server keeps it, inactive, for 30
+ * days and then removes it for good (fleet-server developer.admin.ts).
  */
 
 import { useCallback, useEffect, useState } from "react";
 import { apiFetch } from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
+import "./DeveloperAccountsPanel.css";
 
-const when = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "—");
+const when = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "Never");
+const day = (iso) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" });
+const plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
-const STATUS = { pending: "Awaiting approval", approved: "Approved", suspended: "Suspended" };
+const STATUS = { pending: "Awaiting approval", approved: "Approved", suspended: "Suspended", deleted: "Deleted" };
+// Who needs a decision first; deleted accounts last.
+const ORDER = { pending: 0, approved: 1, suspended: 2, deleted: 3 };
 
 function Row({ d, orgs, onDone }) {
   const [picked, setPicked] = useState(d.organisationIds);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const orgName = (id) => orgs.find((o) => o.id === id)?.name ?? id;
+  const deleted = d.status === "deleted";
 
-  const act = async (path, body) => {
+  const act = async (method, path, body) => {
     setBusy(true); setError(null);
-    try { await apiFetch(`/api/v1/developer-accounts/${d.id}/${path}`, { method: "POST", body: JSON.stringify(body) }); await onDone(); }
-    catch (e) { setError(e.message); }
+    try {
+      await apiFetch(`/api/v1/developer-accounts/${d.id}${path}`, { method, ...(body ? { body: JSON.stringify(body) } : {}) });
+      await onDone();
+    } catch (e) { setError(e.message); }
     finally { setBusy(false); }
   };
   const toggle = (id) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
 
   return (
-    <div style={{ border: "1px solid var(--color-border)", borderRadius: 10, padding: 16, background: "var(--color-surface)", display: "grid", gap: 8 }}>
-      <div style={{ display: "flex", gap: 12, alignItems: "baseline", flexWrap: "wrap" }}>
-        <strong>{d.name}</strong>
-        <span>{d.company || "No company given"}</span>
-        <span style={{ color: "var(--text-secondary)" }}>{d.email}</span>
-        <span style={{ marginLeft: "auto", fontWeight: 600, color: d.status === "approved" ? "var(--accent-ok)" : d.status === "suspended" ? "var(--accent-crit)" : "var(--accent-warn)" }}>
-          {STATUS[d.status] ?? d.status}
-        </span>
+    <li className={`ua-dev__band${deleted ? " ua-dev__band--deleted" : ""}`} aria-busy={busy || undefined}>
+      <div className="ua-dev__who">
+        <h3 className="ua-dev__title">
+          <span className="ua-dev__name">{d.name}</span>
+          <span className={`ua-dev__badge ua-dev__badge--${d.status}`}>{STATUS[d.status] ?? d.status}</span>
+        </h3>
+        <span className="ua-dev__company">{d.company || "No company given"}</span>
+        <span className="ua-dev__email">{d.email}</span>
+        {d.intendedUse && <p className="ua-dev__use">“{d.intendedUse}”</p>}
       </div>
-      <div style={{ color: "var(--text-secondary)", fontSize: 13 }}>
-        Wants {d.mode === "hooks" ? "hooks (push)" : "the API (pull)"} · signed up {when(d.createdAt)} · last sign-in {when(d.lastLoginAt)} · {d.keys} key{d.keys === 1 ? "" : "s"}, {d.hooks} hook{d.hooks === 1 ? "" : "s"}
-        {d.status === "approved" && <> · reads {d.organisationIds.map(orgName).join(", ")}</>}
-      </div>
-      {d.intendedUse && <div style={{ fontSize: 14 }}>“{d.intendedUse}”</div>}
 
-      <fieldset style={{ border: 0, padding: 0, margin: 0 }}>
-        <legend style={{ fontSize: 13, fontWeight: 600, color: "var(--text-secondary)", marginBottom: 4 }}>Organisations this account may read</legend>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: "4px 14px" }}>
-          {orgs.map((o) => (
-            <label key={o.id} style={{ display: "inline-flex", gap: 6, alignItems: "center", fontSize: 14 }}>
-              <input type="checkbox" checked={picked.includes(o.id)} onChange={() => toggle(o.id)} />
-              {o.name}
-            </label>
-          ))}
-        </div>
-      </fieldset>
+      <dl className="ua-dev__facts">
+        <dt>Wants</dt><dd>{d.mode === "hooks" ? "Hooks (push)" : "The API (pull)"}</dd>
+        <dt>Signed up</dt><dd>{when(d.createdAt)}</dd>
+        <dt>Last sign-in</dt><dd>{when(d.lastLoginAt)}</dd>
+        <dt>Uses</dt><dd>{plural(d.keys, "key")}, {plural(d.hooks, "hook")}</dd>
+        {d.status === "approved" && <><dt>Reads</dt><dd>{d.organisationIds.map(orgName).join(", ")}</dd></>}
+      </dl>
 
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-        <button type="button" className="btn btn-primary" disabled={busy || picked.length === 0}
-                style={{ background: "var(--accent)", color: "#fff", border: 0, borderRadius: 8, padding: "7px 14px", fontWeight: 600, cursor: "pointer" }}
-                onClick={() => act("approve", { organisationIds: picked })}>
-          {d.status === "approved" ? "Save organisations" : "Approve"}
-        </button>
-        {d.status !== "suspended" && (
-          <button type="button" disabled={busy}
-                  style={{ background: "transparent", color: "var(--accent-crit)", border: "1px solid var(--accent-crit)", borderRadius: 8, padding: "7px 14px", fontWeight: 600, cursor: "pointer" }}
-                  onClick={() => window.confirm(`Suspend ${d.name}? Their keys and hooks stop at once.`) && act("suspend", {})}>
-            Suspend
-          </button>
-        )}
-      </div>
-      {error && <div style={{ color: "var(--accent-crit)" }}>{error}</div>}
-    </div>
+      {deleted ? (
+        <p className="ua-dev__purge ua-dev__foot">
+          Signed out and stopped. Kept, inactive, until {d.purgeAt ? day(d.purgeAt) : "30 days after deletion"}, then removed for good.
+        </p>
+      ) : (
+        <>
+          <fieldset className="ua-dev__orgs" disabled={busy}>
+            <legend>Organisations this account may read</legend>
+            <div className="ua-dev__chips">
+              {orgs.map((o) => (
+                <label key={o.id} className="ua-dev__chip">
+                  <input type="checkbox" checked={picked.includes(o.id)} onChange={() => toggle(o.id)} />
+                  <span>{o.name}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+
+          <div className="ua-dev__foot">
+            <button type="button" className="ua-dev__btn ua-dev__btn--primary" disabled={busy || picked.length === 0}
+                    onClick={() => act("POST", "/approve", { organisationIds: picked })}>
+              {d.status === "approved" ? "Save organisations" : "Approve"}
+            </button>
+            {d.status !== "suspended" && (
+              <button type="button" className="ua-dev__btn ua-dev__btn--danger" disabled={busy}
+                      onClick={() => window.confirm(`Suspend ${d.name}? Their keys and hooks stop at once.`) && act("POST", "/suspend", {})}>
+                Suspend
+              </button>
+            )}
+            <button type="button" className="ua-dev__btn ua-dev__btn--danger" disabled={busy}
+                    onClick={() => window.confirm(`Delete ${d.name}'s account? It stops at once, is kept inactive for 30 days, then removed for good with its keys, hooks and logs.`) && act("DELETE", "")}>
+              Delete
+            </button>
+            {busy && <span className="ua-dev__busy" role="status">Saving…</span>}
+          </div>
+        </>
+      )}
+      {error && <p className="ua-dev__error" role="alert">{error}</p>}
+    </li>
   );
 }
 
@@ -88,18 +114,34 @@ export default function DeveloperAccountsPanel() {
   }, []);
   useEffect(() => { load(); }, [load]);
 
-  const pending = (list ?? []).filter((d) => d.status === "pending").length;
+  const count = (s) => (list ?? []).filter((d) => d.status === s).length;
+  const live = (list ?? []).filter((d) => d.status !== "deleted").length;
+  const shown = [...(list ?? [])].sort((a, b) => (ORDER[a.status] ?? 9) - (ORDER[b.status] ?? 9));
 
   return (
-    <div style={{ padding: "16px var(--maint-gutter, 20px)", display: "grid", gap: 12, maxWidth: 1000 }}>
-      <p style={{ margin: 0, color: "var(--text-secondary)" }}>
-        People who signed up on <a href="/developers" target="_blank" rel="noreferrer">/developers</a>.
-        {list && ` ${list.length} account${list.length === 1 ? "" : "s"}, ${pending} awaiting approval.`}
-        {" "}An approved account reads the chosen organisations&rsquo; sensor job events, technicians&rsquo; contact details included.
-      </p>
-      {error && <p style={{ color: "var(--accent-crit)" }}>{error}</p>}
-      {list && list.length === 0 && <p>Nobody has signed up yet.</p>}
-      {list?.map((d) => <Row key={d.id} d={d} orgs={sortedOrgs} onDone={load} />)}
+    <div className="ua-dev">
+      <header className="ua-dev__masthead">
+        {list && (
+          <dl className="ua-dev__kpis">
+            <div className="ua-dev__kpi"><dt>Accounts</dt><dd>{live}</dd></div>
+            <div className="ua-dev__kpi ua-dev__kpi--wait"><dt>Awaiting approval</dt><dd>{count("pending")}</dd></div>
+            <div className="ua-dev__kpi ua-dev__kpi--ok"><dt>Approved</dt><dd>{count("approved")}</dd></div>
+          </dl>
+        )}
+        <p className="ua-dev__lede">
+          People who signed up on <a href="/developers" target="_blank" rel="noreferrer">/developers</a>.
+          An approved account reads the chosen organisations&rsquo; sensor job events, technicians&rsquo; contact details included.
+        </p>
+      </header>
+
+      {error && <p className="ua-dev__error" role="alert">{error}</p>}
+      {!list && !error && <p className="ua-dev__note" role="status">Loading accounts…</p>}
+      {list && list.length === 0 && <p className="ua-dev__note">Nobody has signed up yet.</p>}
+      {shown.length > 0 && (
+        <ul className="ua-dev__list">
+          {shown.map((d) => <Row key={d.id} d={d} orgs={sortedOrgs} onDone={load} />)}
+        </ul>
+      )}
     </div>
   );
 }
