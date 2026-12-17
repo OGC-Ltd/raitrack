@@ -112,6 +112,12 @@ export function thingsUnderReview(integrity) {
       'when it is signed out at the gate, so these are incidents that happened within the premises and cannot ' +
       'be attributed to an individual.');
   }
+  // The km is read from every unit's tracker and kept a day at a time; a long period
+  // read for the first time can outrun the page, and the server leaves it blank then.
+  if (integrity.kmPending) {
+    out.push('Km driven is still being read from the trackers for this period, so the km and the rate per ' +
+      '1,000 km are blank for now. Refresh in a minute to see them.');
+  }
   return out;
 }
 
