@@ -333,6 +333,9 @@ export default function LoginScreen() {
             No account? Your organisation&rsquo;s administrator creates one.
             <br />
             Invited but never signed in? Use the link in your invitation email.
+            <br />
+            {/* Developers sign up and sign in on their own portal, not here. */}
+            <a className="login__link login__dev" href="/developers">Developers</a>
           </p>
           </>
           )}

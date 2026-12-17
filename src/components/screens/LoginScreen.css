@@ -529,6 +529,8 @@
   text-align: center;
   color: var(--color-text-muted, #7d8a9c);
 }
+/* The developer portal link, under the foot lines. */
+.login__foot .login__dev { display: inline-block; margin-top: 6px; }
 
 /* Version, at the foot of the form column — pushed to its bottom so it sits
    under the form in every mode without moving the form itself. */
