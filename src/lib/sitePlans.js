@@ -113,6 +113,17 @@ export const SITE_PLANS = {
     { id: "nyaondo", prefKey: "site:nyaondo", url: "/nyaondo-site.geojson",
       label: "Nyaondo site plan", pointMinZoom: 13 },
   ],
+  // Timsales' yard, from the operations team's CCTV survey (16 Dec 2026): one
+  // fence, two gates and six named areas. Its only survey, so the plain key.
+  timsales: [
+    { id: "timsales", prefKey: "site", url: "/timsales-site.geojson", label: "Timsales site plan" },
+  ],
+  // Aquamist's two plots, 130 m apart, from the same CCTV survey (16 Dec 2026):
+  // each its own fence and gate, so two surveys — one file holds one fence.
+  aquamist: [
+    { id: "aquamist-pl1", prefKey: "site:aquamist-pl1", url: "/aquamist-pl1-site.geojson", label: "Aquamist PL1" },
+    { id: "aquamist-pl2", prefKey: "site:aquamist-pl2", url: "/aquamist-pl2-site.geojson", label: "Aquamist PL2" },
+  ],
   menengai: [
     // Not a works site: 11.66 km2 of ground with one surveyed gate on it. The
     // estate camera frames the whole block, and the gate shows two zoom steps
