@@ -18,7 +18,11 @@ import ChoicePicker from './ChoicePicker';
 import { fleetEntriesFor } from '../../lib/fleetListFile';
 import { useQueryClient } from '@tanstack/react-query';
 import { fleetListEntries } from '../../hooks/useFleetList';
+import { useFuelLog } from '../../hooks/useFuelLog';
+import { usePermissions } from '../../hooks/usePermissions';
 import { loadFuelConsumptionRate, makeReportDoc } from '../../api/reports';
+import { MAX_FUEL_LOG_FILE_BYTES } from '../../api/fuelLog';
+import { readFuelWorkbook } from '../../lib/fuelLogFile';
 import { weekOr } from '../../api/reportDays';
 import { saveFile } from '../../api/tripReport';
 import { savePdfAsJpeg } from '../../api/pdfJpeg';
@@ -51,6 +55,9 @@ const fleetDay = (ms) => new Date(ms + 3 * 3_600_000).toISOString().slice(0, 10)
 export const litres = (n) => (n == null || Number.isNaN(Number(n)) ? '—' : Number(n).toFixed(1));
 export const kms = (n) => (n == null || Number.isNaN(Number(n)) ? '—' : Number(n).toFixed(1));
 export const rate = (n) => (n == null || Number.isNaN(Number(n)) ? '—' : Number(n).toFixed(2));
+const uploadedAt = (ms) => new Intl.DateTimeFormat('en-GB', {
+  dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Nairobi',
+}).format(new Date(ms));
 
 /** The comment a row shows: why a figure is missing, or how it stands against the target. */
 export function comment(r) {
@@ -69,6 +76,7 @@ function toCsv(rows, period) {
 }
 
 export default function FuelConsumptionRateReport({ orgId, orgCode, companyName, active = true }) {
+  const { can } = usePermissions();
   const today = fleetDay(Date.now());
   // Today until another day is picked (operator, 13 Nov 2026)
   // The last 7 days, today included (operator, 10 Dec 2026: every report opens on them)
@@ -78,20 +86,28 @@ export default function FuelConsumptionRateReport({ orgId, orgCode, companyName,
   const [group, setGroup] = useState(null);
   const groups = fuelGroupsFor(orgCode);
   const [file, setFile] = useState({ busy: false, error: null });
+  const [fuelLogNote, setFuelLogNote] = useState(null);
+  const fuelLogInput = useRef(null);
   const runId = useRef(0);
   const qc = useQueryClient();
 
   const fleet = companyName ?? orgCode ?? '';
+  const morl = isMorlFcr(orgCode);
+  const fuelLog = useFuelLog(orgId, morl);
+  const mayUploadFuelLog = morl && can('vehicle:update');
 
   const execute = async (over) => {
     if (!orgId) return;
     const id = ++runId.current;
     setRun({ status: 'loading' });
     try {
-      const [data, uploadedList] = await Promise.all([
+      const report = over?.fresh
+        ? loadFuelConsumptionRate({ orgId, from: days.from, to: days.to })
         // Opening: the last 7 days as held on the server (fleet-server report-days), else read now
-        weekOr({ orgId, report: 'fuelConsumption', from: days.from, to: days.to, open: over?.open === true },
-          () => loadFuelConsumptionRate({ orgId, from: days.from, to: days.to })).then(([d]) => d),
+        : weekOr({ orgId, report: 'fuelConsumption', from: days.from, to: days.to, open: over?.open === true },
+          () => loadFuelConsumptionRate({ orgId, from: days.from, to: days.to })).then(([d]) => d);
+      const [data, uploadedList] = await Promise.all([
+        report,
         fleetListEntries(qc, orgId),
       ]);
       if (id !== runId.current) return;
@@ -115,20 +131,18 @@ export default function FuelConsumptionRateReport({ orgId, orgCode, companyName,
   const totals = group ? totalsOf(rows) : (done?.totals ?? null);
   const counts = useMemo(() => groupCounts(allRows, orgCode), [allRows, orgCode]);
 
-  // Menengai's own sheet, their columns and colours (operator, 13 Nov 2026); the general one elsewhere
-  const morl = isMorlFcr(orgCode);
   const fleetWords = group ? `${fleet} · ${group}` : fleet;
   /* The columns the PDF, the JPEG and the preview carry (operator, 16 Dec 2026).
      Every one of them until someone says otherwise, and complete again on every
      visit: a report quietly short of a column is worse than a wide one. The
      table, the CSV and the Excel file are not narrowed — they are the record.
-     Menengai's bespoke sheet has its own fifteen columns and is left alone. */
+     Menengai's bespoke sheet keeps its complete column set. */
   const [printCols, setPrintCols] = useState(FCR_COLUMN_KEYS);
   const sheet = () => (morl ? fcrMorlDoc(rows, { from: done.from, to: done.to, fleet: fleetWords, orgCode })
     : fcrDoc(rows, { from: done.from, to: done.to, fleet: fleetWords, orgCode, totals, columns: printCols }));
   const editor = useReportEditor({ orgId, source: rows, build: sheet });
 
-  // Menengai's fifteen columns are laid out across a landscape page (lib/fuelRateMorl): the server turns
+  // Menengai's nineteen columns are laid out across a landscape page (lib/fuelRateMorl): the server turns
   // the page only when asked, so their sheet is always asked for landscape, whichever way is picked
   const makePdf = (picked = true) => {
     const landscape = morl || picked;
@@ -159,6 +173,38 @@ export default function FuelConsumptionRateReport({ orgId, orgCode, companyName,
       return;
     }
     downloadTableCsv({ head, body: data, filenameSlug });
+  };
+
+  const takeFuelLog = async (selectedFile) => {
+    if (!selectedFile) return;
+    if (selectedFile.size > MAX_FUEL_LOG_FILE_BYTES) {
+      setFuelLogNote({ error: `The file is over ${MAX_FUEL_LOG_FILE_BYTES / 1024 / 1024} MB, the most that can be kept.` });
+      return;
+    }
+    setFuelLogNote({ busy: true });
+    let parsed;
+    try {
+      parsed = await readFuelWorkbook(selectedFile);
+      if (!parsed.rows.length) throw new Error('Sheet1 has no usable fuel-fill rows.');
+    } catch (err) {
+      setFuelLogNote({ error: `The file could not be read: ${err?.message ?? err}` });
+      return;
+    }
+    try {
+      const saved = await fuelLog.upload({ file: selectedFile, fileName: selectedFile.name, ...parsed });
+      const current = saved?.current;
+      const readSheets = current?.sheets?.filter((sheet) => sheet.status === 'read') ?? [];
+      const skippedSheets = current?.sheets?.filter((sheet) => sheet.status === 'skipped') ?? [];
+      const noDate = current?.skipped?.noDate ?? 0;
+      const outOfRange = current?.skipped?.outOfRange ?? 0;
+      const noLitres = current?.skipped?.noLitres ?? 0;
+      setFuelLogNote({
+        words: `${current?.count ?? parsed.read} rows read; read ${readSheets.map((sheet) => `${sheet.name} (${sheet.read})`).join(', ') || 'no sheets'}; skipped ${skippedSheets.map((sheet) => `${sheet.name} (${sheet.skipped})`).join(', ') || 'none'}; ${noDate} rows without a parseable date, ${outOfRange} outside 2015–2100, ${noLitres} without usable litres; ${current?.unmatchedPlateCount ?? 0} distinct plates not in the active fleet.`,
+      });
+      await execute({ fresh: true });
+    } catch (err) {
+      setFuelLogNote({ error: `The fuel log could not be saved: ${err?.message ?? err}` });
+    }
   };
 
   const problem = !orgId ? 'Waiting for the organisation to load' : !days.from ? 'Pick a date range' : null;
@@ -205,10 +251,52 @@ export default function FuelConsumptionRateReport({ orgId, orgCode, companyName,
                           ...groups.map((g) => ({ value: g.name, label: g.name, ...(done ? { note: counts[g.name] ?? 0 } : {}) }))]}
                         onChange={setGroup} />
         )}
+        {morl && (
+          <div className="fcr-fuel-log">
+            {mayUploadFuelLog && (
+              <>
+                <input
+                  ref={fuelLogInput}
+                  type="file"
+                  hidden
+                  tabIndex={-1}
+                  accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                  onChange={(event) => {
+                    const selectedFile = event.target.files?.[0];
+                    event.target.value = '';
+                    takeFuelLog(selectedFile);
+                  }}
+                />
+                <button
+                  type="button"
+                  className="sp4-ghost-btn"
+                  disabled={Boolean(fuelLogNote?.busy) || fuelLog.saving}
+                  aria-busy={Boolean(fuelLogNote?.busy) || fuelLog.saving}
+                  onClick={() => fuelLogInput.current?.click()}
+                  title="Upload the fuel log Excel used for actual fill amounts"
+                >
+                  <i className={`ti ${fuelLogNote?.busy || fuelLog.saving ? 'ti-loader-2' : 'ti-upload'}`} aria-hidden="true" />
+                  {fuelLogNote?.busy ? 'Reading…' : fuelLog.saving ? 'Saving…' : 'Upload fuel log'}
+                </button>
+              </>
+            )}
+            <span className="fcr-fuel-log__status" role="status">
+              {fuelLog.isLoading ? 'Reading fuel log…' : fuelLog.data?.current
+                ? <><b>{fuelLog.data.current.fileName}</b>, uploaded {uploadedAt(fuelLog.data.current.at)}. Actual fills use this file.</>
+                : 'No fuel log uploaded. Actual and variance show —.'}
+            </span>
+            {fuelLog.error && <span className="fcr-fuel-log__error">The fuel log status could not be read: {fuelLog.error.message}</span>}
+            {(fuelLogNote?.words || fuelLogNote?.error) && (
+              <span className={`fcr-fuel-log__summary${fuelLogNote.error ? ' fcr-fuel-log__summary--error' : ''}`} role="status">
+                {fuelLogNote.error ?? fuelLogNote.words}
+              </span>
+            )}
+          </div>
+        )}
         <button
           type="button" className="sp4-submit-btn frp-run rpt-run"
           onClick={execute}
-          disabled={Boolean(problem) || run.status === 'loading'}
+          disabled={Boolean(problem) || run.status === 'loading' || fuelLog.saving || Boolean(fuelLogNote?.busy)}
           title={problem ?? 'Make the report for this date range'}
         >
           {run.status === 'loading' ? 'Running…' : 'Run report'}

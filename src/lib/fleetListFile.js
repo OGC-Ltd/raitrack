@@ -11,7 +11,7 @@
 
 const norm = (s) => String(s ?? '').replace(/\s+/g, ' ').trim().toUpperCase();
 const title = (s) => String(s ?? '').trim().split(/\s+/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1).toLowerCase()).join(' ');
-const plateKey = (s) => norm(s).replace(/[^A-Z0-9]/g, '');
+export const plateKey = (s) => norm(s).replace(/[^A-Z0-9]/g, '');
 
 /**
  * The list from the file's sheets: `sheets` = [{ name, rows: [[cell, …], …] }].

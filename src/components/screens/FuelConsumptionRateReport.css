@@ -67,7 +67,7 @@
 
 
 /* ── Menengai's own sheet (13 Nov 2026) ───────────────────────────────
-   Their fifteen columns in the app's table: their head colours (light blue,
+   Their report columns in the app's table: their head colours (light blue,
    orange for "with thefts", green for "minus thefts") as a band over each
    head, so the type and the surfaces stay the app's in both modes. The PDF
    and the Excel file carry their colours as fills. */
@@ -79,7 +79,7 @@
   font-size: var(--sp4-label);
   color: var(--sp4-text-3);
 }
-/* Their heads are long: in their own sentence case, untracked, so fifteen of them stay readable */
+/* Their heads wrap in sentence case, untracked, and remain readable */
 .sp4-table.fcr-morl thead th.fcr-morl__th { vertical-align: bottom; white-space: normal; line-height: 1.25; min-width: 72px; text-transform: none; letter-spacing: normal; }
 .sp4-table.fcr-morl thead th.fcr-morl__th--base  { box-shadow: inset 0 3px 0 var(--fcr-band-base); }
 .sp4-table.fcr-morl thead th.fcr-morl__th--with  { box-shadow: inset 0 3px 0 var(--fcr-band-with); }
@@ -88,6 +88,24 @@
 /* The rate's colour scale, as Excel draws it, mixed into the surface so the ink stays the theme's */
 .fcr-morl__rate { font-weight: 600; background: color-mix(in srgb, var(--fcr-scale, transparent) 55%, var(--sp4-surface)); }
 .fcr-morl__words { min-width: 120px; white-space: nowrap; color: var(--sp4-text-2); }
+
+.fcr-fuel-log {
+  display: flex;
+  align-items: center;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  min-width: 0;
+}
+.fcr-fuel-log__status,
+.fcr-fuel-log__summary,
+.fcr-fuel-log__error {
+  color: var(--sp4-text-3);
+  font-size: var(--sp4-label);
+}
+.fcr-fuel-log__summary { flex-basis: 100%; }
+.fcr-fuel-log__error,
+.fcr-fuel-log__summary--error { color: var(--sp4-danger, #b42318); }
 
 /* ── Fuel Graphs (13 Nov 2026): tick units, a page of graph each ──────── */
 .fgr-bar { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; }
