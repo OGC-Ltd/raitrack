@@ -137,6 +137,27 @@ const at = (iso) => (iso ? new Date(iso).getTime() : null);
  */
 export const isFactoryName = (name) => /factory|mill/i.test(name ?? "");
 
+/**
+ * A centre's BALANCE: what the tractors brought in from the farms, less what
+ * the trucks took out to the factory (operator, 17 Dec 2026).
+ *
+ * The card used to head with the centre's total weighed, which added the two
+ * together and so told nobody anything: a centre that took in 77.5 t and
+ * shipped 29.3 t read 106.7 t, as would one that took in 29.3 t and shipped
+ * 77.5 t. The difference is the cane still standing there, and it goes
+ * NEGATIVE when a centre ships more than it receives — which is a real day's
+ * work, clearing a backlog, not an error.
+ *
+ * Null when the bridge has no split to subtract, so the card can show a dash
+ * rather than a confident zero.
+ */
+export function centreBalanceKg(bridge) {
+  const trucks = bridge?.trucks?.netKg;
+  const tractors = bridge?.tractors?.netKg;
+  if (!Number.isFinite(trucks) && !Number.isFinite(tractors)) return null;
+  return (Number(tractors) || 0) - (Number(trucks) || 0);
+}
+
 function emptySite(code, name) {
   return {
     code,
