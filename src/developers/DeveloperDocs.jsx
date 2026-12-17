@@ -38,7 +38,7 @@ export default function DeveloperDocs() {
         <a href="#ack">Acknowledge</a>
         <a href="#hooks">Signed hooks</a>
         <a href="#events">Events</a>
-        <a href="#progress">After you acknowledge</a>
+        <a href="#progress">After the job card</a>
         <a href="#errors">Errors and limits</a>
       </nav>
 
@@ -62,7 +62,9 @@ export default function DeveloperDocs() {
                 <li><strong>Hooks (push)</strong>: add a hook URL and we POST each event to it as it happens, signed with a secret only you and we hold.</li>
               </ul>
               Both can run together; the feed always has every event, hooks or not.</li>
-            <li>For each <code>event.probe.accepted</code>, open your job card and acknowledge the event with its number.</li>
+            <li>Acknowledge each <code>event.probe.accepted</code> as received. Open no job card yet.</li>
+            <li>When <code>event.probe.assessed</code> arrives, the technician has decided on a remote or a physical fix: open your job card then and acknowledge with its number.</li>
+            <li><code>event.probe.verified</code> closes the loop: the Control Room passed the repair, or failed it and sent it back to fixing.</li>
           </ol>
           <p>Every event is about a sensor job a ControlTech technician has accepted: the ticket, the unit, its sensors and the technician.</p>
         </section>
@@ -93,8 +95,9 @@ export default function DeveloperDocs() {
 
         <section id="ack">
           <h2>Acknowledge</h2>
-          <p><code>POST /acknowledgements</code> with the <code>eventId</code> (or our <code>ticketNumber</code>) and the <code>jobCardNumber</code> you opened. You may acknowledge first without a card and again once you have one; each new card number is recorded.</p>
-          <Code text={`{ "eventId": "6f1c2e0a-…", "jobCardNumber": "JC-2026-0412" }
+          <p><code>POST /acknowledgements</code> with the <code>eventId</code> (or our <code>ticketNumber</code>). For <code>event.probe.accepted</code> that is all: it says you received it. For <code>event.probe.assessed</code>, add the <code>jobCardNumber</code> you opened; that links your card to our ticket. Acknowledging <code>event.probe.verified</code> is optional.</p>
+          <Code text={`{ "eventId": "6f1c2e0a-…" }                                    // accepted: received
+{ "eventId": "9b2d41c7-…", "jobCardNumber": "JC-2026-0412" }   // assessed: card opened
 
 → { "status": "success", "data": { "result": "acknowledged" } }   // or "repeat"`} />
         </section>
@@ -123,7 +126,17 @@ export default function DeveloperDocs() {
             <tbody>
               <tr>
                 <td><code>event.probe.accepted</code></td>
-                <td>A fuel-probe fault ticket is accepted in Logistics and needs a workshop job card. Carries the ticket, the vehicle and the technician who accepted it.</td>
+                <td>A technician accepts a flagged sensor ticket. Carries the ticket, the vehicle and the technician. Acknowledge it as received; no job card yet.</td>
+                <td>Feed and hooks</td>
+              </tr>
+              <tr>
+                <td><code>event.probe.assessed</code></td>
+                <td>The technician decides the fix is remote or physical. Open your job card now and acknowledge with its number. Adds <code>assessment</code>: path, note, who and when.</td>
+                <td>Feed and hooks</td>
+              </tr>
+              <tr>
+                <td><code>event.probe.verified</code></td>
+                <td>The Control Room checks the finished repair. Adds <code>verification</code>: <code>passed</code> (the unit is fixed) or <code>failed</code> (back to fixing), with the note, who and when.</td>
                 <td>Feed and hooks</td>
               </tr>
               <tr>
@@ -134,13 +147,18 @@ export default function DeveloperDocs() {
             </tbody>
           </table>
           <h3><code>event.probe.accepted</code></h3>
-          <p>Version 1. Fields are added, never renamed or removed, within a version. New events are added to this list before they are sent.</p>
+          <p>Version 1. Fields are added, never renamed or removed, within a version. New events are added to this list before they are sent. The assessed and verified events carry the same fields, plus their own section:</p>
           <Code text={SAMPLE_EVENT} />
+          <Code text={`"assessment":   { "path": "physical", "note": "Probe head cracked",
+                  "decidedBy": { "id": "…", "name": "…" }, "decidedAt": "…" }
+
+"verification": { "result": "passed", "note": null,
+                  "verifiedBy": { "id": "…", "name": "…" }, "verifiedAt": "…" }`} />
         </section>
 
         <section id="progress">
-          <h2>After you acknowledge</h2>
-          <p>Your job card is linked to our ticket. From then on its progress moves the ticket in Logistics: in workshop, fixing, waiting on parts. When the card is released, the ticket goes to the Control Room to verify the repair. Name our ticket number (<code>RT-YYYY-NNNNN</code>) on the card as well; it links the two even without an acknowledgement.</p>
+          <h2>After the job card</h2>
+          <p>Once you acknowledge <code>event.probe.assessed</code> with its number, your job card is linked to our ticket. From then on its progress moves the ticket in Logistics: in workshop, fixing, waiting on parts. When the card is released, the ticket goes to the Control Room to verify the repair, and you get <code>event.probe.verified</code> with the result. Name our ticket number (<code>RT-YYYY-NNNNN</code>) on the card as well; it links the two even without an acknowledgement.</p>
         </section>
 
         <section id="errors">
