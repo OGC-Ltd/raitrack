@@ -37,7 +37,7 @@ export default function DeveloperDocs() {
         <a href="#pull">Pull with the API</a>
         <a href="#ack">Acknowledge</a>
         <a href="#hooks">Signed hooks</a>
-        <a href="#payload">The event</a>
+        <a href="#events">Events</a>
         <a href="#progress">After you acknowledge</a>
         <a href="#errors">Errors and limits</a>
       </nav>
@@ -101,7 +101,7 @@ export default function DeveloperDocs() {
 
         <section id="hooks">
           <h2>Signed hooks</h2>
-          <p>Add a hook URL on the Hooks tab. It must be https and a public address. You get a signing secret (<code>whsec_…</code>) once; regenerate it there whenever you need to, and the old one stops at once.</p>
+          <p>Add a hook URL on the Hooks tab: http or https, at a public address. Every body is signed, so verify it on http too. No server yet? Use <code>test://inbox</code>: deliveries to it never leave Logistics and show on the Activity tab as answered, so you can watch events arrive before you point a hook at your own address. You get a signing secret (<code>whsec_…</code>) once; regenerate it there whenever you need to, and the old one stops at once.</p>
           <p>Each event is a <code>POST</code> of the event as JSON, with these headers:</p>
           <table className="dev-table dev-table--plain">
             <tbody>
@@ -115,9 +115,26 @@ export default function DeveloperDocs() {
           <LangCode samples={VERIFY} lang={lang} />
         </section>
 
-        <section id="payload">
-          <h2>The event</h2>
-          <p><code>event.probe.accepted</code>, version 1. Fields are added, never renamed or removed, within a version.</p>
+        <section id="events">
+          <h2>Events</h2>
+          <p>Every event Logistics sends. Ask for them by name on a hook, or <code>*</code> for all of them; <code>type=</code> filters the feed the same way.</p>
+          <table className="dev-table">
+            <thead><tr><th scope="col">Event</th><th scope="col">Sent when</th><th scope="col">Where</th></tr></thead>
+            <tbody>
+              <tr>
+                <td><code>event.probe.accepted</code></td>
+                <td>A fuel-probe fault ticket is accepted in Logistics and needs a workshop job card. Carries the ticket, the vehicle and the technician who accepted it.</td>
+                <td>Feed and hooks</td>
+              </tr>
+              <tr>
+                <td><code>event.ping</code></td>
+                <td>You press <strong>Send test event</strong> on a hook. Not a real event: check your signature handling with it, then ignore it.</td>
+                <td>That hook only</td>
+              </tr>
+            </tbody>
+          </table>
+          <h3><code>event.probe.accepted</code></h3>
+          <p>Version 1. Fields are added, never renamed or removed, within a version. New events are added to this list before they are sent.</p>
           <Code text={SAMPLE_EVENT} />
         </section>
 

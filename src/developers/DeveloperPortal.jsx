@@ -361,6 +361,9 @@ function Keys({ me, reload }) {
   );
 }
 
+/** The pseudo hook URL the server answers itself (fleet-server TEST_HOOK_URL). */
+const TEST_INBOX = "test://inbox";
+
 function Hooks({ me, reload }) {
   const approved = me.account.status === "approved";
   const { busy, error, run } = useAction();
@@ -375,9 +378,11 @@ function Hooks({ me, reload }) {
         e.preventDefault();
         run(async () => { const h = await dev.createHook({ url }); setSecret(h); setUrl(""); await reload(); });
       }}>
-        <label className="dev-grow">Hook URL<input type="url" value={url} onChange={(e) => setUrl(e.target.value)} required placeholder="https://your-system.example/hooks/rai" disabled={!approved} /></label>
+        <label className="dev-grow">Hook URL<input type="text" inputMode="url" value={url} onChange={(e) => setUrl(e.target.value)} required placeholder="http(s)://your-system.example/hooks/rai" disabled={!approved} /></label>
+        <button type="button" className="dev-btn" disabled={busy || !approved} onClick={() => setUrl(TEST_INBOX)}>Use the test inbox</button>
         <button type="submit" className="dev-btn dev-btn--primary" disabled={busy || !approved}>Add hook</button>
         {!approved && <p className="dev-muted">Hooks can be added once your account is approved.</p>}
+        {approved && <p className="dev-muted">No server yet? <code>{TEST_INBOX}</code> takes every delivery without sending it anywhere; watch them on the Activity tab.</p>}
       </form>
       {error && <p className="dev-error">{error}</p>}
 
