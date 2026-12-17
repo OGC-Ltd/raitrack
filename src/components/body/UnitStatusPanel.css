@@ -452,3 +452,15 @@
 
 .us__unit { color: var(--us-text-1); font-weight: 600; }
 .us__muted { color: var(--us-text-3); }
+
+/* The legend's note about the red dates. */
+.us__legendred { color: #b3261e; font-weight: 600; }
+
+/* A fuel probe that has sent nothing for over a week. The same red as the file
+   (operator, 17 Dec 2026), so the screen and the printed copy mark the same
+   rows — see RED_FILL in UnitStatusPanel.jsx. */
+.us__table tbody td.us__bad {
+  background: #fdecea;
+  color: #b3261e;
+  font-weight: 600;
+}

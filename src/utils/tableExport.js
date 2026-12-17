@@ -200,6 +200,28 @@ export function downloadTablePdf({
     filenameSlug,
     filterNote,
     cards,
-    sections: [{ title: sectionTitle, head, body: body.map(r => r.map(c => String(c ?? ""))) }],
+    sections: [{ title: sectionTitle, head, body: body.map(r => r.map(pdfCell)) }],
   });
+}
+
+/**
+ * One cell for the PDF, carrying its colour if it has one.
+ *
+ * A styled cell is the same `{ text, fill }` the Excel file takes — see
+ * `csvField`, which reads the text out of it — so a report marks a cell ONCE
+ * and the screen, the CSV, the workbook and the PDF all agree. It has to be
+ * data rather than a callback: a table of 600 rows or more is drawn in a
+ * worker (utils/sensorReport), and a function cannot be posted to one.
+ *
+ * `fill` is the background and `color` the text, both plain hex. jsPDF-autoTable
+ * takes `{ content, styles }` for a cell, which is what this returns.
+ */
+export function pdfCell(c) {
+  if (c == null || typeof c !== "object" || !("text" in c)) return String(c ?? "");
+  const styles = {};
+  if (c.fill) styles.fillColor = c.fill;
+  if (c.color) styles.textColor = c.color;
+  if (c.bold) styles.fontStyle = "bold";
+  const content = String(c.text ?? "");
+  return Object.keys(styles).length ? { content, styles } : content;
 }
