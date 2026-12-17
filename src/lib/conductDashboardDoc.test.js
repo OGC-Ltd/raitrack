@@ -5,7 +5,7 @@ import { SAMPLE } from './conductDashboardFixture';
 const logos = { rai: 'rai.png', ogc: 'ogc.png' };
 const now = Date.UTC(2026, 11, 15, 5, 0);
 
-describe('the Driver Conduct dashboard PDF', () => {
+describe('the Supervisor Action report PDF', () => {
   const doc = conductDashboardHtml(SAMPLE, { logos, now });
 
   it('is named for the fleet and the period, landscape on the letterhead', () => {
@@ -15,63 +15,129 @@ describe('the Driver Conduct dashboard PDF', () => {
     expect(doc.html).toContain('SUPERVISOR ACTION REPORT');
   });
 
-  it('carries the page\'s sections in the page\'s order', () => {
-    const order = ['Summary for directors', 'Trends', 'Supervisor performance',
-      'Driver conduct following action',
-      // "Feedback provided by" came off on 16 Dec 2026.
-      'Repeat offenders in the last 30 days', 'Coverage and incidents', 'Things under review'];
+  // The order of the 17 December 2026 sample, which is the report's shape:
+  // three spreads, each with its own job.
+  it('carries the sample\'s sections in the sample\'s order', () => {
+    const order = [
+      'Summary for directors', 'What needs attention',
+      'Week by week', 'Supervisor follow-up by fleet group',
+      'What the cameras and trackers picked up', 'Who reported, and where the incidents came from',
+      'Things under review',
+    ];
     const at = order.map((h) => doc.html.indexOf(h));
     expect(at.every((i) => i > 0)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
   });
 
-  it('has no median time chart, taken off on 15 December 2026', () => {
-    expect(doc.html).not.toContain('Median time to first action, by week reported');
-    // Its target line is its own; the line and dot classes are shared with "Incidents
-    // each day" and must stay in the stylesheet
-    expect(doc.html).not.toContain('<line class="cdc-target"');
-    // Trends keeps the weekly bars, across the page
-    expect(doc.html).toContain('Incidents and actions per week');
+  it('splits the week chart in two, so 36 actions are not a line of pixels under 1,833 incidents', () => {
+    expect(doc.html).toContain('<h3>Incidents per week</h3>');
+    expect(doc.html).toContain('<h3>Cases actioned per week</h3>');
+    // The old single three-series chart is gone.
+    expect(doc.html).not.toContain('Incidents and actions per week');
+    // Eight weeks: two incident bars each, and one actioned bar each on its own axis.
+    expect(doc.html.match(/class="cdc-bar"/g)).toHaveLength(8);
+    expect(doc.html.match(/class="cdc-bar cdc-bar--sys"/g)).toHaveLength(8);
+    expect(doc.html.match(/class="cdc-bar cdc-bar--done"/g)).toHaveLength(8);
+    expect(doc.html).toContain('Wk 1');
+    expect(doc.html).toContain('Wk 8');
   });
 
-  it('has no escalation candidates card, taken off on 15 December 2026', () => {
-    expect(doc.html).not.toContain('Drivers actioned more than three times');
-    expect(doc.html).not.toContain('Candidates for escalation');
-    // The fixture has one, so this fails the moment the card comes back by accident
-    expect(doc.html).not.toContain('Supervisor informed (4)');
-    // Repeat offenders is a different table and stays
-    expect(doc.html).toContain('Repeat offenders in the last 30 days');
+  // The sample marks the bars the period only partly covers, so a short bar is
+  // not read as a quiet week.
+  it('marks the part weeks at each end of the period', () => {
+    expect(doc.html).toMatch(/class="cdc-tick cdc-part"[^>]*>\d days</);
   });
 
-  it('prints the same figures and charts as the screen', () => {
+  it('draws the attention band from the fixed tests, not from a hand-picked observation', () => {
+    expect(doc.html).toContain('What needs attention');
+    // The fixture has no group with cases and no action at all, a camera
+    // covered 66 times on 4 vehicles (under the threshold), and 40 cases with
+    // no driver: only the last fires.
+    expect(doc.html).toContain('Cases with no driver name');
+    expect(doc.html).not.toContain('cases with no action');
+    expect(doc.html).not.toContain('That looks deliberate');
+  });
+
+  it('shows each fleet group\'s follow-up and its share of the incidents', () => {
+    expect(doc.html).toContain('>Tractors</b>');
+    expect(doc.html).toContain('20% actioned');
+    expect(doc.html).toContain('10 actioned</em> \u00b7 38 with no feedback');
+    // Share of all incidents: Tractors is 800 of 1,833.
+    expect(doc.html).toContain('44% of all incidents');
+    expect(doc.html).toContain('units reporting');
+    // Km is available in the fixture, so the no-km note stays off.
+    expect(doc.html).not.toContain('Kilometres driven were not available');
+  });
+
+  it('prints the two families as meters, with the vehicle counts the server sends', () => {
+    expect(doc.html).toContain('>Dashcam alarms</h3>');
+    expect(doc.html).toContain('>System incidents</h3>');
+    expect(doc.html).toContain('>No seatbelt</b>');
+    // Family totals come from breachFamilies, never from adding the rows.
+    expect(doc.html).toContain('333 on 38 vehicles');
+    expect(doc.html).toContain('1,500 on 95 vehicles');
+    expect(doc.html).toContain('All kinds: 1,833 incidents on 109 vehicles');
+  });
+
+  it('prints the same figures as the screen, and keeps the old notes off the paper', () => {
     expect(doc.html).toContain('1,833 driver conduct incidents were recorded on 109 vehicles');
-    expect(doc.html).toContain('<h3>Incidents breakdown</h3>');
-    expect(doc.html).toContain('<td class="">No seatbelt</td><td class="r">250</td><td class="r">33</td>');
-    expect(doc.html).toContain('<b>All kinds</b></td><td class="r"><b>1,833</b></td><td class="r"><b>109</b>');
-    // The explanatory notes are left off the paper (operator, 15 Dec 2026)
     for (const note of ['Harsh cornering is counted', 'Lower is better', 'On time = first action', 'darker means more', 'Actioned = cases']) {
       expect(doc.html).not.toContain(note);
     }
     expect(doc.html).not.toMatch(/breach/i);
-    // The Rating column came off the Supervisor performance table on 16 Dec 2026.
     expect(doc.html).not.toContain('cd-rate');
     expect(doc.html).not.toContain('>Rating<');
+    // The sections cut on 15 and 16 December stay cut.
+    for (const gone of ['Median time to first action', 'Candidates for escalation', 'Flagged cases',
+      'Action quality', 'Cases by fleet group and status', 'Incidents and actions per day', 'Feedback provided by']) {
+      expect(doc.html).not.toContain(gone);
+    }
+  });
+
+  it('emphasises the sentence that measures follow-up against the target, and nothing else', () => {
+    const em = doc.html.match(/<span class="cd-em">([^<]*)<\/span>/g) ?? [];
+    expect(em.length).toBeGreaterThan(0);
+    for (const s of em) expect(s).toMatch(/target/i);
+  });
+
+  // The sample gives the two driver tables a spread of their own, side by
+  // side, with the ACTIONED mark carrying between them.
+  it('prints the drivers spread when the cases carry names', () => {
+    expect(doc.html).toContain('The drivers behind the numbers');
+    expect(doc.html).toContain('<h3>Did the action work?</h3>');
+    expect(doc.html).toContain('<h3>Repeat offenders, last 30 days</h3>');
     expect(doc.html).toContain('<span class="cd-av">PO</span>Peter Otieno');
-    // One dashcam bar per week, with a system and an actioned bar beside it.
-    // The daily chart came off on 16 Dec 2026, so the weekly one is all of it.
-    expect(doc.html.match(/class="cdc-bar"/g)).toHaveLength(8);
-    expect(doc.html.match(/class="cdc-bar cdc-bar--sys"/g)).toHaveLength(8);
-    expect(doc.html.match(/class="cdc-bar cdc-bar--done"/g)).toHaveLength(8);
-    expect(doc.html).not.toContain('Incidents and actions per day');
-    // The median tile went on 15 Dec 2026; its chart had gone earlier the same day.
-    expect(doc.html).not.toContain('Median time to first action');
-    // Flagged cases, Action quality and the status table they sat with all
-    // came off on 15 Dec 2026, along with the two columns below.
-    expect(doc.html).not.toContain('Flagged cases');
-    expect(doc.html).not.toContain('Action quality');
-    expect(doc.html).not.toContain('cd-tag');
-    expect(doc.html).not.toContain('Cases by fleet group and status');
-    expect(doc.html).not.toContain('Last action taken');
+    // Peter Otieno is not in the cohort, so he carries no mark; Jane is.
+    expect(doc.html).toContain('<span class="cd-av">JA</span>Jane Achieng Doe');
+    // The band under the cohort gives the rate large, with the words beside it.
+    expect(doc.html).toContain('<div class="cd-band"><u>100%</u>');
+    expect(doc.html).toContain('reoffended within 30 days.');
+    // ... and then does not explain the sections away.
+    expect(doc.html).not.toContain('Repeat offenders and after-action tracking');
+    // The old plain tables are gone.
+    expect(doc.html).not.toContain('Repeat offenders in the last 30 days');
+    expect(doc.html).not.toContain('Driver conduct following action');
+  });
+
+  // West Kenya's case: every unit is assigned a driver at the gate, so no case
+  // carries a name and neither driver section can be built. The sample puts
+  // the explanation under "Things under review" in their place.
+  it('explains the driver sections away when no case carries a name', () => {
+    const noNames = conductDashboardHtml({
+      ...SAMPLE, repeatOffenders: [], effect: { ...SAMPLE.effect, drivers: [] },
+      integrity: { ...SAMPLE.integrity, casesWithoutDriver: 481 },
+    }, { logos, now });
+    expect(noNames.html).not.toContain('Repeat offenders in the last 30 days');
+    expect(noNames.html).not.toContain('Driver conduct following action');
+    expect(noNames.html).toContain('Repeat offenders and after-action tracking');
+    expect(noNames.html).toContain('No driver names on 481 cases');
+  });
+
+  it('says so when kilometres are missing, as the sample does', () => {
+    const noKm = conductDashboardHtml({
+      ...SAMPLE, groups: SAMPLE.groups.map((g) => ({ ...g, km: null, ratePer1000: null })),
+    }, { logos, now });
+    expect(noKm.html).toContain('Kilometres driven were not available this period');
   });
 
   it('prints every repeat offender on the whole list, and no flagged case on either', () => {
@@ -84,13 +150,10 @@ describe('the Driver Conduct dashboard PDF', () => {
     const short = conductDashboardHtml(big, { logos, now });
     const whole = conductDashboardHtml(big, { logos, now, full: true });
     const rows = (html, re) => (html.match(re) ?? []).length;
-    // The flagged cases are gone from both, whole list included.
     expect(rows(short.html, /KZZ 1\d\dA/g)).toBe(0);
     expect(rows(whole.html, /KZZ 1\d\dA/g)).toBe(0);
     expect(rows(short.html, /Driver Number\d+/g)).toBe(10);
     expect(rows(whole.html, /Driver Number\d+/g)).toBe(25);
-    expect(short.html).toContain('The whole list PDF has them all.');
-    expect(whole.html).not.toContain('The whole list PDF has them all.');
     expect(whole.filename).toBe('supervisor-action-sukari-industries-2026-12-08-to-2026-12-14-whole-list.pdf');
   });
 

@@ -9,17 +9,20 @@
    page reads are set on .dcd below. The navy is the reports' NAVY
    (lib/opsReportParts), the teal the sample's "actioned". */
 :root {
-  --dcd-navy-v:   #1f3a56;
-  --dcd-teal-v:   #2a9d8f;
+  --dcd-navy-v:   #1f3a5f;
+  --dcd-ink-v:    #1b2a3d;
+  --dcd-blue-v:   #2f5d9a;
+  --dcd-blue-soft-v: #cfe0f5;
+  --dcd-teal-v:   #1d7a5a;
   --dcd-teal-dk-v: #4fb3a6;
   /* The third series (system incidents). Checked against navy and teal with
      the dataviz validator: worst adjacent pair deutan dE 14.3, normal 24.0,
      both well past the 8 floor, and all three clear 3:1 on white. */
-  --dcd-ochre-v: #b45309;
+  --dcd-ochre-v: #c2600f;
   --dcd-wash-v:   #f3f5f9;
   --dcd-track-v:  #e6eaf0;
-  --dcd-good-v:   #1e6b3a;
-  --dcd-warn-v:   #a86a12;
+  --dcd-good-v:   #3c8d4f;
+  --dcd-warn-v:   #b26b00;
   --dcd-bad-v:    #b3261e;
   --dcd-white-v:  #ffffff;
 }
@@ -41,6 +44,8 @@
   --dcd-navy:   var(--dcd-navy-v);
   --dcd-teal:   var(--dcd-teal-v);
   --dcd-ochre:  var(--dcd-ochre-v);
+  --dcd-blue:   var(--dcd-blue-v);
+  --dcd-fig:    var(--dcd-ink-v);
   --dcd-wash:   var(--dcd-wash-v);
   --dcd-track:  var(--dcd-track-v);
   --dcd-good:   var(--accent-ok, var(--dcd-good-v));
@@ -161,33 +166,37 @@
 .dcd-sum {
   margin: 0 0 14px; padding: 14px 18px;
   background: var(--dcd-wash); border-left: 4px solid var(--dcd-navy); border-radius: 0 10px 10px 0;
-  font-size: var(--dcd-fs-strong); line-height: 1.6; max-width: 120ch;
+  font-size: var(--dcd-fs-strong); line-height: 1.6;
 }
 
 /* ── Tiles ───────────────────────────────────────────────────────────────── */
-.dcd-kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
+.dcd-kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
 @media (max-width: 1180px) { .dcd-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 620px)  { .dcd-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .dcd-kpi {
+  display: flex; flex-direction: column;
   background: var(--dcd-card); border: 1px solid var(--dcd-frame); border-radius: 10px;
-  padding: 12px 14px; min-width: 0;
+  padding: 14px 15px 15px; min-width: 0; min-height: 132px;
 }
+.dcd-kpi header { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .dcd-kpi-label { font-size: var(--dcd-fs-label); color: var(--dcd-label); }
-.dcd-kpi-value { margin-top: 4px; font-size: var(--dcd-fs-num); font-weight: 700; color: var(--dcd-navy); font-variant-numeric: tabular-nums; }
+.dcd-kpi-value { margin-top: 2px; font-size: var(--dcd-fs-num); font-weight: 700; color: var(--dcd-fig); font-variant-numeric: tabular-nums; line-height: 1.1; }
 .dcd-kpi-sub { margin-top: 3px; font-size: var(--dcd-fs-body); font-weight: 500; color: var(--dcd-ink); }
 .dcd-kpi-sub.is-good { color: var(--dcd-good); }
 .dcd-kpi-sub.is-bad  { color: var(--dcd-bad); }
-.dcd-kpi-bar { margin-top: 8px; height: 4px; border-radius: 2px; background: var(--dcd-track); overflow: hidden; }
-.dcd-kpi-bar i { display: block; height: 100%; background: var(--dcd-navy); }
+.dcd-kpi-bar { position: relative; margin-top: auto; height: 5px; border-radius: 3px; background: var(--dcd-track); overflow: hidden; }
+.dcd-kpi-bar u { display: block; height: 100%; background: var(--dcd-blue); }
+/* Where the target sits on the bar, so a short fill is read against it. */
+.dcd-kpi-bar em { position: absolute; inset-block: 0; width: 2px; background: var(--dcd-ink-v); }
 .dcd-kpi.is-bad  { border-color: var(--dcd-bad);  background: color-mix(in srgb, var(--dcd-bad) 6%, var(--dcd-card)); }
 .dcd-kpi.is-warn { border-color: var(--dcd-warn); background: color-mix(in srgb, var(--dcd-warn) 6%, var(--dcd-card)); }
 .dcd-kpi.is-good { border-color: var(--dcd-good); background: color-mix(in srgb, var(--dcd-good) 6%, var(--dcd-card)); }
 .dcd-kpi.is-bad .dcd-kpi-value  { color: var(--dcd-bad); }
 .dcd-kpi.is-warn .dcd-kpi-value { color: var(--dcd-warn); }
 .dcd-kpi.is-good .dcd-kpi-value { color: var(--dcd-good); }
-.dcd-kpi.is-bad .dcd-kpi-bar i  { background: var(--dcd-bad); }
-.dcd-kpi.is-warn .dcd-kpi-bar i { background: var(--dcd-warn); }
-.dcd-kpi.is-good .dcd-kpi-bar i { background: var(--dcd-good); }
+.dcd-kpi.is-bad .dcd-kpi-bar u { background: var(--dcd-bad); }
+.dcd-kpi.is-warn .dcd-kpi-bar u { background: var(--dcd-warn); }
+.dcd-kpi.is-good .dcd-kpi-bar u { background: var(--dcd-good); }
 
 /* ── Cards ───────────────────────────────────────────────────────────────── */
 .dcd-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-bottom: 16px; }
@@ -203,7 +212,7 @@
 /* ── Charts (lib/conductDashboard draws them; these colour them) ─────────── */
 .dcd-key { display: flex; gap: 16px; font-size: var(--dcd-fs-label); margin-bottom: 4px; }
 .dcd-key span { display: inline-flex; align-items: center; gap: 6px; }
-.dcd-swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; background: var(--dcd-navy); }
+.dcd-swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; background: var(--dcd-blue); }
 .dcd-swatch--done { background: var(--dcd-teal); }
 .dcd-swatch--sys  { background: var(--dcd-ochre); }
 .dcd-swatch--avg { height: 3px; border-radius: 2px; background: var(--dcd-teal); }
@@ -294,4 +303,124 @@
   .dcd-bar .sp4-ghost-btn:active, .dcd-bar .sp4-submit-btn:active { transform: none; }
   /* The busy icon stops turning; the words still say what is happening. */
   .dcd-spin { animation: none; }
+}
+
+
+/* ── the 17 December 2026 sample, section for section as the PDF prints it ──
+   Every block below has a twin in lib/conductDashboardDoc; the figures and
+   the words behind both come from lib/conductDashboard. */
+
+/* An icon from lib/conductIcons: it carries its own two tones. */
+.dcd-i { display: inline-flex; flex: none; }
+.dcd-i svg { width: 20px; height: 20px; display: block; }
+
+/* The sentence that measures follow-up against the target. */
+.dcd-em { font-style: normal; font-weight: 600; color: var(--dcd-bad); }
+.dcd-sum p { margin: 0 0 10px; }
+.dcd-sum p:last-child { margin-bottom: 0; }
+
+/* What needs attention */
+.dcd-att { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.dcd-att-tile {
+  display: flex; align-items: center; gap: 14px;
+  border-radius: 10px; padding: 16px 18px; min-width: 0;
+}
+.dcd-att-value { font-size: 30px; font-weight: 700; line-height: 1.05; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dcd-att-tile h3 { margin: 0 0 4px; font-size: var(--dcd-fs-strong); font-weight: 700; }
+.dcd-att-tile p { margin: 0; font-size: var(--dcd-fs-body); line-height: 1.45; }
+.dcd-att-tile.is-bad { background: var(--dcd-bad); color: var(--dcd-white-v); }
+.dcd-att-tile.is-bad p { color: color-mix(in srgb, var(--dcd-white-v) 82%, var(--dcd-bad)); }
+.dcd-att-tile.is-warn {
+  background: color-mix(in srgb, var(--dcd-warn) 10%, var(--dcd-card));
+  border: 1px solid color-mix(in srgb, var(--dcd-warn) 45%, transparent);
+  color: var(--dcd-ink);
+}
+.dcd-att-tile.is-warn .dcd-att-value { color: var(--dcd-warn); }
+.dcd-att-tile.is-warn p { color: var(--dcd-label); }
+
+/* The two charts, the wider one carrying the weeks */
+/* The two charts share the row equally: one wider than the other drew the
+   same bars at two different sizes. */
+.dcd-two--charts { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; }
+.dcd-two--charts > .dcd-card { display: flex; flex-direction: column; }
+.dcd-two--charts .dcd-chart { margin-top: auto; }
+
+/* A fleet group's card, used by the follow-up row and the sources row */
+.dcd-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.dcd-gc {
+  display: flex; flex-direction: column; min-width: 0;
+  background: var(--dcd-card); border: 1px solid var(--dcd-frame); border-radius: 10px; padding: 14px 15px 15px;
+}
+.dcd-gc header { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.dcd-gc header b { font-size: var(--dcd-fs-strong); font-weight: 700; color: var(--dcd-navy); overflow-wrap: anywhere; }
+.dcd-gc-value { font-size: var(--dcd-fs-num); font-weight: 700; color: var(--dcd-fig); line-height: 1.1; font-variant-numeric: tabular-nums; }
+.dcd-gc-value em { margin-left: 6px; font-style: normal; font-size: var(--dcd-fs-body); font-weight: 400; color: var(--dcd-label); }
+.dcd-gc p { margin: 6px 0 0; font-size: var(--dcd-fs-body); line-height: 1.45; }
+.dcd-gc p em { font-style: italic; }
+.dcd-gc p em.is-bad { font-style: normal; font-weight: 700; color: var(--dcd-bad); }
+.dcd-gc-bar { margin-top: auto; height: 5px; border-radius: 3px; background: var(--dcd-track); overflow: hidden; }
+.dcd-gc-bar u { display: block; height: 100%; background: var(--dcd-blue); }
+.dcd-gc.is-bad { border-color: var(--dcd-bad); background: color-mix(in srgb, var(--dcd-bad) 6%, var(--dcd-card)); }
+.dcd-chip {
+  align-self: flex-start; margin-top: 10px; padding: 2px 9px; border-radius: 10px;
+  font-size: var(--dcd-fs-label); font-weight: 700;
+}
+.dcd-chip.is-bad  { background: color-mix(in srgb, var(--dcd-bad) 14%, var(--dcd-card)); color: var(--dcd-bad); }
+.dcd-chip.is-good { background: color-mix(in srgb, var(--dcd-good) 16%, var(--dcd-card)); color: var(--dcd-good); }
+.dcd-chip.is-mut  { background: var(--dcd-wash); color: var(--dcd-label); }
+
+/* What the cameras and trackers picked up */
+.dcd-fam h3 { color: var(--dcd-blue); }
+.dcd-fam.is-sys h3 { color: var(--dcd-ochre); }
+.dcd-fam-t { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.dcd-fam-t th { padding: 0 0 6px; font-size: var(--dcd-fs-label); font-weight: 400; color: var(--dcd-quiet); text-align: left; }
+.dcd-fam-t th.r { text-align: right; }
+.dcd-fam-t td { padding: 9px 0; border-bottom: 1px solid var(--dcd-frame); font-size: var(--dcd-fs-body); vertical-align: middle; }
+.dcd-fam-t td.lab { display: flex; align-items: center; gap: 8px; }
+.dcd-fam-t td.lab b { overflow-wrap: anywhere; }
+.dcd-fam-t td.n { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+.dcd-fam-t td.v { text-align: right; color: var(--dcd-label); font-variant-numeric: tabular-nums; }
+.dcd-fam-t tr.is-on td { background: color-mix(in srgb, var(--dcd-warn) 12%, transparent); }
+.dcd-fam-t tr.is-on td.lab b { color: var(--dcd-warn); font-weight: 700; }
+.dcd-fam-t tr.is-total td { border-bottom: 0; font-weight: 700; padding-top: 12px; }
+.dcd-fam-t tr.is-total td.sum { text-align: right; white-space: nowrap; }
+.dcd-meter { height: 8px; border-radius: 4px; background: var(--dcd-track); overflow: hidden; }
+.dcd-meter u { display: block; height: 100%; background: var(--dcd-blue); }
+.dcd-fam.is-sys .dcd-meter u { background: var(--dcd-ochre); }
+.dcd-meter.is-bad u { background: var(--dcd-bad); }
+.dcd-all { margin: 0 0 16px; text-align: right; font-size: var(--dcd-fs-body); font-weight: 700; color: var(--dcd-navy); }
+
+/* The drivers behind the numbers */
+.dcd-dt { width: 100%; border-collapse: collapse; }
+.dcd-dt th { padding: 0 10px 6px 0; font-size: var(--dcd-fs-label); font-weight: 400; color: var(--dcd-quiet); text-align: left; border-bottom: 1px solid var(--dcd-frame); }
+.dcd-dt th.r { text-align: right; padding-right: 0; }
+.dcd-dt td { padding: 10px 10px 10px 0; border-bottom: 1px solid var(--dcd-frame); font-size: var(--dcd-fs-body); vertical-align: middle; }
+.dcd-dt td.who { font-weight: 600; color: var(--dcd-ink); overflow-wrap: anywhere; }
+.dcd-dt td.m { color: var(--dcd-label); }
+.dcd-dt td.n { text-align: right; padding-right: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.dcd-dt td.after { text-align: right; padding-right: 0; font-size: var(--dcd-fs-strong); font-weight: 700; color: var(--dcd-bad); font-variant-numeric: tabular-nums; }
+.dcd-dt td.after.is-ok { color: var(--dcd-good); }
+.dcd-dt tr.is-worst td { background: color-mix(in srgb, var(--dcd-bad) 7%, transparent); }
+.dcd-done {
+  display: inline-block; margin-left: 8px; padding: 1px 6px; border-radius: 8px;
+  font-size: 10px; font-weight: 700; letter-spacing: 0.04em;
+  color: var(--dcd-white-v); background: var(--dcd-bad);
+}
+.dcd-band {
+  display: flex; align-items: center; gap: 14px; margin-top: 14px;
+  background: var(--dcd-bad); color: var(--dcd-white-v); border-radius: 10px; padding: 14px 16px;
+}
+.dcd-band b { font-size: 26px; font-weight: 700; line-height: 1; white-space: nowrap; }
+.dcd-band span { font-size: var(--dcd-fs-body); line-height: 1.5; }
+
+/* Things under review */
+.dcd-rev { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
+.dcd-rev article { display: flex; gap: 12px; background: var(--dcd-wash); border-radius: 10px; padding: 16px; }
+.dcd-rev b { display: block; margin-bottom: 4px; font-size: var(--dcd-fs-strong); color: var(--dcd-navy); }
+.dcd-rev p { margin: 0; font-size: var(--dcd-fs-body); line-height: 1.5; color: var(--dcd-ink); }
+
+@media (max-width: 1100px) {
+  .dcd-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dcd-att { grid-template-columns: 1fr; }
+  .dcd-two, .dcd-two--charts { grid-template-columns: 1fr; }
 }

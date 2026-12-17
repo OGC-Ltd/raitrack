@@ -33,6 +33,13 @@ export const SAMPLE = {
     { type: 'On phone', count: 17, vehicles: 12 },
     { type: 'Camera covered', count: 66, vehicles: 4 },
   ],
+  // The two families the cards count. The vehicle counts come from the server
+  // and are not the sum of the kinds: one truck with a seatbelt alarm and a
+  // phone alarm is two rows and one vehicle.
+  breachFamilies: [
+    { family: 'Dashcam alarms', count: 333, vehicles: 38 },
+    { family: 'System incidents', count: 1500, vehicles: 95 },
+  ],
   groups: [
     { group: 'Tractors', breaches: 800, cases: 50, acted: 10, dismissed: 2, overdue: 30, actionRate: 20, km: 20000, ratePer1000: 40, coverage: { active: 200, reporting: 70 }, onTime: 6, onTimeRate: 12, medianHours: 40.5, open: 38, closedOnTime: 6, closedLate: 6, openWithin: 8 },
     { group: 'Trucks', breaches: 500, cases: 40, acted: 30, dismissed: 1, overdue: 5, actionRate: 75, km: 30000, ratePer1000: 16.67, coverage: { active: 150, reporting: 60 }, onTime: 28, onTimeRate: 70, medianHours: 12.2, open: 9, closedOnTime: 28, closedLate: 3, openWithin: 4 },
@@ -40,14 +47,14 @@ export const SAMPLE = {
   ],
   handling: { targetHours: 24, overdueHours: 48, medianFirstActionHours: 17.1, onTime: 44, onTimeRate: 37 },
   weekly: [
-    { weekStart: '2026-10-26', reported: 76, actioned: 0, medianHours: 765.6 },
-    { weekStart: '2026-11-02', reported: 223, actioned: 8, medianHours: 5.4 },
-    { weekStart: '2026-11-09', reported: 276, actioned: 22, medianHours: 18.6 },
-    { weekStart: '2026-11-16', reported: 250, actioned: 69, medianHours: 19.1 },
-    { weekStart: '2026-11-23', reported: 247, actioned: 105, medianHours: 15.3 },
-    { weekStart: '2026-11-30', reported: 231, actioned: 110, medianHours: 11.9 },
-    { weekStart: '2026-12-07', reported: 243, actioned: 120, medianHours: 19.6 },
-    { weekStart: '2026-12-14', reported: 3, actioned: 23, medianHours: 5.1 },
+    { weekStart: '2026-10-26', reported: 76, actioned: 0, dashcam: 120, system: 240, medianHours: 765.6 },
+    { weekStart: '2026-11-02', reported: 223, actioned: 8, dashcam: 180, system: 360, medianHours: 5.4 },
+    { weekStart: '2026-11-09', reported: 276, actioned: 22, dashcam: 210, system: 420, medianHours: 18.6 },
+    { weekStart: '2026-11-16', reported: 250, actioned: 69, dashcam: 190, system: 380, medianHours: 19.1 },
+    { weekStart: '2026-11-23', reported: 247, actioned: 105, dashcam: 185, system: 370, medianHours: 15.3 },
+    { weekStart: '2026-11-30', reported: 231, actioned: 110, dashcam: 175, system: 350, medianHours: 11.9 },
+    { weekStart: '2026-12-07', reported: 243, actioned: 120, dashcam: 182, system: 364, medianHours: 19.6 },
+    { weekStart: '2026-12-14', reported: 3, actioned: 23, dashcam: 12, system: 24, medianHours: 5.1 },
   ],
   quality: {
     cases: 120, flagged: 9,
