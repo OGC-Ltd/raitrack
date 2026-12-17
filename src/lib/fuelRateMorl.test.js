@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import ExcelJS from 'exceljs';
-import { isMorlFcr, morlFcrRows, morlFcrCells, morlFcrTable, rateScale, fcrMorlDoc, morlFcrSheet, probeStatus, expectedFigures, MORL_FCR_HEADS, RATE_COL, EXPECT_COL, THEFT_COL, COMMENT_COL, ABOVE_FILL } from './fuelRateMorl';
+import { isMorlFcr, morlFcrRows, morlFcrCells, morlFcrTable, rateScale, fcrMorlDoc, morlFcrSheet, probeStatus, expectedFigures, MORL_FCR_HEADS, MORL_FCR_COLUMNS, RATE_COL, EXPECT_COL, THEFT_COL, COMMENT_COL, ABOVE_FILL } from './fuelRateMorl';
 import { buildWorkbook } from '../utils/xlsxExport';
 
 // As the server sends them (reports/fuel-consumption-rate), figures from Menengai's own sheet
@@ -22,9 +22,10 @@ describe("Menengai's fuel consumption sheet (operator, 13 Nov 2026)", () => {
     expect(isMorlFcr('menengai')).toBe(true);
     expect(isMorlFcr('SUKARI')).toBe(false);
   });
-  it('their columns, in their order, with Expected before the Comment (25 Nov 2026)', () => {
+  it('their columns, in order, with probe, actual and variance beside one another', () => {
     expect(MORL_FCR_HEADS).toEqual(['Reg', 'Target Consumption', 'Missed Fillings', 'Missing (Recorded by MORL, Missing on Track3)',
-      'Possible Theft (L)', 'Return Pipe Theft', 'Total Distance Covered', 'Initial Level', 'Amount Filled', 'Final Level',
+      'Possible Theft (L)', 'Return Pipe Theft', 'Total Distance Covered', 'Initial Level', 'Amount Filled (Probe reading)',
+      'Amount Filled (Actual Fill)', 'Variance', 'Final Level',
       'Amnt Consumed (With Thefts)', 'Consumption Rate (With Thefts)', 'Amnt Consumed (Minus Thefts)', 'Consumption Rate (Minus Thefts)', 'Expected Consumption (L)', 'Expected', 'Comment']);
   });
   it('a row as their sheet has it: KBE 726E', () => {
@@ -32,7 +33,13 @@ describe("Menengai's fuel consumption sheet (operator, 13 Nov 2026)", () => {
     /* 546 km at 6.5 km/L is 84 L expected; 99.06 L used is 15.06 L over (more
        than 10% and 5 L). With Thefts is the 99.06 the tank lost; Minus Thefts
        is 84 — what the target explains — and its rate is 546/84 = 6.5. */
-    expect(morlFcrCells(r)).toEqual(['KBE 726E', '6.5', '', '', '15.06', '', '546', '95.44', '37.03', '33.41', '99.06', '5.51', '84', '6.50', '84', 'Above expected', 'PROBE OK']);
+    expect(morlFcrCells(r)).toEqual(['KBE 726E', '6.5', '', '', '15.06', '', '546', '95.44', '37.03', '—', '—', '33.41', '99.06', '5.51', '84', '6.50', '84', 'Above expected', 'PROBE OK']);
+  });
+  it('prints actual fills to one decimal and signs actual-minus-probe variance', () => {
+    const [r] = morlFcrRows([{ ...KBE, actualFilledL: 42, varianceL: 4.97 }]);
+    expect(morlFcrCells(r).slice(8, 11)).toEqual(['37.03', '42.0', '+5.0']);
+    expect(morlFcrCells({ ...r, actualFilledL: null, varianceL: null }).slice(8, 11)).toEqual(['37.03', '—', '—']);
+    expect(morlFcrCells({ ...r, note: 'PROBE ISSUE: lost contact' })[10]).toBe('+5.0');
   });
   it('minus thefts takes the POSSIBLE theft out, since those litres are inside what was used', () => {
     /* The operator's question of 11 Dec 2026: the pairs used to move on
@@ -134,11 +141,13 @@ describe("Menengai's fuel consumption sheet (operator, 13 Nov 2026)", () => {
     const d = fcrMorlDoc([KBE, KDA], { from: '2026-11-12', to: '2026-11-13', fleet: 'Menengai Oil Refineries Ltd', orgCode: 'MENENGAI', now: Date.UTC(2026, 10, 13, 15) });
     const t = d.blocks.find((b) => b.kind === 'table');
     expect(d.blocks[0]).toMatchObject({ kind: 'bar', title: '12.11.2026 TO 13.11.2026' });
-    expect(t.rows[0].map((c) => c.text)).toEqual(MORL_FCR_HEADS);
+    expect(t.rows[0].map((c) => c.text)).toEqual(MORL_FCR_COLUMNS.map((c) => c.pdfHead ?? c.head));
     expect(t.rows[0][0].fill).toBe('#9dc3e6');
-    expect(t.rows[0][10].fill).toBe('#ffc000');
-    expect(t.rows[0][12].fill).toBe('#00b050');
-    expect(t.rows[0][14].fill).toBe('#9dc3e6');
+    expect(t.rows[0][12].fill).toBe('#ffc000');
+    expect(t.rows[0][14].fill).toBe('#00b050');
+    expect(t.rows[0][16].fill).toBe('#9dc3e6');
+    expect(t.rows[0][8].text).toBe('Filled (probe)');
+    expect(t.rows[0][9].text).toBe('Filled (actual)');
     expect(t.rows[0][THEFT_COL].fill).toBe('#9dc3e6');
     expect(t.rows[0][COMMENT_COL].fill).toBeUndefined();
     expect(Math.round(t.cols.reduce((n, c) => n + c.w, 0))).toBe(271);
@@ -151,9 +160,9 @@ describe("Menengai's fuel consumption sheet (operator, 13 Nov 2026)", () => {
     let headRow = null;
     ws.eachRow((r, n) => { if (r.getCell(1).value === 'Reg') headRow = n; });
     expect(ws.getCell(headRow, 1).fill.fgColor.argb).toBe('FF9DC3E6');
-    expect(ws.getCell(headRow, 11).fill.fgColor.argb).toBe('FFFFC000');
-    expect(ws.getCell(headRow, 13).fill.fgColor.argb).toBe('FF00B050');
-    expect(ws.getCell(headRow + 1, 14).fill.fgColor.argb).toBe('FF63BE7B');
+    expect(ws.getCell(headRow, 13).fill.fgColor.argb).toBe('FFFFC000');
+    expect(ws.getCell(headRow, 15).fill.fgColor.argb).toBe('FF00B050');
+    expect(ws.getCell(headRow + 1, 16).fill.fgColor.argb).toBe('FF63BE7B');
   });
 });
 

@@ -52,7 +52,9 @@ export const MORL_FCR_COLUMNS = [
   { head: 'Return Pipe Theft', fill: BLUE },
   { head: 'Total Distance Covered', fill: BLUE },
   { head: 'Initial Level', fill: BLUE },
-  { head: 'Amount Filled', fill: BLUE },
+  { head: 'Amount Filled (Probe reading)', pdfHead: 'Filled (probe)', fill: BLUE },
+  { head: 'Amount Filled (Actual Fill)', pdfHead: 'Filled (actual)', fill: BLUE },
+  { head: 'Variance', fill: BLUE },
   { head: 'Final Level', fill: BLUE },
   { head: 'Amnt Consumed (With Thefts)', fill: ORANGE },
   { head: 'Consumption Rate (With Thefts)', fill: ORANGE },
@@ -68,20 +70,22 @@ export const MORL_FCR_COLUMNS = [
 export const MORL_FCR_HEADS = MORL_FCR_COLUMNS.map((c) => c.head);
 export const MORL_FCR_HEAD_FILLS = MORL_FCR_COLUMNS.map((c) => c.fill);
 /** The column the colour scale runs down. */
-export const RATE_COL = 13;
+export const RATE_COL = 15;
 /** The expected litres at the target. */
-export const EXPECTED_L_COL = 14;
+export const EXPECTED_L_COL = 16;
 /** The column that says Within or Above expected. */
-export const EXPECT_COL = 15;
+export const EXPECT_COL = 17;
 /** The litres used over the expected, where Above expected. */
 export const THEFT_COL = 4;
 /** The probe's status. */
-export const COMMENT_COL = 16;
+export const COMMENT_COL = 18;
 
 const num = (n) => (n == null || !Number.isFinite(Number(n)) ? null : Number(n));
 const r2 = (n) => Math.round(n * 100) / 100;
 /** 57.57, 125, 0: as their sheet writes figures. */
 export const fig = (n) => (num(n) == null ? '' : String(r2(num(n))));
+const oneDecimal = (n) => (num(n) == null ? '—' : Number(n).toFixed(1));
+const signedOneDecimal = (n) => (num(n) == null ? '—' : `${Number(n) >= 0 ? '+' : ''}${Number(n).toFixed(1)}`);
 
 /**
  * Each row with their figures; best rate (minus thefts) first, those without one last.
@@ -184,15 +188,16 @@ export function expectedFigures({ words, usedL, distanceKm, targetKmPerL }) {
 export const isProbeIssue = (words) => String(words ?? '').startsWith(PROBE_ISSUE);
 const rankOf = (r) => (r.words === PROBE_OK ? 0 : isProbeIssue(r.words) ? 1 : 2);
 
-/** A row's seventeen cells, as MORL_FCR_HEADS. */
+/** A row's nineteen cells, as MORL_FCR_HEADS. */
 export function morlFcrCells(r) {
+  const variance = signedOneDecimal(r.varianceL);
   return [
     r.plate ?? '',
     r.targetKmPerL != null ? fig(r.targetKmPerL) : (r.target?.words ?? ''),
     '', '',                                  // Missed fillings, Missing: MORL's figures
     fig(r.possibleTheftL),
     '',                                      // Return pipe theft: MORL's figure
-    fig(r.distanceKm), fig(r.startL), fig(r.filledL), fig(r.endL),
+    fig(r.distanceKm), fig(r.startL), fig(r.filledL), oneDecimal(r.actualFilledL), variance, fig(r.endL),
     fig(r.withL), r.withRate != null ? r.withRate.toFixed(2) : '',
     fig(r.minusL), r.minusRate != null ? r.minusRate.toFixed(2) : '',
     fig(r.expectedL),
@@ -235,7 +240,7 @@ const dmy = (day) => { const [y, m, d] = String(day).split('-'); return `${Numbe
 const dmyOf = (ms) => { const s = new Date(ms + OFFSET).toISOString(); return `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}`; };
 
 /** Widths in mm on a landscape page (271 mm), their columns' proportions. */
-const WIDTHS = [26, 13, 13, 22, 15, 12, 15, 13, 14, 13, 16, 16, 16, 18, 17, 17, 24];
+const WIDTHS = [26, 13, 13, 22, 15, 12, 15, 13, 14, 13, 13, 12, 13, 16, 16, 18, 17, 17, 24];
 
 /**
  * The PDF (POST reports/document.pdf). Its table heads cannot be coloured there, so their head row is
@@ -244,8 +249,8 @@ const WIDTHS = [26, 13, 13, 22, 15, 12, 15, 13, 14, 13, 16, 16, 16, 18, 17, 17, 
 export function fcrMorlDoc(rows, { from, to, fleet, orgCode, now = Date.now() }) {
   const { list, body } = morlFcrTable(rows);
   const used = WIDTHS.reduce((a, x) => a + x, 0);
-  const cols = WIDTHS.map((w, i) => ({ w: Math.round(((w * 271) / used) * 10) / 10, wrap: true, ...(i > 0 && i < COMMENT_COL && i !== EXPECT_COL ? { align: 'right' } : {}) }));
-  const headRow = MORL_FCR_COLUMNS.map((c) => ({ text: c.head, bold: true, ...(c.fill ? { fill: c.fill } : {}) }));
+  const cols = WIDTHS.map((w, i) => ({ w: Math.round(((w * 271) / used) * 100) / 100, wrap: true, ...(i > 0 && i < COMMENT_COL && i !== EXPECT_COL ? { align: 'right' } : {}) }));
+  const headRow = MORL_FCR_COLUMNS.map((c) => ({ text: c.pdfHead ?? c.head, bold: true, ...(c.fill ? { fill: c.fill } : {}) }));
   const range = `${dmy(from)} TO ${dmy(to)}`;
   return {
     title: 'FUEL CONSUMPTION RATE REPORT',
