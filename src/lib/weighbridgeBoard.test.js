@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
-  buildBoard, fleetDayBounds, fleetRangeBounds, fleetDaysBetween, bucketLabel, roadUnits, FIELDS,
+  buildBoard, centreBalanceKg, fleetDayBounds, fleetRangeBounds, fleetDaysBetween, bucketLabel,
+  roadUnits, FIELDS,
 } from "./weighbridgeBoard";
 
 /* The fleet day is Nairobi's, so every fixture stamp below is written with its
@@ -370,5 +371,35 @@ describe("roadUnits", () => {
   it("carries the dispatch's own overdue verdict, against its destination's run", () => {
     const u = roadUnits([], [disp({ elapsedMs: 14 * H, overdue: true })]);
     expect(u[0]).toMatchObject({ overdue: true, typicalMs: 12.8 * H });
+  });
+});
+
+
+/*
+ * A centre's Balance (operator, 17 Dec 2026): "the figures ... should be
+ * replaced by the difference between the tractors and trucks in the name of
+ * Balance". The three centres on screen that day are the fixtures.
+ */
+describe("centreBalanceKg", () => {
+  it("is what the tractors brought in less what the trucks took out", () => {
+    // OPAPO: trucks 29.3 t, tractors 77.5 t — it read 106.7 t before.
+    expect(centreBalanceKg({ trucks: { netKg: 29_300 }, tractors: { netKg: 77_500 } })).toBe(48_200);
+    // OYANI: 68.5 against 102.5. NYAONDO: 84.9 against 85.8, nearly square.
+    expect(centreBalanceKg({ trucks: { netKg: 68_500 }, tractors: { netKg: 102_500 } })).toBe(34_000);
+    expect(centreBalanceKg({ trucks: { netKg: 84_900 }, tractors: { netKg: 85_800 } })).toBe(900);
+  });
+
+  it("goes negative when a centre ships out more than it takes in", () => {
+    expect(centreBalanceKg({ trucks: { netKg: 77_500 }, tractors: { netKg: 29_300 } })).toBe(-48_200);
+  });
+
+  it("counts a missing side as nothing, not as a missing answer", () => {
+    expect(centreBalanceKg({ tractors: { netKg: 77_500 } })).toBe(77_500);
+    expect(centreBalanceKg({ trucks: { netKg: 29_300 } })).toBe(-29_300);
+  });
+
+  it("has no answer at all when the bridge carries no split", () => {
+    expect(centreBalanceKg({})).toBeNull();
+    expect(centreBalanceKg(null)).toBeNull();
   });
 });

@@ -10,11 +10,17 @@
 // A search for a unit or a driver narrows every figure here to what it
 // matched (operator, 25 Nov 2026); picking a bridge never does.
 //
+// A CENTRE's card heads with its BALANCE — the tractors' tonnage less the
+// trucks' — and carries no In/Out tag (operator, 17 Dec 2026). The total it
+// replaced added the two sides together, so a centre taking in 77.5 t and
+// shipping 29.3 t read the same 106.7 t as one doing the opposite. The Factory
+// card is unchanged: everything arrives there, and its total is the intake.
+//
 // Every figure comes from the server (weighments.service) or the range merge
 // (useWeighments). Nothing here is computed beyond a share for a bar.
 
 import { tonnes, tonnesTotal } from "../../api/weighments";
-import { isFactoryName } from "../../lib/weighbridgeBoard";
+import { centreBalanceKg, isFactoryName } from "../../lib/weighbridgeBoard";
 import "./WeighbridgeTotals.css";
 
 const plural = (n, one) => `${n.toLocaleString("en-GB")} ${one}${n === 1 ? "" : "s"}`;
@@ -96,17 +102,31 @@ export default function WeighbridgeTotals({ stats, centres, loading, periodLabel
             const from = c.fromCentres?.tickets > 0 ? c.fromCentres : null;
             // Cane comes IN at the factory and goes OUT from the centres (operator, 3 Nov 2026)
             const dir = isFactoryName(c.name) ? "in" : "out";
+            /* A centre heads with its BALANCE — tractors in less trucks out,
+               the cane still standing there — and drops the Out tag, which
+               only repeated what the two figures under it already say
+               (operator, 17 Dec 2026). The Factory is unchanged: everything
+               there comes in, and its total is the day's intake. */
+            const balance = dir === "in" ? null : centreBalanceKg(c);
             return (
               <button key={c.code} type="button" aria-pressed={on}
                       className={`wbt-bridge${on ? " wbt-bridge--on" : ""}`} onClick={() => onPickCentre(c.code)}>
                 <span className="wbt-bridge__head">
                   <span className="wbt-bridge__id">
                     <span className="wbt-bridge__name">{c.name}</span>
-                    <span className={`wbt-bridge__dir wbt-bridge__dir--${dir}`}>{dir === "in" ? "In" : "Out"}</span>
+                    {dir === "in" && <span className="wbt-bridge__dir wbt-bridge__dir--in">In</span>}
                   </span>
                   <span className="wbt-bridge__count">{plural(c.count, "ticket")}</span>
                 </span>
-                <span className="wbt-bridge__n">{c.netKg != null ? tonnesTotal(c.netKg) : "-"}</span>
+                {/* The word on the left, the figure on the right (operator, 17 Dec 2026). */}
+                <span className={`wbt-bridge__n${dir === "out" ? " wbt-bridge__n--bal" : ""}`}>
+                  {dir === "out" && <small className="wbt-bridge__cap">Balance</small>}
+                  <span>
+                    {dir === "in"
+                      ? (c.netKg != null ? tonnesTotal(c.netKg) : "-")
+                      : (balance != null ? tonnesTotal(balance) : "-")}
+                  </span>
+                </span>
                 {c.trucks && (
                   <>
                     <MixBar trucks={c.trucks} tractors={c.tractors} size="sm" />
