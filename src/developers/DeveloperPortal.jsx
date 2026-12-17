@@ -157,9 +157,9 @@ function Welcome({ onSignedIn, onDocs }) {
         <section className="login__hero" aria-label="What you get">
           <div className="login__stat dev-mascots">
             <span className="dev-mascots__row">
-              <img src="/developers/mascots/gopher.svg" alt="The Go gopher" width="34" height="40" />
-              <img src="/developers/mascots/ferris.svg" alt="Ferris, the Rust crab" width="54" height="36" />
-              <img src="/developers/mascots/ziggy.svg" alt="Ziggy, the Zig mascot" width="48" height="40" />
+              <img src="/mascots/gopher.svg" alt="The Go gopher" width="34" height="40" />
+              <img src="/mascots/ferris.svg" alt="Ferris, the Rust crab" width="54" height="36" />
+              <img src="/mascots/ziggy.svg" alt="Ziggy, the Zig mascot" width="48" height="40" />
             </span>
           </div>
 
