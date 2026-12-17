@@ -1,5 +1,29 @@
 [
   {
+    "date": "2026-12-17",
+    "entry": "redesign",
+    "mode": "redesign",
+    "depth": "full (sign-in gate) / restyle (signed-in screens)",
+    "scope": "app",
+    "shape": "app screen",
+    "theme": "brand: the fleet app's own (.app--light tokens, LoginScreen sheet, SidePanel lockup)",
+    "screen": "Developer portal (/developers)",
+    "prompt": "redesign the developers site to match the theme of the main site, from the sign-in or sign-up form to the navigation logo",
+    "signature": "the fleet sign-in sheet over the road photograph, with the portal's own list on the photo",
+    "nav": "RAI GROUP tree mark + wordmark + Developers, icon tabs with the side panel's states",
+    "sections": [
+      "gate",
+      "bar",
+      "overview",
+      "keys",
+      "hooks",
+      "activity",
+      "docs"
+    ],
+    "waived": [],
+    "result": "Floor 0 FAIL, Reflex 0; 5 WARN dismissed (fleet palette and sheet edge are the brand; the done tick is data-driven)"
+  },
+  {
     "date": "2026-12-15",
     "entry": "redesign",
     "shape": "app screen",
@@ -7,9 +31,29 @@
     "screen": "Driver Conduct dashboard",
     "prompt": "the loader theme and size should match that in the shift report, so as the buttons, the text and the title size; an option of generating a report with the whole list",
     "signature": "the summary for directors, ending on the groups behind the 70% target",
-    "sections": ["bar", "summary", "tiles", "trends", "supervisor performance", "status matrix", "action quality", "flagged cases", "driver tables", "repeat offenders", "coverage", "under review"],
-    "states": ["loading: EmptyNote busy, as the Shift report", "failed: EmptyNote error with Try again", "PDF making", "whole list PDF"],
-    "waived": ["24b"]
+    "sections": [
+      "bar",
+      "summary",
+      "tiles",
+      "trends",
+      "supervisor performance",
+      "status matrix",
+      "action quality",
+      "flagged cases",
+      "driver tables",
+      "repeat offenders",
+      "coverage",
+      "under review"
+    ],
+    "states": [
+      "loading: EmptyNote busy, as the Shift report",
+      "failed: EmptyNote error with Try again",
+      "PDF making",
+      "whole list PDF"
+    ],
+    "waived": [
+      "24b"
+    ]
   },
   {
     "date": "2026-12-15",

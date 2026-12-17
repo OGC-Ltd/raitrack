@@ -2,7 +2,7 @@
 // All tab routing, screen rendering, auth and server wiring unchanged.
 // Real authentication: login, set-password links, account and user admin.
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import './App.css';
 import { AppProvider, useAppFields, useAppActions, useCompanies, useAppSelector } from './context/AppContext';
 import { useSelector } from 'react-redux';
@@ -445,7 +445,16 @@ function AuthGate() {
   );
 }
 
+// The developer portal (/developers) is its own site for people outside the
+// company: its own accounts, no fleet session, so it renders before the fleet
+// providers (which would try to restore a fleet login) and loads on its own.
+const DeveloperPortal = lazy(() => import('./developers/DeveloperPortal'));
+const isDeveloperPortal = () => /^\/developers(\/|$)/.test(window.location.pathname);
+
 export default function App() {
+  if (isDeveloperPortal()) {
+    return <Suspense fallback={null}><DeveloperPortal /></Suspense>;
+  }
   return (
     <AuthProvider>
       <AppProvider>
