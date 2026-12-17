@@ -97,7 +97,7 @@ export default function FuelConsumptionRateReport({ orgId, orgCode, companyName,
       if (id !== runId.current) return;
       const period = days.from === days.to ? days.from : `${days.from} – ${days.to}`;
       // A target from the fleet Excel's TYPE where none is set by registration (operator, 13 Nov 2026)
-      const rows = withTypeTargets(data.rows ?? [], fleetEntriesFor(orgCode, uploadedList));
+      const rows = withTypeTargets(data.rows ?? [], fleetEntriesFor(orgCode, uploadedList), orgCode);
       setRun({ status: 'done', rows, totals: data.totals, period, from: days.from, to: days.to });
     } catch (err) {
       if (id === runId.current) setRun({ status: 'error', message: err?.message ?? String(err) });

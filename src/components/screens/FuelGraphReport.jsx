@@ -75,7 +75,7 @@ export default function FuelGraphReport({ orgId, orgCode, companyName, active = 
       ]);
       if (id !== runId.current) return;
       // A target from the fleet Excel's TYPE where none is set by registration (operator, 13 Nov 2026)
-      const rows = withTypeTargets(data.rows ?? [], fleetEntriesFor(orgCode, uploadedList))
+      const rows = withTypeTargets(data.rows ?? [], fleetEntriesFor(orgCode, uploadedList), orgCode)
         .sort((a, b) => (a.kmPerL ?? Infinity) - (b.kmPerL ?? Infinity));
       setRun({ status: 'done', rows, from: days.from, to: days.to });
     } catch (err) {
