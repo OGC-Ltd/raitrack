@@ -66,7 +66,7 @@ export default function DeveloperDocs() {
             <li>When <code>event.probe.assessed</code> arrives, the technician has decided on a remote or a physical fix: open your job card then and acknowledge with its number.</li>
             <li><code>event.probe.verified</code> closes the loop: the Control Room passed the repair, or failed it and sent it back to fixing.</li>
           </ol>
-          <p>Every event is about a sensor job a ControlTech technician has accepted: the ticket, the unit, its sensors and the technician.</p>
+          <p>Every event is about a ControlTech job for a fuel probe, another sensor, the tracker or GPS that a technician has accepted: the ticket, the unit, its sensors and the technician.</p>
         </section>
 
         <section id="auth">

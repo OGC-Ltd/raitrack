@@ -1,5 +1,35 @@
 [
   {
+    "date": "2026-12-18",
+    "entry": "redesign",
+    "mode": "redesign",
+    "depth": "full",
+    "scope": "app",
+    "shape": "app screen",
+    "theme": "brand: the User Admin scale (UserAdminPanel.css, --ua-* tokens)",
+    "screen": "IAM › Developers (DeveloperAccountsPanel)",
+    "prompt": "the page for developer under IAM need to be redesinged to just like that for users; the loader should a spiner loader and centered",
+    "axes": "light/grotesk-sans/cool",
+    "hero": "n/a (screen in the shell)",
+    "nav": "the shell, kept",
+    "footer": "n/a",
+    "imagery": "none (app screen)",
+    "photos": [],
+    "sections": [
+      "masthead with approved and awaiting badges",
+      "search toolbar",
+      "state chips",
+      "roster table",
+      "right-hand review panel",
+      "centred spinner while loading"
+    ],
+    "signature": "the Users roster itself, with developers in it",
+    "fingerprint": "ua-page masthead + ua-chips + ua-table + ua-drawer, reused from UserAdminPanel.css",
+    "waived": [
+      "26b"
+    ]
+  },
+  {
     "date": "2026-12-17",
     "entry": "redesign",
     "mode": "redesign",
