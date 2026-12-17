@@ -22,6 +22,27 @@
  * toolbar prints when the readings were taken, so the column is never read as
  * "now". Whether a camera is online IS live.
  *
+ * ## A green dot with an old date is not a contradiction
+ *
+ * The dot is Wialon's connection flag — the tracker's SIM is dialled in — and
+ * Last message is the newest position we hold. A box whose GPS has stopped
+ * keeps talking without its fix time advancing, so it reads Online with a date
+ * from months back: KCY 509U of West Kenya is connected and last fixed on
+ * 13 January 2026. Both cells are right, so the DATE is marked red past a week
+ * rather than the dot being changed, and the masthead counts the dates.
+ *
+ * ## The fuel probe column (operator, 17 Dec 2026)
+ *
+ * A third system that fails on its own, so a third pair of cells: whether a
+ * fuel probe is fitted in Wialon, and the last frame that carried a level.
+ * Over a week with nothing is red on screen AND in the Excel and PDF files —
+ * the cell is marked once, as `{ text, fill }`, and every export reads that
+ * same mark (utils/tableExport).
+ *
+ * The date goes back further than the telemetry does: the server reads it from
+ * the daily rollup. KCC 386Z of Menengai, the unit this was asked for, last
+ * sent a level on 28 October 2026 and still names that date.
+ *
  * Laid out as its neighbour Deactivated Units (UserDeactivatedUnitsPanel).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -30,8 +51,8 @@ import { useCompanies } from "../../context/AppContext";
 import { ORG_CODE_BY_COMPANY } from "../../api/org";
 import { fetchUnitStatus } from "../../api/unitStatus";
 import {
-  DOT_KEYS, DOT_TEXT, DOT_TONE, countRows, filenameSlug, filterNote, filterRows,
-  isFiltering, sortRows,
+  DOT_KEYS, DOT_TEXT, DOT_TONE, PROBE_TEXT, countRows, filenameSlug, filterNote,
+  filterRows, isFiltering, sortRows, trackerOverdue,
 } from "../../lib/unitStatusView";
 import { downloadTableCsv, downloadTablePdf, exportExcelVia } from "../../utils/tableExport";
 import EmptyNote from "../shared/EmptyNote";
@@ -112,13 +133,25 @@ function StatePicker({ label, picked, onChange }) {
   );
 }
 
+/**
+ * A probe with no reading for over a week is RED in the file as well as on the
+ * screen (operator, 17 Dec 2026: "highlighted in red even when printing pdf or
+ * excel"). One styled cell, `{ text, fill }`, which the CSV reads as its text,
+ * the workbook fills and the PDF paints — see utils/tableExport.
+ */
+const RED_FILL = "#fdecea";
+const RED_INK = "#b3261e";
+const redIf = (bad, text) => (bad ? { text, fill: RED_FILL, color: RED_INK, bold: true } : text);
+/** Over a week with nothing, or never a reading at all, on a probe that IS fitted. */
+export const probeOverdue = (r) => r.probeFitted && (r.probeDot === "stale" || r.probeDot === "never");
+
 /** A coloured dot with its state in words beside it — never colour alone. */
-function State({ dot, fitted = true }) {
+function State({ dot, fitted = true, words = DOT_TEXT }) {
   if (!fitted) return <span className="us__muted">—</span>;
   return (
     <span className="us__state">
       <i className={`us__dot us__dot--${DOT_TONE[dot] ?? "none"}`} aria-hidden="true" />
-      {DOT_TEXT[dot] ?? DOT_TEXT.unknown}
+      {words[dot] ?? words.unknown}
     </span>
   );
 }
@@ -189,17 +222,24 @@ export default function UnitStatusPanel() {
 
   /* The file IS the filtered set — all of it when nothing is filtered, which
      is the "download all or filtered" the operator asked for. */
-  const head = ["Unit", "Plate", "Tracker", "Tracker last message", "Dashcam", "Camera", "Camera last connected", "VSS device"];
-  const body = list.map((r) => [
-    r.name,
-    r.registration ?? "—",
-    DOT_TEXT[r.trackerDot] ?? DOT_TEXT.unknown,
-    whenFull(r.trackerLastAt),
-    r.dashcamFitted ? "Fitted" : "Not fitted",
-    r.dashcamFitted ? (DOT_TEXT[r.vssDot] ?? DOT_TEXT.unknown) : "—",
-    r.dashcamFitted ? whenFull(r.vssLastOnlineAt) : "—",
-    r.vssDeviceId ?? "—",
-  ]);
+  const head = ["Unit", "Plate", "Tracker", "Tracker last message", "Dashcam", "Camera", "Camera last connected",
+    "Fuel probe", "Probe last reported", "VSS device"];
+  const body = list.map((r) => {
+    const overdue = probeOverdue(r);
+    const dark = trackerOverdue(r);
+    return [
+      r.name,
+      r.registration ?? "—",
+      DOT_TEXT[r.trackerDot] ?? DOT_TEXT.unknown,
+      redIf(dark, whenFull(r.trackerLastAt)),
+      r.dashcamFitted ? "Fitted" : "Not fitted",
+      r.dashcamFitted ? (DOT_TEXT[r.vssDot] ?? DOT_TEXT.unknown) : "—",
+      r.dashcamFitted ? whenFull(r.vssLastOnlineAt) : "—",
+      redIf(overdue, r.probeFitted ? (PROBE_TEXT[r.probeDot] ?? PROBE_TEXT.unknown) : PROBE_TEXT.unknown),
+      redIf(overdue, r.probeFitted ? whenFull(r.probeLastAt) : "—"),
+      r.vssDeviceId ?? "—",
+    ];
+  });
   const note = filterNote(filters, org?.name);
   const slug = filenameSlug(filters, org?.code ?? org?.name);
 
@@ -229,6 +269,8 @@ export default function UnitStatusPanel() {
           { label: "Dashcam fitted", value: String(seen.fitted) },
           { label: "Cameras online", value: String(seen.vssOnline) },
           { label: "Over a week", value: String(seen.vssStale) },
+          { label: "Probes overdue", value: String(seen.probeStale) },
+          { label: "Trackers overdue", value: String(seen.trackerOverdue) },
         ],
         head, body, filenameSlug: slug,
       });
@@ -247,6 +289,13 @@ export default function UnitStatusPanel() {
           <div className="us__kpi"><dd>{all ? all.fitted : "–"}</dd><dt>Dashcam</dt></div>
           <div className="us__kpi us__kpi--ok"><dd>{all ? all.vssOnline : "–"}</dd><dt>Online</dt></div>
           <div className="us__kpi us__kpi--crit"><dd>{all ? all.vssStale + all.vssNever : "–"}</dd><dt>Over a week</dt></div>
+          {/* The probes that have sent nothing for over a week — what the
+              column was added for (operator, 17 Dec 2026). */}
+          <div className="us__kpi us__kpi--crit"><dd>{all ? all.probeStale + all.probeNever : "–"}</dd><dt>Probes overdue</dt></div>
+          {/* By the DATE, not the dot: a tracker with a live SIM and a stopped
+              GPS reads green and has sent nothing for months (operator, 17 Dec
+              2026). The dot-driven count cannot see those. */}
+          <div className="us__kpi us__kpi--crit"><dd>{all ? all.trackerOverdue : "–"}</dd><dt>Trackers overdue</dt></div>
         </dl>
         <label className="us__org">
           <span className="us__label">Organisation</span>
@@ -330,6 +379,9 @@ export default function UnitStatusPanel() {
         <span><i className="us__dot us__dot--muted" aria-hidden="true" /> {DOT_TEXT.quiet}, with when it last connected</span>
         <span><i className="us__dot us__dot--bad" aria-hidden="true" /> {DOT_TEXT.stale} or {DOT_TEXT.never.toLowerCase()}</span>
         <span><i className="us__dot us__dot--none" aria-hidden="true" /> {DOT_TEXT.unknown}</span>
+        {/* The dot is the connection; the date is what was last heard. A box
+            with a live SIM and a stopped GPS is green with a date months old. */}
+        <span className="us__legendred">A date in red is over a week old</span>
       </p>
 
       {data && (
@@ -354,7 +406,9 @@ export default function UnitStatusPanel() {
               <tr className="us__group">
                 <th colSpan={2}>Unit</th>
                 <th colSpan={2} className="us__rule">Tracker</th>
-                <th colSpan={4} className="us__rule">Dashcam</th>
+                <th colSpan={3} className="us__rule">Dashcam</th>
+                <th colSpan={2} className="us__rule">Fuel probe</th>
+                <th className="us__rule" />
               </tr>
               <tr>
                 <th>Unit</th>
@@ -364,7 +418,9 @@ export default function UnitStatusPanel() {
                 <th className="us__rule">Fitted</th>
                 <th>Camera</th>
                 <th>Last connected</th>
-                <th>Device</th>
+                <th className="us__rule">State</th>
+                <th>Last reported</th>
+                <th className="us__rule">Device</th>
               </tr>
             </thead>
             <tbody>
@@ -373,11 +429,17 @@ export default function UnitStatusPanel() {
                   <td className="us__unit">{r.name}</td>
                   <td>{r.registration ?? "—"}</td>
                   <td className="us__rule"><State dot={r.trackerDot} /></td>
-                  <td className="us__muted">{when(r.trackerLastAt)}</td>
+                  <td className={trackerOverdue(r) ? "us__bad" : "us__muted"}>{when(r.trackerLastAt)}</td>
                   <td className="us__rule">{r.dashcamFitted ? "Yes" : <span className="us__muted">No</span>}</td>
                   <td><State dot={r.vssDot} fitted={r.dashcamFitted} /></td>
                   <td className="us__muted">{r.dashcamFitted ? when(r.vssLastOnlineAt) : "—"}</td>
-                  <td className="us__muted">{r.vssDeviceId ?? "—"}</td>
+                  <td className={`us__rule${probeOverdue(r) ? " us__bad" : ""}`}>
+                    <State dot={r.probeDot} fitted={r.probeFitted} words={PROBE_TEXT} />
+                  </td>
+                  <td className={probeOverdue(r) ? "us__bad" : "us__muted"}>
+                    {r.probeFitted ? when(r.probeLastAt) : "—"}
+                  </td>
+                  <td className="us__muted us__rule">{r.vssDeviceId ?? "—"}</td>
                 </tr>
               ))}
             </tbody>

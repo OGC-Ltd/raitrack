@@ -14,6 +14,20 @@ export const DOT_TEXT = {
   unknown: 'Unknown',
 };
 
+/**
+ * The same five states for the FUEL PROBE, in its own words (operator, 17 Dec
+ * 2026). A probe is not "offline": it either sends a level with its frames or
+ * it does not, so "Reporting" and "No reading over a week" say what the column
+ * means without borrowing the camera's vocabulary.
+ */
+export const PROBE_TEXT = {
+  online:  'Reporting',
+  quiet:   'No reading today',
+  stale:   'No reading over a week',
+  never:   'Never reported',
+  unknown: 'No probe fitted',
+};
+
 /** The three the operator asked for by colour, plus the two honest extras. */
 export const DOT_TONE = {
   online:  'ok',
@@ -25,6 +39,25 @@ export const DOT_TONE = {
 
 /** Every state a dot can take, in the order the pickers offer them. */
 export const DOT_KEYS = ['online', 'quiet', 'stale', 'never', 'unknown'];
+
+/** Over this with no message, and a unit is dark whatever its dot says. */
+export const STALE_DAYS = 7;
+
+/**
+ * Has this unit gone quiet, by the DATE rather than by the dot?
+ *
+ * The dot is Wialon's connection flag: a box with a live SIM reads green even
+ * when its GPS stopped months ago. KCY 509U of West Kenya is connected and its
+ * newest position is 13 January 2026 — the two cells measure different things
+ * and both are right, which is exactly why the date needs marking (operator,
+ * 17 Dec 2026).
+ */
+export function trackerOverdue(row, now = Date.now()) {
+  const at = row?.trackerLastAt;
+  if (!at) return true;
+  const t = Date.parse(at);
+  return !Number.isFinite(t) || now - t > STALE_DAYS * 86_400_000;
+}
 
 /** Plates and names match ignoring case and spacing: "kcv071a" finds "KCV 071A". */
 export const squash = (s) => String(s ?? '').toLowerCase().replace(/[\s\-·:]+/g, '');
@@ -88,7 +121,11 @@ export function sortRows(rows) {
 
 /** How many of each dot, for the masthead, counted off the rows on screen. */
 export function countRows(rows) {
-  const out = { units: 0, fitted: 0, notFitted: 0, trackerOnline: 0, vssOnline: 0, vssStale: 0, vssNever: 0 };
+  const out = {
+    units: 0, fitted: 0, notFitted: 0, trackerOnline: 0,
+    vssOnline: 0, vssStale: 0, vssNever: 0,
+    probeFitted: 0, probeOnline: 0, probeStale: 0, trackerOverdue: 0,
+  };
   for (const r of rows ?? []) {
     out.units += 1;
     if (r.dashcamFitted) out.fitted += 1; else out.notFitted += 1;
@@ -96,6 +133,11 @@ export function countRows(rows) {
     if (r.dashcamFitted && r.vssDot === 'online') out.vssOnline += 1;
     if (r.dashcamFitted && r.vssDot === 'stale') out.vssStale += 1;
     if (r.dashcamFitted && r.vssDot === 'never') out.vssNever += 1;
+    if (r.probeFitted) out.probeFitted += 1;
+    if (r.probeFitted && r.probeDot === 'online') out.probeOnline += 1;
+    // Never reported counts as over a week: both are a probe sending nothing.
+    if (r.probeFitted && (r.probeDot === 'stale' || r.probeDot === 'never')) out.probeStale += 1;
+    if (trackerOverdue(r)) out.trackerOverdue += 1;
   }
   return out;
 }

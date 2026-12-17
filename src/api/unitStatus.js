@@ -12,10 +12,15 @@
 //                 rows: [ { vehicleId, registration, name,
 //                           trackerSource, trackerOnline, trackerLastAt, trackerDot,
 //                           dashcamFitted, vssDeviceId, vssChannels,
-//                           vssOnline, vssLastOnlineAt, vssDot } ],
+//                           vssOnline, vssLastOnlineAt, vssDot,
+//                           probeFitted, probeLastAt, probeDot } ],
 //                 totals: { units, trackerOnline, trackerQuiet, trackerStale,
 //                           fitted, notFitted,
-//                           vssOnline, vssQuiet, vssStale, vssNever } } }
+//                           vssOnline, vssQuiet, vssStale, vssNever,
+//                           probeFitted, probeOnline, probeQuiet,
+//                           probeStale, probeNever,
+//                           trackerOverdue } } }   last message over a week old,
+//                                                  however the dot reads
 //
 // It shares the dashcam mount, so the organisation travels as ?org= and the
 // server decides access exactly as on every /organisations/:orgId route — the
@@ -69,6 +74,12 @@ const row = (r, i) => ({
   vssOnline:       bool(r?.vssOnline),
   vssLastOnlineAt: str(r?.vssLastOnlineAt),
   vssDot:          dot(r?.vssDot),
+  // The fuel probe (operator, 17 Dec 2026): fitted from Wialon's sensor list,
+  // and the last frame that carried a level — months back if need be, so a
+  // probe silent since October still names its date rather than reading blank.
+  probeFitted:     r?.probeFitted === true,
+  probeLastAt:     str(r?.probeLastAt),
+  probeDot:        dot(r?.probeDot),
 })
 
 const ZERO = {
@@ -76,6 +87,8 @@ const ZERO = {
   trackerOnline: 0, trackerQuiet: 0, trackerStale: 0,
   fitted: 0, notFitted: 0,
   vssOnline: 0, vssQuiet: 0, vssStale: 0, vssNever: 0,
+  probeFitted: 0, probeOnline: 0, probeQuiet: 0, probeStale: 0, probeNever: 0,
+  trackerOverdue: 0,
 }
 
 /**

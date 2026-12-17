@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { DOT_KEYS, countRows, filenameSlug, filterNote, filterRows, isFiltering, sortRows } from './unitStatusView';
+import { DOT_KEYS, PROBE_TEXT, countRows, trackerOverdue, filenameSlug, filterNote, filterRows, isFiltering, sortRows } from './unitStatusView';
 
 const unit = (o = {}) => ({
   vehicleId: o.vehicleId ?? 'v1',
@@ -11,6 +11,9 @@ const unit = (o = {}) => ({
   vssDot: o.vssDot ?? 'online',
   vssLastOnlineAt: o.vssLastOnlineAt ?? null,
   vssDeviceId: o.vssDeviceId ?? '7700',
+  probeFitted: o.probeFitted ?? true,
+  probeDot: o.probeDot ?? 'online',
+  probeLastAt: o.probeLastAt ?? null,
 });
 
 describe('filterRows', () => {
@@ -158,5 +161,67 @@ describe('isFiltering', () => {
     expect(isFiltering({ fitted: 'no' })).toBe(true);
     expect(isFiltering({ tracker: ['online'] })).toBe(true);
     expect(isFiltering({ dashcam: ['stale', 'never'] })).toBe(true);
+  });
+});
+
+
+/*
+ * The fuel probe column (operator, 17 Dec 2026). KCC 386Z of Menengai is the
+ * unit it was asked for: a probe fitted and calibrated in Wialon whose last
+ * fuel level was 28 October, seven weeks before anybody noticed.
+ */
+describe('the fuel probe counts', () => {
+  it('counts a probe that has said nothing for over a week as overdue', () => {
+    const rows = [
+      unit({ probeDot: 'online' }),
+      unit({ vehicleId: 'v2', probeDot: 'stale', probeLastAt: '2026-10-28T19:12:20.000Z' }),
+      unit({ vehicleId: 'v3', probeDot: 'never' }),
+    ];
+    const seen = countRows(rows);
+    expect(seen.probeFitted).toBe(3);
+    expect(seen.probeOnline).toBe(1);
+    // Never reported and silent for weeks are the same fault to a fitter.
+    expect(seen.probeStale).toBe(2);
+  });
+
+  it('does not count a unit with no probe as a broken one', () => {
+    const seen = countRows([unit({ probeFitted: false, probeDot: 'unknown' })]);
+    expect(seen.probeFitted).toBe(0);
+    expect(seen.probeStale).toBe(0);
+  });
+
+  it('says what each state means without borrowing the camera’s words', () => {
+    expect(PROBE_TEXT.stale).toBe('No reading over a week');
+    expect(PROBE_TEXT.unknown).toBe('No probe fitted');
+  });
+});
+
+
+/*
+ * A tracker that is CONNECTED and has not sent a position for months (operator,
+ * 17 Dec 2026: "how is the unit online yet its last message is jan 2026").
+ * KCY 509U of West Kenya: SIM dialled in, GPS stuck since 13 January.
+ */
+describe('a tracker that is dark', () => {
+  const now = Date.parse('2026-12-17T10:00:00Z');
+
+  it('goes by the date, not the dot', () => {
+    const dark = unit({ trackerDot: 'online', trackerLastAt: '2026-01-13T09:47:56.000Z' });
+    expect(trackerOverdue(dark, now)).toBe(true);
+    expect(trackerOverdue(unit({ trackerLastAt: '2026-12-17T06:57:49.000Z' }), now)).toBe(false);
+  });
+
+  it('treats a unit we have never heard from as overdue', () => {
+    expect(trackerOverdue(unit({ trackerLastAt: null }), now)).toBe(true);
+  });
+
+  it('counts them for the masthead, where the dot-driven count sees none', () => {
+    const seen = countRows([
+      unit({ trackerDot: 'online', trackerLastAt: '2026-01-13T09:47:56.000Z' }),
+      unit({ vehicleId: 'v2', trackerDot: 'online', trackerLastAt: null }),
+      unit({ vehicleId: 'v3', trackerDot: 'online', trackerLastAt: '2026-12-17T06:57:49.000Z' }),
+    ]);
+    expect(seen.trackerOverdue).toBe(2);
+    expect(seen.trackerOnline).toBe(3);
   });
 });
