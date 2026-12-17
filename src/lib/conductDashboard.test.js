@@ -10,6 +10,7 @@ import { describe, it, expect } from 'vitest';
 import {
   num, percent, shortDate, coverageWords, breachChange, dailyWords,
   reoffenceWords, thingsUnderReview, chartPoints, countingNotes, kindTable,
+  weekSpans, weekSpanNote, attentionTiles, groupShares, actionedWords, fractionWords,
 } from './conductDashboard';
 
 describe('figures', () => {
@@ -200,10 +201,10 @@ describe('the sample layout pieces', () => {
 
   it('names up to three groups behind, worst first, with their rates in the same order', () => {
     const groups = [
-      { group: 'Prime Movers', actionRate: 25, overdue: 5 },
-      { group: 'Company Vehicles', actionRate: 15, overdue: 39 },
-      { group: 'Trucks', actionRate: 15, overdue: 20 },
-      { group: 'Tractors', actionRate: 90, overdue: 0 },
+      { group: 'Prime Movers', cases: 20, acted: 5, actionRate: 25, overdue: 5 },
+      { group: 'Company Vehicles', cases: 40, acted: 6, actionRate: 15, overdue: 39 },
+      { group: 'Trucks', cases: 20, acted: 3, actionRate: 15, overdue: 20 },
+      { group: 'Tractors', cases: 10, acted: 9, actionRate: 90, overdue: 0 },
     ];
     // Rates differ, so each sits beside its own group and "respectively" goes.
     expect(summaryWords({ ...SAMPLE, groups })).toContain(
@@ -284,7 +285,8 @@ describe('the sample layout pieces', () => {
     ]);
     // The count leads, the share sits under it.
     expect(tiles.find((t) => t.key === 'acted')).toMatchObject({
-      value: '36', sub: '30% of cases reported', tone: 'bad', bar: 30,
+      // The target is named beside the share, and carried as a mark on the bar.
+      value: '36', sub: '30% of cases. Target is 70%.', tone: 'bad', bar: 30, target: 70,
     });
   });
 
@@ -297,7 +299,7 @@ describe('the sample layout pieces', () => {
   it('counts the dashcam tile from the camera kinds alone', () => {
     const tile = kpiTiles(SAMPLE).find((t) => t.key === 'dashcam');
     // 250 + 17 + 66, not the 120 cases and not the 1,833 of every kind.
-    expect(tile).toMatchObject({ value: '333', sub: 'No seatbelt 250, On phone 17, Camera covered 66' });
+    expect(tile).toMatchObject({ value: '333', sub: 'No seatbelt 250 \u00b7 On phone 17 \u00b7 Camera covered 66' });
   });
 
   // The whole point of the pair: the two tiles are the period's incidents
@@ -312,7 +314,7 @@ describe('the sample layout pieces', () => {
   it('counts the system tile from the tracker kinds alone', () => {
     const tile = kpiTiles(SAMPLE).find((t) => t.key === 'system');
     // 1,100 + 400 + 0.
-    expect(tile).toMatchObject({ value: '1,500', sub: 'Harsh acceleration 1,100, Harsh braking 400, Harsh cornering 0' });
+    expect(tile).toMatchObject({ value: '1,500', sub: 'Harsh acceleration 1,100 \u00b7 Harsh braking 400 \u00b7 Harsh cornering 0' });
   });
 
   // The two families together are every kind the report counts: no incident
@@ -331,7 +333,7 @@ describe('the sample layout pieces', () => {
     const thin = { ...SAMPLE, breachesByType: [{ type: 'No seatbelt', count: 4, vehicles: 2 }] };
     const tiles = kpiTiles(thin);
     expect(tiles.find((t) => t.key === 'system')).toMatchObject({
-      value: '0', sub: 'Harsh acceleration 0, Harsh braking 0, Harsh cornering 0',
+      value: '0', sub: 'Harsh acceleration 0 \u00b7 Harsh braking 0 \u00b7 Harsh cornering 0',
     });
   });
 
@@ -423,3 +425,175 @@ describe('the second sample (operator, 15 Dec 2026)', () => {
   });
 });
 
+
+/*
+ * The 17 December 2026 sample's own pieces: the week spans under the bars, the
+ * attention band, and each group's share of the incidents.
+ */
+describe('the sample\'s derived figures', () => {
+  // A fleet day runs 00:00 to 00:00 Nairobi, which is 21:00Z the day before:
+  // 26 November to 16 December, as the sample's period reads.
+  const meta = { from: '2026-11-25T21:00:00.000Z', to: '2026-12-16T21:00:00.000Z' };
+
+  it('clamps a part week to the period at both ends, never only at the start', () => {
+    const weeks = weekSpans([{ weekStart: '2026-11-23' }, { weekStart: '2026-11-30' }, { weekStart: '2026-12-14' }], meta);
+    expect(weeks.map((w) => [w.from, w.to, w.days, w.partial])).toEqual([
+      // The period opens on the Thursday of the first week...
+      ['2026-11-26', '2026-11-29', 4, true],
+      // ...runs whole weeks through the middle...
+      ['2026-11-30', '2026-12-06', 7, false],
+      // ...and stops on the Wednesday of the last.
+      ['2026-12-14', '2026-12-16', 3, true],
+    ]);
+    expect(weeks.map(weekSpanNote)).toEqual(['4 days', '', '3 days']);
+  });
+
+  // Clamping the start alone turned a week that ends before the period begins
+  // into "8 Dec – 1 Nov", a label running backwards on the chart.
+  it('leaves a week the period never touched with its own dates', () => {
+    const [w] = weekSpans([{ weekStart: '2026-10-26' }], meta);
+    expect([w.from, w.to, w.days, w.partial]).toEqual(['2026-10-26', '2026-11-01', 7, false]);
+    expect(weekSpanNote(w)).toBe('');
+  });
+
+  it('names the groups with no follow-up at all, where another group had some', () => {
+    const [tile] = attentionTiles({
+      groups: [
+        { group: 'Trucks', cases: 420, acted: 22 },
+        { group: 'Tractors', cases: 42, acted: 0 },
+        { group: 'Other', cases: 11, acted: 0 },
+        { group: 'Plant', cases: 8, acted: 0 },
+        { group: 'Saloons', cases: 0, acted: 0 },
+      ],
+    });
+    expect(tile.value).toBe('0 / 61');
+    expect(tile.label).toBe('Non-truck cases with no action');
+    expect(tile.detail).toBe('Tractors 42, Other 11, Plant 8. None has any feedback recorded.');
+    expect(tile.tone).toBe('bad');
+  });
+
+  it('says nothing about groups when every one of them was followed up, or none was', () => {
+    expect(attentionTiles({ groups: [{ group: 'Trucks', cases: 10, acted: 2 }, { group: 'Plant', cases: 4, acted: 1 }] })).toEqual([]);
+    // Nothing actioned anywhere is the whole report's story, not one band's.
+    expect(attentionTiles({ groups: [{ group: 'Trucks', cases: 10, acted: 0 }, { group: 'Plant', cases: 4, acted: 0 }] })).toEqual([]);
+  });
+
+  it('flags a kind piled on a handful of vehicles, and calls a covered camera deliberate', () => {
+    const tiles = attentionTiles({ breachesByType: [{ type: 'Camera covered', count: 420, vehicles: 3 }] });
+    expect(tiles[0].value).toBe('420');
+    expect(tiles[0].label).toBe('Camera covered, on just 3 vehicles');
+    expect(tiles[0].detail).toBe('About 140 times each over the period. That looks deliberate.');
+    // Harsh braking on three vehicles is three drivers, not one act.
+    const braking = attentionTiles({ breachesByType: [{ type: 'Harsh braking', count: 420, vehicles: 3 }] });
+    expect(braking[0].detail).toBe('About 140 times each over the period.');
+    // Spread across the fleet, or too few to mean anything, and it does not fire.
+    expect(attentionTiles({ breachesByType: [{ type: 'Camera covered', count: 420, vehicles: 40 }] })).toEqual([]);
+    expect(attentionTiles({ breachesByType: [{ type: 'Camera covered', count: 12, vehicles: 2 }] })).toEqual([]);
+  });
+
+  it('shows at most three tiles, worst first', () => {
+    const tiles = attentionTiles({
+      groups: [{ group: 'Trucks', cases: 420, acted: 22 }, { group: 'Plant', cases: 8, acted: 0 }],
+      breachesByType: [{ type: 'Camera covered', count: 420, vehicles: 3 }],
+      integrity: { casesWithoutDriver: 481 },
+    });
+    expect(tiles.map((t) => t.key)).toEqual(['groupsWithNoAction', 'concentrated', 'noDriver']);
+    expect(tiles[2].value).toBe('481');
+  });
+
+  it('gives each group its share of the incidents, biggest first', () => {
+    const shares = groupShares({
+      kpis: { breaches: 3533 },
+      groups: [{ group: 'Tractors', breaches: 604 }, { group: 'Trucks', breaches: 2684 }, { group: 'Saloons', breaches: 0 }],
+    });
+    expect(shares.map((g) => [g.group, g.share])).toEqual([['Trucks', 76], ['Tractors', 17], ['Saloons', 0]]);
+  });
+
+  it('says where the actions went, under the chart', () => {
+    expect(actionedWords({ kpis: { acted: 22 }, groups: [{ group: 'Trucks', acted: 22 }, { group: 'Plant', acted: 0 }] }))
+      .toBe('22 in total, all on trucks');
+    expect(actionedWords({ kpis: { acted: 30 }, groups: [{ group: 'Trucks', acted: 22 }, { group: 'Plant', acted: 8 }] }))
+      .toBe('30 in total, across 2 fleet groups');
+    expect(actionedWords({ kpis: { acted: 0 }, groups: [] })).toBe('No case was actioned in this period');
+  });
+});
+
+/*
+ * The sample's colour coding, in words: a group with nothing to answer is not
+ * behind on answering it.
+ */
+describe('a group with no cases', () => {
+  it('is never named among the groups behind target', () => {
+    const groups = [
+      { group: 'Trucks', cases: 420, acted: 22, actionRate: 5, overdue: 0 },
+      { group: 'Plant', cases: 8, acted: 0, actionRate: 0, overdue: 0 },
+      // Nothing happened here all period. Saying "no feedback was recorded on
+      // any case in Saloons" of a group with no cases reads as a failure.
+      { group: 'Saloons', cases: 0, acted: 0, actionRate: 0, overdue: 0 },
+    ];
+    const words = summaryWords({ ...SAMPLE, groups });
+    expect(words).toContain('Trucks');
+    expect(words).toContain('Plant');
+    expect(words).not.toContain('Saloons');
+  });
+});
+
+/* The two tiles that take a tone from what they hold, as the sample does. */
+describe('the card row\'s own warnings', () => {
+  it('says "under 1%" rather than rounding a real follow-up down to nothing', () => {
+    // Sukari answered 3 of 734 cases: 0.4%, which reads as 0% rounded.
+    const [acted] = kpiTiles({ kpis: { cases: 734, acted: 3, actionRate: 0 }, coverage: {} })
+      .filter((t) => t.key === 'acted');
+    expect(acted.sub).toBe('Under 1% of cases. Target is 70%.');
+    // A genuine nothing still reads 0%.
+    const [none] = kpiTiles({ kpis: { cases: 734, acted: 0, actionRate: 0 }, coverage: {} })
+      .filter((t) => t.key === 'acted');
+    expect(none.sub).toBe('0% of cases. Target is 70%.');
+  });
+
+  it('warns on coverage once fewer than half the fleet is sending data', () => {
+    const tone = (percent) => kpiTiles({ kpis: { cases: 1, acted: 0, actionRate: 0 }, coverage: { percent } })
+      .find((t) => t.key === 'coverage').tone;
+    expect(tone(34)).toBe('warn');
+    expect(tone(49)).toBe('warn');
+    expect(tone(50)).toBe(null);
+    expect(tone(72)).toBe(null);
+  });
+});
+
+describe('the units that sent nothing', () => {
+  const fleet = {
+    coverage: { activeUnits: 644, reportingUnits: 220 },
+    groups: [
+      { group: 'Tractors', coverage: { active: 502, reporting: 141 } },
+      { group: 'Prime Movers', coverage: { active: 90, reporting: 58 } },
+    ],
+  };
+
+  it('is named once most of the fleet is invisible to the report', () => {
+    const tile = attentionTiles(fleet).find((t) => t.key === 'noData');
+    expect(tile.value).toBe('424');
+    expect(tile.label).toBe('Units sent no data');
+    expect(tile.detail).toBe('Two in three vehicles are invisible to this report, most of them tractors (361 of 502 silent).');
+    expect(tile.tone).toBe('warn');
+  });
+
+  // West Kenya had 69 of 246 silent and the sample does not raise it: a fleet
+  // reporting three quarters of itself is reporting.
+  it('stays off where most of the fleet is reporting', () => {
+    expect(attentionTiles({ coverage: { activeUnits: 246, reportingUnits: 177 }, groups: [] })
+      .some((t) => t.key === 'noData')).toBe(false);
+  });
+
+  it('reads "half the fleet", never "half vehicles"', () => {
+    const tile = attentionTiles({ coverage: { activeUnits: 644, reportingUnits: 322 }, groups: [] }).find((t) => t.key === 'noData');
+    expect(tile.detail).toBe('Half the fleet is invisible to this report.');
+  });
+
+  it('puts a share into the fleet\'s own words', () => {
+    expect(fractionWords(424, 644)).toBe('Two in three');
+    expect(fractionWords(322, 644)).toBe('Half');
+    expect(fractionWords(161, 644)).toBe('One in four');
+    expect(fractionWords(5, 0)).toBe('');
+  });
+});

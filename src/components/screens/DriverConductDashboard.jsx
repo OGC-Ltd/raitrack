@@ -2,11 +2,13 @@
 // we can see, what it did, what was done about it, and whether that changed
 // anything.
 //
-// Laid out since 15 Dec 2026 after the Supervisor Action Dashboard sample the
-// operator shared: a summary for directors, six tiles, the trends side by
-// side, fleet groups as one rated table worst first, then the effect of
-// action and the driver tables in cards. The same layout downloads as a PDF
-// (lib/conductDashboardDoc on the report letterhead).
+// Laid out since 17 Dec 2026 after the Supervisor Action Report sample the
+// operator shared, section for section as the PDF prints it (operator: "i
+// want this page to look like pdf before generating"): the summary, the five
+// figures, what needs attention, the week beside the actions, the fleet
+// groups as cards, what the cameras picked up, who reported, and the drivers.
+// lib/conductDashboardDoc draws the same sections on the letterhead, from the
+// same helpers, so the screen and the paper cannot drift apart.
 //
 // This file draws and nothing more. Every definition — what counts as an
 // incident (the Driver conduct report's own), an action against a dismissal, whose vehicles these are, which
@@ -20,10 +22,12 @@ import { useCompanies } from '../../context/AppContext';
 import { companyLogo } from '../../lib/companyLogos';
 import { getConductDashboard } from '../../api/conductDashboard';
 import {
-  num, longDate, periodWords, fleetDayOf, initials, summaryWords, kpiTiles,
-  groupsByActionRate, weeklyBarsSvg, topRepeat, repeatWords,
-  reoffenceWords, thingsUnderReview, kindTable,
+  num, percent, longDate, periodWords, fleetDayOf, initials, summaryWords, kpiTiles,
+  thingsUnderReview, kindTable, weekSpans, attentionTiles, groupShares,
+  incidentsPerWeekSvg, actionedPerWeekSvg, actionedWords,
+  repeatRows, cohortWindowWords, actionEffectWords, dayShort,
 } from '../../lib/conductDashboard';
+import { groupIcon, groupColour, kindIcon, TILE_ICONS, REVIEW_ICONS } from '../../lib/conductIcons';
 import EmptyNote from '../shared/EmptyNote';
 // The Shift report's frame, bar and buttons (sp4-*, rpt-*, frp-run), whichever screen loaded first
 import '../body/SensorPanel.css';
@@ -89,20 +93,32 @@ export default function DriverConductDashboard() {
             {error}
           </EmptyNote>
         )}
-        {status === 'ready' && data && (
-          <div className="dcd">
-            <Title meta={data.meta} />
-            <Summary data={data} />
-            <Trends data={data} />
-            <Supervisors groups={data.groups} />
-            <Effect effect={data.effect} meta={data.meta} />
-            <RepeatOffenders rows={data.repeatOffenders} />
-            <CoverageAndIncidents data={data} />
-            <UnderReview integrity={data.integrity} />
-            <p className="dcd-confidential">Confidential: contains staff names. Not for distribution beyond the intended recipients.</p>
-          </div>
-        )}
+        {status === 'ready' && data && <ConductReport data={data} />}
       </div>
+    </div>
+  );
+}
+
+/**
+ * The report itself, section for section as the PDF prints it.
+ *
+ * Exported so it can be drawn from a payload in a test: the page's own tests
+ * run in `node` rather than jsdom (vite.config.js), so the effect that fetches
+ * never runs and the sections would otherwise never be seen.
+ */
+export function ConductReport({ data }) {
+  return (
+    <div className="dcd">
+      <Title meta={data.meta} />
+      <Summary data={data} />
+      <Attention data={data} />
+      <WeekByWeek data={data} />
+      <FollowUp data={data} />
+      <PickedUp data={data} />
+      <Sources data={data} />
+      <Drivers data={data} />
+      <UnderReview data={data} />
+      <p className="dcd-confidential">Confidential: contains staff names. Not for distribution beyond the intended recipients.</p>
     </div>
   );
 }
@@ -200,105 +216,222 @@ function PdfButtons({ data, orgId, query }) {
   );
 }
 
-/** Coverage leads the summary, deliberately (see lib coverageWords). */
+/** An icon from lib/conductIcons, which hands back SVG markup. */
+function Icon({ svg }) {
+  if (!svg) return null;
+  return <span className="dcd-i" aria-hidden="true" dangerouslySetInnerHTML={{ __html: svg }} />;
+}
+
+const ICON_BY_TILE = ['cases', 'acted', 'dashcam', 'system', 'coverage'];
+
+/**
+ * Coverage leads the summary, deliberately (see lib coverageWords), and the
+ * sentence that measures follow-up against the target is picked out — the
+ * same rule the PDF applies, so neither emphasises anything the other does not.
+ */
 function Summary({ data }) {
+  const sentences = String(summaryWords(data) ?? '').split(/(?<=\.)\s+/).filter(Boolean);
+  const half = Math.ceil(sentences.length / 2);
+  const paras = [sentences.slice(0, half), sentences.slice(half)].filter((s) => s.length);
   return (
     <section aria-labelledby="dcd-summary">
       <h2 className="dcd-sec" id="dcd-summary">Summary for directors</h2>
-      <p className="dcd-sum">{summaryWords(data)}</p>
+      <div className="dcd-sum">
+        {paras.map((para, i) => (
+          <p key={i}>
+            {para.map((s, n) => (/target/i.test(s)
+              ? <em key={n} className="dcd-em">{s}{n < para.length - 1 ? ' ' : ''}</em>
+              : <Fragment key={n}>{s}{n < para.length - 1 ? ' ' : ''}</Fragment>))}
+          </p>
+        ))}
+      </div>
       <div className="dcd-kpis">
-        {kpiTiles(data).map((t) => (
-          <div key={t.key} className={`dcd-kpi${t.tone ? ` is-${t.tone}` : ''}`}>
-            <div className="dcd-kpi-label">{t.label}</div>
+        {kpiTiles(data).map((t, i) => (
+          <article key={t.key} className={`dcd-kpi${t.tone ? ` is-${t.tone}` : ''}`}>
+            <header>
+              <Icon svg={t.key === 'coverage' && t.tone === 'warn' ? TILE_ICONS.coverageWarn : TILE_ICONS[ICON_BY_TILE[i]]} />
+              <span className="dcd-kpi-label">{t.label}</span>
+            </header>
             <div className="dcd-kpi-value">{t.value}</div>
             {t.sub && <div className={`dcd-kpi-sub${t.subTone ? ` is-${t.subTone}` : ''}`}>{t.sub}</div>}
             {t.sub2 && <div className="dcd-kpi-sub">{t.sub2}</div>}
             {t.bar != null && (
               <div className="dcd-kpi-bar" role="img" aria-label={`${t.bar}%`}>
-                <i style={{ width: `${Math.max(0, Math.min(100, t.bar))}%` }} />
+                <u style={{ width: `${Math.max(0, Math.min(100, t.bar))}%` }} />
+                {t.target != null && <em style={{ left: `${Math.max(0, Math.min(100, t.target))}%` }} />}
               </div>
             )}
-          </div>
+          </article>
         ))}
       </div>
     </section>
   );
 }
 
-/**
- * The sample's two charts, drawn as SVG by lib/conductDashboard so the PDF
- * draws the very same ones: cases reported and actioned week by week, and
- * the median time to a first action against the 24-hour target.
- */
-function Trends({ data }) {
-  const bars = useMemo(() => weeklyBarsSvg(data.weekly), [data.weekly]);
-  // "Median time to first action, by week reported" was taken off on 15 December 2026
-  // at the operator's word. The weekly bars have the row to themselves.
+/** What a supervisor should look at first — the same fixed tests the PDF runs. */
+function Attention({ data }) {
+  const tiles = attentionTiles(data);
+  if (!tiles.length) return null;
   return (
-    <section aria-labelledby="dcd-trends">
-      <h2 className="dcd-sec" id="dcd-trends">Trends</h2>
-      <div className="dcd-card">
-        <h3>Incidents and actions per week</h3>
-        <div className="dcd-key">
-          <span><i className="dcd-swatch" /> Dashcam incidents</span>
-          <span><i className="dcd-swatch dcd-swatch--sys" /> System incidents</span>
-          <span><i className="dcd-swatch dcd-swatch--done" /> Cases actioned</span>
-        </div>
-        {data.weekly?.some((w) => w.reported || w.actioned)
-          ? <div className="dcd-chart" dangerouslySetInnerHTML={{ __html: bars }} />
-          : <EmptyNote>No cases were reported in these eight weeks.</EmptyNote>}
+    <section aria-labelledby="dcd-attention">
+      <h2 className="dcd-sec" id="dcd-attention">What needs attention</h2>
+      <div className="dcd-att">
+        {tiles.map((t) => (
+          <article key={t.key} className={`dcd-att-tile is-${t.tone}`}>
+            <b className="dcd-att-value">{t.value}</b>
+            <div>
+              <h3>{t.label}</h3>
+              <p>{t.detail}</p>
+            </div>
+          </article>
+        ))}
       </div>
     </section>
   );
 }
 
-/**
- * The sample's supervisor table. Nothing records who supervises a fleet
- * group, so it is one row per fleet group, rated on cases acted on in time.
- */
-function Supervisors({ groups }) {
-  const rows = groupsByActionRate(groups).filter((g) => g.cases > 0);
+/** The incidents beside the actions, each on its own scale. */
+function WeekByWeek({ data }) {
+  const weeks = useMemo(() => weekSpans(data.weekly, data.meta), [data]);
+  if (!weeks.length) return null;
   return (
-    <section aria-labelledby="dcd-sup">
-      <h2 className="dcd-sec" id="dcd-sup">Supervisor performance</h2>
-      {rows.length ? (
-        <div className="dcd-x">
-          <table className="dcd-table">
-            <thead>
-              <tr>
-                <th>Fleet group</th><th className="r">Number of cases</th><th className="r">Actioned</th>
-                <th className="r">No feedback</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((g) => (
-                <tr key={g.group}>
-                  <td className="b">{g.group}</td>
-                  <td className="r">{num(g.cases)}</td>
-                  <td className="r">{num(g.acted)}</td>
-                  <td className="r">{num(g.open)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+    <section aria-labelledby="dcd-weeks">
+      <h2 className="dcd-sec" id="dcd-weeks">Week by week</h2>
+      <div className="dcd-two dcd-two--charts">
+        <div className="dcd-card">
+          <h3>Incidents per week</h3>
+          <div className="dcd-key">
+            <span><i className="dcd-swatch" /> Dashcam alarms</span>
+            <span><i className="dcd-swatch dcd-swatch--sys" /> System incidents</span>
+          </div>
+          <div className="dcd-chart" dangerouslySetInnerHTML={{ __html: incidentsPerWeekSvg(weeks, { height: 250 }) }} />
         </div>
-      ) : <EmptyNote>No cases were reported in this period.</EmptyNote>}
+        <div className="dcd-card">
+          <h3>Cases actioned per week</h3>
+          <div className="dcd-sub">{actionedWords(data)}</div>
+          <div className="dcd-chart" dangerouslySetInnerHTML={{ __html: actionedPerWeekSvg(weeks, { height: 250, width: 560 }) }} />
+        </div>
+      </div>
     </section>
   );
 }
 
-// "Cases by fleet group and status" was taken off on 15 December 2026
-// ("remove this card"), and "Action quality" beside it the same evening. The
-// server still sends the figures; nothing draws them.
+/** One card a fleet group: its caseload, what was answered, and how far short. */
+function GroupCard({ group, children, chip, chipTone, share, colour }) {
+  return (
+    <article className={`dcd-gc${chipTone === 'bad' ? ' is-bad' : ''}`}>
+      <header><Icon svg={groupIcon(group)} /><b>{group}</b></header>
+      {children}
+      <div className="dcd-gc-bar" role="img" aria-label={`${share ?? 0}%`}>
+        <u style={{ width: `${Math.max(0, Math.min(100, share ?? 0))}%`, ...(colour ? { background: colour } : {}) }} />
+      </div>
+      <span className={`dcd-chip is-${chipTone}`}>{chip}</span>
+    </article>
+  );
+}
 
-// "Flagged cases" - the case-by-case list behind Action quality - was taken
-// off the page on 15 December 2026 at the operator's word ("remove the
-// flagged cases table"). Action quality above it still counts how many cases
-// were flagged and why, by fleet group; this was the list of the cases
-// themselves, with driver names.
+const TARGET = 70;
 
-/** A driver's name with the sample's initials chip. */
-function Driver({ name }) {
+function FollowUp({ data }) {
+  const groups = [...(data.groups ?? [])].sort((a, b) => (b.cases || 0) - (a.cases || 0)
+    || (b.breaches || 0) - (a.breaches || 0) || a.group.localeCompare(b.group));
+  if (!groups.length) return null;
+  return (
+    <section aria-labelledby="dcd-follow">
+      <h2 className="dcd-sec" id="dcd-follow">Supervisor follow-up by fleet group</h2>
+      <div className="dcd-cards">
+        {groups.map((g) => (
+          <GroupCard key={g.group} group={g.group} share={g.cases ? g.actionRate : 0}
+                     chip={g.cases ? `${percent(g.actionRate)} actioned` : 'Clean'}
+                     chipTone={g.cases ? (g.actionRate >= TARGET ? 'good' : 'bad') : 'good'}>
+            <div className="dcd-gc-value">{num(g.cases)}<em>cases</em></div>
+            {g.cases
+              ? <p><em className={g.acted ? '' : 'is-bad'}>{num(g.acted)} actioned</em> · {num(g.open)} with no feedback</p>
+              : <p>No incidents this period</p>}
+          </GroupCard>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/** The six kinds under their two families, as meters. */
+function Family({ group, sys }) {
+  const top = Math.max(1, ...group.rows.map((r) => r.count));
+  const rows = [...group.rows].sort((a, b) => b.count - a.count);
+  return (
+    <div className={`dcd-card dcd-fam${sys ? ' is-sys' : ''}`}>
+      <h3>{group.family}</h3>
+      <table className="dcd-fam-t">
+        <colgroup><col style={{ width: '34%' }} /><col /><col style={{ width: '16%' }} /><col style={{ width: '12%' }} /></colgroup>
+        <thead><tr><th /><th /><th className="r">Incidents</th><th className="r">Vehicles</th></tr></thead>
+        <tbody>
+          {rows.map((r) => {
+            const flag = r.count >= 100 && r.vehicles > 0 && r.vehicles <= 3;
+            return (
+              <tr key={r.type} className={flag ? 'is-on' : ''}>
+                <td className="lab"><Icon svg={kindIcon(r.type, { flagged: flag })} /><b>{r.type}</b></td>
+                <td><div className="dcd-meter"><u style={{ width: `${Math.round((r.count / top) * 100)}%` }} /></div></td>
+                <td className="n">{num(r.count)}</td>
+                <td className="v">{r.vehicles == null ? '—' : num(r.vehicles)}</td>
+              </tr>
+            );
+          })}
+          <tr className="is-total">
+            <td>Total</td><td />
+            <td className="sum" colSpan={2}>
+              {num(group.subtotal.count)} on {group.subtotal.vehicles == null ? '—' : num(group.subtotal.vehicles)} vehicles
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function PickedUp({ data }) {
+  const kinds = kindTable(data);
+  const any = kinds.groups.some((g) => g.subtotal.count);
+  return (
+    <section aria-labelledby="dcd-kinds">
+      <h2 className="dcd-sec" id="dcd-kinds">What the cameras and trackers picked up</h2>
+      {any ? (
+        <>
+          <div className="dcd-two">
+            <Family group={kinds.groups[0]} />
+            <Family group={kinds.groups[1]} sys />
+          </div>
+          <p className="dcd-all">All kinds: {num(kinds.total.count)} incidents on {num(kinds.total.vehicles)} vehicles</p>
+        </>
+      ) : <EmptyNote icon="ti-check" tone="good" title="Nothing detected in this period" />}
+    </section>
+  );
+}
+
+function Sources({ data }) {
+  const shares = groupShares(data);
+  if (!shares.length) return null;
+  const anyKm = shares.some((g) => g.ratePer1000 != null);
+  return (
+    <section aria-labelledby="dcd-sources">
+      <h2 className="dcd-sec" id="dcd-sources">Who reported, and where the incidents came from</h2>
+      <div className="dcd-cards">
+        {shares.map((g) => (
+          <GroupCard key={g.group} group={g.group} share={g.share} colour={groupColour(g.group)}
+                     chip={g.breaches ? `${g.share}% of all incidents` : 'None recorded'}
+                     chipTone={g.breaches ? 'mut' : 'good'}>
+            <div className="dcd-gc-value">{num(g.breaches)}<em>incidents</em></div>
+            <p>{g.coverage ? `${num(g.coverage.reporting)} of ${num(g.coverage.active)} units reporting` : '—'}</p>
+            {g.ratePer1000 != null && <p>{g.ratePer1000.toFixed(2)} per 1,000 km</p>}
+          </GroupCard>
+        ))}
+      </div>
+      {!anyKm && <p className="dcd-foot">Kilometres driven were not available this period, so incidents per 1,000 km can’t be shown.</p>}
+    </section>
+  );
+}
+
+function Who({ name }) {
   return (
     <span className="dcd-who">
       <span className="dcd-av" aria-hidden="true">{initials(name)}</span>
@@ -307,165 +440,109 @@ function Driver({ name }) {
   );
 }
 
-/** Does the ladder work? The drivers after action, and those actioned again and again. */
-function Effect({ effect, meta }) {
-  const words = reoffenceWords(effect, meta);
+/** Did the action work, beside the drivers with the most cases. */
+function Drivers({ data }) {
+  const { effect, meta } = data;
+  const cohort = [...(effect?.drivers ?? [])].sort((a, b) => (b.since ?? 0) - (a.since ?? 0));
+  const repeat = data.repeatOffenders ?? [];
+  if (!cohort.length && !repeat.length) return null;
+  const band = actionEffectWords(effect);
+  const rows = repeatRows(repeat, effect);
   return (
-    <div className="dcd-two dcd-two--gap">
-      <section className="dcd-card" aria-labelledby="dcd-after">
-        <h2 className="dcd-card-title" id="dcd-after">Driver conduct following action</h2>
-        <div className="dcd-sub">Cases recorded in the 30 days after action</div>
-        {effect?.drivers?.length ? (
-          <div className="dcd-x">
-            <table className="dcd-table">
-              <thead>
-                <tr><th>Driver</th><th>Fleet group</th><th>Action taken</th><th>Date</th><th className="r">Cases after action</th></tr>
-              </thead>
-              <tbody>
-                {effect.drivers.map((r) => (
-                  <tr key={`${r.driver}|${r.actedAt}`}>
-                    <td><Driver name={r.driver} /></td>
-                    <td>{r.group ?? '—'}</td>
-                    <td>{r.action}</td>
-                    <td className="nw">{longDate(r.actedAt)}</td>
-                    <td className="r"><span className="dcd-pill">{num(r.since)}</span></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : <EmptyNote>No driver was subject to action in the cohort window.</EmptyNote>}
-        {words && <p className="dcd-foot">{words}</p>}
-      </section>
-      {/* "Drivers actioned more than three times", the escalation candidates, was taken
-          off on 15 December 2026 at the operator's word. The endpoint still answers
-          `effect.repeatedlyActioned`; nothing reads it. */}
-    </div>
-  );
-}
-
-function RepeatOffenders({ rows }) {
-  return (
-    <section className="dcd-card dcd-card--wide" aria-labelledby="dcd-repeat">
-      <h2 className="dcd-card-title" id="dcd-repeat">Repeat offenders in the last 30 days</h2>
-      <div className="dcd-sub">{rows?.length ? repeatWords(rows) : 'Drivers with 3 or more cases in the last 30 days'}</div>
-      {rows?.length
-        ? (
-          <div className="dcd-x">
-            <table className="dcd-table dcd-table--even">
-              {/* Set widths, because auto layout sized every column to its
-                  content and left Cases and Most recent touching at the end
-                  of the row. Both are right-aligned, so the figure and the
-                  date each sit at the end of their own band with air between
-                  them (operator, 16 Dec 2026). */}
-              <colgroup><col width="34%" /><col width="30%" /><col width="14%" /><col width="22%" /></colgroup>
-              <thead>
-                <tr>
-                  <th>Driver</th><th>Fleet group</th><th className="r">Cases</th>
-                  <th className="r">Most recent</th>
-                </tr>
-              </thead>
-              <tbody>
-                {topRepeat(rows).map((r) => (
-                  <tr key={r.driver}>
-                    <td><Driver name={r.driver} /></td>
-                    <td>{r.group ?? '—'}</td>
-                    <td className="r b">{num(r.cases)}</td>
-                    <td className="r nw">{r.mostRecent ? longDate(r.mostRecent) : '—'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )
-        : <EmptyNote>No driver reached three cases in the last 30 days.</EmptyNote>}
-    </section>
-  );
-}
-
-/**
- * Kept beside the sample by the operator's choice (15 Dec 2026): how much of
- * the fleet reported, what the trackers and cameras recorded, and the rate.
- */
-/**
- * The incidents, as the Driver conduct report counts them: each day, and by
- * kind with the vehicles behind each, as the report's strip gives them, with
- * the report's own notes on how they were counted.
- */
-function CoverageAndIncidents({ data }) {
-  const groups = [...(data.groups ?? [])].sort((a, b) => b.breaches - a.breaches);
-  const kinds = kindTable(data);
-  return (
-    <section aria-labelledby="dcd-cover">
-      <h2 className="dcd-sec" id="dcd-cover">Coverage and incidents</h2>
+    <section aria-labelledby="dcd-drivers">
+      <h2 className="dcd-sec" id="dcd-drivers">The drivers behind the numbers</h2>
       <div className="dcd-two">
-        <div className="dcd-card">
-          <h3>Incidents breakdown</h3>
-          {kinds.rows.length
-            ? (
-              <div className="dcd-x">
-                <table className="dcd-table">
-                  <thead><tr><th>Type</th><th className="r">Incidents</th><th className="r">Vehicles</th></tr></thead>
-                  <tbody>
-                    {kinds.groups.map((g) => (
-                      <Fragment key={g.family}>
-                        {g.rows.map((k) => (
-                          <tr key={k.type}>
-                            <td>{k.type}</td><td className="r">{num(k.count)}</td><td className="r">{num(k.vehicles)}</td>
-                          </tr>
-                        ))}
-                        <tr className="dcd-sub-total">
-                          <td className="b">{g.family}</td>
-                          <td className="r b">{num(g.subtotal.count)}</td>
-                          <td className="r b">{g.subtotal.vehicles == null ? '\u2014' : num(g.subtotal.vehicles)}</td>
-                        </tr>
-                      </Fragment>
-                    ))}
-                    <tr className="dcd-total">
-                      <td className="b">All kinds</td><td className="r b">{num(kinds.total.count)}</td><td className="r b">{num(kinds.total.vehicles)}</td>
+        {cohort.length > 0 && (
+          <div className="dcd-card">
+            <h3>Did the action work?</h3>
+            <div className="dcd-sub">{cohortWindowWords(meta)}</div>
+            <div className="dcd-x">
+              <table className="dcd-dt">
+                <thead><tr><th>Driver</th><th>Fleet group</th><th>Action</th><th>Date</th><th className="r">After</th></tr></thead>
+                <tbody>
+                  {cohort.map((r, i) => (
+                    <tr key={`${r.driver}-${r.actedAt}`} className={i === 0 && r.since ? 'is-worst' : ''}>
+                      <td className="who"><Who name={r.driver} /></td>
+                      <td className="m">{r.group ?? '—'}</td>
+                      <td className="m">{r.action}</td>
+                      <td className="m">{dayShort(r.actedAt)}</td>
+                      <td className={`after${r.since ? '' : ' is-ok'}`}>{num(r.since)}</td>
                     </tr>
-                  </tbody>
-                </table>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {band.length > 0 && (
+              <div className="dcd-band">
+                <b>{percent(effect.rate)}</b>
+                <span>{['reoffended within 30 days.', ...band.slice(1)].join(' ')}</span>
               </div>
-            )
-            : <EmptyNote>Nothing detected in this period.</EmptyNote>}
-        </div>
+            )}
+          </div>
+        )}
+        {rows.length > 0 && (
+          <div className="dcd-card">
+            <h3>Repeat offenders, last 30 days</h3>
+            <div className="dcd-sub">
+              {`The ${rows.length === 1 ? 'driver' : `${num(rows.length)} drivers`} with the most cases.`}
+              {rows.some((r) => r.actioned) ? ' ACTIONED means a supervisor had already spoken to them.' : ''}
+            </div>
+            <div className="dcd-x">
+              <table className="dcd-dt">
+                <colgroup><col style={{ width: '40%' }} /><col style={{ width: '22%' }} /><col /><col style={{ width: '12%' }} /></colgroup>
+                <thead><tr><th>Driver</th><th>Fleet group</th><th /><th className="r">Cases</th></tr></thead>
+                <tbody>
+                  {rows.map((r) => (
+                    <tr key={r.driver}>
+                      <td className="who"><Who name={r.driver} />{r.actioned && <span className="dcd-done">ACTIONED</span>}</td>
+                      <td className="m">{r.group ?? '—'}</td>
+                      <td><div className="dcd-meter is-bad"><u style={{ width: `${r.share}%` }} /></div></td>
+                      <td className="n">{num(r.cases)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
       </div>
-      {!!groups.length && (
-        <div className="dcd-x">
-          <table className="dcd-table">
-            <thead>
-              <tr>
-                <th>Fleet group</th><th className="r">Units reporting</th><th className="r">Incidents</th>
-                <th className="r">Km driven</th><th className="r">Per 1,000 km</th>
-              </tr>
-            </thead>
-            <tbody>
-              {groups.map((g) => (
-                <tr key={g.group}>
-                  <td className="b">{g.group}</td>
-                  <td className="r">{g.coverage ? `${num(g.coverage.reporting)} of ${num(g.coverage.active)}` : '—'}</td>
-                  <td className="r">{num(g.breaches)}</td>
-                  <td className="r">{g.km == null ? '—' : num(g.km)}</td>
-                  <td className="r">{g.ratePer1000 == null ? '—' : g.ratePer1000.toFixed(2)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
     </section>
   );
 }
 
-/** Honest blanks: what the page cannot show, said plainly. */
-function UnderReview({ integrity }) {
-  const notes = thingsUnderReview(integrity);
-  if (!notes.length) return null;
+/**
+ * What the figures cannot yet answer. The second tile is why the driver
+ * sections are missing on a fleet whose units are only given a driver at the
+ * gate, and it appears only there.
+ */
+function UnderReview({ data }) {
+  const notes = thingsUnderReview(data.integrity);
+  const noNames = !(data.repeatOffenders ?? []).length && !(data.effect?.drivers ?? []).length
+    && (data.integrity?.casesWithoutDriver ?? 0) > 0;
+  const tiles = notes.map((note) => ({
+    key: 'noDriver', icon: REVIEW_ICONS.noDriver,
+    title: `No driver names on ${num(data.integrity.casesWithoutDriver)} cases`,
+    body: note.replace(/^[\d,]+ cases carry no driver name\.\s*/, ''),
+  }));
+  if (noNames) {
+    tiles.push({
+      key: 'repeat', icon: REVIEW_ICONS.repeat, title: 'Repeat offenders and after-action tracking',
+      body: 'Because no case has a named driver, we can’t yet see who is reoffending or whether the '
+        + `${num(data.kpis?.acted ?? 0)} follow-ups changed anyone’s driving in the 30 days after.`,
+    });
+  }
+  if (!tiles.length) return null;
   return (
-    <section className="dcd-card dcd-review" aria-labelledby="dcd-review">
-      <h2 className="dcd-card-title" id="dcd-review">Things under review</h2>
-      <ul>{notes.map((n) => <li key={n}>{n}</li>)}</ul>
+    <section aria-labelledby="dcd-review">
+      <h2 className="dcd-sec" id="dcd-review">Things under review</h2>
+      <div className="dcd-rev">
+        {tiles.map((t) => (
+          <article key={t.key}>
+            <Icon svg={t.icon} />
+            <div><b>{t.title}</b><p>{t.body}</p></div>
+          </article>
+        ))}
+      </div>
     </section>
   );
 }

@@ -260,7 +260,11 @@ export function summaryWords(data) {
     // sentence was dropped for an hour on 15 Dec, while the report covered
     // closed cases only; it then read "none left unattended" purely because
     // the unattended ones had been filtered out.
-    const behind = groupsWorstFirst(data.groups).filter((g) => g.actionRate != null && g.actionRate < TARGET).slice(0, 3);
+    // A group with no cases at all is not behind on anything: saying "no
+    // feedback was recorded on any case in Saloons" of a group that had
+    // none reads as a failure where there was nothing to answer.
+    const behind = groupsWorstFirst(data.groups)
+      .filter((g) => g.cases > 0 && g.actionRate != null && g.actionRate < TARGET).slice(0, 3);
     if (behind.length) {
       /* Rephrased on 16 Dec 2026. It read "on only 0%, 0% and 0% of reported
          cases, respectively", which made the reader map three figures back
@@ -300,6 +304,8 @@ export function summaryWords(data) {
 
 /** The action-taken mark a group or the fleet is held to. */
 const TARGET = 70;
+/** Coverage below this and the fleet-coverage tile warns. */
+const HALF = 50;
 /*
  * There was a MEDIAN_TARGET_HOURS here, one hour, held on the page rather
  * than the server (15 Dec 2026, "our target should be 1hr or less"). The tile
@@ -530,7 +536,7 @@ export function kindSplit(data) {
 
 /** "Harsh acceleration 1,100, Harsh braking 400, Harsh cornering 0" - a family's kinds, each with its count. */
 export function kindWords(parts) {
-  return parts.map((k) => `${k.type} ${num(k.count)}`).join(', ');
+  return parts.map((k) => `${k.type} ${num(k.count)}`).join(' \u00b7 ');
 }
 
 /**
@@ -569,8 +575,13 @@ export function kpiTiles(data) {
     // is the fact a supervisor acts on; 1% is how bad that is.
     {
       key: 'acted', label: 'Action taken', value: num(kpis.acted),
-      sub: kpis.actionRate == null ? 'No cases reported' : `${percent(kpis.actionRate)} of cases reported`,
-      bar: kpis.actionRate, tone: rating(kpis.actionRate)?.tone ?? null,
+      // "Under 1%" where a real follow-up would otherwise round away to 0%,
+      // and the target named beside the share, as the sample has it: a bare
+      // percentage says nothing about whether it is good.
+      sub: kpis.actionRate == null
+        ? 'No cases reported'
+        : `${kpis.acted > 0 && kpis.actionRate < 1 ? 'Under 1%' : percent(kpis.actionRate)} of cases. Target is ${TARGET}%.`,
+      bar: kpis.actionRate, target: TARGET, tone: rating(kpis.actionRate)?.tone ?? null,
     },
     // The camera kinds the cases carry, counted like the System incidents tile
     // beside it, so the two add up to the period's total (operator, 16 Dec
@@ -592,13 +603,19 @@ export function kpiTiles(data) {
     // sub-line shows the zero rather than hiding the kind.
     {
       key: 'system', label: 'System incidents', value: num(split.system.count),
+      // No tone: the line lists the three kinds, and tinting a list of counts
+      // red or green reads as a verdict on them. The period-on-period change
+      // is in the summary, in words.
       sub: kindWords(split.system.parts),
-      subTone: change?.tone ?? null,
     },
     {
       key: 'coverage', label: 'Fleet coverage', value: percent(coverage?.percent),
-      sub: `${num(coverage?.reportingUnits)} of ${num(coverage?.activeUnits)} active units reported`,
+      sub: `${num(coverage?.reportingUnits)} of ${num(coverage?.activeUnits)} units reported`,
       bar: coverage?.percent ?? null,
+      // Amber once fewer than half the fleet is sending data: every figure on
+      // the report is then about a minority of the vehicles, and the tile is
+      // where the reader should see that.
+      tone: coverage?.percent != null && coverage.percent < HALF ? 'warn' : null,
     },
   ];
 }
@@ -745,3 +762,305 @@ export function weeklyWords(weekly) {
 
 /** The rating key under the fleet group table, in the sample's words. */
 export const RATING_KEY = 'Rating on the share of cases with feedback recorded: Green 90% or more, Amber 70–89%, Red under 70%. Worst first.';
+
+/*
+ * ─── the 17 December 2026 sample ────────────────────────────────────────────
+ *
+ * The three sections below are what that sample added over the report we were
+ * printing: the attention band on page 1, the share of incidents each fleet
+ * group carries on page 3, and the week spans that tell the reader a bar is
+ * short because the week was cut by the period, not because the fleet behaved.
+ *
+ * Every figure is worked out from the payload the report already fetches. No
+ * new server call, and nothing here invents a number: each is a count or a
+ * share of counts the other sections print in full.
+ */
+
+/**
+ * Each week of the trend with the days of it the period actually covers.
+ *
+ * The first and last bars are usually part weeks — a period of three weeks and
+ * a bit starts mid-week — and without this the reader sees a short bar and
+ * reads a quiet week. The sample labels those two "4 days" and "3 days".
+ */
+export function weekSpans(weekly, meta) {
+  const from = fleetDayOf(meta?.from);
+  const to = meta?.to ? fleetDayOf(new Date(new Date(meta.to).getTime() - 1).toISOString()) : null;
+  const span = (a, b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000) + 1;
+  return (weekly ?? []).map((w) => {
+    const ws = w.weekStart; const we = weekEnd(ws);
+    // The part of the week the period actually covers. Clamped at BOTH ends
+    // together: clamping the start alone turned a week that ends before the
+    // period starts into "8 Dec - 1 Nov", a label that runs backwards.
+    const start = from && from > ws ? from : ws;
+    const end = to && to < we ? to : we;
+    const days = start <= end ? span(start, end) : 0;
+    // A week with no overlap at all keeps its own dates: the period never
+    // touched it, so there is nothing to clamp it to.
+    return days > 0
+      ? { ...w, from: start, to: end, days, partial: days < 7 }
+      : { ...w, from: ws, to: we, days: 7, partial: false };
+  });
+}
+
+/** "4 days" under a bar whose week the period only partly covers; nothing under a whole one. */
+export const weekSpanNote = (w) => (w?.partial ? `${w.days} ${w.days === 1 ? 'day' : 'days'}` : '');
+
+/**
+ * Each fleet group's share of the period's incidents, biggest first.
+ *
+ * A share, not a new count: `breaches` is the figure the group table prints,
+ * over the fleet total the card row prints.
+ */
+export function groupShares(data) {
+  const total = data?.kpis?.breaches ?? 0;
+  return [...(data?.groups ?? [])]
+    .map((g) => ({ ...g, share: total ? Math.round((g.breaches / total) * 100) : 0 }))
+    .sort((a, b) => b.breaches - a.breaches);
+}
+
+/**
+ * "Two in three" rather than "66%", as the sample puts it: a share of a fleet
+ * reads better as a fraction of vehicles than as a percentage.
+ *
+ * Snapped to the nearest plain fraction, never invented: the exact counts sit
+ * beside it in the same sentence.
+ */
+const FRACTIONS = [
+  [1 / 5, 'One in five'], [1 / 4, 'One in four'], [1 / 3, 'One in three'], [2 / 5, 'Two in five'],
+  [1 / 2, 'Half'], [3 / 5, 'Three in five'], [2 / 3, 'Two in three'], [3 / 4, 'Three in four'],
+  [4 / 5, 'Four in five'], [9 / 10, 'Nine in ten'],
+];
+export function fractionWords(part, whole) {
+  if (!whole) return '';
+  const share = part / whole;
+  return FRACTIONS.reduce((best, f) => (Math.abs(f[0] - share) < Math.abs(best[0] - share) ? f : best))[1];
+}
+
+/** "Trucks" -> "truck", for "Non-truck cases with no action". */
+const singular = (s) => String(s ?? '').replace(/s$/i, '').toLowerCase();
+
+/**
+ * The band under the card row: what a supervisor should look at first.
+ *
+ * Fixed tests, the same for every fleet, each shown only when it fires — never
+ * a hand-picked observation. At most three, worst first:
+ *
+ *  1. Whole fleet groups with cases and not one follow-up, while some other
+ *     group was followed up. That is the one that says the attention went
+ *     somewhere and these were passed over.
+ *  2. A kind of incident piled on very few vehicles. A camera covered 420
+ *     times across three vehicles is not driving, it is someone covering a
+ *     camera, and it wants a visit rather than a warning letter.
+ *  3. Cases that cannot be pinned on a driver at all.
+ */
+export function attentionTiles(data) {
+  const out = [];
+  const groups = (data?.groups ?? []).filter((g) => g.cases > 0);
+  const none = groups.filter((g) => !g.acted);
+  const some = groups.filter((g) => g.acted > 0);
+  if (none.length && some.length) {
+    const cases = none.reduce((n, g) => n + g.cases, 0);
+    const named = [...none].sort((a, b) => b.cases - a.cases);
+    out.push({
+      key: 'groupsWithNoAction',
+      tone: 'bad',
+      value: `0 / ${num(cases)}`,
+      // "Non-truck cases" reads better than listing three groups, but only
+      // where one group holds every follow-up; otherwise name them.
+      label: some.length === 1
+        ? `Non-${singular(some[0].group)} cases with no action`
+        : `${listWords(named.map((g) => g.group))} cases with no action`,
+      detail: `${named.map((g) => `${g.group} ${num(g.cases)}`).join(', ')}. None has any feedback recorded.`,
+    });
+  }
+
+  // Units that sent nothing at all. Every figure on the report is about the
+  // vehicles that did, so a fleet reporting a third of itself is reporting a
+  // third of its conduct, and the reader has to be told (operator, 17 Dec
+  // 2026: "why did we leave the centre card").
+  const active = data?.coverage?.activeUnits ?? 0;
+  const reporting = data?.coverage?.reportingUnits ?? 0;
+  const silent = Math.max(0, active - reporting);
+  if (active && silent / active >= HALF / 100) {
+    const worst = (data?.groups ?? [])
+      .map((g) => ({ group: g.group, silent: Math.max(0, (g.coverage?.active ?? 0) - (g.coverage?.reporting ?? 0)), active: g.coverage?.active ?? 0 }))
+      .sort((a, b) => b.silent - a.silent)[0];
+    out.push({
+      key: 'noData',
+      tone: 'warn',
+      value: num(silent),
+      label: 'Units sent no data',
+      // "Two in three vehicles are invisible", but "Half the fleet is": the
+      // one fraction that does not take a noun after it.
+      detail: `${fractionWords(silent, active)}${fractionWords(silent, active) === 'Half' ? ' the fleet is' : ' vehicles are'} invisible to this report` +
+        `${worst?.silent ? `, most of them ${worst.group.toLowerCase()} (${num(worst.silent)} of ${num(worst.active)} silent)` : ''}.`,
+    });
+  }
+
+  const kinds = [...(data?.breachesByType ?? [])]
+    .filter((k) => k.count >= 100 && k.vehicles > 0 && k.vehicles <= 3)
+    .sort((a, b) => b.count - a.count);
+  if (kinds.length) {
+    const k = kinds[0];
+    const each = Math.round(k.count / k.vehicles);
+    out.push({
+      key: 'concentrated',
+      tone: 'warn',
+      value: num(k.count),
+      label: `${k.type}, on just ${num(k.vehicles)} ${k.vehicles === 1 ? 'vehicle' : 'vehicles'}`,
+      // Only a covered camera is called deliberate: it is an act, where harsh
+      // braking on three vehicles is three drivers.
+      detail: `About ${num(each)} times each over the period.${k.type === 'Camera covered' ? ' That looks deliberate.' : ''}`,
+    });
+  }
+
+  if (data?.integrity?.casesWithoutDriver) {
+    out.push({
+      key: 'noDriver',
+      tone: 'warn',
+      value: num(data.integrity.casesWithoutDriver),
+      label: 'Cases with no driver name',
+      detail: 'Drivers are only assigned at the gate, so yard incidents can\u2019t be traced to a person.',
+    });
+  }
+  return out.slice(0, 3);
+}
+
+/**
+ * "Incidents per week": the two families side by side, a week to a slot.
+ *
+ * Split out of the three-series chart for the 17 December sample, which puts
+ * the actioned count in its own chart beside this one. Cases actioned ran two
+ * orders of magnitude below the incidents — 22 against 3,533 — so on a shared
+ * axis its bars were a line of pixels along the floor and told the reader
+ * nothing. Two charts, each on its own scale, is the same data readable.
+ */
+export function incidentsPerWeekSvg(weeks, { height = 250 } = {}) {
+  const rows = weeks ?? [];
+  const W = 560; const H = height; const L = 42; const R = 10; const T = 22;
+  const B = rows.some((w) => weekSpanNote(w)) ? 46 : 36;
+  const { top, ticks } = axis(Math.max(0, ...rows.map((r) => Math.max(r.dashcam ?? 0, r.system ?? 0))));
+  const y = (v) => T + (H - T - B) * (1 - v / top);
+  const slot = (W - L - R) / Math.max(1, rows.length);
+  const bw = Math.min(26, slot * 0.26);
+  const grid = ticks.map((t) => `<line class="cdc-grid" x1="${L}" x2="${W - R}" y1="${y(t)}" y2="${y(t)}"/>` +
+    `<text class="cdc-tick" x="${L - 6}" y="${y(t) + 3.5}" text-anchor="end">${num(t)}</text>`).join('');
+  const bars = rows.map((r, i) => {
+    const cx = L + slot * (i + 0.5);
+    const label = weekLabel(r.from, r.to).join(' ');
+    const bar = (v, x, cls, what) => `<rect class="${cls}" x="${x}" y="${y(v)}" width="${bw}" height="${Math.max(0, y(0) - y(v))}" rx="2">` +
+      `<title>${svgEsc(label)}: ${num(v)} ${what}</title></rect>` +
+      `<text class="cdc-val cdc-val--big" x="${x + bw / 2}" y="${y(v) - 5}" text-anchor="middle">${num(v)}</text>`;
+    const note = weekSpanNote(r);
+    // Two lines, as the sample sets them: "16 Nov -" over "22 Nov". On one
+    // line, eight weeks across 560 units ran into each other ("16 Nov - 22
+    // No23 Nov - 29 No30 Nov").
+    const lines = weekLabel(r.from, r.to);
+    const base = H - (note ? 16 : 6);
+    return bar(r.dashcam ?? 0, cx - bw - 2, 'cdc-bar', 'dashcam alarms')
+      + bar(r.system ?? 0, cx + 2, 'cdc-bar cdc-bar--sys', 'system incidents')
+      + lines.map((part, n, all) =>
+        `<text class="cdc-tick cdc-tick--wk" x="${cx}" y="${base - (all.length - 1 - n) * 10}" text-anchor="middle">${svgEsc(part)}</text>`).join('')
+      + (note ? `<text class="cdc-tick cdc-part" x="${cx}" y="${H - 4}" text-anchor="middle">${svgEsc(note)}</text>` : '');
+  }).join('');
+  return `<svg class="cdc" viewBox="0 0 ${W} ${H}" role="img" aria-label="Dashcam alarms and system incidents, week by week">${grid}${bars}</svg>`;
+}
+
+/**
+ * "Cases actioned per week": one bar a week, on its own scale.
+ *
+ * Weeks are numbered rather than dated — the chart beside it carries the dates
+ * for both, and repeating them twice across one spread crowds the labels.
+ */
+export function actionedPerWeekSvg(weeks, { height = 250, width = 320 } = {}) {
+  const rows = weeks ?? [];
+  // `width` is the viewBox, not the drawn size: the page gives both charts the
+  // same one so that side by side they draw their labels and bars at a single
+  // scale, where the PDF keeps this chart narrower beside the wider one.
+  const W = width; const H = height; const L = 12; const R = 12; const T = 24; const B = 26;
+  const top = Math.max(1, ...rows.map((r) => r.actioned ?? 0));
+  const y = (v) => T + (H - T - B) * (1 - v / top);
+  const slot = (W - L - R) / Math.max(1, rows.length);
+  const bw = Math.min(46, slot * 0.52);
+  const bars = rows.map((r, i) => {
+    const cx = L + slot * (i + 0.5);
+    const v = r.actioned ?? 0;
+    const label = weekLabel(r.from, r.to).join(' ');
+    return `<rect class="cdc-bar cdc-bar--done" x="${cx - bw / 2}" y="${y(v)}" width="${bw}" height="${Math.max(0, y(0) - y(v))}" rx="2">` +
+      `<title>${svgEsc(label)}: ${num(v)} cases actioned</title></rect>` +
+      `<text class="cdc-val cdc-val--big" x="${cx}" y="${y(v) - 6}" text-anchor="middle">${num(v)}</text>` +
+      `<text class="cdc-tick" x="${cx}" y="${H - 8}" text-anchor="middle">Wk ${i + 1}</text>`;
+  }).join('');
+  return `<svg class="cdc" viewBox="0 0 ${W} ${H}" role="img" aria-label="Cases actioned, week by week">` +
+    `<line class="cdc-grid" x1="${L}" x2="${W - R}" y1="${y(0)}" y2="${y(0)}"/>${bars}</svg>`;
+}
+
+/** "22 in total, all on trucks" — the note under the actioned chart. */
+export function actionedWords(data) {
+  const total = data?.kpis?.acted ?? 0;
+  if (!total) return 'No case was actioned in this period';
+  const did = (data?.groups ?? []).filter((g) => g.acted > 0);
+  if (did.length === 1) return `${num(total)} in total, all on ${did[0].group.toLowerCase()}`;
+  return `${num(total)} in total, across ${did.length} fleet groups`;
+}
+
+/*
+ * ─── the drivers behind the numbers ─────────────────────────────────────────
+ *
+ * The sample gives the two driver tables a spread of their own: what happened
+ * to the drivers somebody acted on, beside the drivers with the most cases,
+ * and one sentence under them saying whether the action worked.
+ */
+
+const WORDS = ['none', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+/** "Six" rather than "6" in a sentence; digits once past ten. */
+export const words = (n) => (n >= 0 && n <= 10 ? WORDS[n] : num(n));
+const capitalise = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** "13 Nov" — a date in a crowded table, where the year is in the heading anyway. */
+export const dayShort = (iso) => longDate(iso).replace(/ \d{4}$/, '');
+
+/** "Drivers actioned between 18 Oct and 17 Nov 2026" — the cohort's own window. */
+export function cohortWindowWords(meta) {
+  if (!meta?.to) return '';
+  const at = (days) => longDate(new Date(new Date(meta.to).getTime() - days * 86_400_000).toISOString());
+  return `Drivers actioned between ${at(60)} and ${at(30)}, and their cases in the 30 days after`;
+}
+
+/**
+ * The band under the cohort table: did the action work?
+ *
+ * Three sentences at most, each from a count the table above prints: the share
+ * that reoffended, who did not, and whether they all got the same action. No
+ * sentence is written unless its figures are there.
+ */
+export function actionEffectWords(effect) {
+  if (!effect?.cohort) return [];
+  const out = [`${percent(effect.rate)} reoffended within 30 days.`];
+  const clean = (effect.drivers ?? []).filter((d) => !d.since);
+  if (clean.length === 1) out.push(`Only ${clean[0].driver} has had a clean month since.`);
+  else if (clean.length > 1) out.push(`${capitalise(words(clean.length))} of them have had a clean month since.`);
+  const top = [...(effect.byAction ?? [])].sort((a, b) => b.drivers - a.drivers)[0];
+  if (top && top.drivers > 1) {
+    out.push(top.drivers >= effect.cohort
+      ? `All ${words(effect.cohort)} got the same action, \u201c${top.action}\u201d.`
+      : `${capitalise(words(top.drivers))} of the ${words(effect.cohort)} got the same action, \u201c${top.action}\u201d.`);
+  }
+  return out;
+}
+
+/**
+ * The repeat-offender rows the sample draws: a bar against the worst driver,
+ * and a mark on anyone already spoken to in the cohort window.
+ *
+ * "Actioned" is read off the cohort, not off the case columns: it means a
+ * supervisor sat down with this driver, which is exactly the question the
+ * table beside it is asking.
+ */
+export function repeatRows(repeat, effect, limit = TOP_REPEAT) {
+  const spokenTo = new Set((effect?.drivers ?? []).map((d) => d.driver));
+  const rows = [...(repeat ?? [])].sort((a, b) => b.cases - a.cases).slice(0, limit);
+  const top = Math.max(1, ...rows.map((r) => r.cases));
+  return rows.map((r) => ({ ...r, share: Math.round((r.cases / top) * 100), actioned: spokenTo.has(r.driver) }));
+}
