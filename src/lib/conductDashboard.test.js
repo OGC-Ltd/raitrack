@@ -423,3 +423,10 @@ describe('the second sample (operator, 15 Dec 2026)', () => {
   });
 });
 
+
+describe('the km still being read', () => {
+  it('says so under review, and only then', () => {
+    expect(thingsUnderReview({ kmPending: true }).join(' ')).toMatch(/Km driven is still being read/);
+    expect(thingsUnderReview({ kmPending: false })).toEqual([]);
+  });
+});
