@@ -59,27 +59,21 @@ function TicketFigure({ label, kg, ticket, onOpen }) {
  *   onOpenTicket: (row: object) => void,
  * }} p
  */
-export default function WeighbridgeTotals({ stats, centres, loading, periodLabel, showBridges, centre, onPickCentre, onOpenTicket, yard = null }) {
+export default function WeighbridgeTotals({ stats, centres, loading, showBridges, centre, onPickCentre, onOpenTicket, yard = null }) {
   const ready = Boolean(stats);
   /* The headline is the cane on every yard together once openings are
      counted (operator, 18 Dec 2026): the centres' yards added up at the end
-     of the period, with what they opened at beneath. Without a counted
+     of the period, with no line beneath. Without a counted
      opening it stays the tonnage weighed in. */
   const yards = yard && yard.size > 0 ? [...yard.values()] : null;
-  const yardTotal = yards && {
-    closingKg: yards.reduce((s, y) => s + y.closingKg, 0),
-    openingKg: yards.reduce((s, y) => s + y.openingKg, 0),
-  };
-  const yardMove = yardTotal ? yardTotal.closingKg - yardTotal.openingKg : 0;
+  const yardTotal = yards && { closingKg: yards.reduce((s, y) => s + y.closingKg, 0) };
   return (
     <section className="wbt" aria-label="Weighbridge totals">
       <div className="wbt-day" data-tour="page-kpis">
         {yardTotal ? (
           <div className="wbt-total">
             <span className="wbt-total__n">{tonnesExact(yardTotal.closingKg)}</span>
-            <span className="wbt-total__l">
-              On the yards, {plural(yards.length, "centre")} · opened {tonnesExact(yardTotal.openingKg)}, {yardMove >= 0 ? "+" : "−"}{tonnesExact(Math.abs(yardMove))} · {periodLabel}
-            </span>
+            {/* No line under the yards either (operator, 18 Dec 2026) */}
           </div>
         ) : (
           <div className="wbt-total">
