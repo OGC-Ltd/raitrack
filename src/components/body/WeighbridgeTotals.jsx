@@ -61,17 +61,36 @@ function TicketFigure({ label, kg, ticket, onOpen }) {
  */
 export default function WeighbridgeTotals({ stats, centres, loading, periodLabel, search = "", showBridges, centre, onPickCentre, onOpenTicket, yard = null }) {
   const ready = Boolean(stats);
+  /* The headline is the cane on every yard together once openings are
+     counted (operator, 18 Dec 2026): the centres' yards added up at the end
+     of the period, with what they opened at beneath. Without a counted
+     opening it stays the tonnage weighed in. */
+  const yards = yard && yard.size > 0 ? [...yard.values()] : null;
+  const yardTotal = yards && {
+    closingKg: yards.reduce((s, y) => s + y.closingKg, 0),
+    openingKg: yards.reduce((s, y) => s + y.openingKg, 0),
+  };
+  const yardMove = yardTotal ? yardTotal.closingKg - yardTotal.openingKg : 0;
   return (
     <section className="wbt" aria-label="Weighbridge totals">
       <div className="wbt-day" data-tour="page-kpis">
-        <div className="wbt-total">
-          <span className="wbt-total__n">{ready ? tonnesTotal(stats.totalNetKg) : "·"}</span>
-          <span className="wbt-total__l">
-            Weighed in, every bridge · {ready ? plural(stats.weighments, "weighment") : "…"} · {periodLabel}
-            {/* The figures follow the unit or driver searched (operator, 25 Nov 2026) */}
-            {search.trim() && <> · matching “{search.trim()}”</>}
-          </span>
-        </div>
+        {yardTotal ? (
+          <div className="wbt-total">
+            <span className="wbt-total__n">{tonnesTotal(yardTotal.closingKg)}</span>
+            <span className="wbt-total__l">
+              On the yards, {plural(yards.length, "centre")} · opened {tonnesTotal(yardTotal.openingKg)}, {yardMove >= 0 ? "+" : "−"}{tonnesTotal(Math.abs(yardMove))} · {periodLabel}
+            </span>
+          </div>
+        ) : (
+          <div className="wbt-total">
+            <span className="wbt-total__n">{ready ? tonnesTotal(stats.totalNetKg) : "·"}</span>
+            <span className="wbt-total__l">
+              Weighed in, every bridge · {ready ? plural(stats.weighments, "weighment") : "…"} · {periodLabel}
+              {/* The figures follow the unit or driver searched (operator, 25 Nov 2026) */}
+              {search.trim() && <> · matching “{search.trim()}”</>}
+            </span>
+          </div>
+        )}
 
         <div className="wbt-mix">
           {/* Transfers where the trucks were, deliveries where the tractors
