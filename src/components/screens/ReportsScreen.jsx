@@ -43,7 +43,7 @@ import * as conductApi from '../../api/driverConduct';
 import { moveBrowserFollowUp } from '../../lib/conductMove';
 import { CONDUCT_TABS, casesInPeriod, entriesInPeriod, tabCounts } from '../../lib/conductTabs';
 import { ActionDialog, FollowUpPanel } from './FollowUp';
-import { casesFromRun, periodCases, ACTIONS as FOLLOW_UP_ACTIONS, SERVER_CASES_MAX } from '../../lib/followUp';
+import { casesFromRun, periodCases, ACTIONS as FOLLOW_UP_ACTIONS, SERVER_CASES_MAX, excludeFakeAlarms } from '../../lib/followUp';
 import { useAuth } from '../../context/AuthContext';
 import { usePermissions } from '../../hooks/usePermissions';
 import Freeze from '../../lib/Freeze';
@@ -100,7 +100,7 @@ import { dayShifts, shiftHoursRows } from '../../lib/shiftHours';
 import { getFactoryFuel } from '../../api/factoryFuel';
 import { placeNameAt } from '../../hooks/usePlaceName';
 import { loadHeldDays, movementsHeld } from '../../api/reportDays';
-import { fetchVssCameraCount } from '../../api/vssAlarms';
+import { fetchVssCameraCount, fetchExcludedAlarmIds } from '../../api/vssAlarms';
 import { HELD_AS, HELD_REPORTS, allHeld, heldAsOf, conductFromDays, overspeedFromDays, peakKey, dayWindows, distancesFromDays, rangeTrips } from '../../lib/reportDays';
 import { directionWords, byFleetList, splitsByType, statesFor, TINT, stamp, applyEdits, pdfRequest, pdfRequests, isEdited, isMoving, isLoading, locationChanged, distanceText, fuelText, consumptionText, SHOW_CONSUMPTION, SHOW_FUEL_USED, withTrips, foldDays, withPlaceSwaps, withEventPlaceSwaps, LAST_HOURS, MAX_MOVEMENT_DAYS, SLOW_MOVEMENT_DAYS, movementWindows, windowsProblem, vehicleTypes, defaultTypes, onlyTypes, bySiteKind } from '../../lib/movementReport';
 import { SITE_KINDS, SITE_LISTS, siteKind } from '../../lib/siteLists';
@@ -2010,9 +2010,17 @@ function ReportPage({ only = null, active = true, picker = false } = {}) {
         ctx.dashcamFailed = cam.failed;
         ctx.dashcamDaysFailed = cam.failedDays ?? 0;
         ctx.dashcamUntyped = cam.untyped ?? 0;
+        // Alarms someone already marked "False alarm" on the Dashcam Alarms
+        // page count nowhere from here on (operator, 18 Dec 2026) — not in
+        // this table, and not in the cases posted to the server below. The
+        // Dashcam Alarms page itself still reads every alarm, unfiltered, so
+        // a marked one stays there to review.
+        const excludedIds = cam.cameras > 0 ? await fetchExcludedAlarmIds(orgId) : null;
+        if (!live()) return;
+        const alarms = excludeFakeAlarms(cam.alarms, excludedIds);
         // The rows are worked out below, with the operators' entries, so a
         // new entry shows in the report without running it again.
-        setRun({ status: 'done', raw: { events: [...h.events, ...cornerAsHarsh(turns?.events)], alarms: cam.alarms, dashcams: ctx.dashcams && !cam.failed, runs },
+        setRun({ status: 'done', raw: { events: [...h.events, ...cornerAsHarsh(turns?.events)], alarms, dashcams: ctx.dashcams && !cam.failed, runs },
                  unitList: units, ctx, missing, failed: h.failed, units: units.length });
         return;
       } else if (key === 'overspeed') {
