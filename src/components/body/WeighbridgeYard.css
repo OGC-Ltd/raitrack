@@ -1,0 +1,43 @@
+/* The Cane yards panel (WeighbridgeYard.jsx), in the panel's own sp4 tokens. */
+.wby-lead { margin: 0 0 12px; color: var(--sp4-text-3); font-size: var(--sp4-body); line-height: 1.45; }
+.wby-none { margin: 0; color: var(--sp4-text-3); font-size: var(--sp4-body); }
+.wby-problem { margin: 8px 0 0; color: var(--sp4-crit, #d14343); font-size: var(--sp4-body); }
+.wby-hint { margin: 8px 0 0; color: var(--sp4-text-4, var(--sp4-text-3)); font-size: var(--sp4-label); }
+
+.wby-scroll { overflow-x: auto; }
+.wby-table { width: 100%; border-collapse: collapse; font-size: var(--sp4-body); font-variant-numeric: tabular-nums; }
+.wby-table th { text-align: right; font-size: var(--sp4-label); font-weight: 600; color: var(--sp4-text-3); padding: 4px 6px; border-bottom: 1px solid var(--sp4-line); white-space: nowrap; }
+.wby-table td { text-align: right; padding: 6px; border-bottom: 1px solid var(--sp4-line); white-space: nowrap; color: var(--sp4-text-1); }
+.wby-table th:first-child, .wby-table td:first-child { text-align: left; color: var(--sp4-text-2, var(--sp4-text-1)); }
+.wby-counted { margin-left: 6px; font-size: var(--sp4-label); color: var(--sp4-text-3); }
+
+.wby-undo {
+  margin-left: 6px; padding: 0 6px; height: 22px; border-radius: 6px;
+  border: 1px solid var(--sp4-line); background: transparent; color: var(--sp4-text-3);
+  font: inherit; font-size: var(--sp4-label); cursor: pointer;
+  transition: border-color .15s, color .15s;
+}
+.wby-undo:hover { color: var(--sp4-text-1); border-color: var(--sp4-line-hi, var(--sp4-line)); }
+.wby-undo:active { transform: translateY(1px); }
+.wby-undo:focus-visible { outline: 2px solid var(--sp4-accent); outline-offset: 1px; }
+.wby-undo:disabled { opacity: .5; cursor: default; }
+
+.wby-form { display: grid; gap: 10px; }
+.wby-form label { display: grid; gap: 4px; font-size: var(--sp4-label); font-weight: 600; color: var(--sp4-text-3); }
+.wby-form input, .wby-form select {
+  height: 32px; padding: 0 8px; border-radius: 6px;
+  border: 1px solid var(--sp4-field-line, var(--sp4-line));
+  background: var(--sp4-surface); color: var(--sp4-text-1);
+  font: inherit; font-size: var(--sp4-body); font-weight: 500; color-scheme: light dark;
+}
+.wby-form input:focus-visible, .wby-form select:focus-visible { outline: 2px solid var(--sp4-accent); outline-offset: 1px; }
+.wby-save {
+  height: 34px; border-radius: 8px; border: 0;
+  background: var(--sp4-accent); color: #fff;
+  font: inherit; font-size: var(--sp4-body); font-weight: 600; cursor: pointer;
+  transition: filter .15s, opacity .15s;
+}
+.wby-save:hover { filter: brightness(1.08); }
+.wby-save:active { transform: translateY(1px); }
+.wby-save:focus-visible { outline: 2px solid var(--sp4-accent); outline-offset: 2px; }
+.wby-save:disabled { opacity: .6; cursor: default; }

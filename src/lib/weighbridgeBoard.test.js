@@ -403,3 +403,11 @@ describe("centreBalanceKg", () => {
     expect(centreBalanceKg(null)).toBeNull();
   });
 });
+
+describe("centreBalanceKg with deliveries and transfers", () => {
+  it("is deliveries less transfers when the payload has them", async () => {
+    const { centreBalanceKg } = await import("./weighbridgeBoard");
+    expect(centreBalanceKg({ trucks: { netKg: 223_400 }, tractors: { netKg: 149_200 },
+      deliveries: { netKg: 224_400 }, transfers: { netKg: 148_170 } })).toBe(76_230);
+  });
+});

@@ -1,0 +1,39 @@
+/* The date-and-time field (WhenField.jsx): Fuel metrics and Weighbridges. */
+.frp-when {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--sp4-raised);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--sp4-text-1);
+  font-size: var(--sp4-body);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color .15s;
+}
+.frp-when:hover { border-color: var(--sp4-line-hi); }
+.frp-when:focus-within { border-color: var(--sp4-accent); }
+.frp-when__l { font-size: var(--sp4-label); font-weight: 600; color: var(--sp4-text-3); }
+.frp-when__v { font-weight: 600; font-variant-numeric: tabular-nums; }
+.frp-when__i { color: var(--sp4-text-3); flex: none; }
+/* The browser's own field, invisible over the face: it takes the tap, opens
+   the picker and keeps typing and the keyboard working. */
+.frp-when__input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  font: inherit;
+}
+.frp-when__input::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: auto; height: auto; cursor: pointer; }
+:root[data-theme="dark"]  .frp-when__input { color-scheme: dark; }
+:root[data-theme="light"] .frp-when__input { color-scheme: light; }
+.app--light .frp-when { background: var(--sp4-raised); border-color: var(--sp4-line); }

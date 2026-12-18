@@ -38,6 +38,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useFleetLiveShared } from "../../context/FleetLiveContext";
 import { useWeighments, MAX_DAYS } from "../../hooks/useWeighments";
+import { narrowWeighments, yardAcrossWindow } from "../../lib/weighbridgeWindow";
+import { getYard } from "../../api/weighments";
+import WeighbridgeYard from "../body/WeighbridgeYard";
+import WhenField, { parseWhen } from "../shared/WhenField";
 import WeighbridgeTotals from "../body/WeighbridgeTotals";
 import { useDispatchedUnits } from "../../hooks/useDispatchedUnits";
 import { fleetDayKey } from "../../hooks/useFuelEvents";
@@ -66,29 +70,6 @@ import "./WeighbridgesScreen.css";
 import { SORT_COLUMNS, nextSort, sortTickets } from '../../lib/weighbridgeSort';
 import { loadBandClass, loadBand, BAND_TEXT, bandLegend, OWNER_FILTERS, filterByOwner } from "../../lib/weighbridgeLoadBand";
 
-/**
- * A date with its calendar (operator, 17 Nov 2026: "on the date part it has
- * no date picker"). Some browsers draw no calendar in a narrow date field, so
- * the field carries its own button, and a click anywhere on the field opens
- * the calendar too; typing a date still works.
- */
-function DateField({ label, value, min, max, onChange }) {
-  const input = useRef(null);
-  const open = () => { try { input.current?.showPicker?.(); } catch { /* not from this gesture: typing still works */ } };
-  return (
-    <label className="wb-date">
-      <span>{label}</span>
-      <span className="wb-date__field">
-        <input ref={input} type="date" value={value} min={min} max={max}
-               onClick={open}
-               onChange={(e) => { if (e.target.value) onChange(e.target.value); }} />
-        <button type="button" className="wb-date__pick" onClick={open} aria-label={`Pick the ${label.toLowerCase()} date`} tabIndex={-1}>
-          <i className="ti ti-calendar" aria-hidden="true" />
-        </button>
-      </span>
-    </label>
-  );
-}
 
 /** The bridge the page opens on: all of them (operator, 2026-11-25: "All
  *  weighbridges should be the default"). It used to open on the factory (101). */
@@ -358,8 +339,14 @@ export default function WeighbridgesScreen() {
      had weighed anything this morning; the From field is one click away for
      anyone who wants yesterday back, and the quick-span chips that used to
      sit beside it have gone, since the range picker already says it all. */
-  const [from,     setFrom]     = useState(fleetDayKey);
-  const [to,       setTo]       = useState(fleetDayKey());
+  /* A minute each end, as on Fuel metrics (operator, 18 Dec 2026: "make them
+     similar to the ones in fuel metrics, we can pick the date and timestamp").
+     Today 00:00 to 23:59 by default. The days the two ends touch are what is
+     read from the server; the minutes narrow it on the page. */
+  const [fromAt,   setFromAt]   = useState(() => `${fleetDayKey()}T00:00`);
+  const [toAt,     setToAt]     = useState(() => `${fleetDayKey()}T23:59`);
+  const from = fromAt.slice(0, 10);
+  const to   = toAt.slice(0, 10);
   const [centre,   setCentre]   = useState(DEFAULT_CENTRE);
   const [search,   setSearch]   = useState("");
   /* Coverage: the Tickets view's tickets as each unit's trips and kilometres a day, by the
@@ -383,13 +370,52 @@ export default function WeighbridgesScreen() {
    * It is one request either way (787 tickets on the busiest day measured), so
    * this is a re-read on a view change rather than a second live feed. */
   const fleet = useLetterheadFleet();
-  const { data, loading, error, reload, clamped, progress } = useWeighments({
-    orgId,
-    from,
-    to,
-    centre: view === "tickets" ? centre : null,
-    search: view === "tickets" && !coverage ? search : "",
-  });
+  const days = useWeighments({ orgId, from, to });
+  const { loading, error, reload, clamped, progress } = days;
+
+  /* Each centre's cane yard at every midnight of the period (operator, 18 Dec
+     2026), from the server's counted openings rolled forward. Read again after
+     an opening is counted or removed. A server without the route leaves the
+     cards on their period balance. */
+  const [yard, setYard] = useState(null);
+  const [yardError, setYardError] = useState(null);
+  const [yardN, setYardN] = useState(0);
+  const [yardOpen, setYardOpen] = useState(false);
+  useEffect(() => {
+    if (!orgId) return undefined;
+    let live = true;
+    setYardError(null);
+    getYard({ orgId, from, to })
+      .then((y) => { if (live) setYard(y); })
+      .catch((e) => { if (live) { setYard(null); setYardError(e?.message ?? "Could not read the yards"); } });
+    return () => { live = false; };
+  }, [orgId, from, to, yardN]);
+  /* The bridge, the search and the minutes, applied here rather than by the
+     server (lib/weighbridgeWindow), so a change shows at once with no reload
+     (operator, 18 Dec 2026). The To end covers its whole minute. */
+  const fromMs = parseWhen(fromAt);
+  const toEnd  = parseWhen(toAt);
+  const toMs   = toEnd == null ? null : toEnd + 60_000;
+  /* What the strip, the footer and the files call the period: the days, and
+     the times as well whenever the window is not whole days. */
+  const wholeDays = fromAt.endsWith("T00:00") && toAt.endsWith("T23:59");
+  const clockOf = (v) => v.slice(11, 16);
+  const periodLabel = wholeDays ? spanLabel(from, to)
+    : from === to ? `${dayLabel(from)}, ${clockOf(fromAt)} \u2013 ${clockOf(toAt)}`
+    : `${dayLabel(from)} ${clockOf(fromAt)} \u2013 ${dayLabel(to)} ${clockOf(toAt)}`;
+  const yardByCentre = useMemo(
+    () => yardAcrossWindow(yard, days.data?.rows, { fromMs, toMs, fromDay: from }),
+    [yard, days.data, fromMs, toMs, from],
+  );
+  const periodWords = wholeDays ? spanWords(from, to)
+    : from === to ? `${spanWords(from)}, ${clockOf(fromAt)} to ${clockOf(toAt)}`
+    : `${spanWords(from)} ${clockOf(fromAt)} to ${spanWords(to)} ${clockOf(toAt)}`;
+  const data = useMemo(
+    () => narrowWeighments(days.data, { fromMs, toMs },
+      view === "tickets" && !coverage ? search : "",
+      view === "tickets" ? centre : null),
+    [days.data, fromMs, toMs, view, coverage, search, centre],
+  );
 
   // Memoised because the breakdown's re-lookup below depends on it, and a
   // fresh [] on every render would re-run that on every render.
@@ -429,14 +455,14 @@ export default function WeighbridgesScreen() {
   // Close the breakdown when the set behind it changes. Leaving it open across
   // a day or centre change left a ticket on screen that the grid behind it no
   // longer contained.
-  useEffect(() => { setSelected(null); }, [from, to, centre, search, view, coverage]);
+  useEffect(() => { setSelected(null); }, [fromAt, toAt, centre, search, view, coverage]);
 
   // Pages of fifteen, Prev / Next — the Drivers roster's pager and step, so
   // the two grids page alike (operator, 2026-10-03). Back to the first page
   // whenever the set behind the grid changes; clamped too, so a refresh that
   // returns fewer tickets can never leave the grid on a page past the end.
   const [page, setPage] = useState(0);
-  useEffect(() => { setPage(0); }, [from, to, centre, search, sort, owner]);
+  useEffect(() => { setPage(0); }, [fromAt, toAt, centre, search, sort, owner]);
 
   const openRow = useCallback((row) => setSelected(row), []);
   // The heaviest or lightest ticket, from the strip: its side panel opens
@@ -460,7 +486,7 @@ export default function WeighbridgesScreen() {
   useEffect(() => {
     if (!rowReq) return;
     setView("tickets"); setCoverage(false); setCentre(null); setSearch("");
-    setFrom(fleetDayKey()); setTo(fleetDayKey());
+    setFromAt(`${fleetDayKey()}T00:00`); setToAt(`${fleetDayKey()}T23:59`);
   }, [rowReq?.n]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!rowReq || loading || !data) return;
@@ -568,12 +594,13 @@ export default function WeighbridgesScreen() {
         stats={stats}
         centres={centres}
         loading={loading || !data}
-        periodLabel={spanLabel(from, to)}
+        periodLabel={periodLabel}
         search={view === "tickets" && !coverage ? search : ""}
         showBridges={view === "tickets"}
         centre={centre}
         onPickCentre={setCentre}
         onOpenTicket={showTicket}
+        yard={yardByCentre}
       />
 
       {/* ── Filter bar ─────────────────────────────────────── */}
@@ -612,10 +639,10 @@ export default function WeighbridgesScreen() {
               longer"), up to MAX_DAYS. Not before the first day we hold
               tickets for, not after today. A To before the From moves the
               From with it, and the other way round. */}
-          <DateField label="From" value={from} min={bounds.min ?? undefined} max={fleetDayKey()}
-                     onChange={(f) => { setFrom(f); if (f > to) setTo(f); }} />
-          <DateField label="To" value={to} min={bounds.min ?? undefined} max={fleetDayKey()}
-                     onChange={(t) => { setTo(t); if (t < from) setFrom(t); }} />
+          <WhenField label="From" value={fromAt} min={bounds.min ? `${bounds.min}T00:00` : undefined} max={`${fleetDayKey()}T23:59`}
+                     onChange={(f) => { setFromAt(f); if (f > toAt) setToAt(f); }} />
+          <WhenField label="To" value={toAt} min={bounds.min ? `${bounds.min}T00:00` : undefined} max={`${fleetDayKey()}T23:59`}
+                     onChange={(t) => { setToAt(t); if (t < fromAt) setFromAt(t); }} />
           {/* One weighbridge, or all of them (operator, 17 Nov 2026: "download
               the report as per specific weighbridge"). The same choice as the
               bridge cards above; the table and every download follow it. */}
@@ -651,6 +678,15 @@ export default function WeighbridgesScreen() {
               onClick={() => setCoverage((c) => !c)}
             >Coverage</button>
           )}
+          {view === "tickets" && (
+            <button
+              type="button"
+              className={"sp4-filter-chip" + (yardOpen ? " sp4-filter-chip--on" : "")}
+              aria-pressed={yardOpen}
+              title="The cane on each centre's yard at every midnight"
+              onClick={() => setYardOpen((o) => !o)}
+            >Yard</button>
+          )}
           {view === "tickets" && coverage && (
             <button
               type="button"
@@ -674,6 +710,18 @@ export default function WeighbridgesScreen() {
 
       {/* ── Body ───────────────────────────────────────────── */}
       <div className="sp4-body">
+        {view === "tickets" && yardOpen && (
+          <WeighbridgeYard
+            orgId={orgId}
+            yard={yard}
+            error={yardError}
+            centres={centres}
+            today={fleetDayKey()}
+            canEdit={can("weighbridge:update")}
+            onChanged={() => setYardN((n) => n + 1)}
+            onClose={() => setYardOpen(false)}
+          />
+        )}
         {view === "tickets" && !coverage && selectedRow && (
           <WeighmentPanel
             row={selectedRow}
@@ -705,7 +753,7 @@ export default function WeighbridgesScreen() {
             ) : (
               <>
                 <WeighbridgeBoard rows={rows} from={from} to={to} centres={centres} loading={loading} dispatched={dispatched}
-                                  files={{ orgId, fleet, span: spanWords(from, to), onReload: reload }} />
+                                  files={{ orgId, fleet, span: periodWords, onReload: reload }} />
               </>
             )}
           </div>
@@ -739,7 +787,7 @@ export default function WeighbridgesScreen() {
               search={search}
               canKm={can("telemetry:read")}
               fleet={fleet}
-              span={spanLabel(from, to)}
+              span={periodLabel}
               centre={centre}
               centreName={centreName}
               centres={centres}
@@ -813,7 +861,7 @@ export default function WeighbridgesScreen() {
                   sheet={(landscape) => ticketsDoc({
                     head: EXPORT_HEAD, body: exportBody(rows),
                     fleet: fleet.companyName, orgCode: fleet.orgCode,
-                    bridge: centreName, span: spanWords(from, to), search,
+                    bridge: centreName, span: periodWords, search,
                     netKg: shownNetKg, landscape,
                   })}
                   disabled={!rows.length}
@@ -932,7 +980,7 @@ export default function WeighbridgesScreen() {
                   ))}
                 </div>
                 <div className="sp4-grid-footer">
-                  {shownTickets} of {data.total} ticket{data.total === 1 ? "" : "s"} in {spanLabel(from, to)}
+                  {shownTickets} of {data.total} ticket{data.total === 1 ? "" : "s"} in {periodLabel}
                   {owner !== "all" ? ` · ${ownerWords.toLowerCase()} only` : ""}
                   {centreName ? ` · ${centreName}` : ""}
                   {loading && <span className="sp4-muted"> · refreshing…</span>}

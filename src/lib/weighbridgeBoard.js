@@ -152,6 +152,12 @@ export const isFactoryName = (name) => /factory|mill/i.test(name ?? "");
  * rather than a confident zero.
  */
 export function centreBalanceKg(bridge) {
+  // Deliveries in less transfers out (operator, 18 Dec 2026): trucks deliver
+  // to the centres too, so counting every truck as cane out understated the
+  // yard. Trucks and tractors only when a payload has no such split.
+  if (bridge?.deliveries || bridge?.transfers) {
+    return (Number(bridge.deliveries?.netKg) || 0) - (Number(bridge.transfers?.netKg) || 0);
+  }
   const trucks = bridge?.trucks?.netKg;
   const tractors = bridge?.tractors?.netKg;
   if (!Number.isFinite(trucks) && !Number.isFinite(tractors)) return null;
