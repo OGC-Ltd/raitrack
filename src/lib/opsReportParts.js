@@ -182,6 +182,8 @@ h3 { font-size: 10.5pt; font-weight: 700; margin: 0 0 1.4mm }
 table.t { width: 100%; border-collapse: collapse; font-size: 9.4pt; line-height: 1.3 }
 table.t th { text-align: left; font-weight: 700; font-size: 8.6pt; color: ${MUT}; border-bottom: .8pt solid ${INK}; padding: 1mm 1.2mm 1mm 0; vertical-align: bottom; line-height: 1.22;
   white-space: nowrap }
+table.t tr.over th { border-bottom: 0; padding-bottom: .4mm }
+table.t tr.over th.c { text-align: center; border-bottom: .6pt solid ${MUT} }
 table.t td { padding: 1.15mm 1.2mm 1.15mm 0; border-bottom: .4pt solid #e2e2e2; vertical-align: top }
 table.t td + td, table.t th + th { padding-left: 1.8mm }
 table.t.dense td + td, table.t.dense th + th { padding-left: 1.2mm }
@@ -194,6 +196,7 @@ table.t tr.grp td { font-weight: 700; font-size: 8.4pt; letter-spacing: .08em; t
 .box.alert { border-left-color: ${GOLD} }
 .box b.h { display: block; font-size: 10.5pt; margin-bottom: .8mm; color: ${NAVY} }
 .note { font-size: 8.8pt; color: ${MUT}; margin-top: 1.6mm; line-height: 1.38 }
+.note.mid { text-align: center }
 .note.pt-says { font-size: 9.4pt; color: ${INK}; margin-top: 2mm }
 ul.says { list-style: none; margin: 0 } ul.says li { position: relative; padding-left: 4.4mm; margin-bottom: 1.4mm; font-size: 10.5pt; line-height: 1.42 }
 ul.says li:last-child { margin-bottom: 0 }
@@ -220,7 +223,6 @@ ol.dec { padding-left: 5mm } ol.dec li { margin-bottom: 1.1mm } ol.dec li:last-c
 .cm-h { display: flex; justify-content: space-between; align-items: baseline; gap: 4mm; margin-bottom: 1.8mm }
 .cm-h b { letter-spacing: .1em; text-transform: uppercase; font-size: 8.6pt; color: ${NAVY} }
 .cm-h span { font-size: 9pt; color: ${MUT} }
-.cm-tally { font-size: 9.4pt; color: ${INK}; margin-top: 2mm; line-height: 1.38 }
 /* the Scope line at the foot of the executive summary: a page with a pinned block lays out as a column */
 .body.pinned { display: flex; flex-direction: column }
 .body.pinned > .blk.pin { margin-top: auto }
@@ -286,10 +288,10 @@ export function fitWidths(head, rows, total = null, width = FULL_W) {
 const cls = (a) => (a === 'r' ? 'r' : a === 'c' ? 'c' : '');
 
 /**
- * A table: rows are arrays of cells (HTML), or { group } for a heading row. Column titles never
+ * A table: rows are arrays of cells (HTML), or { group } for a heading row; over, titles spanning columns above theirs. Column titles never
  * wrap (CSS nowrap); a table of 10 or more columns closes its column gaps so they still fit.
  */
-export function table(head, rows, { total = null, align = null, widths = null, split = false } = {}) {
+export function table(head, rows, { total = null, align = null, widths = null, split = false, over = null } = {}) {
   const al = align ?? ['l', ...Array(head.length - 1).fill('r')];
   const klass = `t${head.length >= 10 ? ' dense' : ''}${split ? ' split' : ''}`;
   const cols = widths ? `<colgroup>${widths.map((w) => `<col style="width:${w}">`).join('')}</colgroup>` : '';
@@ -298,7 +300,9 @@ export function table(head, rows, { total = null, align = null, widths = null, s
     ? `<tr class="grp"><td colspan="${head.length}">${esc(r.group)}</td></tr>`
     : `<tr>${r.map((c, i) => `<td class="${cls(al[i])}">${c}</td>`).join('')}</tr>`)).join('');
   const all = total ? `<tr class="all">${total.map((c, i) => `<td class="${al[i] === 'r' ? 'r' : ''}">${c}</td>`).join('')}</tr>` : '';
-  return `<table class="${klass}">${cols}<thead><tr>${th}</tr></thead><tbody>${body}${all}</tbody></table>`;
+  // over: a row of titles above the column titles, [title, columns spanned] each ('' for none)
+  const top = over ? `<tr class="over">${over.map(([h, n]) => `<th colspan="${n}" class="${h ? 'c' : ''}">${h}</th>`).join('')}</tr>` : '';
+  return `<table class="${klass}">${cols}<thead>${top}<tr>${th}</tr></thead><tbody>${body}${all}</tbody></table>`;
 }
 
 /** items: [name, colour] or [name, colour, 'line' | 'dash' | 'dot' | 'bar']. */

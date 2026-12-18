@@ -232,10 +232,10 @@ function fuelFigures(fills, lastDay, tanks = new Map()) {
       const cap = tanks.get(normRef(f.machine));
       x.reqL += cap; x.reqIssuedL += f.litres; x.reqFills += 1; x.tankL += cap; x.tankFills += 1;
     } else if (f.request) {
-      // A full tank of unknown size was still asked for: it asks for whatever fills the tank, so it counts as
-      // requested at what it drew (user, 3 Dec 2026: "No litres asked" wrongly put these with the fill that had
-      // no request; asked how to count them, the user chose "requested = what they drew")
-      x.reqL += f.litres; x.reqIssuedL += f.litres; x.reqFills += 1; x.fullTankL += f.litres; x.fullTankFills += 1;
+      // A full tank of unknown size asked for no amount, so it stays out of requested and out of issued against
+      // requested (user, 18 Dec 2026: counted at what it drew it made a department's issued vs requested read as
+      // met, FES −1% on 7,321 L of them); its litres are told apart, under the table
+      x.fullTankL += f.litres; x.fullTankFills += 1;
     } else x.noReqL += f.litres;
   }
   out.byDept = sortBy([...dep].map(([k, x]) => ({
@@ -810,7 +810,7 @@ function trackerFigures({ period, units, vehicles, usage, overspeeds, harsh, cam
     const wk = `${normRef(l.machine)}|${k.windowStart}|${k.windowEnd}`;
     if (windows.has(wk)) continue;
     const len = (isoMs(k.windowEnd) - isoMs(k.windowStart)) / 3_600_000;
-    windows.set(wk, { g: groupOf.get(normRef(l.machine)), planned: len, run: Math.min(Math.max(k.hours, 0), len), ran: shiftRan(k, !standing?.has(normRef(l.machine))) });
+    windows.set(wk, { k: normRef(l.machine), g: groupOf.get(normRef(l.machine)), planned: len, run: Math.min(Math.max(k.hours, 0), len), ran: shiftRan(k, !standing?.has(normRef(l.machine))) });
   }
   const G = new Map();
   const gOf = (name) => { let g = G.get(name); if (!g) G.set(name, g = { machinesPlanned: new Set(), plannedH: 0, lines: 0, untrackedH: 0, trackedH: 0, runH: 0, windows: 0, ranWindows: 0, units: 0, engineH: 0, idleH: 0 }); return g; };
@@ -883,6 +883,52 @@ function trackerFigures({ period, units, vehicles, usage, overspeeds, harsh, cam
       ...fsOf(name),
     };
   }), (r) => [-(r.plannedH ?? 0)]);
+  // ── Fuel by machine: each hour-rated machine on the plans, its shifts, the hours it worked of those planned, the
+  // fuel issued to it split into work and idle by its tracker's idle share, and its burn in L/h against its register
+  // rate (user, 18 Dec 2026, sketch: Machine · Shifts · Work hrs · Issued · Consumed: Work, Idle · L/h · Std · Above
+  // std; "we do not include L/KM"). L/h is the fuel issued over the hours worked on its planned shifts; idle is the
+  // share of its engine hours outside them.
+  const monthFrom = fleetDay(period.from);
+  const monthTo = fleetDay(period.to - 1);
+  const hourRated = (m) => m && m.rate > 0 && /^HOUR/i.test(String(m.basis ?? ''));
+  const perMach = new Map();
+  for (const l of lines) {
+    if (!((l.plannedHours ?? 0) > 0)) continue;
+    const k = normRef(l.machine);
+    const r = reg.get(normUnit(l.machine));
+    let m = perMach.get(k);
+    if (!m) perMach.set(k, m = { machine: String(l.machine).trim(), group: groupOf.get(k), rate: hourRated(r) ? r.rate : null, km: Boolean(r?.rate) && !hourRated(r), shifts: new Set(), plannedH: 0, workedH: 0 });
+    const kk = keptBy.get(l.lineId);
+    m.shifts.add(kk?.windowStart ? `${kk.windowStart}|${kk.windowEnd}` : `${l.day}|${l.lineId}`);
+    m.plannedH += l.plannedHours;
+  }
+  for (const w of windows.values()) { const m = perMach.get(w.k); if (m) m.workedH += w.run; }
+  // The engine's hours in the month, on the tracker; the hours past those worked on planned shifts are idle (user,
+  // 18 Dec 2026). Not the tracker's idle minutes: those count the engine on while not moving, and an excavator digs
+  // standing still (EX-17 read 99% idle in November).
+  const engineHOf = (k) => {
+    const rec = getOf(usage, vidOf.get(k));
+    if (!rec) return null;
+    return sum(entries(rec.days).filter(([d]) => d >= monthFrom && d <= monthTo), ([, d]) => d.engineOnMin ?? 0) / 60;
+  };
+  const machinesFuel = { rows: [], kmRated: 0, unrated: 0, untracked: 0 };
+  for (const [k, m] of perMach) {
+    if (m.km) { machinesFuel.kmRated += 1; continue; }
+    if (!m.rate) { machinesFuel.unrated += 1; continue; }
+    if (!tracked.has(k)) { machinesFuel.untracked += 1; continue; }
+    const issuedL = Math.round(fuelOf.get(k) ?? 0);
+    const engineH = engineHOf(k);
+    const share = engineH > 0 ? Math.min(Math.max(1 - m.workedH / engineH, 0), 1) : null;
+    const idleL = share != null ? Math.round(issuedL * share) : null;
+    // no fuel issued in the month: no L/h to set against the rate, and none in the total (user, 18 Dec 2026)
+    const lph = m.workedH > 0 && issuedL > 0 ? issuedL / m.workedH : null;
+    machinesFuel.rows.push({
+      machine: m.machine, group: m.group, shifts: m.shifts.size, plannedH: r1(m.plannedH), workedH: r1(m.workedH),
+      issuedL, workL: idleL != null ? issuedL - idleL : null, idleL, engineH: engineH != null ? r1(engineH) : null, lph, std: m.rate,
+      diff: lph != null ? lph - m.rate : null,
+    });
+  }
+  machinesFuel.rows = sortBy(machinesFuel.rows, (r) => [-r.issuedL, r.machine]);
   const all = [...info.values()];
   const byDay = sortBy([...dayAgg].filter(([day]) => day >= fleetDay(period.from) && day <= fleetDay(period.to - 1)), ([day]) => [day])
     .map(([day, a]) => ({ day, units: a.units, engineH: r1(a.engineH), km: Math.round(a.km) }));
@@ -900,7 +946,7 @@ function trackerFigures({ period, units, vehicles, usage, overspeeds, harsh, cam
     // What share of the hours the engines ran was spent idling (idle is counted inside engine-on)
     idleShare: sum(all, (i) => i.engineH) > 0 ? sum(all, (i) => i.idleH) / sum(all, (i) => i.engineH) : null,
   };
-  return { breaches, operators, groups, fleet };
+  return { breaches, operators, groups, fleet, machinesFuel };
 }
 
 // ── Weighbridge: what the scales actually weighed (the organisations that have them) ──────────
@@ -1064,7 +1110,7 @@ export function buildOpsReport(o) {
      */
     weighbridge: weighbridgeFigures(o.weighbridge, firstDay, lastDay),
     fuel, standard, points, plans, work,
-    breaches: tm.breaches, operators: tm.operators, groups: tm.groups, fleet: tm.fleet,
+    breaches: tm.breaches, operators: tm.operators, groups: tm.groups, fleet: tm.fleet, machinesFuel: tm.machinesFuel,
     seatbeltTop: seatbeltTop(o.conduct),
     field: o.ops?.field ?? null,
     places: o.ops?.places ?? [],
