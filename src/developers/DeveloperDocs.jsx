@@ -33,6 +33,7 @@ export default function DeveloperDocs() {
     <article className="dev-docs">
       <nav className="dev-docs__toc" aria-label="On this page">
         <a href="#start">Getting started</a>
+        <a href="#flow">How a job flows</a>
         <a href="#auth">Authentication</a>
         <a href="#pull">Pull with the API</a>
         <a href="#ack">Acknowledge</a>
@@ -67,6 +68,18 @@ export default function DeveloperDocs() {
             <li><code>event.probe.verified</code> closes the loop: the Control Room passed the repair, or failed it and sent it back to fixing.</li>
           </ol>
           <p>Every event is about a ControlTech job for a fuel probe, another sensor, the tracker or GPS that a technician has accepted: the ticket, the unit, its sensors and the technician.</p>
+        </section>
+
+        <section id="flow">
+          <h2>How a job flows</h2>
+          <p>A flagged sensor goes from the Control Room to a technician, then to FactorySuite as a job card, and back to Logistics as the card moves.</p>
+          <figure className="dev-docs__figure">
+            <a href="/docs/controltrch.drawio.svg" target="_blank" rel="noopener">
+              <img src="/docs/controltrch.drawio.svg" width="722" height="552" loading="lazy"
+                   alt="Sequence diagram: the Control Room flags a sensor and a technician accepts it in Logistics, which sends event.probe to FactorySuite and gets an ACK. After the technician's assessment, Logistics tasks FactorySuite, which sends sensor.job.card to the algorithm, gets its reply, and sends event.sensor.job.card back to Logistics." />
+            </a>
+            <figcaption>Select the diagram to open it full size.</figcaption>
+          </figure>
         </section>
 
         <section id="auth">
