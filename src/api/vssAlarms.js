@@ -158,3 +158,21 @@ export async function postAlarmFeedback(orgId, alarmId, body) {
   const res = await apiFetch(feedbackPath(orgId, alarmId), { method: 'POST', body: JSON.stringify(body) })
   return res?.data?.entry ?? null
 }
+
+/**
+ * Every alarm id marked "False alarm" (its newest entry says so), for a
+ * report to leave out of its counts — the Dashcam Alarms page still reads
+ * /alarms unmarked, so a flagged one stays there to review (operator, 18 Dec
+ * 2026). Never throws: a broken endpoint means nothing is excluded, not a
+ * broken report.
+ */
+export async function fetchExcludedAlarmIds(orgId) {
+  if (!orgId) return new Set()
+  try {
+    const res = await apiFetch(`${VSS_BASE}/alarms/excluded?org=${encodeURIComponent(orgId)}`)
+    const ids = Array.isArray(res?.data?.alarmIds) ? res.data.alarmIds : []
+    return new Set(ids)
+  } catch {
+    return new Set()
+  }
+}

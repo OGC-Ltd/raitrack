@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import {
   casesFromRun, mergeCases, recordAction, isOverdue, needsEscalation, escalations, statusWord, periodCases,
   opensCase, incidentWords, importCases, exportCases, loadCases, saveCases, camKnown,
-  feedbackOptions, actionOptions, ACTIONS,
+  feedbackOptions, actionOptions, ACTIONS, excludeFakeAlarms,
 } from './followUp';
 import { scopeUnits } from './fleetGroups';
 import { REPORTS, dashcamWindowWords, dashcamReachWords, DASHCAM_NONE_WORDS, CORNER_MAX_MS } from './reportTables';
@@ -367,5 +367,23 @@ describe('actionOptions', () => {
 
   it('gives the plain list for a case with no action yet', () => {
     expect(actionOptions(null)).toEqual(ACTIONS);
+  });
+});
+
+describe('excludeFakeAlarms', () => {
+  const alarms = [{ id: 'a1' }, { id: 'a2' }, { id: 'a3' }];
+
+  it('drops an alarm whose id is in the excluded set, keeps the rest', () => {
+    expect(excludeFakeAlarms(alarms, new Set(['a2']))).toEqual([{ id: 'a1' }, { id: 'a3' }]);
+  });
+
+  it('changes nothing when the excluded set is empty or missing', () => {
+    expect(excludeFakeAlarms(alarms, new Set())).toEqual(alarms);
+    expect(excludeFakeAlarms(alarms, null)).toEqual(alarms);
+  });
+
+  it('is safe on no alarms at all', () => {
+    expect(excludeFakeAlarms(null, new Set(['a1']))).toEqual([]);
+    expect(excludeFakeAlarms(undefined, new Set(['a1']))).toEqual([]);
   });
 });

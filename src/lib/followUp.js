@@ -29,6 +29,18 @@
 import { behaviourRows, fleetDay, dayStart, daysCovering } from './fleetReports';
 
 /**
+ * Alarms marked "False alarm" on the Dashcam Alarms page should not count
+ * here, or on the Driver Conduct report's own table (operator, 18 Dec 2026).
+ * Applied once, before anything is counted — the page that reads every
+ * alarm unfiltered (so a marked one can still be found and un-marked) is a
+ * different read entirely (api/vssAlarms fetchVssIncidents).
+ */
+export function excludeFakeAlarms(alarms, excludedIds) {
+  if (!excludedIds || excludedIds.size === 0) return alarms ?? [];
+  return (alarms ?? []).filter((a) => !excludedIds.has(a.id));
+}
+
+/**
  * What may be recorded as done about a case. "Supervisor informed" and "No
  * action needed" were dropped on 16 Dec 2026 (operator): neither is an action
  * on the driver, and together they were closing cases without anything having
