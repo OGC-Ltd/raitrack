@@ -204,20 +204,37 @@ function Brand({ href }) {
     : <div className="dev-brand">{inner}</div>;
 }
 
+// Pick one or both. The account stores "api", "hooks" or "both"; at least one stays on,
+// so unticking the only one left does nothing. Display only: both work once approved.
+const MODES = [
+  ["api", "API (pull)", "You call our event feed with an API key, on your schedule."],
+  ["hooks", "Hooks (push)", "We POST each event to your URL as it happens, signed with your secret."],
+];
+const modeHas = (mode, id) => mode === id || mode === "both";
+const modeWith = (mode, id, on) => {
+  const api = id === "api" ? on : modeHas(mode, "api");
+  const hooks = id === "hooks" ? on : modeHas(mode, "hooks");
+  return api && hooks ? "both" : hooks ? "hooks" : api ? "api" : mode;
+};
+
 function ModeChoice({ value, onChange }) {
   return (
-    <div className="dev-modes__grid">
-      {[
-        ["api", "API (pull)", "You call our event feed with an API key, on your schedule."],
-        ["hooks", "Hooks (push)", "We POST each event to your URL as it happens, signed with your secret."],
-      ].map(([id, title, text]) => (
-        <label key={id} className={`dev-mode${value === id ? " is-on" : ""}`}>
-          <input type="radio" name="mode" value={id} checked={value === id} onChange={() => onChange(id)} />
-          <strong>{title}</strong>
-          <span>{text}</span>
-        </label>
-      ))}
-    </div>
+    <fieldset className="dev-modes">
+      <legend>Pick one or both</legend>
+      <div className="dev-modes__grid">
+        {MODES.map(([id, title, text]) => {
+          const on = modeHas(value, id);
+          return (
+            <label key={id} className={`dev-mode${on ? " is-on" : ""}`}>
+              <input type="checkbox" name="mode" value={id} checked={on}
+                     onChange={(e) => { const next = modeWith(value, id, e.target.checked); if (next !== value) onChange(next); }} />
+              <strong><i className={`ti ${on ? "ti-square-check-filled" : "ti-square"} dev-mode__box`} aria-hidden="true" />{title}</strong>
+              <span>{text}</span>
+            </label>
+          );
+        })}
+      </div>
+    </fieldset>
   );
 }
 
@@ -270,9 +287,8 @@ function Overview({ me, reload, goTo }) {
         {error && <p className="dev-error">{error}</p>}
         <ol className="dev-steps">
           <li>{me.keys.some((k) => !k.revokedAt) ? <><i className="ti ti-check dev-done" aria-label="Done" />You have an API key.</> : <>Create an <button type="button" className="dev-link" onClick={() => goTo("keys")}>API key</button>{account.mode === "hooks" ? " (for acknowledgements)." : "."}</>}</li>
-          {account.mode === "hooks"
-            ? <li>{me.hooks.length ? <><i className="ti ti-check dev-done" aria-label="Done" />{me.hooks.length} hook{me.hooks.length > 1 ? "s" : ""} set up.</> : <>Add a <button type="button" className="dev-link" onClick={() => goTo("hooks")}>hook URL</button> and verify the signature.</>}</li>
-            : <li>Poll <code>GET /api/v1/integrations/events</code> with your key.</li>}
+          {modeHas(account.mode, "hooks") && <li>{me.hooks.length ? <><i className="ti ti-check dev-done" aria-label="Done" />{me.hooks.length} hook{me.hooks.length > 1 ? "s" : ""} set up.</> : <>Add a <button type="button" className="dev-link" onClick={() => goTo("hooks")}>hook URL</button> and verify the signature.</>}</li>}
+          {modeHas(account.mode, "api") && <li>Poll <code>GET /api/v1/integrations/events</code> with your key.</li>}
           <li>Acknowledge each event with your job card number. <button type="button" className="dev-link" onClick={() => goTo("docs")}>How</button></li>
         </ol>
       </div>
@@ -425,7 +441,7 @@ function Hooks({ me, reload }) {
 }
 
 function Activity({ me }) {
-  const [kind, setKindState] = useState(me.account.mode === "hooks" ? "deliveries" : "requests");
+  const [kind, setKindState] = useState(modeHas(me.account.mode, "hooks") ? "deliveries" : "requests");
   // one list serves both tables: empty it on a switch, or the other table's rows are drawn
   // in this one until the load lands (API calls have no hook, and the page went blank)
   const setKind = (k) => { if (k !== kind) { setRows([]); setBefore(null); setKindState(k); } };

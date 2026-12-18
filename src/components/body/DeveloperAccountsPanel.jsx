@@ -241,7 +241,7 @@ function Review({ d, orgs, onClose, onDone }) {
           <dl className="ua-facts">
             <dt>Email</dt><dd>{d.email}</dd>
             <dt>Company</dt><dd>{d.company || "-"}</dd>
-            <dt>Wants</dt><dd>{d.mode === "hooks" ? "Hooks (push)" : "The API (pull)"}</dd>
+            <dt>Wants</dt><dd>{d.mode === "both" ? "The API and hooks" : d.mode === "hooks" ? "Hooks (push)" : "The API (pull)"}</dd>
             <dt>Signed up</dt><dd>{when(d.createdAt)}</dd>
             <dt>Last sign-in</dt><dd>{when(d.lastLoginAt)}</dd>
             <dt>Uses</dt><dd>{plural(d.keys, "key")}, {plural(d.hooks, "hook")}</dd>
@@ -460,7 +460,7 @@ export default function DeveloperAccountsPanel() {
                       </td>
                       <td data-label="Email"><span className="ua-row__email">{d.email}</span></td>
                       <td data-label="Company">{d.company || "-"}</td>
-                      <td data-label="Wants">{d.mode === "hooks" ? "Hooks" : "API"}</td>
+                      <td data-label="Wants">{d.mode === "both" ? "API and hooks" : d.mode === "hooks" ? "Hooks" : "API"}</td>
                       <td data-label="Organisations">
                         {d.status !== "deleted" && d.organisationIds.length > 0 ? (
                           <span className="ua-row__orgs">
