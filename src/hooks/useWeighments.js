@@ -1,12 +1,12 @@
 // One fleet day — or a run of them — of weighbridge tickets, for the
 // Weighbridges screen.
 //
-// The centre and the search go to the SERVER rather than being applied to rows
-// already on screen. That is not symmetry for its own sake: each response also
-// carries the day's stats and the per-centre tab counts, and those describe
-// every bridge regardless of what the grid is showing. Filtering locally would
-// leave the tabs counting the rows that survived the filter — so the tab you
-// are not looking at would read 0 while holding 200 tickets.
+// Whole days, every bridge, unsearched. The bridge, the search and the time
+// window are applied on the page (lib/weighbridgeWindow), which rebuilds the
+// figures and the per-bridge counts from the window's tickets with the
+// server's rules — so picking a bridge or typing a search changes the page at
+// once, without a new request (operator, 18 Dec 2026). They used to go to the
+// server, one request per change.
 //
 // ## A range is N days, fetched and merged here
 //
@@ -149,8 +149,6 @@ export function useWeighments({
   orgId,
   from = fleetDayKey(),
   to = from,
-  centre = null,
-  search = "",
 }) {
   const [data,    setData]    = useState(null);
   const [loading, setLoading] = useState(false);
@@ -189,7 +187,7 @@ export function useWeighments({
       const worker = async () => {
         while (next < days.length) {
           const i = next++;
-          parts[i] = await getWeighmentDay({ orgId, day: days[i], centre, q: search || undefined });
+          parts[i] = await getWeighmentDay({ orgId, day: days[i] });
           done += 1;
           if (run === runRef.current) setProgress({ done, total: days.length });
         }
@@ -204,7 +202,7 @@ export function useWeighments({
     } finally {
       if (run === runRef.current) { setLoading(false); setProgress(null); }
     }
-  }, [orgId, from, to, centre, search]);
+  }, [orgId, from, to]);
 
   useEffect(() => { reload(); }, [reload]);
 

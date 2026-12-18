@@ -41,6 +41,7 @@ import { downloadTableCsv } from "../../utils/tableExport";
 import { buildSensorReport } from "../../utils/sensorReport";
 import TableToolbar from "../body/TableToolbar";
 import EmptyNote from "../shared/EmptyNote";
+import WhenField from "../shared/WhenField";
 import UnitPicker from "../body/UnitPicker";
 import FuelReportOverview from "./FuelReportOverview";
 import FuelPerformanceReview from "./FuelPerformanceReview";
@@ -1203,29 +1204,6 @@ const TABS = [
   { key: "parkings", label: "Parkings" },
 ];
 
-/**
- * One end of the period: a field in the panel's own style that SHOWS the time
- * as the rest of the page writes it ("02 Oct, 00:00", Nairobi) and opens the
- * browser's own date-and-time picker when tapped. The native input sits over
- * it, invisible, so the picker, typing and the keyboard all still work — only
- * the browser's "10/02/2026 12:00 AM" face and its grey glyph are gone.
- */
-function WhenField({ label, value, onChange, max, min }) {
-  const t = parseLocal(value);
-  const open = (e) => { try { e.currentTarget.showPicker?.(); } catch { /* typing still works */ } };
-  return (
-    <label className="frp-when">
-      <span className="frp-when__l">{label}</span>
-      <span className="frp-when__v">{t != null ? at(t) : "-"}</span>
-      <svg className="frp-when__i" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-           strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" />
-      </svg>
-      <input type="datetime-local" className="frp-when__input" value={value} min={min} max={max}
-             aria-label={label} onClick={open} onChange={(e) => e.target.value && onChange(e.target.value)} />
-    </label>
-  );
-}
 
 /**
  * A server older than the one-request route: every fleet day's readings and

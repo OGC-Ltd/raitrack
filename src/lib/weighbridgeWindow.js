@@ -1,0 +1,185 @@
+// The Weighbridges page's tickets narrowed to what the filter bar says: a time
+// window, a search and a bridge.
+//
+// The server answers whole fleet days, every bridge. The page asks it for the
+// days the window touches and narrows here, so picking a bridge, typing a
+// search or moving a time changes the page at once, with no new request
+// (operator, 18 Dec 2026: "when we do a filter by weighbridge it should be
+// automatic"), and a window can start and end at any minute, as on Fuel
+// metrics (operator, 18 Dec 2026).
+//
+// The figures are rebuilt from the tickets left in the window with the
+// server's own rules (fleet-server modules/weighments/weighment.service.ts),
+// so a whole-day window reads exactly as the server's day did:
+//   - the search narrows the figures and the bridge cards;
+//   - the bridge picked narrows only the grid, never the figures;
+//   - a CANE_TRANSFER weighed again at the Factory is the Factory's cane in
+//     too, at the Factory's weight, without being counted twice in the day.
+
+/** A Kenyan tractor is registered KT… ("KTCC 870B"); any other plate is a truck. */
+const TRACTOR_PLATE = /\bKT[A-Z]{2}\s?\d{3}[A-Z]\b/i;
+export const isTractorTicket = (r) => TRACTOR_PLATE.test(r.vehicleNo ?? "") || TRACTOR_PLATE.test(r.vehiclePlate ?? "");
+
+/** Token, plate or driver, the plate matched with or without its space. */
+export function matchesSearch(r, q) {
+  const needle = (q ?? "").trim().toUpperCase();
+  if (!needle) return true;
+  const plateNeedle = needle.replace(/[^A-Z0-9]/g, "");
+  return String(r.token ?? "").includes(needle) ||
+    (r.vehicleNo ?? "").toUpperCase().includes(needle) ||
+    (plateNeedle.length > 0 && (r.vehiclePlate ?? "").includes(plateNeedle)) ||
+    (r.driverName ?? "").toUpperCase().includes(needle);
+}
+
+const kind0 = () => ({ tickets: 0, netKg: 0 });
+const blank = () => ({ count: 0, netKg: 0, trucks: kind0(), tractors: kind0(), fromCentres: kind0(), deliveries: kind0(), transfers: kind0() });
+
+/** A centre sending cane on to the Factory; every other ticket is cane delivered to the bridge. */
+export const isTransfer = (r) => r.category === "CANE_TRANSFER";
+
+/** The figure a click opens: the ticket itself travels with it. */
+const statTicket = (r) => (r && r.netWeightKg != null
+  ? { token: r.token, vehicleNo: r.vehicleNo, centerName: r.centerName, netWeightKg: r.netWeightKg, at: r.tokenAt, row: r }
+  : null);
+
+/**
+ * @param data    the days' payload, every bridge, unsearched (useWeighments' merge)
+ * @param window  { fromMs, toMs }: tickets with fromMs <= tokenAt < toMs
+ * @param search  the search box
+ * @param centre  a centre code, or null for every bridge
+ */
+export function narrowWeighments(data, { fromMs, toMs } = {}, search = "", centre = null) {
+  if (!data) return null;
+  const inWindow = (data.rows ?? []).filter((r) => {
+    const t = Date.parse(r.tokenAt);
+    return (fromMs == null || t >= fromMs) && (toMs == null || t < toMs);
+  });
+  const searched = search ? inWindow.filter((r) => matchesSearch(r, search)) : inWindow;
+
+  let heaviest = null;
+  let lightest = null;
+  let totalNetKg = 0;
+  const trucks = kind0();
+  const tractors = kind0();
+  // Deliveries and transfers (operator, 18 Dec 2026): what the bridges show in
+  // place of trucks and tractors, since a truck can deliver as well as transfer.
+  const deliveries = kind0();
+  const transfers = kind0();
+  for (const r of searched) {
+    const kind = isTractorTicket(r) ? tractors : trucks;
+    const what = isTransfer(r) ? transfers : deliveries;
+    kind.tickets += 1;
+    what.tickets += 1;
+    const net = r.netWeightKg;
+    if (net == null) continue;
+    kind.netKg += net;
+    what.netKg += net;
+    totalNetKg += net;
+    if (!heaviest || net > heaviest.netWeightKg) heaviest = r;
+    if (net > 0 && (!lightest || net < lightest.netWeightKg)) lightest = r;
+  }
+
+  // Every bridge the organisation has, a quiet one included: the days'
+  // payload already lists them, so they are the seeds.
+  const counts = new Map();
+  const names = new Map();
+  for (const c of data.centres ?? []) { counts.set(c.code, blank()); names.set(c.code, c.name); }
+  for (const r of searched) {
+    const c = counts.get(r.centerCode) ?? blank();
+    const kind = isTractorTicket(r) ? c.tractors : c.trucks;
+    const what = isTransfer(r) ? c.transfers : c.deliveries;
+    c.count += 1;
+    kind.tickets += 1;
+    what.tickets += 1;
+    if (r.netWeightKg != null) { c.netKg += r.netWeightKg; kind.netKg += r.netWeightKg; what.netKg += r.netWeightKg; }
+    counts.set(r.centerCode, c);
+    if (!names.has(r.centerCode)) names.set(r.centerCode, r.centerName);
+  }
+  const factoryCode = [...names.entries()].find(([, n]) => /FACTORY/i.test(n ?? ""))?.[0];
+  const factory = factoryCode != null ? counts.get(factoryCode) : undefined;
+  if (factory) {
+    for (const r of searched) {
+      if (r.category !== "CANE_TRANSFER" || r.centerCode === factoryCode || r.factoryNetWeightKg == null) continue;
+      const kind = isTractorTicket(r) ? factory.tractors : factory.trucks;
+      kind.tickets += 1;
+      kind.netKg += r.factoryNetWeightKg;
+      factory.netKg += r.factoryNetWeightKg;
+      factory.fromCentres.tickets += 1;
+      factory.fromCentres.netKg += r.factoryNetWeightKg;
+      // At the Factory a transfer is cane received, at the Factory's weight
+      factory.transfers.tickets += 1;
+      factory.transfers.netKg += r.factoryNetWeightKg;
+    }
+  }
+  const centres = [...counts.entries()]
+    .map(([code, c]) => ({ code, name: names.get(code) ?? `Centre ${code}`, ...c }))
+    .sort((a, b) => a.code - b.code);
+
+  const rows = centre != null ? searched.filter((r) => r.centerCode === centre) : searched;
+
+  return {
+    ...data,
+    centres,
+    stats: {
+      weighments: searched.length,
+      uniqueVehicles: new Set(searched.map((r) => r.vehiclePlate || r.vehicleNo)).size,
+      heaviestNetKg: heaviest?.netWeightKg ?? null,
+      heaviest: statTicket(heaviest),
+      lightestNetKg: lightest?.netWeightKg ?? null,
+      lightest: statTicket(lightest),
+      totalNetKg,
+      trucks,
+      tractors,
+      deliveries,
+      transfers,
+    },
+    rows,
+    matched: rows.length,
+    total: inWindow.length,
+  };
+}
+
+/**
+ * Each centre's yard across the window (operator, 18 Dec 2026): what stood on
+ * it when the window opened, and what stands on it when the window closes.
+ *
+ * The server gives the yard at each midnight (fleet-server weighment.yard). A
+ * window that opens part-way through a day adds that day's tickets before the
+ * From time to its midnight opening. The tickets are every ticket in the days
+ * read, whatever the search or the bridge picked: the yard is the yard.
+ *
+ * @param yard   the server's { centres: [{ code, since, days: [{ day, openingKg, counted }] }] }
+ * @param rows   every ticket of the days read, unsearched, every bridge
+ * @returns Map code → { openingKg, closingKg, deliveriesKg, transfersKg, since, counted }
+ */
+export function yardAcrossWindow(yard, rows, { fromMs, toMs, fromDay }) {
+  const out = new Map();
+  if (!yard?.centres?.length || fromMs == null || !fromDay) return out;
+  const midnight = Date.parse(`${fromDay}T00:00:00.000+03:00`);
+  for (const c of yard.centres) {
+    const d = c.days?.find((x) => x.day === fromDay);
+    if (!d) continue;
+    let before = 0;
+    let deliveriesKg = 0;
+    let transfersKg = 0;
+    for (const r of rows ?? []) {
+      if (r.centerCode !== c.code || r.netWeightKg == null) continue;
+      const t = Date.parse(r.tokenAt);
+      const signed = isTransfer(r) ? -r.netWeightKg : r.netWeightKg;
+      if (t >= midnight && t < fromMs) before += signed;
+      else if (t >= fromMs && (toMs == null || t < toMs)) {
+        if (isTransfer(r)) transfersKg += r.netWeightKg; else deliveriesKg += r.netWeightKg;
+      }
+    }
+    const openingKg = d.openingKg + before;
+    out.set(c.code, {
+      openingKg,
+      closingKg: openingKg + deliveriesKg - transfersKg,
+      deliveriesKg,
+      transfersKg,
+      since: c.since,
+      counted: d.counted && before === 0,
+    });
+  }
+  return out;
+}

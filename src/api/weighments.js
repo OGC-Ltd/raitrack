@@ -204,3 +204,29 @@ export function stampLabel(iso, dayIso) {
 // bridges and the fuel day are the same Nairobi day, and two copies of one
 // offset is how a page ends up disagreeing with itself for three hours a
 // night. Import it from ../hooks/useFuelEvents.
+
+/**
+ * Each centre's cane yard at every midnight from `from` to `to` (fleet days,
+ * inclusive): a counted opening rolled forward by deliveries less transfers
+ * (fleet-server weighment.yard). Centres with no counted opening are absent.
+ */
+export async function getYard({ orgId, from, to }) {
+  if (!orgId) return null;
+  const qs = new URLSearchParams({ from, to }).toString();
+  const res = await apiFetch(`/api/v1/organisations/${orgId}/weighments/yard?${qs}`);
+  return res.data ?? null;
+}
+
+/** Count a centre's yard at 00:00 on `day`, in tonnes; a recount replaces it. */
+export async function setYardOpening({ orgId, centre, day, tonnes, note }) {
+  const res = await apiFetch(`/api/v1/organisations/${orgId}/weighments/yard`, {
+    method: "PUT", body: JSON.stringify({ centre, day, tonnes, note: note || null }),
+  });
+  return res.data ?? null;
+}
+
+/** Take a counted opening away; the days after it roll from the one before. */
+export async function deleteYardOpening({ orgId, centre, day }) {
+  const res = await apiFetch(`/api/v1/organisations/${orgId}/weighments/yard/${centre}/${day}`, { method: "DELETE" });
+  return res.data ?? null;
+}
