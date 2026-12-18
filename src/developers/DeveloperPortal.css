@@ -188,7 +188,9 @@ a.dev-brand:focus-visible { outline: 2px solid var(--dev-focus); outline-offset:
   transition: border-color 120ms var(--dev-ease), background-color 120ms var(--dev-ease);
 }
 .dev-mode input { position: absolute; opacity: 0; pointer-events: none; }
-.dev-mode strong { color: var(--dev-ink); font-size: 14px; }
+.dev-mode strong { display: flex; align-items: center; gap: 6px; color: var(--dev-ink); font-size: 14px; }
+.dev-mode__box { font-size: 18px; color: var(--dev-field-line-hi); }
+.dev-mode.is-on .dev-mode__box { color: var(--dev-current); }
 .dev-mode span { font-weight: 400; color: var(--dev-ink-2); font-size: 13px; line-height: 1.4; }
 .dev-mode:hover { border-color: var(--dev-field-line-hi); }
 .dev-mode:active { background: var(--dev-hover); }
