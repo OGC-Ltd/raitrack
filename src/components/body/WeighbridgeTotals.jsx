@@ -59,7 +59,7 @@ function TicketFigure({ label, kg, ticket, onOpen }) {
  *   onOpenTicket: (row: object) => void,
  * }} p
  */
-export default function WeighbridgeTotals({ stats, centres, loading, periodLabel, search = "", showBridges, centre, onPickCentre, onOpenTicket, yard = null }) {
+export default function WeighbridgeTotals({ stats, centres, loading, periodLabel, showBridges, centre, onPickCentre, onOpenTicket, yard = null }) {
   const ready = Boolean(stats);
   /* The headline is the cane on every yard together once openings are
      counted (operator, 18 Dec 2026): the centres' yards added up at the end
@@ -84,11 +84,7 @@ export default function WeighbridgeTotals({ stats, centres, loading, periodLabel
         ) : (
           <div className="wbt-total">
             <span className="wbt-total__n">{ready ? tonnesTotal(stats.totalNetKg) : "·"}</span>
-            <span className="wbt-total__l">
-              Weighed in, every bridge · {ready ? plural(stats.weighments, "weighment") : "…"} · {periodLabel}
-              {/* The figures follow the unit or driver searched (operator, 25 Nov 2026) */}
-              {search.trim() && <> · matching “{search.trim()}”</>}
-            </span>
+            {/* No line under the figure (operator, 18 Dec 2026: "get rid of these text") */}
           </div>
         )}
 
@@ -168,7 +164,15 @@ export default function WeighbridgeTotals({ stats, centres, loading, periodLabel
                         <i className="ti ti-tractor" aria-hidden="true" /><span className="wbt-sr">Deliveries </span>{(y ? tonnesExact : tonnesTotal)(c.deliveries.netKg)}</span>
                     </span>
                     {y && <span className="wbt-bridge__note">Opened {tonnesExact(y.openingKg)}, {y.closingKg >= y.openingKg ? "+" : "−"}{tonnesExact(Math.abs(y.closingKg - y.openingKg))} in the period</span>}
-                    {from && <span className="wbt-bridge__note">Transfers received from the centres, at the Factory&rsquo;s weight</span>}
+                    {/* The transfers the centres weighed out, less what the Factory
+                        weighed in for the same loads (operator, 18 Dec 2026); a
+                        transfer not weighed here yet is kept out and named. */}
+                    {from && (
+                      <span className="wbt-bridge__note">
+                        Transferred {tonnesExact(from.sentKg)} − received {tonnesExact(from.netKg)} = <b>{tonnesExact(from.sentKg - from.netKg)}</b>
+                        {from.pending?.tickets > 0 && <>; {plural(from.pending.tickets, "transfer")} ({tonnesExact(from.pending.netKg)}) not received yet</>}
+                      </span>
+                    )}
                   </>
                 )}
               </button>

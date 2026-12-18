@@ -40,8 +40,14 @@ describe("narrowWeighments", () => {
     const out = narrowWeighments(data, {});
     const factory = out.centres.find((c) => c.code === 101);
     expect(factory.count).toBe(1);
-    expect(factory.fromCentres).toEqual({ tickets: 1, netKg: 5_900 });
+    expect(factory.fromCentres).toEqual({ tickets: 1, netKg: 5_900, sentKg: 6_000, pending: { tickets: 0, netKg: 0 } });
     expect(out.stats.totalNetKg).toBe(24_000);
+  });
+
+  it("keeps a transfer the Factory has not weighed yet apart, as still on the road", () => {
+    const more = { ...data, rows: [...data.rows, row(9, "2026-12-18T06:00:00+03:00", 104, 7_000, { category: "CANE_TRANSFER", factoryNetWeightKg: null })] };
+    const factory = narrowWeighments(more, {}).centres.find((c) => c.code === 101);
+    expect(factory.fromCentres).toMatchObject({ tickets: 1, sentKg: 6_000, netKg: 5_900, pending: { tickets: 1, netKg: 7_000 } });
   });
 
   it("lets the search narrow the figures as the server did", () => {
