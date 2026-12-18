@@ -141,16 +141,18 @@ export default function WeighbridgeTotals({ stats, centres, loading, periodLabel
                   </span>
                   <span className="wbt-bridge__count">{plural(c.count, "ticket")}</span>
                 </span>
-                {/* The word on the left, the figure on the right (operator, 17 Dec 2026). */}
-                <span className={`wbt-bridge__n${dir === "out" ? " wbt-bridge__n--bal" : ""}`}>
-                  {dir === "out" && <small className="wbt-bridge__cap">{y ? "Yard" : "Balance"}</small>}
-                  <span>
-                    {dir === "in"
-                      ? (c.netKg != null ? tonnesTotal(c.netKg) : "-")
-                      : y ? tonnesExact(y.closingKg)
-                      : (balance != null ? tonnesTotal(balance) : "-")}
+                {/* The word on the left, the figure on the right (operator, 17 Dec 2026).
+                    The Factory carries no total of its own (operator, 18 Dec 2026:
+                    "on factory remove the aggregate value"): its transfers and
+                    deliveries beneath say it. */}
+                {dir === "out" && (
+                  <span className="wbt-bridge__n wbt-bridge__n--bal">
+                    <small className="wbt-bridge__cap">{y ? "Yard" : "Balance"}</small>
+                    <span>
+                      {y ? tonnesExact(y.closingKg) : (balance != null ? tonnesTotal(balance) : "-")}
+                    </span>
                   </span>
-                </span>
+                )}
                 {c.transfers && (
                   <>
                     {/* The truck is the transfers (out from a centre, received
