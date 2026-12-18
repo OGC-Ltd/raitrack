@@ -67,13 +67,19 @@ export default function WeighbridgeTotals({ stats, centres, loading, showBridges
      opening it stays the tonnage weighed in. */
   const yards = yard && yard.size > 0 ? [...yard.values()] : null;
   const yardTotal = yards && { closingKg: yards.reduce((s, y) => s + y.closingKg, 0) };
+  /* With a counted opening, every bridge card prints its tonnage to the yard's
+     own precision (tonnesExact) instead of the day's rounder total — so the
+     top Transfers/Deliveries figures must match that precision too, or they
+     will not look like the sum of the cards beneath them (operator, 18 Dec 2026). */
+  const exactFigures = Boolean(yards);
   return (
     <section className="wbt" aria-label="Weighbridge totals">
       <div className="wbt-day" data-tour="page-kpis">
         {yardTotal ? (
           <div className="wbt-total">
+            {/* Titled so the figure reads as the yards' balance, not the day's intake (operator, 18 Dec 2026) */}
+            <span className="wbt-total__title">All yards balance</span>
             <span className="wbt-total__n">{tonnesExact(yardTotal.closingKg)}</span>
-            {/* No line under the yards either (operator, 18 Dec 2026) */}
           </div>
         ) : (
           <div className="wbt-total">
@@ -90,13 +96,13 @@ export default function WeighbridgeTotals({ stats, centres, loading, showBridges
           <MixBar trucks={stats?.transfers} tractors={stats?.deliveries} />
           <dl className="wbt-mix__keys">
             <div className="wbt-key wbt-key--truck">
-              <dt><i className="ti ti-truck" aria-hidden="true" />Transfers</dt>
-              <dd><b>{ready && stats.transfers ? tonnesTotal(stats.transfers.netKg) : "·"}</b>
+              <dt><i className="ti ti-truck" aria-hidden="true" />Transfers from all yards</dt>
+              <dd><b>{ready && stats.transfers ? (exactFigures ? tonnesExact : tonnesTotal)(stats.transfers.netKg) : "·"}</b>
                 {ready && stats.transfers && <span>{plural(stats.transfers.tickets, "ticket")}</span>}</dd>
             </div>
             <div className="wbt-key wbt-key--tractor">
-              <dt><i className="ti ti-tractor" aria-hidden="true" />Deliveries</dt>
-              <dd><b>{ready && stats.deliveries ? tonnesTotal(stats.deliveries.netKg) : "·"}</b>
+              <dt><i className="ti ti-tractor" aria-hidden="true" />Deliveries from all yards</dt>
+              <dd><b>{ready && stats.deliveries ? (exactFigures ? tonnesExact : tonnesTotal)(stats.deliveries.netKg) : "·"}</b>
                 {ready && stats.deliveries && <span>{plural(stats.deliveries.tickets, "ticket")}</span>}</dd>
             </div>
           </dl>
@@ -112,7 +118,6 @@ export default function WeighbridgeTotals({ stats, centres, loading, showBridges
         <div className="wbt-bridges" data-tour="page-tabs" role="group" aria-label="Bridge shown in the tickets">
           {centres.map((c) => {
             const on = centre === c.code;
-            const from = c.fromCentres?.tickets > 0 ? c.fromCentres : null;
             // Cane comes IN at the factory and goes OUT from the centres (operator, 3 Nov 2026)
             const dir = isFactoryName(c.name) ? "in" : "out";
             /* A centre heads with its BALANCE — deliveries in less transfers out,
@@ -160,13 +165,16 @@ export default function WeighbridgeTotals({ stats, centres, loading, showBridges
                         <i className="ti ti-tractor" aria-hidden="true" /><span className="wbt-sr">Deliveries </span>{(y ? tonnesExact : tonnesTotal)(c.deliveries.netKg)}</span>
                     </span>
                     {y && <span className="wbt-bridge__note">Opened {tonnesExact(y.openingKg)}, {y.closingKg >= y.openingKg ? "+" : "−"}{tonnesExact(Math.abs(y.closingKg - y.openingKg))} in the period</span>}
-                    {/* The transfers the centres weighed out, less what the Factory
-                        weighed in for the same loads (operator, 18 Dec 2026); a
-                        transfer not weighed here yet is kept out and named. */}
-                    {from && (
-                      <span className="wbt-bridge__note">
-                        Transferred {tonnesExact(from.sentKg)} − received {tonnesExact(from.netKg)} = <b>{tonnesExact(from.sentKg - from.netKg)}</b>
-                        {from.pending?.tickets > 0 && <>; {plural(from.pending.tickets, "transfer")} ({tonnesExact(from.pending.netKg)}) not received yet</>}
+                    {/* The Factory's intake as one figure, then its two sources
+                        (operator, 18 Dec 2026, replacing the transfer/received
+                        reconciliation line). Transfers come from the outstation
+                        centres; deliveries are cane brought straight in, not
+                        through a centre. */}
+                    {dir === "in" && (
+                      <span className="wbt-bridge__note wbt-bridge__note--lines">
+                        <span>Total cane received: <b>{tonnesExact(c.transfers.netKg + c.deliveries.netKg)}</b></span>
+                        <span>From outstation yards: <b>{tonnesTotal(c.transfers.netKg)}</b></span>
+                        <span>Direct from fields: <b>{tonnesTotal(c.deliveries.netKg)}</b></span>
                       </span>
                     )}
                   </>
