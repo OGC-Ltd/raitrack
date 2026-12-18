@@ -32,7 +32,7 @@ export function matchesSearch(r, q) {
 }
 
 const kind0 = () => ({ tickets: 0, netKg: 0 });
-const blank = () => ({ count: 0, netKg: 0, trucks: kind0(), tractors: kind0(), fromCentres: kind0(), deliveries: kind0(), transfers: kind0() });
+const blank = () => ({ count: 0, netKg: 0, trucks: kind0(), tractors: kind0(), fromCentres: { ...kind0(), sentKg: 0, pending: kind0() }, deliveries: kind0(), transfers: kind0() });
 
 /** A centre sending cane on to the Factory; every other ticket is cane delivered to the bridge. */
 export const isTransfer = (r) => r.category === "CANE_TRANSFER";
@@ -99,13 +99,22 @@ export function narrowWeighments(data, { fromMs, toMs } = {}, search = "", centr
   const factory = factoryCode != null ? counts.get(factoryCode) : undefined;
   if (factory) {
     for (const r of searched) {
-      if (r.category !== "CANE_TRANSFER" || r.centerCode === factoryCode || r.factoryNetWeightKg == null) continue;
+      if (r.category !== "CANE_TRANSFER" || r.centerCode === factoryCode) continue;
+      // A transfer not yet weighed at the Factory is still on the road
+      if (r.factoryNetWeightKg == null) {
+        factory.fromCentres.pending.tickets += 1;
+        factory.fromCentres.pending.netKg += r.netWeightKg ?? 0;
+        continue;
+      }
       const kind = isTractorTicket(r) ? factory.tractors : factory.trucks;
       kind.tickets += 1;
       kind.netKg += r.factoryNetWeightKg;
       factory.netKg += r.factoryNetWeightKg;
       factory.fromCentres.tickets += 1;
       factory.fromCentres.netKg += r.factoryNetWeightKg;
+      // What the centre's own scale weighed for the same load, so the Factory
+      // card can set the transfer against what arrived (operator, 18 Dec 2026)
+      factory.fromCentres.sentKg += r.netWeightKg ?? 0;
       // At the Factory a transfer is cane received, at the Factory's weight
       factory.transfers.tickets += 1;
       factory.transfers.netKg += r.factoryNetWeightKg;
