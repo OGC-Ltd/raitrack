@@ -13,7 +13,7 @@
 // here.
 import { useState } from "react";
 import DetailSidebar, { DetailSidebarSection } from "../shared/DetailSidebar";
-import { tonnesTotal, setYardOpening, deleteYardOpening } from "../../api/weighments";
+import { tonnesExact, setYardOpening, deleteYardOpening } from "../../api/weighments";
 import { isFactoryName } from "../../lib/weighbridgeBoard";
 import "./WeighbridgeYard.css";
 
@@ -47,10 +47,10 @@ function CentreDays({ centre, canEdit, onRemove, busy }) {
                       </button>
                     )}
                   </td>
-                  <td>{tonnesTotal(d.openingKg)}</td>
-                  <td>+{tonnesTotal(d.deliveries.netKg)}</td>
-                  <td>−{tonnesTotal(d.transfers.netKg)}</td>
-                  <td><b>{tonnesTotal(d.closingKg)}</b></td>
+                  <td>{tonnesExact(d.openingKg)}</td>
+                  <td>+{tonnesExact(d.deliveries.netKg)}</td>
+                  <td>−{tonnesExact(d.transfers.netKg)}</td>
+                  <td><b>{tonnesExact(d.closingKg)}</b></td>
                 </tr>
               ))}
             </tbody>

@@ -164,6 +164,18 @@ export function tonnesTotal(kg) {
   return kg == null ? "-" : `${(kg / 1000).toLocaleString("en-GB", { maximumFractionDigits: 1 })} t`;
 }
 
+/**
+ * A yard figure in tonnes to the 10 kg, never rounded to a tenth: "134.95 t",
+ * "−71.46 t". The yards are added up, so the parts and the sum must agree to
+ * their decimals (operator, 18 Dec 2026: "do not round off").
+ */
+export function tonnesExact(kg) {
+  if (kg == null) return "-";
+  const t = Math.round(kg / 10) / 100;
+  const s = Math.abs(t).toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return `${t < 0 ? "−" : ""}${s} t`;
+}
+
 /** Kilograms, grouped. The number printed on the ticket. */
 export function kilos(kg) {
   return kg == null ? "-" : `${Math.round(kg).toLocaleString()} kg`;

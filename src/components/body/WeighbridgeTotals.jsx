@@ -19,7 +19,7 @@
 // Every figure comes from the server (weighments.service) or the range merge
 // (lib/weighbridgeWindow). Nothing here is computed beyond a share for a bar.
 
-import { tonnes, tonnesTotal } from "../../api/weighments";
+import { tonnes, tonnesTotal, tonnesExact } from "../../api/weighments";
 import { centreBalanceKg, isFactoryName } from "../../lib/weighbridgeBoard";
 import "./WeighbridgeTotals.css";
 
@@ -76,9 +76,9 @@ export default function WeighbridgeTotals({ stats, centres, loading, periodLabel
       <div className="wbt-day" data-tour="page-kpis">
         {yardTotal ? (
           <div className="wbt-total">
-            <span className="wbt-total__n">{tonnesTotal(yardTotal.closingKg)}</span>
+            <span className="wbt-total__n">{tonnesExact(yardTotal.closingKg)}</span>
             <span className="wbt-total__l">
-              On the yards, {plural(yards.length, "centre")} · opened {tonnesTotal(yardTotal.openingKg)}, {yardMove >= 0 ? "+" : "−"}{tonnesTotal(Math.abs(yardMove))} · {periodLabel}
+              On the yards, {plural(yards.length, "centre")} · opened {tonnesExact(yardTotal.openingKg)}, {yardMove >= 0 ? "+" : "−"}{tonnesExact(Math.abs(yardMove))} · {periodLabel}
             </span>
           </div>
         ) : (
@@ -151,7 +151,7 @@ export default function WeighbridgeTotals({ stats, centres, loading, periodLabel
                   <span>
                     {dir === "in"
                       ? (c.netKg != null ? tonnesTotal(c.netKg) : "-")
-                      : y ? tonnesTotal(y.closingKg)
+                      : y ? tonnesExact(y.closingKg)
                       : (balance != null ? tonnesTotal(balance) : "-")}
                   </span>
                 </span>
@@ -163,11 +163,11 @@ export default function WeighbridgeTotals({ stats, centres, loading, periodLabel
                     <MixBar trucks={c.transfers} tractors={c.deliveries} size="sm" />
                     <span className="wbt-bridge__split">
                       <span className="wbt-key--truck" title={`Transfers, ${plural(c.transfers.tickets, "ticket")}`}>
-                        <i className="ti ti-truck" aria-hidden="true" /><span className="wbt-sr">Transfers </span>{tonnesTotal(c.transfers.netKg)}</span>
+                        <i className="ti ti-truck" aria-hidden="true" /><span className="wbt-sr">Transfers </span>{(y ? tonnesExact : tonnesTotal)(c.transfers.netKg)}</span>
                       <span className="wbt-key--tractor" title={`Deliveries, ${plural(c.deliveries.tickets, "ticket")}`}>
-                        <i className="ti ti-tractor" aria-hidden="true" /><span className="wbt-sr">Deliveries </span>{tonnesTotal(c.deliveries.netKg)}</span>
+                        <i className="ti ti-tractor" aria-hidden="true" /><span className="wbt-sr">Deliveries </span>{(y ? tonnesExact : tonnesTotal)(c.deliveries.netKg)}</span>
                     </span>
-                    {y && <span className="wbt-bridge__note">Opened {tonnesTotal(y.openingKg)}, {y.closingKg >= y.openingKg ? "+" : "−"}{tonnesTotal(Math.abs(y.closingKg - y.openingKg))} in the period</span>}
+                    {y && <span className="wbt-bridge__note">Opened {tonnesExact(y.openingKg)}, {y.closingKg >= y.openingKg ? "+" : "−"}{tonnesExact(Math.abs(y.closingKg - y.openingKg))} in the period</span>}
                     {from && <span className="wbt-bridge__note">Transfers received from the centres, at the Factory&rsquo;s weight</span>}
                   </>
                 )}
