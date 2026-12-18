@@ -578,7 +578,12 @@ export default function DeveloperPortal() {
         : (
           <main className="dev-main">
             {!signedIn && <DeveloperDocs />}
-            {signedIn && !me && (loadError ? <p className="dev-error">{loadError} <button type="button" className="dev-link" onClick={reload}>Try again</button></p> : <p className="dev-muted">Loading…</p>)}
+            {signedIn && !me && (loadError ? <p className="dev-error">{loadError} <button type="button" className="dev-link" onClick={reload}>Try again</button></p> : (
+              <div className="dev-loading" role="status">
+                <span className="dev-loading__spinner" aria-hidden="true" />
+                <span className="dev-sr">Loading your account</span>
+              </div>
+            ))}
             {signedIn && me && (
               <>
                 {tab !== "docs" && <StatusBanner account={me.account} organisations={me.organisations} />}
