@@ -65,15 +65,20 @@ export function narrowWeighments(data, { fromMs, toMs } = {}, search = "", centr
   // place of trucks and tractors, since a truck can deliver as well as transfer.
   const deliveries = kind0();
   const transfers = kind0();
+  // The day's deliveries are the centres' only, as its transfers are
+  // (operator, 18 Dec 2026): cane delivered straight to the Factory stays in
+  // the Factory's own card and the total weighed in.
+  const factoryAt = new Set((data.centres ?? []).filter((c) => /FACTORY/i.test(c.name ?? "")).map((c) => c.code));
+  const atFactory = (r) => factoryAt.has(r.centerCode) || /FACTORY/i.test(r.centerName ?? "");
   for (const r of searched) {
     const kind = isTractorTicket(r) ? tractors : trucks;
-    const what = isTransfer(r) ? transfers : deliveries;
+    const what = atFactory(r) ? null : isTransfer(r) ? transfers : deliveries;
     kind.tickets += 1;
-    what.tickets += 1;
+    if (what) what.tickets += 1;
     const net = r.netWeightKg;
     if (net == null) continue;
     kind.netKg += net;
-    what.netKg += net;
+    if (what) what.netKg += net;
     totalNetKg += net;
     if (!heaviest || net > heaviest.netWeightKg) heaviest = r;
     if (net > 0 && (!lightest || net < lightest.netWeightKg)) lightest = r;
