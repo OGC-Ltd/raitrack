@@ -104,6 +104,10 @@
   overflow: hidden;
 }
 .urv-map__canvas { position: absolute; inset: 0; }
+/* Its own stacking context: the legend, the base switch and Leaflet's panes
+   (z-index 400-600) stay inside the map instead of drawing over the Edit PDF
+   panel (DetailSidebar, 140) that opens beside it. */
+.urv-map { isolation: isolate; }
 .app--light .urv-map { border-color: var(--sp4-line); }
 /* Along the top: the legend on the left, the base-map switch on the right,
    clear of Leaflet's full-screen button in the corner (operator, 2026-10-08). */
@@ -697,3 +701,48 @@
   .urv-card--table { height: auto; }
   .urv-card--table .sp4-table-scroll { flex: 0 0 auto; overflow: visible; }
 }
+
+/* ── Edit the PDF (LogbookPdfEditor): the panel down the right ───────────── */
+.urv-edit__open--on { border-color: var(--sp4-accent, #3b82f6); color: var(--sp4-accent, #3b82f6); }
+.urv-edit__intro { margin-top: 12px; }
+.urv-edit__wait { display: grid; justify-items: start; gap: 10px; padding: 28px 0; font-size: 13px; color: var(--sp4-text-2, #c7d1dd); }
+.urv-edit__spin { display: inline-block; animation: urv-edit-spin 0.9s linear infinite; }
+@keyframes urv-edit-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .urv-edit__spin { animation: none; } }
+.urv-edit__err { margin: 12px 0 0; }
+.urv-edit__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.urv-edit__field { min-width: 0; align-content: start; }
+.urv-edit__hint { font-size: 11px; color: var(--sp4-text-3, #9aa7b6); }
+.urv-edit__aside { font-size: 11px; font-weight: 500; color: var(--sp4-text-3, #9aa7b6); }
+.urv-edit__findings { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.urv-edit__finding {
+  display: grid; gap: 8px; padding: 12px;
+  border: 1px solid var(--sp4-line-hi, #2e3440); border-radius: 8px;
+}
+.app--light .urv-edit__finding { border-color: #e6e9ee; }
+.urv-edit__stat { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; font-size: 12px; color: var(--sp4-text-3, #9aa7b6); }
+.urv-edit__stat b { font-size: 15px; color: var(--sp4-text-1, #f0f4f8); font-variant-numeric: tabular-nums; }
+.app--light .urv-edit__stat b { color: #0f172a; }
+.urv-edit__places { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.urv-edit__place { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+.urv-edit__pid {
+  display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%;
+  font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums;
+  background: var(--sp4-raised, #1e2330); color: var(--sp4-text-2, #c7d1dd);
+}
+.app--light .urv-edit__pid { background: #eef1f5; color: #334155; }
+.urv-edit__hours { font-size: 11.5px; color: var(--sp4-text-3, #9aa7b6); font-variant-numeric: tabular-nums; min-width: 44px; text-align: right; }
+.urv-edit__more { margin-top: 8px; }
+.urv-edit__count { margin-right: auto; font-size: 12px; color: var(--sp4-text-3, #9aa7b6); }
+/* The panel's one action: white on the accent blue, never black. */
+.urv-edit__go {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 7px 14px; border: 0; border-radius: 6px; cursor: pointer;
+  background: var(--sp4-accent, #3b82f6); color: #fff;
+  font: inherit; font-size: 13px; font-weight: 600;
+}
+.urv-edit__go:hover:not(:disabled) { filter: brightness(1.08); }
+.urv-edit__go:active:not(:disabled) { filter: brightness(0.94); }
+.urv-edit__go:focus-visible { outline: 2px solid var(--sp4-accent, #3b82f6); outline-offset: 2px; }
+.urv-edit__go:disabled { opacity: 0.55; cursor: default; }
+@media (max-width: 640px) { .urv-edit__grid { grid-template-columns: minmax(0, 1fr); } }

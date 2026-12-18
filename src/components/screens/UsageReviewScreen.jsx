@@ -32,7 +32,8 @@ import MapStatusBar from "../body/MapStatusBar";
 import EmptyNote from "../shared/EmptyNote";
 import UnitPicker from "../body/UnitPicker";
 import TablePager, { usePager, PAGE_STEP } from "../body/TablePager";
-import { getUsageReview, downloadUsageReview, getPlaceActivities } from "../../api/usageReview";
+import { getUsageReview, downloadUsageReview, getPlaceActivities, getPdfDraft } from "../../api/usageReview";
+import LogbookPdfEditor, { changeCount, editsFrom, formFromDraft } from "./LogbookPdfEditor";
 import { googlePlaceNames, googleLabel, googleIsSpot } from "../../lib/googlePlaceNames";
 import { osmPlaceNames } from "../../lib/osmPlaceNames";
 import { defaultLogbookUnit } from "../../lib/logbookDefault";
@@ -923,7 +924,37 @@ export default function UsageReviewScreen() {
     return m;
   }, [review]);
 
-  const download = async (kind) => {
+  // The PDF's driver: the one on the vehicle, as the map shows it.
+  const pdfDriver = runUnit?.driver && runUnit.driver !== "Unassigned" ? runUnit.driver : undefined;
+
+  // "Edit PDF": the server's draft of the PDF's words, and the operator's form
+  // over it (LogbookPdfEditor). Both belong to one review: another unit or
+  // period starts clean.
+  const [pdfOpen, setPdfOpen] = useState(false);
+  const [pdfDraft, setPdfDraft] = useState(null);
+  const [pdfDraftError, setPdfDraftError] = useState(null);
+  const [pdfForm, setPdfForm] = useState(null);
+  const pdfFor = live && review ? `${live.orgId}|${live.vehicleId}|${live.from}|${live.to}|${review.builtAt}` : null;
+  useEffect(() => { setPdfOpen(false); setPdfDraft(null); setPdfDraftError(null); setPdfForm(null); }, [pdfFor]);
+  const pdfEdits = editsFrom(pdfForm, pdfDraft);
+
+  const loadPdfDraft = useCallback(async () => {
+    if (!live || !review) return;
+    setPdfDraftError(null);
+    try {
+      // The draft reads the same Google names the download prints.
+      await Promise.race([namingRef.current, new Promise((r) => setTimeout(r, 25_000))]);
+      const d = await getPdfDraft({
+        orgId: live.orgId, vehicleId: live.vehicleId, from: live.from, to: live.to,
+        names: Object.fromEntries(gnamesRef.current), driver: pdfDriver,
+      });
+      setPdfDraft(d);
+      setPdfForm((f) => f ?? formFromDraft(d));
+    } catch (e) { setPdfDraftError(e.message || "The report could not be read"); }
+  }, [live, review, pdfDriver]);
+  const openPdfEditor = () => { setPdfOpen(true); if (!pdfDraft) loadPdfDraft(); };
+
+  const download = async (kind, edits = kind === "pdf" ? pdfEdits : null) => {
     if (!live || !review) return;
     setBusy(kind); setDlError(null);
     try {
@@ -936,7 +967,8 @@ export default function UsageReviewScreen() {
         kmpl: kmplText && kmplIn > 0 ? kmplIn : undefined,
         names: Object.fromEntries(gnamesRef.current),
         // The report's subject: the driver on the vehicle, as the map shows it.
-        driver: runUnit?.driver && runUnit.driver !== "Unassigned" ? runUnit.driver : undefined,
+        driver: pdfDriver,
+        edits: edits ?? undefined,
         fallbackName: `${review.vehicle.plate.replace(/\s+/g, "")}_${live.from}_${live.to}_${kind === "pdf" ? "tracking-report" : "logbook"}.${kind}`,
       });
     } catch (e) { setDlError(e.message || "Download failed"); }
@@ -1096,8 +1128,12 @@ export default function UsageReviewScreen() {
                   <i className="ti ti-file-spreadsheet" aria-hidden="true" /> {busy === "xlsx" ? "Preparing…" : "Excel"}
                 </button>
                 <button type="button" className="sp4-ghost-btn" onClick={() => download("pdf")} disabled={busy != null}
-                        title="Vehicle tracking report: Executive Summary and key findings, where the vehicle spent its time, Daily Distance, Driving Patterns, Most Frequent Routes, Top Sites at a Glance, Overnight Locations, and the Route Map and Key Locations">
+                        title={`Vehicle tracking report: Executive Summary and key findings, where the vehicle spent its time, Daily Distance, Driving Patterns, Most Frequent Routes, Top Sites at a Glance, Overnight Locations, and the Route Map and Key Locations${pdfEdits ? ", with your edits" : ""}`}>
                   <i className="ti ti-file-type-pdf" aria-hidden="true" /> {busy === "pdf" ? "Preparing…" : "PDF"}
+                </button>
+                <button type="button" className={"sp4-ghost-btn" + (pdfEdits ? " urv-edit__open--on" : "")} onClick={openPdfEditor}
+                        aria-expanded={pdfOpen} title="Change the PDF's words before downloading: the cover, the key findings, place names and a note">
+                  <i className="ti ti-pencil" aria-hidden="true" /> {pdfEdits ? `Edited (${changeCount(pdfEdits)})` : "Edit PDF"}
                 </button>
                 <button type="button" className="sp4-ghost-btn" onClick={build} title="Read the history again and rebuild">
                   <i className="ti ti-refresh" aria-hidden="true" />
@@ -1205,6 +1241,15 @@ export default function UsageReviewScreen() {
                 unitLabel={review.vehicle.plate}
                 host={rootRef.current?.closest(".app-root") ?? rootRef.current?.closest(".app-container") ?? undefined}
                 onClose={() => setPlayDay(null)}
+              />
+            )}
+
+            {pdfOpen && (
+              <LogbookPdfEditor
+                plate={review.vehicle.plate} draft={pdfDraft} draftError={pdfDraftError}
+                form={pdfForm} setForm={setPdfForm} onRetry={loadPdfDraft}
+                onClose={() => setPdfOpen(false)} busy={busy === "pdf"} dlError={dlError}
+                onDownload={(edits) => download("pdf", edits)}
               />
             )}
 
