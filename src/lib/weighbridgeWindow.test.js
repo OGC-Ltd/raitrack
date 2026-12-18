@@ -61,7 +61,8 @@ describe("narrowWeighments", () => {
 describe("deliveries and transfers", () => {
   it("splits each bridge by what the ticket was, not the kind of unit", () => {
     const out = narrowWeighments(data, {});
-    expect(out.stats.deliveries).toEqual({ tickets: 2, netKg: 18_000 });
+    // The day's deliveries leave out the Factory's own, as its transfers do
+    expect(out.stats.deliveries).toEqual({ tickets: 1, netKg: 8_000 });
     expect(out.stats.transfers).toEqual({ tickets: 1, netKg: 6_000 });
     const opapo = out.centres.find((c) => c.code === 102);
     expect(opapo.deliveries).toEqual({ tickets: 1, netKg: 8_000 });
