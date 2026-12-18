@@ -425,7 +425,10 @@ function Hooks({ me, reload }) {
 }
 
 function Activity({ me }) {
-  const [kind, setKind] = useState(me.account.mode === "hooks" ? "deliveries" : "requests");
+  const [kind, setKindState] = useState(me.account.mode === "hooks" ? "deliveries" : "requests");
+  // one list serves both tables: empty it on a switch, or the other table's rows are drawn
+  // in this one until the load lands (API calls have no hook, and the page went blank)
+  const setKind = (k) => { if (k !== kind) { setRows([]); setBefore(null); setKindState(k); } };
   const [result, setResult] = useState("all");
   const [rows, setRows] = useState([]);
   const [before, setBefore] = useState(null);
@@ -468,7 +471,7 @@ function Activity({ me }) {
               <tr key={a.id}>
                 <td title={a.at}>{when(a.at)}</td>
                 <td><code>{a.event}</code><br /><span className="dev-muted dev-small">{a.eventId}</span></td>
-                <td className="dev-clip" title={a.hook.url}><code>{a.hook.url.replace(/^https?:\/\//, "")}</code></td>
+                <td className="dev-clip" title={a.hook?.url ?? ""}><code>{a.hook?.url ? a.hook.url.replace(/^https?:\/\//, "") : "—"}</code></td>
                 <td>{a.attempt}{a.manual ? " (retry)" : ""}</td>
                 <td>
                   <span className={`dev-pill ${a.ok ? "dev-pill--ok" : "dev-pill--bad"}`}>{a.ok ? "OK" : "Failed"}{a.status ? ` ${a.status}` : ""}</span>
