@@ -23,14 +23,22 @@ export async function getUsageReview({ orgId, vehicleId, from, to, fresh = false
 }
 
 /** Save the review's workbook or PDF. `kmpl` overrides the vehicle's rate for the fuel estimate. */
-export async function downloadUsageReview({ orgId, vehicleId, from, to, kind, kmpl, names, driver, fallbackName }) {
+export async function downloadUsageReview({ orgId, vehicleId, from, to, kind, kmpl, names, driver, edits, fallbackName }) {
   // `names`: place id → Google's exact name, or { name, activity } where
   // Google says what the place is (Banking…), looked up by the page (the
   // server has no Google key), printed in the PDF and the workbook.
   const named = names && Object.keys(names).length ? { names: JSON.stringify(names) } : {}
   // `driver` names the PDF's subject; the workbook ignores it.
   const q = new URLSearchParams({ from, to, ...(kmpl ? { kmpl: String(kmpl) } : {}), ...named, ...(driver && kind === 'pdf' ? { driver } : {}) })
-  const { blob, filename } = await apiFetchBlob(`${base(orgId, vehicleId)}/${kind}?${q}`)
+  // An edited PDF goes as a body: the edits and the names together outgrow a
+  // URL. An unedited one keeps the GET it always used.
+  const { blob, filename } = kind === 'pdf' && edits
+    ? await apiFetchBlob(`${base(orgId, vehicleId)}/pdf`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from, to, ...(kmpl ? { kmpl } : {}), ...(names && Object.keys(names).length ? { names } : {}), ...(driver ? { driver } : {}), edits }),
+    })
+    : await apiFetchBlob(`${base(orgId, vehicleId)}/${kind}?${q}`)
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
@@ -39,6 +47,20 @@ export async function downloadUsageReview({ orgId, vehicleId, from, to, kind, km
   a.click()
   a.remove()
   setTimeout(() => URL.revokeObjectURL(url), 10_000)
+}
+
+/**
+ * What the PDF would print, for the Logbook's "Edit PDF" panel to start from:
+ * `{ cover: { title, subject, driver, preparedBy }, findings: [{ title, text,
+ * stat, statLabel }], places: [{ id, name, hours, kind }] }`. `names` are the
+ * page's Google names, so the draft reads the names the download will.
+ */
+export async function getPdfDraft({ orgId, vehicleId, from, to, names, driver, signal }) {
+  const res = await apiFetch(`${base(orgId, vehicleId)}/pdf-draft`, {
+    method: 'POST', signal,
+    body: JSON.stringify({ from, to, ...(names && Object.keys(names).length ? { names } : {}), ...(driver ? { driver } : {}) }),
+  })
+  return res.data
 }
 
 /**
