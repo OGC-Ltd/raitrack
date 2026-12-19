@@ -51,6 +51,13 @@ const FLEET_TZ = "Africa/Nairobi";
  *  does not have. Matches `tonnes` in api/weighments so one load cannot be
  *  rounded two ways across the two surfaces. */
 export const t = (kg) => (kg == null ? "-" : `${(kg / 1000).toFixed(2)} t`);
+/** A weight below zero prints as 0 with a red asterisk; the real figure stays
+ *  in the data and the tooltip (operator, 19 Dec 2026: the 0 is display only). */
+const tFloor = (kg) => {
+  if (kg == null || !(kg < 0)) return esc(t(kg));
+  const said = `Read as ${t(kg)}; shown as 0`;
+  return `${esc(t(0))}<sup class="mapcard__below-zero" title="${esc(said)}" aria-label="${esc(said)}">*</sup>`;
+};
 
 /** "12 Sep, 17:51" in the fleet's timezone. The year is dropped: a scale's last
  *  ticket is days old at worst, and the card is short. */
@@ -173,12 +180,12 @@ export function weighbridgeCard(bridge, now = Date.now()) {
       head +
       `<div class="mapcard__subject">${vehicle}</div>` +
       `<p class="mapcard__figure">` +
-        `<span class="mapcard__fig">${esc(t(last.netWeightKg))}</span>` +
+        `<span class="mapcard__fig">${tFloor(last.netWeightKg)}</span>` +
         `<span class="mapcard__figk">net &middot; ${esc(stageLabel(last).toLowerCase())} crossing</span>` +
       `</p>` +
       `<dl class="mapcard__rows">` +
-        row("Gross", esc(t(last.grossWeightKg))) +
-        row("Tare",  esc(t(last.tareWeightKg))) +
+        row("Gross", tFloor(last.grossWeightKg)) +
+        row("Tare",  tFloor(last.tareWeightKg)) +
         row("Product", last.productName
           ? esc(last.productName)
           : `<span class="mapcard__absent">not stated</span>`) +

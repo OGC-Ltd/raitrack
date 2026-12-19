@@ -46,6 +46,7 @@ import WeighbridgeTotals from "../body/WeighbridgeTotals";
 import { useDispatchedUnits } from "../../hooks/useDispatchedUnits";
 import { fleetDayKey } from "../../hooks/useFuelEvents";
 import { tonnes, kilos, gapLabel, clockLabel, stampLabel } from "../../api/weighments";
+import { Floored } from "../shared/BelowZero";
 import { WeighbridgeIcon } from "../footer/NavIcons";
 import WeighbridgeBoard from "../body/WeighbridgeBoard";
 import WeighbridgeCoverage from "../body/WeighbridgeCoverage";
@@ -172,7 +173,7 @@ function Leg({ label, kg, at, day, bridgeNo, operator, muted }) {
   return (
     <div className={"wb-leg" + (muted ? " wb-leg--muted" : "")}>
       <div className="wb-leg__label">{label}</div>
-      <div className="wb-leg__kg">{kilos(kg)}</div>
+      <div className="wb-leg__kg"><Floored kg={kg} fmt={kilos} /></div>
       <dl className="wb-leg__meta">
         <div><dt>Captured</dt><dd>{at ? `${stampLabel(at, day)}` : "-"}</dd></div>
         <div><dt>Bridge</dt><dd>{bridgeNo != null ? `#${bridgeNo}` : "-"}</dd></div>
@@ -216,8 +217,8 @@ function WeighmentPanel({ row, day, onClose, onShowOnMap }) {
       />
 
       <DetailSidebarFacts facts={[
-        { label: transfer ? "Net at centre" : "Net", value: kilos(row.netWeightKg) },
-        { label: "Payload", value: tonnes(row.netWeightKg) },
+        { label: transfer ? "Net at centre" : "Net", value: <Floored kg={row.netWeightKg} fmt={kilos} /> },
+        { label: "Payload", value: <Floored kg={row.netWeightKg} fmt={tonnes} /> },
         { label: "Tare → gross", value: gapLabel(row.turnaroundMs) },
         { label: "This lorry today", value: `${row.seq} of ${row.vehicleTickets}` },
         // Null on a first ticket, and it says so rather than "0m": there is
@@ -236,7 +237,7 @@ function WeighmentPanel({ row, day, onClose, onShowOnMap }) {
           <Leg label="Tare (empty)"  kg={row.factoryTareWeightKg}  at={row.factoryTareAt}  day={day} bridgeNo={row.factoryTareBridgeNo}  operator={row.factoryTareOperator} />
           <div className="wb-drift">
             <span>Factory net</span>
-            <strong>{kilos(row.factoryNetWeightKg)}</strong>
+            <strong><Floored kg={row.factoryNetWeightKg} fmt={kilos} /></strong>
             {drift != null && (
               <em className={drift < 0 ? "wb-drift--down" : "wb-drift--up"}>
                 {drift >= 0 ? "+" : "−"}{kilos(Math.abs(drift))} against the centre
@@ -910,7 +911,7 @@ export default function WeighbridgesScreen() {
                           <td className="sp4-td--left wb-td-driver wb-col-full">{r.driverName}</td>
                           <td className="sp4-td--left"><TypeChip category={r.category} /></td>
                           <td className="sp4-td--left wb-mono sp4-muted wb-col-full">{r.token}</td>
-                          <td className="sp4-td--right sp4-num wb-col-full">{kilos(r.tareWeightKg)}</td>
+                          <td className="sp4-td--right sp4-num wb-col-full"><Floored kg={r.tareWeightKg} fmt={kilos} /></td>
                           {/* One fact per cell, like every other grid on this
                               screen. The weight and the moment it was captured
                               used to share a cell in two stacked lines, which
@@ -918,7 +919,7 @@ export default function WeighbridgesScreen() {
                               is a column somebody sorts by eye, not a footnote
                               to the number above it. */}
                           <td className="sp4-td--right wb-mono wb-col-full">{stampLabel(r.tareAt, from === to ? from : null)}</td>
-                          <td className="sp4-td--right sp4-num wb-col-full">{kilos(r.grossWeightKg)}</td>
+                          <td className="sp4-td--right sp4-num wb-col-full"><Floored kg={r.grossWeightKg} fmt={kilos} /></td>
                           <td className="sp4-td--right wb-mono wb-col-full">{stampLabel(r.grossAt, from === to ? from : null)}</td>
                           {/* Net and Payload are the SAME figure in two
                               units, so they take the same band — colouring one
@@ -928,10 +929,10 @@ export default function WeighbridgesScreen() {
                               ours to grade. */}
                           <td className={"sp4-td--right sp4-num wb-td-net" + loadBandClass(r)}
                               title={loadBand(r) ? BAND_TEXT[loadBand(r)] : undefined}>
-                            {kilos(r.netWeightKg)}
+                            <Floored kg={r.netWeightKg} fmt={kilos} />
                           </td>
                           <td className={"sp4-td--right sp4-num" + loadBandClass(r)}>
-                            {tonnes(r.netWeightKg)}
+                            <Floored kg={r.netWeightKg} fmt={tonnes} />
                           </td>
                           <td className="sp4-td--right sp4-num wb-col-full">{gapLabel(r.turnaroundMs)}</td>
                           {/* "3 of 4" rather than "3": the position is only

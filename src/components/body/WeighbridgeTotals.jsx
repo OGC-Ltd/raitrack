@@ -20,6 +20,7 @@
 // (lib/weighbridgeWindow). Nothing here is computed beyond a share for a bar.
 
 import { tonnes, tonnesTotal, tonnesExact } from "../../api/weighments";
+import { Floored } from "../shared/BelowZero";
 import { centreBalanceKg, isFactoryName } from "../../lib/weighbridgeBoard";
 import "./WeighbridgeTotals.css";
 
@@ -66,6 +67,8 @@ export default function WeighbridgeTotals({ stats, centres, loading, showBridges
      of the period, with no line beneath. Without a counted
      opening it stays the tonnage weighed in. */
   const yards = yard && yard.size > 0 ? [...yard.values()] : null;
+  /* Summed from the real figures: a yard below zero shows as 0 on its card,
+     but only on screen (operator, 19 Dec 2026). */
   const yardTotal = yards && { closingKg: yards.reduce((s, y) => s + y.closingKg, 0) };
   /* With a counted opening, every bridge card prints its tonnage to the yard's
      own precision (tonnesExact) instead of the day's rounder total — so the
@@ -79,7 +82,7 @@ export default function WeighbridgeTotals({ stats, centres, loading, showBridges
           <div className="wbt-total">
             {/* Titled so the figure reads as the yards' balance, not the day's intake (operator, 18 Dec 2026) */}
             <span className="wbt-total__title">All yards balance</span>
-            <span className="wbt-total__n">{tonnesExact(yardTotal.closingKg)}</span>
+            <span className="wbt-total__n"><Floored kg={yardTotal.closingKg} fmt={tonnesExact} /></span>
           </div>
         ) : (
           <div className="wbt-total">
@@ -148,7 +151,7 @@ export default function WeighbridgeTotals({ stats, centres, loading, showBridges
                   <span className="wbt-bridge__n wbt-bridge__n--bal">
                     <small className="wbt-bridge__cap">{y ? "Yard" : "Balance"}</small>
                     <span>
-                      {y ? tonnesExact(y.closingKg) : (balance != null ? tonnesTotal(balance) : "-")}
+                      {y ? <Floored kg={y.closingKg} fmt={tonnesExact} /> : (balance != null ? <Floored kg={balance} fmt={tonnesTotal} /> : "-")}
                     </span>
                   </span>
                 )}
@@ -164,7 +167,7 @@ export default function WeighbridgeTotals({ stats, centres, loading, showBridges
                       <span className="wbt-key--tractor" title={`Deliveries, ${plural(c.deliveries.tickets, "ticket")}`}>
                         <i className="ti ti-tractor" aria-hidden="true" /><span className="wbt-sr">Deliveries </span>{(y ? tonnesExact : tonnesTotal)(c.deliveries.netKg)}</span>
                     </span>
-                    {y && <span className="wbt-bridge__note">Opened {tonnesExact(y.openingKg)}, {y.closingKg >= y.openingKg ? "+" : "−"}{tonnesExact(Math.abs(y.closingKg - y.openingKg))} in the period</span>}
+                    {y && <span className="wbt-bridge__note">Opened <Floored kg={y.openingKg} fmt={tonnesExact} />, {y.closingKg >= y.openingKg ? "+" : "−"}{tonnesExact(Math.abs(y.closingKg - y.openingKg))} in the period</span>}
                     {/* The Factory's intake as one figure, then its two sources
                         (operator, 18 Dec 2026, replacing the transfer/received
                         reconciliation line). Transfers come from the outstation
