@@ -167,7 +167,7 @@ export default function WeighbridgeTotals({ stats, centres, loading, showBridges
                       <span className="wbt-key--tractor" title={`Deliveries, ${plural(c.deliveries.tickets, "ticket")}`}>
                         <i className="ti ti-tractor" aria-hidden="true" /><span className="wbt-sr">Deliveries </span>{(y ? tonnesExact : tonnesTotal)(c.deliveries.netKg)}</span>
                     </span>
-                    {y && <span className="wbt-bridge__note">Opened <Floored kg={y.openingKg} fmt={tonnesExact} />, {y.closingKg >= y.openingKg ? "+" : "−"}{tonnesExact(Math.abs(y.closingKg - y.openingKg))} in the period</span>}
+                    {y && <span className="wbt-bridge__note">Opened <Floored kg={y.openingKg} fmt={tonnesExact} />, {y.closingKg >= y.openingKg && "+"}<Floored kg={y.closingKg - y.openingKg} fmt={tonnesExact} /> in the period</span>}
                     {/* The Factory's intake as one figure, then its two sources
                         (operator, 18 Dec 2026, replacing the transfer/received
                         reconciliation line). Transfers come from the outstation
