@@ -14,6 +14,7 @@
 import { useState } from "react";
 import DetailSidebar, { DetailSidebarSection } from "../shared/DetailSidebar";
 import { tonnesExact, setYardOpening, deleteYardOpening } from "../../api/weighments";
+import { Floored } from "../shared/BelowZero";
 import { isFactoryName } from "../../lib/weighbridgeBoard";
 import "./WeighbridgeYard.css";
 
@@ -47,10 +48,10 @@ function CentreDays({ centre, canEdit, onRemove, busy }) {
                       </button>
                     )}
                   </td>
-                  <td>{tonnesExact(d.openingKg)}</td>
+                  <td><Floored kg={d.openingKg} fmt={tonnesExact} /></td>
                   <td>+{tonnesExact(d.deliveries.netKg)}</td>
                   <td>−{tonnesExact(d.transfers.netKg)}</td>
-                  <td><b>{tonnesExact(d.closingKg)}</b></td>
+                  <td><b><Floored kg={d.closingKg} fmt={tonnesExact} /></b></td>
                 </tr>
               ))}
             </tbody>

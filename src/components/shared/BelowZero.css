@@ -1,0 +1,2 @@
+/* A figure below zero, shown as 0 (shared/BelowZero). */
+.below-zero { color: var(--accent-crit, #b91c1c); font-weight: 700; margin-left: 2px; cursor: help; }

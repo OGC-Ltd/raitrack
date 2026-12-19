@@ -3412,3 +3412,6 @@ html[data-theme="light"] #root {
   }
 }
 
+
+/* A weight below zero, shown as 0 on screen only (lib/weighbridgeCard tFloor). */
+.mapcard__below-zero { color: var(--accent-crit, #b91c1c); font-weight: 700; margin-left: 2px; cursor: help; }
