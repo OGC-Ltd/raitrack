@@ -161,3 +161,19 @@ describe("the tickets PDF with a Product column (21 Dec 2026)", () => {
     expect(typeof cell === "object" ? cell.text : cell).toBe("Other");
   });
 });
+
+describe("the tickets PDF names the Type and Product picked (21 Dec 2026)", () => {
+  const body = [ticket("17/11/2026", "08:00")];
+  const fact = (doc, label) => doc.meta.find((m) => m.label === label)?.value;
+
+  it("says them when picked", () => {
+    const doc = ticketsDoc({ head: HEAD, body, fleet: "Sukari", span: "x", netKg: 0, type: "Other", product: "Sugar", now: NOW });
+    expect([fact(doc, "Type"), fact(doc, "Product")]).toEqual(["Other", "Sugar"]);
+  });
+
+  it("leaves them off when nothing is picked", () => {
+    const doc = ticketsDoc({ head: HEAD, body, fleet: "Sukari", span: "x", netKg: 0, now: NOW });
+    expect(fact(doc, "Type")).toBeUndefined();
+    expect(fact(doc, "Product")).toBeUndefined();
+  });
+});

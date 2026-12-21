@@ -138,7 +138,7 @@ const SHORT_HEAD = {
  * first), a section a day in the order they are on screen, the date in its heading.
  * Upright pages keep TICKET_UPRIGHT; landscape ones every column.
  */
-export function ticketsDoc({ head, body, fleet, orgCode, bridge, span, search = '', netKg, landscape = true, now = Date.now() }) {
+export function ticketsDoc({ head, body, fleet, orgCode, bridge, span, search = '', type = '', product = '', netKg, landscape = true, now = Date.now() }) {
   // With one bridge picked, its name is in the facts and Centre would say it on every row
   const keep = head.map((h, i) => (i > 0 && (landscape || TICKET_UPRIGHT.includes(h)) && h !== TICKETS_TODAY && !(bridge && h === 'Centre') ? i : -1))
     .filter((i) => i >= 0);
@@ -168,7 +168,7 @@ export function ticketsDoc({ head, body, fleet, orgCode, bridge, span, search = 
     title: `Weighbridge Tickets${bridge ? `: ${bridge}` : ''}`,
     filename: `Weighbridge Tickets ${fleet} ${where} ${span}`,
     fleet, orgCode, now, landscape,
-    facts: [['Weighbridge', where], ['Period', span], ['Tickets', fmt(body.length)], ['Net weighed', `${fmt(netKg / 1000, 2)} t`], ['Matching', search.trim()]],
+    facts: [['Weighbridge', where], ['Period', span], ['Tickets', fmt(body.length)], ['Net weighed', `${fmt(netKg / 1000, 2)} t`], ['Matching', search.trim()], ['Type', type], ['Product', product]],
     figures: [
       { label: 'Tickets', value: fmt(body.length) },
       { label: 'Net weighed, t', value: fmt(netKg / 1000, 2) },

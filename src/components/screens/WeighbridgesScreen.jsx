@@ -38,7 +38,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useFleetLiveShared } from "../../context/FleetLiveContext";
 import { useWeighments, MAX_DAYS } from "../../hooks/useWeighments";
-import { narrowWeighments, yardAcrossWindow, caneOnly, productOf, typeOf } from "../../lib/weighbridgeWindow";
+import { narrowWeighments, yardAcrossWindow, caneOnly, productOf, typeOf, TYPE_FILTERS, productOptions, filterByKind, kindWords } from "../../lib/weighbridgeWindow";
 import { getYard } from "../../api/weighments";
 import WeighbridgeYard from "../body/WeighbridgeYard";
 import WhenField, { parseWhen } from "../shared/WhenField";
@@ -432,10 +432,16 @@ export default function WeighbridgesScreen() {
      which read `rows`. The KPI strip above the bar does NOT follow it: those
      figures are the server's for the whole day, and the bar says so. */
   const [owner, setOwner] = useState("all");
+  /* Type and Product (operator, 21 Dec 2026): like Units, they narrow the
+     table, its count line and the files, never the cards above. */
+  const [kind, setKind] = useState("all");
+  const [product, setProduct] = useState("all");
+  const products = useMemo(() => productOptions(data?.rows, product), [data, product]);
   const rows    = useMemo(
-    () => sortTickets(filterByOwner(data?.rows ?? [], owner), sort),
-    [data, sort, owner],
+    () => sortTickets(filterByKind(filterByOwner(data?.rows ?? [], owner), kind, product), sort),
+    [data, sort, owner, kind, product],
   );
+  const kindText = kindWords(kind, product);
   // The board and Coverage are about cane trips: other weighments (sugar,
   // diesel …) are listed in the grid only (operator, 21 Dec 2026).
   const caneRows = useMemo(() => caneOnly(rows), [rows]);
@@ -467,7 +473,7 @@ export default function WeighbridgesScreen() {
   // whenever the set behind the grid changes; clamped too, so a refresh that
   // returns fewer tickets can never leave the grid on a page past the end.
   const [page, setPage] = useState(0);
-  useEffect(() => { setPage(0); }, [fromAt, toAt, centre, search, sort, owner]);
+  useEffect(() => { setPage(0); }, [fromAt, toAt, centre, search, sort, owner, kind, product]);
 
   const openRow = useCallback((row) => setSelected(row), []);
   // The heaviest or lightest ticket, from the strip: its side panel opens
@@ -523,21 +529,24 @@ export default function WeighbridgesScreen() {
   /* The ticket count beside that tonnage. `data.matched` is the server's
      count for the search, which is right until the Units filter hides some of
      them — then the only honest number is what is left on screen. */
-  const shownTickets = owner === "all" ? data?.matched ?? rows.length : rows.length;
+  const shownTickets = owner === "all" && kind === "all" && product === "all" ? data?.matched ?? rows.length : rows.length;
   const ownerWords = OWNER_FILTERS.find((o) => o.value === owner)?.label ?? "";
   // All weighbridges: the Excel file's sheet 1 holds every ticket, then a sheet
   // for each weighbridge (operator, 17 Nov 2026). The CSV stays one table.
+  // The Type and Product picked, said on the file as on the PDF
+  const kindMeta = [["Type", kind === "all" ? "" : kind], ["Product", product === "all" ? "" : products.find((o) => o.value === product)?.label ?? product]]
+    .filter(([, v]) => v);
   const exportCsv = () => downloadTableCsv({
     head: EXPORT_HEAD, body: exportBody(rows), filenameSlug,
     ...(centre == null && {
       title: "Weighbridge Tickets",
       sheetName: "All weighbridges",
-      meta: [["Weighbridges", "All"]],
+      meta: [["Weighbridges", "All"], ...kindMeta],
       sheets: ticketsByBridge(rows, centres).map(g => ({
         name: g.name,
         title: `Weighbridge Tickets: ${g.name}`,
         body: exportBody(g.rows),
-        meta: [["Weighbridge", g.name]],
+        meta: [["Weighbridge", g.name], ...kindMeta],
       })),
     }),
   });
@@ -669,6 +678,26 @@ export default function WeighbridgesScreen() {
               <span>Units</span>
               <select value={owner} onChange={(e) => setOwner(e.target.value)}>
                 {OWNER_FILTERS.map((o) => (
+                  <option key={o.value} value={o.value}>{o.label}</option>
+                ))}
+              </select>
+            </label>
+          )}
+          {view === "tickets" && (
+            <label className="wb-date wb-bridge">
+              <span>Type</span>
+              <select value={kind} onChange={(e) => setKind(e.target.value)}>
+                {TYPE_FILTERS.map((o) => (
+                  <option key={o.value} value={o.value}>{o.label}</option>
+                ))}
+              </select>
+            </label>
+          )}
+          {view === "tickets" && (
+            <label className="wb-date wb-bridge">
+              <span>Product</span>
+              <select value={product} onChange={(e) => setProduct(e.target.value)}>
+                {products.map((o) => (
                   <option key={o.value} value={o.value}>{o.label}</option>
                 ))}
               </select>
@@ -858,6 +887,7 @@ export default function WeighbridgesScreen() {
                       <b>{shownTickets}</b> ticket{shownTickets === 1 ? "" : "s"} ·{" "}
                       {tonnes(shownNetKg)} weighed
                       {owner !== "all" && <> · {ownerWords.toLowerCase()}</>}
+                      {kindText && <> · {kindText.toLowerCase()}</>}
                     </>
                   }
                   loading={loading}
@@ -867,6 +897,8 @@ export default function WeighbridgesScreen() {
                     head: EXPORT_HEAD, body: exportBody(rows),
                     fleet: fleet.companyName, orgCode: fleet.orgCode,
                     bridge: centreName, span: periodWords, search,
+                    type: kind === "all" ? "" : kind,
+                    product: product === "all" ? "" : products.find((o) => o.value === product)?.label ?? product,
                     netKg: shownNetKg, landscape,
                   })}
                   disabled={!rows.length}
@@ -988,6 +1020,7 @@ export default function WeighbridgesScreen() {
                 <div className="sp4-grid-footer">
                   {shownTickets} of {data.total} ticket{data.total === 1 ? "" : "s"} in {periodLabel}
                   {owner !== "all" ? ` · ${ownerWords.toLowerCase()} only` : ""}
+                  {kindText ? ` · ${kindText.toLowerCase()} only` : ""}
                   {centreName ? ` · ${centreName}` : ""}
                   {loading && <span className="sp4-muted"> · refreshing…</span>}
                 </div>
