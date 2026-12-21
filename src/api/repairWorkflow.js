@@ -155,9 +155,17 @@ export const WORK_KINDS_AT = {
  * The Workshop is view-only in every org (operator, 2026-11-21): a `can` that
  * keeps the person's read verbs and refuses every other one, so no step,
  * form, claim, log entry or save is drawn. Takes a verb or a list (any of).
+ * `live` names the verbs that stay live all the same, for whoever holds them.
  */
-export const viewOnly = (can) => (perm) =>
-  [].concat(perm).some((p) => typeof p === "string" && p.endsWith(":read") && can(p));
+export const viewOnly = (can, live = []) => (perm) =>
+  [].concat(perm).some((p) => typeof p === "string" && (p.endsWith(":read") || live.includes(p)) && can(p));
+
+/**
+ * Live in the Workshop panel on every tab: recording the assessment, and with
+ * it picking the technician who does the job (2026-12-21: "a technician can
+ * also pick a technician and assign the job"). The server checks it again.
+ */
+export const WORKSHOP_LIVE_VERBS = ["repair:assess"];
 
 /** The kinds this person may log on this job now: the job's own technician, or the Control Room at verification. */
 export function workKindsFor(job, can, userId) {
