@@ -45,7 +45,7 @@ import * as conductApi from '../../api/driverConduct';
 import { moveBrowserFollowUp } from '../../lib/conductMove';
 import { CONDUCT_TABS, casesInPeriod, entriesInPeriod, ownCases, tabCounts } from '../../lib/conductTabs';
 import { ActionDialog, FollowUpPanel } from './FollowUp';
-import { casesFromRun, periodCases, ACTIONS as FOLLOW_UP_ACTIONS, SERVER_CASES_MAX, excludeFakeAlarms } from '../../lib/followUp';
+import { casesFromRun, periodCases, ACTIONS as FOLLOW_UP_ACTIONS, SERVER_CASES_MAX, excludeFakeAlarms, caseTypes } from '../../lib/followUp';
 import { useAuth } from '../../context/AuthContext';
 import { usePermissions } from '../../hooks/usePermissions';
 import Freeze from '../../lib/Freeze';
@@ -1750,6 +1750,8 @@ function ReportPage({ only = null, active = true, picker = false } = {}) {
   const { activeCompany } = useCompanies();
   const orgCode = activeCompany?.code ?? ORG_CODE_BY_COMPANY[activeCompany?.id] ?? null;
   const groups = useMemo(() => reportGroupsFor(orgCode), [orgCode]);
+  // Each case's vehicle type, as the Report shows it (operator, 21 Dec 2026)
+  const caseType = useMemo(() => caseTypes(scopeUnits(vehicles, groups).units), [vehicles, groups]);
   // Mufindi (KASULU) has the machine register: utilization reads each unit
   // against its own rated burn, L/h or L/km, rather than one picked unit.
   const rated = String(orgCode ?? '').toUpperCase() === 'KASULU';
@@ -2605,7 +2607,7 @@ function ReportPage({ only = null, active = true, picker = false } = {}) {
           <FollowUpPanel cases={tabCases.inside} allCases={cases} orgCode={orgCode} now={now} saveFailed={storeError}
                          view={conductTab} title={conductTab === 'pending' ? 'Pending' : 'Action taken'}
                          outside={tabCases.outside} onWiden={() => setShowAllCases(true)}
-                         onOpen={openCase} onShare={onShare} onReplace={importCaseList} find={find} />
+                         onOpen={openCase} onShare={onShare} onReplace={importCaseList} find={find} typeOf={caseType} />
         )}
         {conduct && conductTab === 'logged' && (
           <LoggedIncidents entries={tabEntries.inside} allEntries={entries} orgCode={orgCode} saveFailed={storeError}
