@@ -64,7 +64,8 @@ async function ticketsOfDay(orgId, day, today) {
     if (c) { held.set(key, c); return c; }
   }
   const res = await getWeighmentDay({ orgId, day });
-  const rows = (res?.rows ?? []).map((w) => unpack(pack(w), day));
+  // Cane only: a sugar or diesel ticket is not tonnage a driver hauled
+  const rows = (res?.rows ?? []).filter((w) => w.category !== "OTHER_WEIGHMENT").map((w) => unpack(pack(w), day));
   if (keep) { held.set(key, rows); writeCache(orgId, day, rows); }
   return rows;
 }

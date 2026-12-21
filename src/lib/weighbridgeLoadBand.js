@@ -36,6 +36,8 @@ const KG_PER_T = 1000;
  */
 export function loadBand(row) {
   if (!row?.vehicleId) return null;
+  // The bands are cane loads; sugar or diesel is not graded against them
+  if (row.category === "OTHER_WEIGHMENT") return null;
   const kg = row.netWeightKg;
   if (typeof kg !== "number" || !Number.isFinite(kg) || kg <= 0) return null;
   const t = kg / KG_PER_T;

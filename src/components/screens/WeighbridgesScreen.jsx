@@ -38,7 +38,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useFleetLiveShared } from "../../context/FleetLiveContext";
 import { useWeighments, MAX_DAYS } from "../../hooks/useWeighments";
-import { narrowWeighments, yardAcrossWindow } from "../../lib/weighbridgeWindow";
+import { narrowWeighments, yardAcrossWindow, caneOnly, productOf, typeOf } from "../../lib/weighbridgeWindow";
 import { getYard } from "../../api/weighments";
 import WeighbridgeYard from "../body/WeighbridgeYard";
 import WhenField, { parseWhen } from "../shared/WhenField";
@@ -160,7 +160,7 @@ function TypeChip({ category }) {
   const transfer = category === "CANE_TRANSFER";
   return (
     <span className={"sp4-kind-chip" + (transfer ? " sp4-kind-chip--silent" : "")}>
-      {transfer ? "Transfer" : "Delivery"}
+      {typeOf({ category })}
     </span>
   );
 }
@@ -219,6 +219,7 @@ function WeighmentPanel({ row, day, onClose, onShowOnMap }) {
       <DetailSidebarFacts facts={[
         { label: transfer ? "Net at centre" : "Net", value: <Floored kg={row.netWeightKg} fmt={kilos} /> },
         { label: "Payload", value: <Floored kg={row.netWeightKg} fmt={tonnes} /> },
+        { label: "Product", value: productOf(row) },
         { label: "Tare → gross", value: gapLabel(row.turnaroundMs) },
         { label: "This lorry today", value: `${row.seq} of ${row.vehicleTickets}` },
         // Null on a first ticket, and it says so rather than "0m": there is
@@ -250,7 +251,6 @@ function WeighmentPanel({ row, day, onClose, onShowOnMap }) {
       <DetailSidebarSection title="Ticket">
         <p className="wb-ticket-note">
           Raised {stampLabel(row.tokenAt, day)}
-          {row.productName ? ` · ${row.productName}` : ""}
           {/* Said plainly rather than left as a blank: most of this traffic is
               contractors' lorries and farmers' tractors, which carry no tracker
               and appear in no fleet we hold. */}
@@ -272,7 +272,7 @@ function WeighmentPanel({ row, day, onClose, onShowOnMap }) {
  * could reconcile with the screen it came from.
  */
 const EXPORT_HEAD = [
-  "Date", "Time", "Vehicle", "Driver", "Type", "Token", "Centre",
+  "Date", "Time", "Vehicle", "Driver", "Type", "Product", "Token", "Centre",
   "Tare (kg)", "Tare at", "Gross (kg)", "Gross at", "Net (kg)", "Payload (t)",
   "Load time", "Ticket no. today", "Tickets today", "Since previous",
 ];
@@ -283,7 +283,8 @@ const exportBody = (rows) => rows.map(r => [
   clockLabel(r.tokenAt),
   r.vehicleNo,
   r.driverName,
-  r.category === "CANE_TRANSFER" ? "Transfer" : "Delivery",
+  typeOf(r),
+  productOf(r),
   r.token,
   r.centerName,
   r.tareWeightKg  ?? "",
@@ -307,7 +308,7 @@ const GRID_STEP = 15;
 /** The grid's columns in order: their sort key and the head's own classes. */
 const HEADS = [
   ['time', 'sp4-th--left'], ['vehicle', 'sp4-th--left sp4-th--pin'], ['driver', 'sp4-th--left wb-col-full'],
-  ['type', 'sp4-th--left'], ['token', 'sp4-th--left wb-col-full'],
+  ['type', 'sp4-th--left'], ['product', 'sp4-th--left wb-col-full'], ['token', 'sp4-th--left wb-col-full'],
   ['tare', 'sp4-th--right wb-col-full'], ['tareAt', 'sp4-th--right wb-col-full'],
   ['gross', 'sp4-th--right wb-col-full'], ['grossAt', 'sp4-th--right wb-col-full'],
   ['net', 'sp4-th--right'], ['payload', 'sp4-th--right'], ['loadTime', 'sp4-th--right wb-col-full'],
@@ -435,6 +436,9 @@ export default function WeighbridgesScreen() {
     () => sortTickets(filterByOwner(data?.rows ?? [], owner), sort),
     [data, sort, owner],
   );
+  // The board and Coverage are about cane trips: other weighments (sugar,
+  // diesel …) are listed in the grid only (operator, 21 Dec 2026).
+  const caneRows = useMemo(() => caneOnly(rows), [rows]);
   // Same reason, one step further: the board derives a whole day from these
   // two, and a new array identity on every render would rebuild it on every
   // render — including the elapsed times, which would then jump about.
@@ -753,7 +757,7 @@ export default function WeighbridgesScreen() {
               </EmptyNote>
             ) : (
               <>
-                <WeighbridgeBoard rows={rows} from={from} to={to} centres={centres} loading={loading} dispatched={dispatched}
+                <WeighbridgeBoard rows={caneRows} from={from} to={to} centres={centres} loading={loading} dispatched={dispatched}
                                   files={{ orgId, fleet, span: periodWords, onReload: reload }} />
               </>
             )}
@@ -775,14 +779,14 @@ export default function WeighbridgesScreen() {
                 ? `Reading day ${Math.min(progress.done + 1, progress.total)} of ${progress.total}…`
                 : "Fetching the weighbridge tickets for this span…"}
             </EmptyNote>
-          ) : rows.length === 0 ? (
+          ) : caneRows.length === 0 ? (
             <EmptyNote icon="ti-receipt-off" tone="ok" title="No Trips in This Span">
               No unit crossed a weighbridge on these days.
             </EmptyNote>
           ) : (
             <WeighbridgeCoverage
               orgId={orgId}
-              tickets={rows}
+              tickets={caneRows}
               from={from}
               to={to}
               search={search}
@@ -910,6 +914,7 @@ export default function WeighbridgesScreen() {
                           <td className="sp4-td--left sp4-td--pin"><span className="sp4-reg">{r.vehicleNo}</span></td>
                           <td className="sp4-td--left wb-td-driver wb-col-full">{r.driverName}</td>
                           <td className="sp4-td--left"><TypeChip category={r.category} /></td>
+                          <td className="sp4-td--left wb-col-full">{productOf(r)}</td>
                           <td className="sp4-td--left wb-mono sp4-muted wb-col-full">{r.token}</td>
                           <td className="sp4-td--right sp4-num wb-col-full"><Floored kg={r.tareWeightKg} fmt={kilos} /></td>
                           {/* One fact per cell, like every other grid on this

@@ -137,3 +137,27 @@ describe("boardDoc", () => {
     expect(yards.map((y) => [y.name, y.units.length])).toEqual([["OPAPO", 0], ["Fields", 1]]);
   });
 });
+
+describe("the tickets PDF with a Product column (21 Dec 2026)", () => {
+  const head = [...HEAD.slice(0, 5), "Product", ...HEAD.slice(5)];
+  const withProduct = (r, product) => [...r.slice(0, 5), product, ...r.slice(5)];
+  const body = [
+    withProduct(ticket("17/11/2026", "08:00"), "Cane"),
+    withProduct([...ticket("17/11/2026", "09:00", "KBR 037P").slice(0, 4), "Other", ...ticket("17/11/2026", "09:00").slice(5)], "SUGAR"),
+  ];
+
+  it("carries the product beside the type on a landscape page", () => {
+    const t = tables(ticketsDoc({ head, body, fleet: "Sukari", span: "x", netKg: 0, now: NOW }))[0];
+    const i = t.head.indexOf("Product");
+    expect(i).toBe(t.head.indexOf("Type") + 1);
+    const txt = (c) => (c && typeof c === "object" ? c.text : c);
+    expect(t.rows.map((r) => [txt(r[t.head.indexOf("Type")]), txt(r[i])])).toEqual([["Delivery", "Cane"], ["Other", "SUGAR"]]);
+  });
+
+  it("leaves it off an upright page, which keeps only what a clerk checks", () => {
+    const t = tables(ticketsDoc({ head, body, fleet: "Sukari", span: "x", netKg: 0, landscape: false, now: NOW }))[0];
+    expect(t.head).not.toContain("Product");
+    const cell = t.rows[1][t.head.indexOf("Type")];
+    expect(typeof cell === "object" ? cell.text : cell).toBe("Other");
+  });
+});

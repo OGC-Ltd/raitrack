@@ -89,3 +89,57 @@ describe("yardAcrossWindow", () => {
     expect(yardAcrossWindow(yard, data.rows, { fromMs: 0, toMs: null, fromDay: "2026-12-17" }).size).toBe(0);
   });
 });
+
+import { productOf, typeOf, caneOnly } from "./weighbridgeWindow";
+import { loadBand } from "./weighbridgeLoadBand";
+import { sortTickets } from "./weighbridgeSort";
+
+describe("other weighments: in the grid, out of every figure (21 Dec 2026)", () => {
+  const sugar = row(9, "2026-12-18T08:00:00+03:00", 101, 30_080, {
+    category: "OTHER_WEIGHMENT", productName: "SUGAR", vehicleNo: "KBR 037P", vehiclePlate: "KBR037P", vehicleId: "v1",
+  });
+  const withSugar = { ...data, rows: [...data.rows, sugar] };
+  const day = { fromMs: ms("2026-12-18T00:00:00+03:00"), toMs: ms("2026-12-19T00:00:00+03:00") };
+
+  it("lists the ticket but leaves the figures and the bridge cards as cane alone made them", () => {
+    const before = narrowWeighments(data, day);
+    const after = narrowWeighments(withSugar, day);
+    expect(after.stats).toEqual(before.stats);
+    expect(after.centres).toEqual(before.centres);
+    expect(after.rows.map((r) => r.id)).toContain(9);
+    expect(after.matched).toBe(before.matched + 1);
+  });
+
+  it("shows under its bridge when that bridge is picked, and is found by a search", () => {
+    expect(narrowWeighments(withSugar, day, "", 101).rows.map((r) => r.id)).toEqual([1, 9]);
+    const found = narrowWeighments(withSugar, day, "KBR 037P");
+    expect(found.rows.map((r) => r.id)).toEqual([9]);
+    expect(found.stats.weighments).toBe(0);
+  });
+
+  it("leaves the yard balance alone", () => {
+    const yard = { centres: [{ code: 101, since: { day: "2026-12-18", netKg: 0 }, days: [{ day: "2026-12-18", openingKg: 0, counted: true }] }] };
+    const y = yardAcrossWindow(yard, withSugar.rows, { ...day, fromDay: "2026-12-18" });
+    expect(y.get(101)).toMatchObject({ deliveriesKg: 10_000, closingKg: 10_000 });
+  });
+
+  it("names its type Other and its product, and a cane ticket's product Cane", () => {
+    expect(typeOf(sugar)).toBe("Other");
+    expect(productOf(sugar)).toBe("SUGAR");
+    expect(productOf({ category: "OTHER_WEIGHMENT", productName: null })).toBe("Other");
+    expect(typeOf(data.rows[2])).toBe("Transfer");
+    expect(typeOf(data.rows[0])).toBe("Delivery");
+    expect(productOf(data.rows[0])).toBe("Cane");
+    expect(caneOnly(withSugar.rows)).toHaveLength(3);
+  });
+
+  it("is not graded against the cane load bands", () => {
+    expect(loadBand(sugar)).toBeNull();
+    expect(loadBand({ ...sugar, category: "CANE_DELIVERY" })).not.toBeNull();
+  });
+
+  it("sorts by product", () => {
+    const rows = [sugar, { ...sugar, id: 10, productName: "DIESEL" }, data.rows[0]];
+    expect(sortTickets(rows, { key: "product", dir: "asc" }).map(productOf)).toEqual(["Cane", "DIESEL", "SUGAR"]);
+  });
+});

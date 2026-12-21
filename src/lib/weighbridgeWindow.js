@@ -14,7 +14,10 @@
 //   - the search narrows the figures and the bridge cards;
 //   - the bridge picked narrows only the grid, never the figures;
 //   - a CANE_TRANSFER weighed again at the Factory is the Factory's cane in
-//     too, at the Factory's weight, without being counted twice in the day.
+//     too, at the Factory's weight, without being counted twice in the day;
+//   - an OTHER_WEIGHMENT (sugar, molasses, diesel …) is listed with the
+//     tickets and counted in none of the figures or yards (operator, 21 Dec
+//     2026: "they should not affect sugar and yard balances").
 
 /** A Kenyan tractor is registered KT… ("KTCC 870B"); any other plate is a truck. */
 const TRACTOR_PLATE = /\bKT[A-Z]{2}\s?\d{3}[A-Z]\b/i;
@@ -34,8 +37,20 @@ export function matchesSearch(r, q) {
 const kind0 = () => ({ tickets: 0, netKg: 0 });
 const blank = () => ({ count: 0, netKg: 0, trucks: kind0(), tractors: kind0(), fromCentres: { ...kind0(), sentKg: 0, pending: kind0() }, deliveries: kind0(), transfers: kind0() });
 
-/** A centre sending cane on to the Factory; every other ticket is cane delivered to the bridge. */
+/** A centre sending cane on to the Factory; every other cane ticket is cane delivered to the bridge. */
 export const isTransfer = (r) => r.category === "CANE_TRANSFER";
+
+/** Anything weighed that is not cane: sugar, molasses, filter mud, diesel … */
+export const isOtherWeighment = (r) => r?.category === "OTHER_WEIGHMENT";
+
+/** Cane tickets only: what every figure, card, yard and cane view reads. */
+export const caneOnly = (rows) => (rows ?? []).filter((r) => !isOtherWeighment(r));
+
+/** What was weighed: the ticket's product, or Cane for a cane ticket (operator, 21 Dec 2026). */
+export const productOf = (r) => (isOtherWeighment(r) ? r.productName || "Other" : "Cane");
+
+/** The Type column's word for a ticket. */
+export const typeOf = (r) => (isOtherWeighment(r) ? "Other" : isTransfer(r) ? "Transfer" : "Delivery");
 
 /** The figure a click opens: the ticket itself travels with it. */
 const statTicket = (r) => (r && r.netWeightKg != null
@@ -54,7 +69,9 @@ export function narrowWeighments(data, { fromMs, toMs } = {}, search = "", centr
     const t = Date.parse(r.tokenAt);
     return (fromMs == null || t >= fromMs) && (toMs == null || t < toMs);
   });
-  const searched = search ? inWindow.filter((r) => matchesSearch(r, search)) : inWindow;
+  const searchedAll = search ? inWindow.filter((r) => matchesSearch(r, search)) : inWindow;
+  // The figures and the bridge cards are cane only; the grid lists both.
+  const searched = caneOnly(searchedAll);
 
   let heaviest = null;
   let lightest = null;
@@ -129,7 +146,7 @@ export function narrowWeighments(data, { fromMs, toMs } = {}, search = "", centr
     .map(([code, c]) => ({ code, name: names.get(code) ?? `Centre ${code}`, ...c }))
     .sort((a, b) => a.code - b.code);
 
-  const rows = centre != null ? searched.filter((r) => r.centerCode === centre) : searched;
+  const rows = centre != null ? searchedAll.filter((r) => r.centerCode === centre) : searchedAll;
 
   return {
     ...data,
@@ -177,7 +194,7 @@ export function yardAcrossWindow(yard, rows, { fromMs, toMs, fromDay }) {
     let deliveriesKg = 0;
     let transfersKg = 0;
     for (const r of rows ?? []) {
-      if (r.centerCode !== c.code || r.netWeightKg == null) continue;
+      if (r.centerCode !== c.code || r.netWeightKg == null || isOtherWeighment(r)) continue;
       const t = Date.parse(r.tokenAt);
       const signed = isTransfer(r) ? -r.netWeightKg : r.netWeightKg;
       if (t >= midnight && t < fromMs) before += signed;

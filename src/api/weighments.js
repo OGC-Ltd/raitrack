@@ -112,7 +112,7 @@ export async function getWeighmentAnalytics({ companyId, days, to, centre } = {}
  *   id: string, centerCode: number, centerName: string, bridgeNo: number,
  *   lat: number, lng: number, spreadM: number, samples: number,
  *   last: {
- *     token: string, category: 'CANE_DELIVERY'|'CANE_TRANSFER',
+ *     token: string, category: 'CANE_DELIVERY'|'CANE_TRANSFER'|'OTHER_WEIGHMENT',
  *     stage: 'gross'|'tare', atFactoryLeg: boolean, at: string,
  *     vehicleNo: string, vehiclePlate: string, vehicleId: string|null,
  *     driverName: string, operator: string|null,
