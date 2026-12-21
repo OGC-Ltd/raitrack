@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { NAMED, pickBody, pickLabel, registerNote, technicianGroups } from "./technicianPick.js";
+import { pickBody, pickLabel, registerNote, technicianGroups } from "./technicianPick.js";
 
 const choices = {
   factorySuiteOk: true,
@@ -14,15 +14,14 @@ const choices = {
 };
 
 describe("technicianGroups", () => {
-  it("lists FactorySuite first and an account holder once", () => {
+  it("lists FactorySuite technicians only, never our accounts", () => {
     const g = technicianGroups(choices);
-    expect(g.map((x) => x.label)).toEqual(["FactorySuite technicians", "Technicians with an account"]);
+    expect(g.map((x) => x.label)).toEqual(["FactorySuite technicians"]);
     expect(g[0].options.map((o) => o.value)).toEqual(["fs:t1", "fs:t2"]);
     expect(g[0].options[1].hint).toBe("no email on FactorySuite");
-    expect(g[1].options).toEqual([{ value: "u:u2", label: "juma@x.co", hint: "juma@x.co" }]);
   });
-  it("leaves out an empty group", () => {
-    expect(technicianGroups({ factorySuite: [], accounts: [] })).toEqual([]);
+  it("is empty when FactorySuite lists nobody, even with accounts", () => {
+    expect(technicianGroups({ factorySuite: [], accounts: choices.accounts })).toEqual([]);
     expect(technicianGroups(null)).toEqual([]);
   });
 });
@@ -37,18 +36,17 @@ describe("registerNote", () => {
 });
 
 describe("pickBody", () => {
-  it("sends a FactorySuite id, an account or a typed name", () => {
+  it("sends only a FactorySuite id", () => {
     expect(pickBody("fs:t1")).toEqual({ factorySuiteId: "t1" });
-    expect(pickBody("u:u2")).toEqual({ technicianId: "u2" });
-    expect(pickBody(NAMED, "  Baraka ")).toEqual({ name: "Baraka" });
+    expect(pickBody("u:u2")).toBeNull();
+    expect(pickBody("named")).toBeNull();
   });
   it("is null until something is picked", () => {
     expect(pickBody("")).toBeNull();
-    expect(pickBody(NAMED, " ")).toBeNull();
+    expect(pickBody("fs:")).toBeNull();
   });
   it("names the pick", () => {
     expect(pickLabel(choices, "fs:t1")).toBe("Amani Juma");
-    expect(pickLabel(choices, NAMED, "Baraka")).toBe("Baraka");
-    expect(pickLabel(choices, "u:zz")).toBeNull();
+    expect(pickLabel(choices, "u:u2")).toBeNull();
   });
 });

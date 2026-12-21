@@ -220,7 +220,7 @@ export const fetchWorkshopDay    = (orgId, workshopId, date) => get(`${base(orgI
 export const fetchInvestigations = (orgId, status = "open") => get(`${base(orgId)}/security-investigations?status=${status}`).then((d) => d ?? []);
 export const fetchSecurityHolders = (orgId) => get(`${base(orgId)}/security-investigations/holders`).then((d) => d ?? []);
 export const fetchAssignees      = (orgId) => get(`${base(orgId)}/assignees`).then((d) => d ?? []);
-/** Who a job can be given to: FactorySuite's sensor technicians and our accounts (lib/technicianPick). */
+/** Who a job can be given to: FactorySuite's sensor technicians (lib/technicianPick; the accounts list is not shown). */
 export const fetchTechnicians    = (orgId) => get(`${base(orgId)}/technicians`)
   .then((d) => ({ factorySuite: d?.factorySuite ?? [], factorySuiteOk: d?.factorySuiteOk !== false, accounts: d?.accounts ?? [] }));
 
