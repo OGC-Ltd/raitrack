@@ -4,8 +4,20 @@
 //
 // Pure: no React.
 
-import { km1, km2, minutesWords, OVERSPEED_MIN_SEC, OVER_STANDARD } from './fleetReports';
-import { statusWord } from './followUp';
+import { km1, km2, minutesWords, OVERSPEED_MIN_SEC, OVER_STANDARD, vehicleCount } from './fleetReports';
+import { statusWord, caseId } from './followUp';
+
+/** "Sat 20 Dec", a row's fleet day (YYYY-MM-DD) as the Driver conduct table shows it. */
+const dayFmt = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' });
+export const dayCell = (day) => (day ? dayFmt.format(Date.parse(`${day}T00:00:00Z`)).replace(/,/g, '') : '');
+
+/**
+ * The follow-up cases of a Driver conduct row: that day's case when the row is
+ * one vehicle on one day, else every case of the vehicle in the period.
+ */
+export const followUpOf = (ctx, r) => (r?.day
+  ? ctx?.followUp?.get(caseId(r.unit.key, r.day))
+  : ctx?.followUp?.get(r?.unit?.key));
 
 const DAY = 86_400_000;
 /** The day and second a unit reached its top speed: "Sat 07 Nov 2026 14:32:15", Nairobi. */
@@ -232,24 +244,27 @@ export const REPORTS = {
      * operators logged, and the report says so.
      */
     reachDays: 31,
-    columns: () => ['Vehicle', 'Type', 'Driver', 'Harsh acceleration', 'Harsh braking', 'Harsh cornering', 'No seatbelt', 'On phone', 'Camera covered', 'Total', ...(SHOW_FOLLOW_UP_COLUMN ? ['Follow-up'] : [])],
-    /** Columns of words after the figures: left-aligned. */
-    text: SHOW_FOLLOW_UP_COLUMN ? ['Follow-up'] : [],
+    // A Day column when the rows are a vehicle per day (ctx.perDay, operator 21 Dec 2026)
+    columns: (ctx) => ['Vehicle', ...(ctx?.perDay ? ['Day'] : []), 'Type', 'Driver', 'Harsh acceleration', 'Harsh braking', 'Harsh cornering', 'No seatbelt', 'On phone', 'Camera covered', 'Total', ...(SHOW_FOLLOW_UP_COLUMN ? ['Follow-up'] : [])],
+    /** Columns of words among or after the figures: left-aligned (Day and Driver move past `num` when Day is shown). */
+    text: ['Day', 'Driver', ...(SHOW_FOLLOW_UP_COLUMN ? ['Follow-up'] : [])],
     cells: (r, ctx) => {
       // A unit without a dashcam cannot report these itself: a dash, not a
       // zero, unless an operator logged one.
       const cam = (k) => (r.dashcam || r.manual?.[k] ? String(r[k]) : '–');
-      return [vehicleCell(r) + (r.suspect ? ' (check sensor)' : ''), typeOf(r), clean(r.driver),
+      return [vehicleCell(r) + (r.suspect ? ' (check sensor)' : ''), ...(ctx?.perDay ? [dayCell(r.day)] : []), typeOf(r), clean(r.driver),
         String(r.accel), String(r.brake), String(r.corner ?? 0), cam('seatbelt'), cam('phone'), cam('covered'), String(r.total),
-        ...(SHOW_FOLLOW_UP_COLUMN ? [statusWord(ctx?.followUp?.get(r.unit.key), ctx?.now)] : [])];
+        ...(SHOW_FOLLOW_UP_COLUMN ? [statusWord(followUpOf(ctx, r), ctx?.now)] : [])];
     },
     sum: (r) => r.total,
     sumWords: (t) => `${n(t)} incident${t === 1 ? '' : 's'}`,
+    // A group's line counts vehicles, not rows: a vehicle on two days is one
+    countWords: (rows) => plural(vehicleCount(rows), 'vehicle'),
     kpis: (rows) => {
       const sum = (k) => rows.reduce((s, r) => s + (r[k] ?? 0), 0);
       const suspect = rows.filter((r) => r.suspect).length;
       return [
-        { label: 'Vehicles', value: n(rows.length) },
+        { label: 'Vehicles', value: n(vehicleCount(rows)) },
         { label: 'Harsh acceleration', value: n(sum('accel')) },
         { label: 'Harsh braking', value: n(sum('brake')) },
         { label: 'Harsh cornering', value: n(sum('corner')) },

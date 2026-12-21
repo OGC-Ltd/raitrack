@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  behaviourRows, overspeedRows, nightRows, utilisationRows, sections, summariseWindows,
+  behaviourRows, behaviourDayRows, vehicleCount, overspeedRows, nightRows, utilisationRows, sections, summariseWindows,
   nightWindows, shiftPeriod, hourColumns, presetRange, peakFix, daysCovering, fromLocalInput, toLocalInput, fleetDay, minutesWords, periodWords,
 } from './fleetReports';
 import { scopeUnits, groupsFor, unitKey, vehicleKeys } from './fleetGroups';
@@ -189,6 +189,28 @@ describe('driver conduct', () => {
   it('an operator entry counts even on a vehicle with no dashcam', () => {
     const [r] = behaviourRows(units, [], [], { ...day, logged: [{ id: 'x', kind: 'seatbelt', at: at('2026-11-01T10:00:00'), vehicleId: 'v2' }] });
     expect(r).toMatchObject({ dashcam: false, seatbelt: 1, total: 1 });
+  });
+
+  it('knows when the last no-seatbelt or on-phone incident happened, for a WhatsApp share', () => {
+    const [r] = behaviourRows(units, [ev('v1', '2026-11-01T15:00:00')], [
+      alarm('v1', '2026-11-01T09:00:00', 125), alarm('v1', '2026-11-01T11:30:00', 116),
+      alarm('v1', '2026-11-01T12:00:00', 999),   // not a breach kind
+    ], day);
+    expect(r.lastBreachAt).toBe(at('2026-11-01T11:30:00'));
+    const [harshOnly] = behaviourRows(units, [ev('v1', '2026-11-01T15:00:00')], [], day);
+    expect(harshOnly.lastBreachAt).toBeNull();
+  });
+
+  it('a row per vehicle per day, adding up to the period, with the case id as its key', () => {
+    const two = { from: at('2026-11-01T00:00:00'), to: at('2026-11-03T00:00:00') };
+    const harsh = [ev('v1', '2026-11-01T06:10:00'), ev('v1', '2026-11-02T07:00:00'), ev('v1', '2026-11-02T08:00:00', 'HARSH_BRAKING')];
+    const alarms = [alarm('v1', '2026-11-02T09:00:00', 116)];
+    const rows = behaviourDayRows(units, harsh, alarms, two);
+    expect(rows.map((r) => [r.day, r.accel, r.brake, r.phone])).toEqual([['2026-11-01', 1, 0, 0], ['2026-11-02', 1, 1, 1]]);
+    expect(rows.map((r) => r.key)).toEqual([`${rows[0].unit.key}|2026-11-01`, `${rows[0].unit.key}|2026-11-02`]);
+    const whole = behaviourRows(units, harsh, alarms, two);
+    expect(rows.reduce((t, r) => t + r.total, 0)).toBe(whole.reduce((t, r) => t + r.total, 0));
+    expect(vehicleCount(rows)).toBe(1);
   });
 });
 

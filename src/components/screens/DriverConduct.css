@@ -225,6 +225,24 @@
 .rpt-fu-none { color: var(--dc-quiet); font-size: 12.5px; }
 .conduct-grid .rpt-fu { padding: 2px 8px 2px 7px; }
 
+/* WhatsApp share (ConductShare.jsx): the icon in place of the Pending badge,
+   then "Feedback pending" as a plain link-like button, no badge. */
+.cs-wa {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: 24px; padding: 0;
+  border: 1px solid transparent; border-radius: 4px; background: none; cursor: pointer;
+}
+.cs-wa:hover { border-color: var(--sp4-line-hi, #c9cfd6); }
+.cs-wa:focus-visible, .cs-feedback:focus-visible { outline: 2px solid var(--dc-focus, #2563eb); outline-offset: 1px; }
+.cs-feedback {
+  padding: 0; border: 0; background: none; cursor: pointer;
+  font: inherit; font-size: 12.5px; color: var(--dc-warn, #b45309);
+  text-decoration: underline; text-underline-offset: 2px;
+}
+.cs-feedback:hover { text-decoration-thickness: 2px; }
+.cs-message { font-family: inherit; white-space: pre-wrap; }
+.cs-open { display: inline-flex; align-items: center; gap: 6px; }
+
 /* ── The two panels under the report ────────────────────────────────────────
  * The same box. The head is the roster's toolbar: the title and its count on
  * the left, the controls that act on the table on the right. */

@@ -36,6 +36,23 @@ describe('driver conduct: incidents with no driver on record', () => {
   const row = (driver, total = 3) => ({ unit: { key: 'KDX 131Y', plate: 'KDX 131Y', type: 'Truck' }, driver,
     accel: total, brake: 0, corner: 0, seatbelt: 0, phone: 0, covered: 0, total, dashcam: true });
 
+  it('a row per vehicle per day: a Day column, that day\'s case, and vehicles counted once', () => {
+    const ctx = { perDay: true, followUp: new Map([['KDX 131Y|2026-12-21', [{ id: 'KDX 131Y|2026-12-21', status: 'pending' }]]]) };
+    const heads = def.columns(ctx);
+    expect(heads.slice(0, 4)).toEqual(['Vehicle', 'Day', 'Type', 'Driver']);
+    // Day and Driver read as words, the counts as figures
+    expect(isFigure(def, heads, heads.indexOf('Day'))).toBe(false);
+    expect(isFigure(def, heads, heads.indexOf('Driver'))).toBe(false);
+    expect(isFigure(def, heads, heads.indexOf('Harsh braking'))).toBe(true);
+    const r20 = { ...row('Osero'), day: '2026-12-20' };
+    const r21 = { ...row('Osero'), day: '2026-12-21' };
+    expect(def.cells(r21, ctx)[1]).toBe('Mon 21 Dec');
+    expect(def.cells(r21, ctx).at(-1)).toBe('Pending');
+    expect(def.cells(r20, ctx).at(-1)).toBe('No case');
+    expect(def.countWords([r20, r21])).toBe('1 vehicle');
+    expect(def.kpis([r20, r21]).find((k) => k.label === 'Vehicles').value).toBe('1');
+  });
+
   it('leaves the Driver cell blank: the reason is in the key, not on every row', () => {
     expect(def.cells(row(null))[driverAt]).toBe('');
     expect(def.cells(row(''))[driverAt]).toBe('');

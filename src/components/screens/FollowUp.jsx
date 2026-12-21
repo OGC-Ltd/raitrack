@@ -9,6 +9,7 @@ import { actionOptions, incidentWords, isOverdue, escalations, exportCases, impo
 import TablePager, { usePager } from '../body/TablePager';
 import { vehicleOrDriver } from '../../lib/reportTables';
 import { outsideWords } from '../../lib/conductTabs';
+import { FollowUpControl } from './ConductShare';
 
 const fmtAt = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Nairobi', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
 const fmtDay = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Nairobi', day: 'numeric', month: 'short', year: 'numeric' });
@@ -152,7 +153,7 @@ function saveFile(text, filename) {
  * cases the period leaves out and offer to show them all — pending work older than
  * the period must not go unseen.
  */
-export const FollowUpPanel = memo(function FollowUpPanel({ cases, allCases, orgCode, onOpen, onReplace, saveFailed, now = Date.now(), find = '', view = null, title = 'Follow-up', outside = 0, onWiden = null }) {
+export const FollowUpPanel = memo(function FollowUpPanel({ cases, allCases, orgCode, onOpen, onShare = null, onReplace, saveFailed, now = Date.now(), find = '', view = null, title = 'Follow-up', outside = 0, onWiden = null }) {
   const [own, setOwn] = useState('pending');
   const show = view ?? own;
   const setShow = setOwn;
@@ -164,7 +165,6 @@ export const FollowUpPanel = memo(function FollowUpPanel({ cases, allCases, orgC
     return test ? cases.filter((c) => test(c.plate, c.driver)) : cases;
   }, [cases, find]);
   const pending = shownCases.filter((c) => c.status === 'pending');
-  const overdue = pending.filter((c) => isOverdue(c, now)).length;
   const list = (show === 'pending' ? pending : show === 'done' ? shownCases.filter((c) => c.status === 'done').reverse() : [...shownCases].reverse());
   // Worked out once per list, not every case against every case on each row
   const escalate = useMemo(() => escalations(cases), [cases]);
@@ -195,7 +195,6 @@ export const FollowUpPanel = memo(function FollowUpPanel({ cases, allCases, orgC
           <div className="oi-panel__titlerow">
             <h3 className="oi-panel__title">{title}</h3>
             <span className="oi-panel__n">{pending.length} pending</span>
-            {overdue > 0 && <span className="conduct-badge conduct-badge--crit">{overdue} overdue</span>}
           </div>
         </div>
         <div className="oi-panel__tools">
@@ -257,9 +256,14 @@ export const FollowUpPanel = memo(function FollowUpPanel({ cases, allCases, orgC
                       {esc && <span className="fu-flag fu-flag--escalate">Escalate</span>}
                     </td>
                     <td className="oi-actions">
-                      <button type="button" className={c.status === 'pending' ? 'sp4-ghost-btn fu-act' : 'sp4-ghost-btn'} onClick={() => onOpen(c)}>
-                        {c.status === 'pending' ? 'Record action' : 'View'}
-                      </button>
+                      {/* Pending: shared on WhatsApp first where there are breaches to share (ConductShare) */}
+                      {c.status === 'pending' && onShare
+                        ? <FollowUpControl kase={c} onShare={onShare} onOpen={onOpen} />
+                        : (
+                          <button type="button" className={c.status === 'pending' ? 'sp4-ghost-btn fu-act' : 'sp4-ghost-btn'} onClick={() => onOpen(c)}>
+                            {c.status === 'pending' ? 'Record action' : 'View'}
+                          </button>
+                        )}
                     </td>
                   </tr>
                 );

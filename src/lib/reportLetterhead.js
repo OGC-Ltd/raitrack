@@ -111,7 +111,8 @@ function columnsFor(def, ctx, keep, inner, cellRows = []) {
     // Type widened further (9 Nov 2026: "COMPANY_VEHICLE" still truncated).
     // Incident columns are centred rather than right-aligned.
     // Follow-up column removed from main table (9 Nov 2026: redundant with the section below).
-    behaviour: [32, 26, 36, 14, 14, 14, 12, 11, 14, 10, ...(SHOW_FOLLOW_UP_COLUMN ? [18] : [])],
+    // Day (21 Dec 2026): a vehicle per day, "Sat 20 Dec"
+    behaviour: [32, ...(ctx?.perDay ? [18] : []), 26, 36, 14, 14, 14, 12, 11, 14, 10, ...(SHOW_FOLLOW_UP_COLUMN ? [18] : [])],
     night: [40, 34, 36, 34, 56],
     // Location (11 Nov 2026): the place of the top speed, the widest words
     overspeed: [28, 27, 30, 16, 16, 17, 22, 30, 46],

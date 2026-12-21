@@ -12,8 +12,9 @@
  * reads the rows on screen, so it follows the vehicle or driver search.
  */
 import TrendStat from './TrendStat';
-import { daysCovering } from '../../lib/fleetReports';
+import { daysCovering, vehicleCount } from '../../lib/fleetReports';
 import { statusWord } from '../../lib/followUp';
+import { followUpOf } from '../../lib/reportTables';
 
 const fmt = (n) => (n == null ? '-' : Number(n).toLocaleString('en-GB'));
 const plural = (n, one, many = `${one}s`) => (n === 1 ? one : many);
@@ -113,8 +114,11 @@ function IncidentsCell({ rows, ctx }) {
     { label: 'Logged', value: sum('logged') },
     ...(suspect ? [{ label: 'Check sensor', value: suspect }] : []),
   ];
-  const words = rows.map((r) => statusWord(ctx.followUp?.get(r.unit.key), ctx.now));
+  // One word per row: per vehicle, or per vehicle per day where the table is by day
+  const words = rows.map((r) => statusWord(followUpOf(ctx, r), ctx.now));
   const mix = FOLLOW_UP.map((f) => ({ ...f, n: words.filter((w) => w === f.word).length }));
+  const vehicles = vehicleCount(rows);
+  const rowWord = rows.some((r) => r.day) ? 'row' : 'vehicle';
 
   return (
     <div className="dr-cell dr-fleet">
@@ -123,7 +127,7 @@ function IncidentsCell({ rows, ctx }) {
       </div>
       <div className="dr-summary__lead">
         <span className="dr-summary__figure">{fmt(total)}</span>
-        <span className="dr-summary__caption">in the period,<br />{fmt(rows.length)} {plural(rows.length, 'vehicle')}</span>
+        <span className="dr-summary__caption">in the period,<br />{fmt(vehicles)} {plural(vehicles, 'vehicle')}</span>
       </div>
       <dl className="dr-fleet__facts">
         {facts.map((f) => (
@@ -140,7 +144,7 @@ function IncidentsCell({ rows, ctx }) {
           {mix.map((m) => m.n > 0 && (
             <span key={m.word} className={`dr-fleet__seg dr-fleet__seg--${m.mix}`}
                   style={{ flexGrow: m.n }}
-                  title={`${m.label}: ${fmt(m.n)} ${plural(m.n, 'vehicle')}`} />
+                  title={`${m.label}: ${fmt(m.n)} ${plural(m.n, rowWord)}`} />
           ))}
         </span>
         <ul className="dr-fleet__legend">
@@ -160,9 +164,10 @@ function KindsCell({ rows }) {
   const kinds = KINDS.map((k) => ({
     ...k,
     n: rows.reduce((t, r) => t + (r[k.key] ?? 0), 0),
-    who: rows.filter((r) => (r[k.key] ?? 0) > 0).length,
+    // Vehicles, not rows: a vehicle on two days is one
+    who: vehicleCount(rows.filter((r) => (r[k.key] ?? 0) > 0)),
   }));
-  const any = rows.filter((r) => r.total > 0).length;
+  const any = vehicleCount(rows.filter((r) => r.total > 0));
 
   return (
     <div className="dr-cell dr-summary">
