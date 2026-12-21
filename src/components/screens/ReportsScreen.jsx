@@ -29,6 +29,7 @@ import {
   NIGHT, shiftPeriod, periodWords as periodText, fleetDay, dayStart, toLocalInput, fromLocalInput, lastSevenDays } from '../../lib/fleetReports';
 import { addDays } from '../../lib/dayRange';
 import { FollowUpControl, ShareDialog } from './ConductShare';
+import { loggedShareKeys, withLoggedShare } from '../../lib/conductShare';
 import { REPORTS, csvTable, RATES, DEFAULT_RATE, isFigure, shownColumns, overStandard, overspeedEventTable, SHOW_FOLLOW_UP, conductMatch, followUpOf, noDispatchDriver, noDispatchKey, dashcamReachWords, dashcamWindowWords, CORNER_SKIPPED_WORDS, CORNER_MAX_MS } from '../../lib/reportTables';
 import { reportHtml } from '../../lib/reportLetterhead';
 import { saveLetterheadPdf, saveLetterheadJpeg, letterheadLogos } from '../../api/letterheadPdf';
@@ -2173,6 +2174,14 @@ function ReportPage({ only = null, active = true, picker = false } = {}) {
     conductApi.sendFound(orgId, found).then(setCases).catch((err) => { sentFound.current = ''; failed('The follow-up cases could not be saved')(err); });
   }, [found, orgId]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // A plate an operator logged On phone, No seatbelt or Camera covered for on a
+  // day: its case that day counts as shared (lib/conductShare). Shown only; the
+  // cases sent, kept and exported are as they were. Keyed on the matches
+  // themselves, so a live tick of the vehicles does not redraw the report.
+  const shareKeys = useMemo(() => loggedShareKeys(entries, vehicles), [entries, vehicles]);
+  const shareSig = [...shareKeys].sort().join(',');
+  const shownCases = useMemo(() => withLoggedShare(cases, shareKeys), [cases, shareSig]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const done = useMemo(() => {
     if (run.status !== 'done') return null;
     if (!run.raw) return run;
@@ -2182,7 +2191,7 @@ function ReportPage({ only = null, active = true, picker = false } = {}) {
     // cases sent to the server (`found`) are worked out from the whole run
     const rows = conductMatch(all, find);
     const inScope = new Set(run.unitList.map((u) => u.key));
-    const period = periodCases(cases, run.ctx).filter((c) => inScope.has(c.unitKey));
+    const period = periodCases(shownCases, run.ctx).filter((c) => inScope.has(c.unitKey));
     // Each case under its id, for a day's row; and a vehicle's cases under its key
     const followUp = new Map();
     for (const c of period) {
@@ -2191,7 +2200,7 @@ function ReportPage({ only = null, active = true, picker = false } = {}) {
     }
     const ctx = { ...run.ctx, perDay: true, followUp, cases: period, allCases: cases, now, find: find.trim() || null };
     return { ...run, ctx, rows, allRows: vehicleCount(all), logged: all.logged, secs: sections(rows, groups?.map((g) => g.name), REPORTS.behaviour.sum) };
-  }, [run, entries, groups, cases, now, find]);
+  }, [run, entries, groups, cases, shownCases, now, find]);
   // A long table is drawn a batch of rows a turn (hooks/useDrawnRows), so the page answers while it is drawn
   const drawnUpTo = useDrawnRows(done?.rows?.length ?? 0, run);
 
@@ -2237,7 +2246,7 @@ function ReportPage({ only = null, active = true, picker = false } = {}) {
   // cards above them never disagree. `showAllCases` sets it aside on request.
   const conductPeriod = useMemo(() => (showAllCases ? null : { from: ctx.from, to: ctx.to }), [showAllCases, ctx.from, ctx.to]);
   // Only cases about this organisation's own vehicles (lib/conductTabs ownCases)
-  const myCases = useMemo(() => ownCases(cases, vehicles), [cases, vehicles]);
+  const myCases = useMemo(() => ownCases(shownCases, vehicles), [shownCases, vehicles]);
   const tabCases = useMemo(() => casesInPeriod(myCases, conductPeriod), [myCases, conductPeriod]);
   const tabEntries = useMemo(() => entriesInPeriod(entries, conductPeriod), [entries, conductPeriod]);
   const conductCounts = useMemo(() => tabCounts(myCases, entries, conductPeriod), [myCases, entries, conductPeriod]);
