@@ -4,7 +4,8 @@
 // Follow-up column shows the WhatsApp icon, which opens the message to send and
 // a "Mark as shared" button. Once marked, the case shows "Feedback pending",
 // which opens the Record action form as before. A case with harsh driving only
-// has nothing to share yet, so it goes straight to Feedback pending.
+// shows nothing: those go out in the emailed report, not on WhatsApp (operator,
+// 21 Dec 2026). It is still pending in every report until an action is saved.
 //
 // Sharing changes no report figure: the server keeps it apart from status and
 // action (sharedAt), and a shared case stays pending until an action is saved.
@@ -19,17 +20,18 @@ export const breachesOf = (c) => (c?.seatbelt ?? 0) + (c?.phone ?? 0);
  *   'none'      no case
  *   'done'      an action is recorded
  *   'share'     pending, with breaches to share, not shared yet: the WhatsApp icon
- *   'feedback'  pending, shared or with nothing to share: Feedback pending
+ *   'feedback'  pending and shared: Feedback pending
+ *   'email'     pending, harsh driving only: nothing shown, it goes by email report
  */
 export function shareState(c) {
   if (!c) return 'none';
   if (c.status === 'done') return 'done';
-  if (breachesOf(c) > 0 && c.sharedAt == null) return 'share';
-  return 'feedback';
+  if (breachesOf(c) === 0) return 'email';
+  return c.sharedAt == null ? 'share' : 'feedback';
 }
 
-/** The words each state shows; also what the downloads print. */
-export const SHARE_WORDS = { none: 'No case', done: 'Action taken', share: 'Share', feedback: 'Feedback pending' };
+/** The words each state shows. */
+export const SHARE_WORDS = { none: 'No case', done: 'Action taken', share: 'Share', feedback: 'Feedback pending', email: '' };
 
 const fmtDate = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Nairobi', day: '2-digit', month: '2-digit', year: 'numeric' });
 const fmtTime = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Nairobi', hour: '2-digit', minute: '2-digit', hour12: false });
