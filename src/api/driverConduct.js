@@ -46,6 +46,16 @@ export async function recordAction(orgId, caseId, { action, note, feedbackBy }) 
   return out;
 }
 
+/**
+ * Mark a case shared on WhatsApp (the server records who and when), or not.
+ * Only the share is written: the case stays pending and no report figure moves.
+ */
+export async function setCaseShared(orgId, caseId, shared) {
+  const out = (await apiFetch(`${base(orgId)}/cases/${encodeURIComponent(caseId)}/shared`, json('PUT', { shared }))).data;
+  changed();
+  return out;
+}
+
 /** Cases from a file or a browser; one held already takes the record acted on last. */
 export async function importCases(orgId, cases) {
   const out = (await apiFetch(`${base(orgId)}/cases/import`, json('POST', { cases }))).data;

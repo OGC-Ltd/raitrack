@@ -14,6 +14,22 @@
 //
 // Pure: no React, no fetching.
 import { daysCovering } from './fleetReports';
+import { vehicleKeys } from './fleetGroups';
+
+/**
+ * The cases about this organisation's own vehicles. Cases from other
+ * companies' fleets have been saved under the wrong organisation (on 20-21
+ * Dec 2026, 29 of Sukari's 56 were Nzoia's and Menengai's), and the
+ * Supervisor Action report already leaves them out by plate. The tabs do the
+ * same, so the two agree. With no vehicles loaded yet, nothing is dropped.
+ */
+export function ownCases(cases, vehicles) {
+  const list = cases ?? [];
+  if (!vehicles?.length) return list;
+  const own = new Set();
+  for (const v of vehicles) for (const k of vehicleKeys(v)) own.add(k);
+  return list.filter((c) => own.has(c.unitKey));
+}
 
 /** The tabs, in the order they are shown. `key` is what the page keeps. */
 export const CONDUCT_TABS = [

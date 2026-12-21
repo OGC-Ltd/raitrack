@@ -1,0 +1,60 @@
+import { describe, it, expect } from 'vitest';
+import { shareState, shareMessage, alertWords, dateWords, whatsAppUrl, breachesOf } from './conductShare';
+
+const kase = (over = {}) => ({
+  id: 'KCS596A|2026-12-20', plate: 'KCS 596A', driver: 'JULIUS OGADA OGOLLA', status: 'pending',
+  accel: 0, brake: 0, corner: 0, seatbelt: 0, phone: 2, covered: 0, sharedAt: null, ...over,
+});
+
+describe('where a case stands on the Follow-up column', () => {
+  it('no case, action taken, share first, then feedback pending', () => {
+    expect(shareState(null)).toBe('none');
+    expect(shareState(kase({ status: 'done', action: 'Driver called' }))).toBe('done');
+    expect(shareState(kase())).toBe('share');
+    expect(shareState(kase({ sharedAt: Date.now() }))).toBe('feedback');
+  });
+
+  it('harsh driving only has nothing to share: straight to feedback pending', () => {
+    expect(shareState(kase({ phone: 0, brake: 68 }))).toBe('feedback');
+  });
+
+  it('counts only no seatbelt and on phone as breaches', () => {
+    expect(breachesOf(kase({ seatbelt: 1, phone: 2, covered: 4, brake: 9 }))).toBe(3);
+  });
+});
+
+describe('the WhatsApp message', () => {
+  // 20 Dec 2026 17:09 Nairobi
+  const at = Date.parse('2026-12-20T17:09:00+03:00');
+
+  it('reads as the operator set it out, Operator left blank', () => {
+    const text = shareMessage(kase({ seatbelt: 1 }), { lastAt: at, location: 'Awendo, Migori', online: true });
+    expect(text).toBe([
+      '*Report:* Policy Violations',
+      '*Date:* 20/12/2026 at 17:09hrs',
+      '*Plate No:* KCS 596A',
+      "*Driver's Name:* JULIUS OGADA OGOLLA",
+      '*Location:* Awendo, Migori',
+      '*Status:* Online',
+      '*Alert:* JULIUS OGADA OGOLLA has recorded 3 policy breaches as of now, with 1 from no seatbelt and 2 from on phone.',
+      '*Operator:* ',
+    ].join('\n'));
+  });
+
+  it('with no driver says "This unit"', () => {
+    expect(alertWords(kase({ driver: '', phone: 1 }))).toBe('This unit has recorded 1 policy breach as of now, with 0 from no seatbelt and 1 from on phone.');
+  });
+
+  it('leaves what is not known blank rather than guessing', () => {
+    const text = shareMessage(kase({ driver: '' }), { lastAt: null, location: '', online: null });
+    expect(text).toContain('*Date:* \n');
+    expect(text).toContain("*Driver's Name:* \n");
+    expect(text).toContain('*Status:* \n');
+    expect(shareMessage(kase(), { online: false })).toContain('*Status:* Offline');
+    expect(dateWords(NaN)).toBe('');
+  });
+
+  it('goes to WhatsApp encoded, new lines and all', () => {
+    expect(whatsAppUrl('*A:* b\nc')).toBe('https://wa.me/?text=*A%3A*%20b%0Ac');
+  });
+});

@@ -1,5 +1,25 @@
 import { describe, it, expect } from 'vitest';
-import { CONDUCT_TABS, casesInPeriod, entriesInPeriod, tabCounts, outsideWords } from './conductTabs';
+import { CONDUCT_TABS, casesInPeriod, entriesInPeriod, ownCases, tabCounts, outsideWords } from './conductTabs';
+
+describe('ownCases', () => {
+  // As the server holds them: the unit key is the plate without spaces
+  const sukari = { unitKey: 'KTCC920Q', day: '2026-12-20' };
+  const nzoia = { unitKey: 'KDW643X', day: '2026-12-20' };
+  const machine = { unitKey: 'FL01', day: '2026-12-20' };
+  const vehicles = [
+    { id: 'v1', regPlate: 'KTCC 920Q', name: 'KTCC 920Q' },
+    { id: 'v2', regPlate: null, name: 'FL 01' },
+  ];
+
+  it('keeps cases on our own vehicles and drops another company\'s', () => {
+    expect(ownCases([sukari, nzoia, machine], vehicles)).toEqual([sukari, machine]);
+  });
+
+  it('drops nothing while the vehicles are not loaded', () => {
+    expect(ownCases([sukari, nzoia], [])).toEqual([sukari, nzoia]);
+    expect(ownCases([sukari, nzoia], undefined)).toEqual([sukari, nzoia]);
+  });
+});
 
 const day = (d, at) => Date.parse(`2026-12-${d}T${at}+03:00`);
 const kase = (d, status) => ({ id: `v|2026-12-${d}`, day: `2026-12-${d}`, status, plate: `P${d}` });

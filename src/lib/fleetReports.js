@@ -394,6 +394,7 @@ export function behaviourRows(units, harsh, alarms, { from, to, dashcams = true,
   // Operator entries: in the period, on a unit in scope.
   const manual = new Map();   // unit key → { kind: n }
   const manualDays = new Map();   // unit key → kind → fleet day → n
+  const manualBreachAt = new Map();   // unit key → the last no-seatbelt or on-phone entry counted
   const inScope = [];
   for (const e of logged ?? []) {
     if (!(e.at >= from && e.at < to)) continue;
@@ -405,6 +406,10 @@ export function behaviourRows(units, harsh, alarms, { from, to, dashcams = true,
     const counted = SEEN_KINDS.includes(e.kind) && !near;
     if (counted) {
       seenAt(hit.u.key, e.at);
+      if (e.kind === 'seatbelt' || e.kind === 'phone') {
+        const byKind = manualBreachAt.get(hit.u.key);
+        if (!(byKind >= e.at)) manualBreachAt.set(hit.u.key, e.at);
+      }
       const m = manual.get(hit.u.key) ?? {};
       m[e.kind] = (m[e.kind] ?? 0) + 1;
       manual.set(hit.u.key, m);
@@ -459,11 +464,53 @@ export function behaviourRows(units, harsh, alarms, { from, to, dashcams = true,
     // The driver AT THE TIME of its incidents, not the one on the unit now
     r.driver = driversAt(u, times.get(u.key) ?? [], runs);
     r.firstAt = firstAt.get(u.key) ?? null;
+    // When the last no-seatbelt or on-phone incident happened: the date of a
+    // WhatsApp share (lib/conductShare). Camera alarms where the unit has a
+    // camera, and what operators logged.
+    const breachTimes = [
+      ...(dashcam ? [...(alarmTimes.get(u.key)?.get('seatbelt') ?? []), ...(alarmTimes.get(u.key)?.get('phone') ?? [])] : []),
+      ...(manualBreachAt.has(u.key) ? [manualBreachAt.get(u.key)] : []),
+    ];
+    r.lastBreachAt = breachTimes.length ? Math.max(...breachTimes) : null;
     if (r.total > 0 || loggedOn.has(u.key)) rows.push(r);
   }
   rows.sort(unitOrder);
   return Object.assign(rows, { logged: inScope.sort((a, b) => a.at - b.at) });
 }
+
+/**
+ * The Driver Conduct Report a row per vehicle per fleet day (operator, 21 Dec
+ * 2026): a follow-up case is one vehicle on one day, so the table shows the
+ * same, and a vehicle with incidents on two days has two rows. Each day is
+ * behaviourRows over that day alone; `day` and `key` ("<unit key>|<day>", the
+ * case id) say which. The counts over all the days add up to the period's.
+ * The records are sorted into their days first, so each day reads only its own.
+ */
+export function behaviourDayRows(units, harsh, alarms, { from, to, dashcams = true, logged = [], runs }) {
+  const days = daysCovering(from, to);
+  const first = days.length ? dayStart(days[0]) : from;
+  const slot = (t) => (Number.isFinite(t) && t >= from && t < to ? Math.floor((t - first) / DAY) : -1);
+  const byDay = days.map(() => ({ harsh: [], alarms: [], logged: [] }));
+  for (const e of harsh ?? []) { const i = slot(Date.parse(e?.ts)); if (byDay[i]) byDay[i].harsh.push(e); }
+  for (const a of alarms ?? []) { const i = slot(a?.occurredMs); if (byDay[i]) byDay[i].alarms.push(a); }
+  for (const e of logged ?? []) { const i = slot(e?.at); if (byDay[i]) byDay[i].logged.push(e); }
+  const rows = [];
+  const inScope = [];
+  days.forEach((day, i) => {
+    const a = Math.max(from, dayStart(day));
+    const b = Math.min(to, dayStart(day) + DAY);
+    if (b <= a) return;
+    const recs = byDay[i];
+    const dayRows = behaviourRows(units, recs.harsh, recs.alarms, { from: a, to: b, dashcams, logged: recs.logged, runs });
+    for (const r of dayRows) rows.push(Object.assign(r, { day, key: `${r.unit.key}|${day}` }));
+    inScope.push(...dayRows.logged);
+  });
+  rows.sort((x, y) => unitOrder(x, y) || (x.day < y.day ? -1 : x.day > y.day ? 1 : 0));
+  return Object.assign(rows, { logged: inScope.sort((x, y) => x.at - y.at) });
+}
+
+/** How many vehicles the rows cover: a vehicle with rows on two days is one. */
+export const vehicleCount = (rows) => new Set((rows ?? []).map((r) => r.unit?.key)).size;
 
 /**
  * Overspeeds over OVERSPEED_MIN_SEC, per unit.

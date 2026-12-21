@@ -22,13 +22,14 @@ import { useFleetLiveShared } from '../../context/FleetLiveContext';
 import { useCompanies } from '../../context/AppContext';
 import { ORG_CODE_BY_COMPANY } from '../../api/org';
 import { loadConductPeriod, loadOverspeeds, loadDistances, loadPeakTimes, loadDispatchRuns, loadPings } from '../../api/fleetReports';
-import { reportGroupsFor, scopeUnits } from '../../lib/fleetGroups';
+import { reportGroupsFor, scopeUnits, vehicleKeys } from '../../lib/fleetGroups';
 import {
-  presetRange, nightWindows, behaviourRows, cornerAsHarsh, overspeedRows, overspeedEvents, nightRows, utilisationRows, sections, RATED_SECTIONS,
+  presetRange, nightWindows, behaviourDayRows, vehicleCount, cornerAsHarsh, overspeedRows, overspeedEvents, nightRows, utilisationRows, sections, RATED_SECTIONS,
   machineKind, machineryRowsSliced, machineWindows, MACHINE_SECTIONS,
   NIGHT, shiftPeriod, periodWords as periodText, fleetDay, dayStart, toLocalInput, fromLocalInput, lastSevenDays } from '../../lib/fleetReports';
 import { addDays } from '../../lib/dayRange';
-import { REPORTS, csvTable, RATES, DEFAULT_RATE, isFigure, shownColumns, overStandard, overspeedEventTable, SHOW_FOLLOW_UP, conductMatch, noDispatchDriver, noDispatchKey, dashcamReachWords, dashcamWindowWords, CORNER_SKIPPED_WORDS, CORNER_MAX_MS } from '../../lib/reportTables';
+import { FollowUpControl, ShareDialog } from './ConductShare';
+import { REPORTS, csvTable, RATES, DEFAULT_RATE, isFigure, shownColumns, overStandard, overspeedEventTable, SHOW_FOLLOW_UP, conductMatch, followUpOf, noDispatchDriver, noDispatchKey, dashcamReachWords, dashcamWindowWords, CORNER_SKIPPED_WORDS, CORNER_MAX_MS } from '../../lib/reportTables';
 import { reportHtml } from '../../lib/reportLetterhead';
 import { saveLetterheadPdf, saveLetterheadJpeg, letterheadLogos } from '../../api/letterheadPdf';
 import { downloadTableCsv } from '../../utils/tableExport';
@@ -41,7 +42,7 @@ import { IncidentDialog, LoggedIncidents } from './OperatorIncidents';
 import { upsert, remove } from '../../lib/operatorLog';
 import * as conductApi from '../../api/driverConduct';
 import { moveBrowserFollowUp } from '../../lib/conductMove';
-import { CONDUCT_TABS, casesInPeriod, entriesInPeriod, tabCounts } from '../../lib/conductTabs';
+import { CONDUCT_TABS, casesInPeriod, entriesInPeriod, ownCases, tabCounts } from '../../lib/conductTabs';
 import { ActionDialog, FollowUpPanel } from './FollowUp';
 import { casesFromRun, periodCases, ACTIONS as FOLLOW_UP_ACTIONS, SERVER_CASES_MAX, excludeFakeAlarms } from '../../lib/followUp';
 import { useAuth } from '../../context/AuthContext';
@@ -1627,7 +1628,7 @@ function ReportLegend({ legend }) {
  * on each one held the page for ~200 ms every few seconds (25 Nov 2026).
  * `upTo`: how many rows are drawn so far (hooks/useDrawnRows).
  */
-const ReportRows = memo(function ReportRows({ secs, def, ctx, columns, shown, reportKey: key, conduct, upTo, onCase }) {
+const ReportRows = memo(function ReportRows({ secs, def, ctx, columns, shown, reportKey: key, conduct, upTo, onCase, onShare }) {
   let drawn = 0;
   return (
     <>
@@ -1656,6 +1657,15 @@ const ReportRows = memo(function ReportRows({ secs, def, ctx, columns, shown, re
                       {r.unit.plate}
                       {key === 'utilisation' && overStandard(r) && <span className="rpt-tag rpt-tag--warn" title="More than 15% over the standard on the register">Over standard</span>}
                       {r.suspect && <span className="rpt-tag rpt-tag--warn" title="More than 100 harsh events a day, far more than a driver makes: most likely a faulty sensor">Check sensor</span>}
+                    </td>
+                  );
+                }
+                if (key === 'behaviour' && columns[i] === 'Follow-up' && r.day) {
+                  // A row per vehicle per day: that day's case, shared on WhatsApp first (ConductShare)
+                  return (
+                    <td key={i}>
+                      <FollowUpControl kase={followUpOf(ctx, r)?.[0] ?? null}
+                                       onShare={(kase) => onShare(kase, r)} onOpen={(kase) => onCase(kase.id)} />
                     </td>
                   );
                 }
@@ -1860,6 +1870,11 @@ function ReportPage({ only = null, active = true, picker = false } = {}) {
     conductApi.importCases(orgId, list).then((r) => setCases(r.cases)).catch(failed('The follow-up could not be imported'));
   }, [orgId]); // eslint-disable-line react-hooks/exhaustive-deps
   const openCase = useCallback((c) => setActing(c.id), []);
+  // The case being shared on WhatsApp: { id, lastAt } (ConductShare)
+  const [sharing, setSharing] = useState(null);
+  /** Marked shared on the server; only the share is written, no report figure moves. Rejects on failure, for the form to say so. */
+  const markShared = (kase) => conductApi.setCaseShared(orgId, kase.id, true)
+    .then((c) => setCases((l) => l.map((x) => (x.id === c.id ? c : x))));
   const saveAction = (id, a) => {
     conductApi.recordAction(orgId, id, a)
       .then((c) => setCases((l) => l.map((x) => (x.id === c.id ? c : x))))
@@ -2161,16 +2176,21 @@ function ReportPage({ only = null, active = true, picker = false } = {}) {
   const done = useMemo(() => {
     if (run.status !== 'done') return null;
     if (!run.raw) return run;
-    const all = behaviourRows(run.unitList, run.raw.events, run.raw.alarms, { ...run.ctx, dashcams: run.raw.dashcams, logged: entries, runs: run.raw.runs });
+    // A row per vehicle per day (operator, 21 Dec 2026): a case is one vehicle on one day
+    const all = behaviourDayRows(run.unitList, run.raw.events, run.raw.alarms, { ...run.ctx, dashcams: run.raw.dashcams, logged: entries, runs: run.raw.runs });
     // The search narrows what the page, the stats and the exports read; the
     // cases sent to the server (`found`) are worked out from the whole run
     const rows = conductMatch(all, find);
     const inScope = new Set(run.unitList.map((u) => u.key));
     const period = periodCases(cases, run.ctx).filter((c) => inScope.has(c.unitKey));
+    // Each case under its id, for a day's row; and a vehicle's cases under its key
     const followUp = new Map();
-    for (const c of period) followUp.set(c.unitKey, [...(followUp.get(c.unitKey) ?? []), c]);
-    const ctx = { ...run.ctx, followUp, cases: period, allCases: cases, now, find: find.trim() || null };
-    return { ...run, ctx, rows, allRows: all.length, logged: all.logged, secs: sections(rows, groups?.map((g) => g.name), REPORTS.behaviour.sum) };
+    for (const c of period) {
+      followUp.set(c.unitKey, [...(followUp.get(c.unitKey) ?? []), c]);
+      followUp.set(c.id, [c]);
+    }
+    const ctx = { ...run.ctx, perDay: true, followUp, cases: period, allCases: cases, now, find: find.trim() || null };
+    return { ...run, ctx, rows, allRows: vehicleCount(all), logged: all.logged, secs: sections(rows, groups?.map((g) => g.name), REPORTS.behaviour.sum) };
   }, [run, entries, groups, cases, now, find]);
   // A long table is drawn a batch of rows a turn (hooks/useDrawnRows), so the page answers while it is drawn
   const drawnUpTo = useDrawnRows(done?.rows?.length ?? 0, run);
@@ -2182,6 +2202,20 @@ function ReportPage({ only = null, active = true, picker = false } = {}) {
     if (c) setActing(c.id);
   };
   const actingCase = acting ? cases.find((c) => c.id === acting) : null;
+  // Share a case: when its last breach happened, from the report row of its day where the run read it
+  const shareCase = (kase, row = null) => {
+    const r = row ?? done?.rows?.find((x) => x.key === kase.id) ?? null;
+    setSharing({ id: kase.id, lastAt: r?.lastBreachAt ?? null });
+  };
+  const shareFor = useRef(shareCase);
+  shareFor.current = shareCase;
+  const onShare = useCallback((kase, row) => shareFor.current(kase, row), []);
+  const sharingCase = sharing ? cases.find((c) => c.id === sharing.id) : null;
+  // The unit as the live fleet has it now, for the message's Location and Status
+  const sharingVehicle = useMemo(() => {
+    if (!sharingCase) return null;
+    return vehicles.find((v) => vehicleKeys(v).has(sharingCase.unitKey)) ?? null;
+  }, [sharingCase, vehicles]);
   const ctx = done?.ctx ?? { from: span.from, to: span.to };
   const allKpis = def.kpis(done?.rows ?? []);
   // Driver conduct leads with the total, and leaves the vehicles to the line over the table.
@@ -2202,9 +2236,11 @@ function ReportPage({ only = null, active = true, picker = false } = {}) {
   // The period every conduct tab answers to: the report's own, so the tabs and the
   // cards above them never disagree. `showAllCases` sets it aside on request.
   const conductPeriod = useMemo(() => (showAllCases ? null : { from: ctx.from, to: ctx.to }), [showAllCases, ctx.from, ctx.to]);
-  const tabCases = useMemo(() => casesInPeriod(cases, conductPeriod), [cases, conductPeriod]);
+  // Only cases about this organisation's own vehicles (lib/conductTabs ownCases)
+  const myCases = useMemo(() => ownCases(cases, vehicles), [cases, vehicles]);
+  const tabCases = useMemo(() => casesInPeriod(myCases, conductPeriod), [myCases, conductPeriod]);
   const tabEntries = useMemo(() => entriesInPeriod(entries, conductPeriod), [entries, conductPeriod]);
-  const conductCounts = useMemo(() => tabCounts(cases, entries, conductPeriod), [cases, entries, conductPeriod]);
+  const conductCounts = useMemo(() => tabCounts(myCases, entries, conductPeriod), [myCases, entries, conductPeriod]);
   /** The report table and its notes belong to the Report tab; every other report has no tabs. */
   const onReport = !conduct || conductTab === 'report';
   const nightWords = key === 'night' ? `Night hours ${hh((done?.ctx.night ?? night).start)}hrs – ${hh((done?.ctx.night ?? night).end || 24)}hrs` : null;
@@ -2524,7 +2560,7 @@ function ReportPage({ only = null, active = true, picker = false } = {}) {
                   </thead>
                   <tbody>
                     <ReportRows secs={done.secs} def={def} ctx={done.ctx} columns={columns} shown={shown} reportKey={key}
-                                conduct={conduct} upTo={drawnUpTo} onCase={onCase} />
+                                conduct={conduct} upTo={drawnUpTo} onCase={onCase} onShare={onShare} />
                   </tbody>
                 </table>
                 </div>
@@ -2560,7 +2596,7 @@ function ReportPage({ only = null, active = true, picker = false } = {}) {
           <FollowUpPanel cases={tabCases.inside} allCases={cases} orgCode={orgCode} now={now} saveFailed={storeError}
                          view={conductTab} title={conductTab === 'pending' ? 'Pending' : 'Action taken'}
                          outside={tabCases.outside} onWiden={() => setShowAllCases(true)}
-                         onOpen={openCase} onReplace={importCaseList} find={find} />
+                         onOpen={openCase} onShare={onShare} onReplace={importCaseList} find={find} />
         )}
         {conduct && conductTab === 'logged' && (
           <LoggedIncidents entries={tabEntries.inside} allEntries={entries} orgCode={orgCode} saveFailed={storeError}
@@ -2575,6 +2611,10 @@ function ReportPage({ only = null, active = true, picker = false } = {}) {
       {actingCase && (
         <ActionDialog key={actingCase.id} kase={actingCase} people={people} onClose={() => setActing(null)}
                       onSave={(a) => { saveAction(actingCase.id, a); setActing(null); }} />
+      )}
+      {sharingCase && (
+        <ShareDialog key={sharingCase.id} kase={sharingCase} vehicle={sharingVehicle} lastAt={sharing.lastAt}
+                     onShared={markShared} onClose={() => setSharing(null)} />
       )}
       {dialog && (
         <IncidentDialog vehicles={vehicles} entry={dialog.entry} by={by}
