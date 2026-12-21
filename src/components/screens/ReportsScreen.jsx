@@ -2619,7 +2619,7 @@ function ReportPage({ only = null, active = true, picker = false } = {}) {
       {dialog && (
         <IncidentDialog vehicles={vehicles} entry={dialog.entry} by={by}
                         onClose={() => setDialog(null)}
-                        onSave={(e) => { saveEntry(e); setDialog(null); }} />
+                        onSave={(list) => { list.forEach(saveEntry); setDialog(null); }} />
       )}
     </div>
   );
