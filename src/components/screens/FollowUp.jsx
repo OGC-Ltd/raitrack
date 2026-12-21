@@ -153,7 +153,7 @@ function saveFile(text, filename) {
  * cases the period leaves out and offer to show them all — pending work older than
  * the period must not go unseen.
  */
-export const FollowUpPanel = memo(function FollowUpPanel({ cases, allCases, orgCode, onOpen, onShare = null, onReplace, saveFailed, now = Date.now(), find = '', view = null, title = 'Follow-up', outside = 0, onWiden = null }) {
+export const FollowUpPanel = memo(function FollowUpPanel({ cases, allCases, orgCode, onOpen, onShare = null, onReplace, saveFailed, now = Date.now(), find = '', view = null, title = 'Follow-up', outside = 0, onWiden = null, typeOf = () => '' }) {
   const [own, setOwn] = useState('pending');
   const show = view ?? own;
   const setShow = setOwn;
@@ -171,7 +171,7 @@ export const FollowUpPanel = memo(function FollowUpPanel({ cases, allCases, orgC
 
   const doExport = () => {
     const stamp = new Date(Date.now() + 3 * 3600_000).toISOString().slice(0, 16).replace(/[-:T]/g, '');
-    saveFile(exportCases(allCases ?? cases, orgCode), `follow-up-${String(orgCode ?? 'fleet').toLowerCase()}-${stamp}.json`);
+    saveFile(exportCases(allCases ?? cases, orgCode, typeOf), `follow-up-${String(orgCode ?? 'fleet').toLowerCase()}-${stamp}.json`);
   };
   const doImport = async (e) => {
     const file = e.target.files?.[0];
@@ -231,7 +231,7 @@ export const FollowUpPanel = memo(function FollowUpPanel({ cases, allCases, orgC
           <table className="sp4-table oi-table">
             <thead>
               <tr>
-                <th>Opened</th><th>Vehicle</th><th>Driver</th><th>Incidents</th>
+                <th>Opened</th><th>Vehicle</th><th>Type</th><th>Driver</th><th>Incidents</th>
                 {/* No Flags column (operator, 21 Dec 2026): Overdue and Escalate both came off */}
                 <th>{show === 'pending' ? 'Open for' : 'Status'}</th><th aria-label="Actions" />
               </tr>
@@ -242,6 +242,8 @@ export const FollowUpPanel = memo(function FollowUpPanel({ cases, allCases, orgC
                   <tr key={c.id} className="sp4-tr">
                     <td className="oi-nowrap">{fmtAt.format(c.openedAt)}</td>
                     <td className="oi-plate">{c.plate}</td>
+                    {/* The vehicle's type, as on the Report (operator, 21 Dec 2026) */}
+                    <td>{typeOf(c) || '-'}</td>
                     <td>{c.driver || '-'}</td>
                     <td className="oi-details">{incidentWords(c)}</td>
                     <td className="oi-nowrap">

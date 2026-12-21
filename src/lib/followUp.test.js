@@ -387,3 +387,35 @@ describe('excludeFakeAlarms', () => {
     expect(excludeFakeAlarms(undefined, new Set(['a1']))).toEqual([]);
   });
 });
+
+import { caseTypes, exportCases as exportWithType, importCases as importDroppingType } from './followUp';
+
+describe('the vehicle type on the case tables and in Export (21 Dec 2026)', () => {
+  const units = [
+    { key: 'KCA918P', plate: 'KCA 918P', type: 'Tanker' },
+    { key: 'KDE230P', plate: 'KDE 230P', type: 'Truck' },
+    { key: 'KCC385Z', plate: 'KCC 385Z', type: '' },
+  ];
+  const typeOf = caseTypes(units);
+
+  it('reads the type the Report shows, by the case unit or its plate', () => {
+    expect(typeOf({ unitKey: 'KCA918P', plate: 'KCA 918P' })).toBe('Tanker');
+    expect(typeOf({ unitKey: 'other', plate: 'KDE230P' })).toBe('Truck');
+    expect(typeOf({ unitKey: 'KCC385Z', plate: 'KCC 385Z' })).toBe('');
+    expect(typeOf({ unitKey: 'NOPE', plate: 'NOPE 1' })).toBe('');
+  });
+
+  it('puts the type in the exported file, and Import leaves it off the case', () => {
+    const c = { id: 'KCA918P|2026-12-15', day: '2026-12-15', unitKey: 'KCA918P', plate: 'KCA 918P', openedAt: 1 };
+    const file = exportWithType([c], 'SUKARI', typeOf);
+    expect(JSON.parse(file).cases[0].type).toBe('Tanker');
+    const back = importDroppingType([], file);
+    expect(back.added).toBe(1);
+    expect(back.list[0]).toEqual(c);
+  });
+
+  it('exports cases unchanged when no type is given', () => {
+    const c = { id: 'a|2026-12-15', day: '2026-12-15', openedAt: 1 };
+    expect(JSON.parse(exportWithType([c], 'X')).cases[0]).toEqual(c);
+  });
+});

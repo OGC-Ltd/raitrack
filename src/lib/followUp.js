@@ -27,6 +27,7 @@
 // move it over (lib/conductMove).
 
 import { behaviourRows, fleetDay, dayStart, daysCovering } from './fleetReports';
+import { keyOf } from './fleetGroups';
 
 /**
  * Alarms marked "False alarm" on the Dashcam Alarms page should not count
@@ -268,14 +269,33 @@ export function forgetCases(orgId) {
   try { localStorage.removeItem(keyFor(orgId)); } catch { /* nothing kept */ }
 }
 
-export function exportCases(list, orgCode) {
-  return JSON.stringify({ kind: 'followup-cases', org: orgCode ?? null, exportedAt: new Date().toISOString(), cases: list }, null, 1);
+export function exportCases(list, orgCode, typeOf = null) {
+  // Each case's vehicle type, as on the tables (operator, 21 Dec 2026). Read
+  // from the fleet's list when exported, never stored on the case: Import drops it.
+  const cases = typeOf ? list.map((c) => ({ ...c, type: typeOf(c) })) : list;
+  return JSON.stringify({ kind: 'followup-cases', org: orgCode ?? null, exportedAt: new Date().toISOString(), cases }, null, 1);
+}
+
+/**
+ * The vehicle type of a case, as the Report shows it for that vehicle: the
+ * report's units (fleetGroups scopeUnits) by key, or by plate.
+ * @returns {(c: object) => string}
+ */
+export function caseTypes(units) {
+  const byKey = new Map();
+  for (const u of units ?? []) {
+    if (!u?.type) continue;
+    for (const k of [u.key, keyOf(u.plate)]) if (k && !byKey.has(k)) byKey.set(k, u.type);
+  }
+  return (c) => byKey.get(c?.unitKey) ?? byKey.get(keyOf(c?.plate)) ?? '';
 }
 
 /** Merge an exported file: a case held already keeps whichever record was acted on last. */
 export function importCases(list, text) {
   const data = JSON.parse(text);
-  const incoming = (Array.isArray(data) ? data : data?.cases ?? []).filter((c) => c && c.id && c.day);
+  // `type` is the vehicle type an Export adds for the reader; it is not part of a case
+  const incoming = (Array.isArray(data) ? data : data?.cases ?? []).filter((c) => c && c.id && c.day)
+    .map((c) => { const { type, ...rest } = c; return type === undefined ? c : rest; }); // eslint-disable-line no-unused-vars
   const byId = new Map(list.map((c) => [c.id, c]));
   let added = 0;
   for (const c of incoming) {
