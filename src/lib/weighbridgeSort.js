@@ -13,6 +13,7 @@ export const SORT_COLUMNS = {
   vehicle:  { label: 'Vehicle', of: (r) => text(r.vehicleNo) },
   driver:   { label: 'Driver', of: (r) => text(r.driverName) },
   type:     { label: 'Type', of: (r) => text(r.category) },
+  product:  { label: 'Product', of: (r) => (r.category === 'OTHER_WEIGHMENT' ? text(r.productName) ?? 'Other' : 'Cane') },
   token:    { label: 'Token', of: (r) => text(r.token) },
   tare:     { label: 'Tare', of: (r) => num(r.tareWeightKg) },
   tareAt:   { label: 'Tare at', of: (r) => time(r.tareAt) },

@@ -37,6 +37,6 @@ describe('Weighbridge tickets sorted by a column', () => {
     expect(nextSort({ key: 'net', dir: 'asc' }, 'net')).toEqual({ key: 'net', dir: 'desc' });
     expect(nextSort({ key: 'net', dir: 'desc' }, 'net')).toEqual({ key: 'net', dir: 'asc' });
     expect(nextSort({ key: 'net', dir: 'desc' }, 'time')).toEqual({ key: 'time', dir: 'asc' });
-    expect(Object.keys(SORT_COLUMNS)).toHaveLength(14);
+    expect(Object.keys(SORT_COLUMNS)).toHaveLength(15);   // Product added 21 Dec 2026
   });
 });

@@ -75,7 +75,8 @@ const ticketDayCache = new Map();
 async function readAllBridgeDay(orgId, day) {
   const key = `${orgId}|${day}`;
   if (ticketDayCache.has(key)) return ticketDayCache.get(key);
-  const rows = (await getWeighmentDay({ orgId, day }))?.rows ?? [];
+  // Cane trips only: other weighments (sugar, diesel …) are not trips
+  const rows = ((await getWeighmentDay({ orgId, day }))?.rows ?? []).filter((r) => r.category !== "OTHER_WEIGHMENT");
   if (day < fleetDayKey()) ticketDayCache.set(key, rows);
   return rows;
 }
