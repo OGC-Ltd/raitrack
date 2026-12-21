@@ -30,7 +30,7 @@ import { useAuth } from "../../context/AuthContext";
 import { REPAIRS_CHANGED, STAGE_LABEL, stageLabelOf, stagePillOf } from "../../api/repairs";
 import {
   listWorkflowJobs, listWorkflowJobsSince, fetchQueue, fetchMyJobs, fetchWorkshops, fetchWorkshopDay, fetchInvestigations, fetchSecurityHolders,
-  claimJob, updateInvestigation, viewOnly, NEXT_STEP, INVESTIGATION_LABEL, INVESTIGATION_PILL, isoDay,
+  claimJob, updateInvestigation, viewOnly, WORKSHOP_LIVE_VERBS, NEXT_STEP, INVESTIGATION_LABEL, INVESTIGATION_PILL, isoDay,
   takeWorkshopHandoff, WORKSHOP_OPEN, shortCard, TELEMATICS, fetchFactoryBoard,
 } from "../../api/repairWorkflow";
 import FactoryWorkshopTab, { StateLine } from "./FactoryWorkshopTab";
@@ -838,8 +838,9 @@ export default function WorkshopScreen() {
   // cards alone, so any card at all means one of theirs is in.
   const techBoard = useLive(() => (flaggedOnly && FACTORY_WORKSHOP_ORGS.includes(orgCode) ? fetchFactoryBoard(orgId, 1) : null), [orgId, orgCode, flaggedOnly]);
   const techInWorkshop = (techBoard.data?.open?.length ?? 0) > 0;
-  // Tabs follow the person's own verbs; everything inside them is view-only.
-  const look = useMemo(() => viewOnly(can), [can]);
+  // Tabs follow the person's own verbs; everything inside them is view-only,
+  // except the assessment and its technician pick (2026-12-21).
+  const look = useMemo(() => viewOnly(can, WORKSHOP_LIVE_VERBS), [can]);
   // ControlTech's own steps work on its own pages (operator, 2026-11-21: "the
   // technicians [can] accept the job and proceed with the assessment stage"):
   // accept, then fix remotely or send it for a physical inspection, which
