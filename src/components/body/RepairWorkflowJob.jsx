@@ -31,7 +31,7 @@ import {
   PHASES, PHASE_OF_STAGE, NEXT_STEP, PATH_LABEL, INTERVENTION_LABEL, DAMAGE_LABEL,
   INVESTIGATION_LABEL, INVESTIGATION_PILL, WORK_KIND_LABEL, WORK_KINDS_AT, workKindsFor, loggedThisStage, editWork, deleteWork, componentLabel, routeOf,
   fetchStoresParts, CARD_STATUS, CARD_SOURCE, shortCard, faultsLabel } from "../../api/repairWorkflow";
-import { NAMED, pickBody, registerNote, technicianGroups } from "../../lib/technicianPick";
+import { pickBody, registerNote, technicianGroups } from "../../lib/technicianPick";
 import "./RepairWorkflow.css";
 
 const WHEN = new Intl.DateTimeFormat("en-GB", {
@@ -294,9 +294,9 @@ function AssessStep({ orgId, job, act, busy }) {
   const [intervention, setIntervention] = useState("tow");
   const [reason, setReason] = useState("");
   const [detail, setDetail] = useState("");
-  const [tech, setTech] = useState({ value: "", name: "" });
-  const technician = pickBody(tech.value, tech.name);
-  const ok = (roadworthy || reason.trim().length > 0) && (tech.value !== NAMED || !!technician);
+  const [tech, setTech] = useState("");
+  const technician = pickBody(tech);
+  const ok = roadworthy || reason.trim().length > 0;
   const assigned = technician ? " Technician assigned." : "";
   const send = () => act("assess", () => assessJob(orgId, job.id, {
     roadworthy, intervention: roadworthy ? "workshop" : intervention, reason,
@@ -319,11 +319,10 @@ function AssessStep({ orgId, job, act, busy }) {
           </label>
         </>
       )}
-      <TechnicianPicker orgId={orgId} value={tech.value} name={tech.name} onChange={setTech}
+      <TechnicianPicker orgId={orgId} value={tech} onChange={setTech}
                         label="Technician who does the job" emptyLabel={job.workshopTechnicianName ? `Keep ${job.workshopTechnicianName}` : "Assign later"} />
       <div className="wf-actions">
         {!roadworthy && !reason.trim() && <span className="wf-hint">Say why the unit cannot reach the workshop</span>}
-        {tech.value === NAMED && !technician && <span className="wf-hint">{"Type the technician's name"}</span>}
         <button type="button" className="sp4-submit-btn" disabled={!ok || !!busy} onClick={send}>
           {busy === "assess" ? "Saving…" : "Record assessment"}
         </button>
@@ -1170,7 +1169,7 @@ export function JobView({ orgId, job, can, userId, onToast, onChanged, onAccepte
   );
 }
 
-/** FactorySuite's technicians and ours, read once per organisation per page. */
+/** FactorySuite's technicians, read once per organisation per page. */
 const technicianCache = new Map();
 function useTechnicians(orgId) {
   const [choices, setChoices] = useState(() => technicianCache.get(orgId) ?? null);
@@ -1185,8 +1184,8 @@ function useTechnicians(orgId) {
   return choices;
 }
 
-/** One select: FactorySuite technicians, then our accounts, then a typed name. */
-function TechnicianPicker({ orgId, value, name, onChange, label, emptyLabel }) {
+/** One select of FactorySuite's technicians for this organisation. */
+function TechnicianPicker({ orgId, value, onChange, label, emptyLabel }) {
   const choices = useTechnicians(orgId);
   const groups = technicianGroups(choices);
   const note = registerNote(choices);
@@ -1196,32 +1195,25 @@ function TechnicianPicker({ orgId, value, name, onChange, label, emptyLabel }) {
       <label className="sp4-field wf-field">
         <span className="sp4-label">{label}</span>
         <select className="sp4-input" value={value} disabled={!choices}
-                onChange={(e) => onChange({ value: e.target.value, name })}>
+                onChange={(e) => onChange(e.target.value)}>
           <option value="">{choices ? emptyLabel : "Loading technicians…"}</option>
           {groups.map((g) => (
             <optgroup key={g.label} label={g.label}>
               {g.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
             </optgroup>
           ))}
-          <option value={NAMED}>Someone else: type a name</option>
         </select>
         {hint && <span className="wf-muted">{hint}</span>}
         {!hint && note && <span className="wf-muted">{note}</span>}
       </label>
-      {value === NAMED && (
-        <label className="sp4-field wf-field">
-          <span className="sp4-label">{"The technician's name"}</span>
-          <input className="sp4-input" value={name} maxLength={200} onChange={(e) => onChange({ value, name: e.target.value })} />
-        </label>
-      )}
     </>
   );
 }
 
 function WorkshopTech({ orgId, job, act, busy }) {
   const [open, setOpen] = useState(false);
-  const [tech, setTech] = useState({ value: "", name: "" });
-  const body = pickBody(tech.value, tech.name);
+  const [tech, setTech] = useState("");
+  const body = pickBody(tech);
   if (!open) {
     return (
       <button type="button" className="sp4-ghost-btn wf-add" onClick={() => setOpen(true)}>
@@ -1231,7 +1223,7 @@ function WorkshopTech({ orgId, job, act, busy }) {
   }
   return (
     <div className="wf-form wf-form--inline">
-      <TechnicianPicker orgId={orgId} value={tech.value} name={tech.name} onChange={setTech}
+      <TechnicianPicker orgId={orgId} value={tech} onChange={setTech}
                         label="Technician" emptyLabel="Pick a technician" />
       <div className="wf-actions">
         <button type="button" className="sp4-ghost-btn" onClick={() => setOpen(false)}>Cancel</button>
