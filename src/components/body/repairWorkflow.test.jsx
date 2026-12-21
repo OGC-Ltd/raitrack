@@ -59,6 +59,15 @@ describe('the job panel shows the one next step, to whoever may take it', () => 
     expect(op).not.toContain('Nothing for you to do here');
   });
 
+  it('lets a technician assess and pick the technician who does the job', () => {
+    const j = job({ stage: 'awaiting_assessment', path: 'physical', ticketNo: 'RT-2026-00042', queue: 'controltech', faultCategory: 'fuel_probe', assignedToId: 'u1' });
+    const html = render(j, grants('repair:claim', 'repair:resolve', 'repair:assess'));
+    expect(html).toContain('Record assessment');
+    expect(html).toContain('Technician who does the job');
+    expect(html).toContain('Someone else: type a name');
+    expect(html).toContain('Assign a technician');
+  });
+
   it('opens the booking strip once a unit is assessed roadworthy', () => {
     const html = render(job({ stage: 'awaiting_assessment', assessments: [{ id: 'a', roadworthy: true, intervention: 'workshop' }] }), grants('repair:book'));
     expect(html).toContain('Book a workshop day');

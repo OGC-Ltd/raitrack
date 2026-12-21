@@ -212,6 +212,9 @@ export const fetchWorkshopDay    = (orgId, workshopId, date) => get(`${base(orgI
 export const fetchInvestigations = (orgId, status = "open") => get(`${base(orgId)}/security-investigations?status=${status}`).then((d) => d ?? []);
 export const fetchSecurityHolders = (orgId) => get(`${base(orgId)}/security-investigations/holders`).then((d) => d ?? []);
 export const fetchAssignees      = (orgId) => get(`${base(orgId)}/assignees`).then((d) => d ?? []);
+/** Who a job can be given to: FactorySuite's sensor technicians and our accounts (lib/technicianPick). */
+export const fetchTechnicians    = (orgId) => get(`${base(orgId)}/technicians`)
+  .then((d) => ({ factorySuite: d?.factorySuite ?? [], factorySuiteOk: d?.factorySuiteOk !== false, accounts: d?.accounts ?? [] }));
 
 // ── FactorySuite Auto Workshop (KASULU) ───────────────────────────────────
 // The workshop's job cards feed the jobs above (server
@@ -260,11 +263,12 @@ export const decidePath     = (orgId, id, path, note) => post(item(orgId, id, "p
 export const assessJob      = (orgId, id, a) => post(item(orgId, id, "assessment"), clean({
   roadworthy: a.roadworthy, intervention: a.intervention, reason: a.reason,
   detail: Object.keys(clean(a.detail ?? {})).length ? clean(a.detail) : undefined,
+  technician: a.technician ?? undefined,
 }));
 export const bookJob        = (orgId, id, workshopId, date) => post(item(orgId, id, "booking"), { workshopId, date });
 export const cancelBooking  = (orgId, id, reason) => post(item(orgId, id, "booking/cancel"), { reason: reason.trim() });
 export const arriveJob      = (orgId, id) => post(item(orgId, id, "arrive"));
-export const assignWorkshop = (orgId, id, { technicianId, name }) => post(item(orgId, id, "workshop-assign"), clean({ technicianId, name }));
+export const assignWorkshop = (orgId, id, { factorySuiteId, technicianId, name }) => post(item(orgId, id, "workshop-assign"), clean({ factorySuiteId, technicianId, name }));
 export const classifyDamage = (orgId, id, d) => post(item(orgId, id, "damage"), clean(d));
 export const voidWarranty   = (orgId, id, note, components) => post(item(orgId, id, "warranty-void"), { note: note.trim(), components });
 export const clearWarranty  = (orgId, id, note) => post(item(orgId, id, "warranty-void/clear"), { note: note.trim() });

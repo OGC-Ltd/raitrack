@@ -25,12 +25,13 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { REPAIRS_CHANGED, STAGE_LABEL, PART_STATUS, workDone, stageLabelOf, stagePillOf } from "../../api/repairs";
 import {
-  fetchTicket, fetchAvailability, fetchWorkshops, fetchAssignees, forwardJob, claimJob, rejectJob, decidePath, assessJob,
+  fetchTicket, fetchAvailability, fetchWorkshops, fetchTechnicians, forwardJob, claimJob, rejectJob, decidePath, assessJob,
   bookJob, cancelBooking, arriveJob, assignWorkshop, voidWarranty, clearWarranty, addWork,
   voidJob, movePhase, requestPart, sourcePart, issuePart, fitPart, receivePart,
   PHASES, PHASE_OF_STAGE, NEXT_STEP, PATH_LABEL, INTERVENTION_LABEL, DAMAGE_LABEL,
   INVESTIGATION_LABEL, INVESTIGATION_PILL, WORK_KIND_LABEL, WORK_KINDS_AT, workKindsFor, loggedThisStage, editWork, deleteWork, componentLabel, routeOf,
   fetchStoresParts, CARD_STATUS, CARD_SOURCE, shortCard, faultsLabel } from "../../api/repairWorkflow";
+import { NAMED, pickBody, registerNote, technicianGroups } from "../../lib/technicianPick";
 import "./RepairWorkflow.css";
 
 const WHEN = new Intl.DateTimeFormat("en-GB", {
@@ -293,11 +294,15 @@ function AssessStep({ orgId, job, act, busy }) {
   const [intervention, setIntervention] = useState("tow");
   const [reason, setReason] = useState("");
   const [detail, setDetail] = useState("");
-  const ok = roadworthy || reason.trim().length > 0;
+  const [tech, setTech] = useState({ value: "", name: "" });
+  const technician = pickBody(tech.value, tech.name);
+  const ok = (roadworthy || reason.trim().length > 0) && (tech.value !== NAMED || !!technician);
+  const assigned = technician ? " Technician assigned." : "";
   const send = () => act("assess", () => assessJob(orgId, job.id, {
     roadworthy, intervention: roadworthy ? "workshop" : intervention, reason,
     detail: roadworthy ? undefined : intervention === "tow" ? { towProvider: detail } : { team: detail },
-  }), roadworthy ? "Assessed roadworthy. Book a workshop day." : "Assessment recorded.");
+    technician,
+  }), (roadworthy ? "Assessed roadworthy. Book a workshop day." : "Assessment recorded.") + assigned);
   return (
     <div className="wf-form">
       <Choice label="Can it safely reach the Auto Workshop?" value={roadworthy} onChange={setRoadworthy}
@@ -314,8 +319,11 @@ function AssessStep({ orgId, job, act, busy }) {
           </label>
         </>
       )}
+      <TechnicianPicker orgId={orgId} value={tech.value} name={tech.name} onChange={setTech}
+                        label="Technician who does the job" emptyLabel={job.workshopTechnicianName ? `Keep ${job.workshopTechnicianName}` : "Assign later"} />
       <div className="wf-actions">
-        {!ok && <span className="wf-hint">Say why the unit cannot reach the workshop</span>}
+        {!roadworthy && !reason.trim() && <span className="wf-hint">Say why the unit cannot reach the workshop</span>}
+        {tech.value === NAMED && !technician && <span className="wf-hint">{"Type the technician's name"}</span>}
         <button type="button" className="sp4-submit-btn" disabled={!ok || !!busy} onClick={send}>
           {busy === "assess" ? "Saving…" : "Record assessment"}
         </button>
@@ -887,8 +895,6 @@ table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:3px 10px
 export default function RepairWorkflowJob({ orgId, itemId, can, userId, onToast, onAccepted = null }) {
   const [job, setJob] = useState(null);
   const [error, setError] = useState(null);
-  const [assignees, setAssignees] = useState(null);
-
   const read = useCallback(() => {
     fetchTicket(orgId, itemId).then((t) => { setJob(t); setError(null); }).catch((e) => setError(e?.message || "Could not load the job"));
   }, [orgId, itemId]);
@@ -901,7 +907,7 @@ export default function RepairWorkflowJob({ orgId, itemId, can, userId, onToast,
   if (error) return <p className="wf-muted">{error}</p>;
   if (!job) return <p className="wf-muted">Reading the job…</p>;
   return <JobView orgId={orgId} job={job} can={can} userId={userId} onToast={onToast} onChanged={read}
-                  assignees={assignees} setAssignees={setAssignees} onAccepted={onAccepted} />;
+                  onAccepted={onAccepted} />;
 }
 
 /** May this person work this job? The server's requireWorkableJob, restated to decide what to draw. */
@@ -913,7 +919,7 @@ export function mayWork(job, can, userId) {
 }
 
 /** The panel for a job already read. Pure of fetching, so it renders in a test. */
-export function JobView({ orgId, job, can, userId, onToast, onChanged, assignees = null, setAssignees = () => {}, onAccepted = null }) {
+export function JobView({ orgId, job, can, userId, onToast, onChanged, onAccepted = null }) {
   const [busy, act] = useAct(onToast, onChanged);
   const canWork = useMemo(() => mayWork(job, can, userId), [job, can, userId]);
 
@@ -1123,8 +1129,8 @@ export function JobView({ orgId, job, can, userId, onToast, onChanged, assignees
             <Fact label="Booked">{booking ? `${booking.workshop?.name ?? "Workshop"} · ${dayLabel(booking.bookingDate)}${booking.status === "arrived" ? " · arrived" : ""}` : null}</Fact>
             <Fact label="Technician">{job.workshopTechnicianName}</Fact>
           </dl>
-          {job.ticketNo && job.path === "physical" && !closed && can("repair:book") && (
-            <WorkshopTech orgId={orgId} job={job} act={act} busy={busy} assignees={assignees} setAssignees={setAssignees} />
+          {job.ticketNo && job.path === "physical" && !closed && (can("repair:book") || can("repair:assess")) && (
+            <WorkshopTech orgId={orgId} job={job} act={act} busy={busy} />
           )}
         </Section>
       )}
@@ -1164,13 +1170,58 @@ export function JobView({ orgId, job, can, userId, onToast, onChanged, assignees
   );
 }
 
-function WorkshopTech({ orgId, job, act, busy, assignees, setAssignees }) {
-  const [open, setOpen] = useState(false);
-  const [techId, setTechId] = useState("");
-  const [name, setName] = useState("");
+/** FactorySuite's technicians and ours, read once per organisation per page. */
+const technicianCache = new Map();
+function useTechnicians(orgId) {
+  const [choices, setChoices] = useState(() => technicianCache.get(orgId) ?? null);
   useEffect(() => {
-    if (open && assignees === null) fetchAssignees(orgId).then(setAssignees).catch(() => setAssignees([]));
-  }, [open, assignees, orgId, setAssignees]);
+    if (technicianCache.has(orgId)) { setChoices(technicianCache.get(orgId)); return undefined; }
+    let live = true;
+    fetchTechnicians(orgId)
+      .then((c) => { technicianCache.set(orgId, c); if (live) setChoices(c); })
+      .catch(() => { if (live) setChoices({ factorySuite: [], factorySuiteOk: false, accounts: [] }); });
+    return () => { live = false; };
+  }, [orgId]);
+  return choices;
+}
+
+/** One select: FactorySuite technicians, then our accounts, then a typed name. */
+function TechnicianPicker({ orgId, value, name, onChange, label, emptyLabel }) {
+  const choices = useTechnicians(orgId);
+  const groups = technicianGroups(choices);
+  const note = registerNote(choices);
+  const hint = groups.flatMap((g) => g.options).find((o) => o.value === value)?.hint;
+  return (
+    <>
+      <label className="sp4-field wf-field">
+        <span className="sp4-label">{label}</span>
+        <select className="sp4-input" value={value} disabled={!choices}
+                onChange={(e) => onChange({ value: e.target.value, name })}>
+          <option value="">{choices ? emptyLabel : "Loading technicians…"}</option>
+          {groups.map((g) => (
+            <optgroup key={g.label} label={g.label}>
+              {g.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </optgroup>
+          ))}
+          <option value={NAMED}>Someone else: type a name</option>
+        </select>
+        {hint && <span className="wf-muted">{hint}</span>}
+        {!hint && note && <span className="wf-muted">{note}</span>}
+      </label>
+      {value === NAMED && (
+        <label className="sp4-field wf-field">
+          <span className="sp4-label">{"The technician's name"}</span>
+          <input className="sp4-input" value={name} maxLength={200} onChange={(e) => onChange({ value, name: e.target.value })} />
+        </label>
+      )}
+    </>
+  );
+}
+
+function WorkshopTech({ orgId, job, act, busy }) {
+  const [open, setOpen] = useState(false);
+  const [tech, setTech] = useState({ value: "", name: "" });
+  const body = pickBody(tech.value, tech.name);
   if (!open) {
     return (
       <button type="button" className="sp4-ghost-btn wf-add" onClick={() => setOpen(true)}>
@@ -1180,23 +1231,12 @@ function WorkshopTech({ orgId, job, act, busy, assignees, setAssignees }) {
   }
   return (
     <div className="wf-form wf-form--inline">
-      <label className="sp4-field wf-field">
-        <span className="sp4-label">Technician with an account</span>
-        <select className="sp4-input" value={techId} onChange={(e) => setTechId(e.target.value)}>
-          <option value="">Not listed</option>
-          {(assignees ?? []).map((a) => <option key={a.id} value={a.id}>{a.fullName ?? a.email}</option>)}
-        </select>
-      </label>
-      {!techId && (
-        <label className="sp4-field wf-field">
-          <span className="sp4-label">Or the mechanic's name</span>
-          <input className="sp4-input" value={name} maxLength={200} onChange={(e) => setName(e.target.value)} />
-        </label>
-      )}
+      <TechnicianPicker orgId={orgId} value={tech.value} name={tech.name} onChange={setTech}
+                        label="Technician" emptyLabel="Pick a technician" />
       <div className="wf-actions">
         <button type="button" className="sp4-ghost-btn" onClick={() => setOpen(false)}>Cancel</button>
-        <button type="button" className="sp4-submit-btn" disabled={(!techId && !name.trim()) || !!busy}
-                onClick={async () => { if (await act("ws", () => assignWorkshop(orgId, job.id, techId ? { technicianId: techId } : { name }), "Technician assigned.")) setOpen(false); }}>
+        <button type="button" className="sp4-submit-btn" disabled={!body || !!busy}
+                onClick={async () => { if (await act("ws", () => assignWorkshop(orgId, job.id, body), "Technician assigned.")) setOpen(false); }}>
           {busy === "ws" ? "Saving…" : "Assign"}
         </button>
       </div>
