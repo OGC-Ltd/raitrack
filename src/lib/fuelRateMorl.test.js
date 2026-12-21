@@ -24,7 +24,7 @@ describe("Menengai's fuel consumption sheet (operator, 13 Nov 2026)", () => {
   });
   it('their columns, in order, with probe, actual and variance beside one another', () => {
     expect(MORL_FCR_HEADS).toEqual(['Reg', 'Target Consumption', 'Missed Fillings', 'Missing (Recorded by MORL, Missing on Track3)',
-      'Possible Return Pipe Theft (L)', 'Return Pipe Theft', 'Total Distance Covered', 'Initial Level', 'Amount Filled (Probe reading)',
+      'Possible Return Pipe Theft (L)', 'Confirmed Return Pipe Theft', 'Total Distance Covered', 'Initial Level', 'Amount Filled (Probe reading)',
       'Amount Filled (Actual Fill)', 'Variance', 'Final Level',
       'Amnt Consumed (With Thefts)', 'Consumption Rate (With Thefts)', 'Amnt Consumed (Minus Thefts)', 'Consumption Rate (Minus Thefts)', 'Expected Consumption (L)', 'Expected', 'Comment']);
   });
@@ -204,6 +204,7 @@ describe('Missing (Recorded by MORL, Missing on Track3): the actual fill over th
     ws.eachRow((x, n) => { if (x.getCell(1).value === 'Reg') headRow = n; });
     expect(ws.getCell(headRow, 4).value).toBe('Missing (Recorded by MORL, Missing on Track3)');
     expect(ws.getCell(headRow, 5).value).toBe('Possible Return Pipe Theft (L)');
+    expect(ws.getCell(headRow, 6).value).toBe('Confirmed Return Pipe Theft');
     expect(String(ws.getCell(headRow + 1, 4).value)).toBe('51.4');
   });
 });

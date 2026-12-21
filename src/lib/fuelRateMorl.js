@@ -69,7 +69,8 @@ export const MORL_FCR_COLUMNS = [
   // It is what the two consumption pairs are now worked out from.
   // Renamed from Possible Theft (L) (operator, 21 Dec 2026)
   { head: 'Possible Return Pipe Theft (L)', fill: BLUE },
-  { head: 'Return Pipe Theft', fill: BLUE },
+  // MORL's own figure, typed in with Edit; renamed from Return Pipe Theft (operator, 21 Dec 2026)
+  { head: 'Confirmed Return Pipe Theft', fill: BLUE },
   { head: 'Total Distance Covered', fill: BLUE },
   { head: 'Initial Level', fill: BLUE },
   { head: 'Amount Filled (Probe reading)', pdfHead: 'Filled (probe)', fill: BLUE },
@@ -284,7 +285,7 @@ export function fcrMorlDoc(rows, { from, to, fleet, orgCode, now = Date.now() })
     blocks: [
       { kind: 'bar', title: range, aside: `${list.length} vehicle${list.length === 1 ? '' : 's'}` },
       list.length ? { kind: 'table', cols, head: [], size: 6.6, rows: [headRow, ...body] } : { kind: 'none', text: 'No units to report in this period.' },
-      { kind: 'note', text: 'Missed Fillings and Return Pipe Theft are MORL\'s own figures: type them in with Edit. Missing (Recorded by MORL, Missing on Track3) is the actual fill less the probe\'s, where it is more than 10 L; a figure typed in with Edit replaces it. Expected Consumption is the distance divided by the unit\'s target (km/L). Expected: Above expected (red) where the fuel used is more than 10% and at least 5 L over the expected, and the litres over are the Possible Return Pipe Theft (red). Amnt Consumed (With Thefts) is the fuel the tank lost, the possible theft included; Amnt Consumed (Minus Thefts) is that less the possible theft, which is what the unit would have used at its target. Consumption Rate is km per litre; shaded green (best) to yellow (lowest) among units whose probe reads true. Comment is the probe\'s status: PROBE ISSUE where the rate cannot be real (over twice the target, over 15 km/L without one, or moved and used none).' },
+      { kind: 'note', text: 'Missed Fillings and Confirmed Return Pipe Theft are MORL\'s own figures: type them in with Edit. Missing (Recorded by MORL, Missing on Track3) is the actual fill less the probe\'s, where it is more than 10 L; a figure typed in with Edit replaces it. Expected Consumption is the distance divided by the unit\'s target (km/L). Expected: Above expected (red) where the fuel used is more than 10% and at least 5 L over the expected, and the litres over are the Possible Return Pipe Theft (red). Amnt Consumed (With Thefts) is the fuel the tank lost, the possible theft included; Amnt Consumed (Minus Thefts) is that less the possible theft, which is what the unit would have used at its target. Consumption Rate is km per litre; shaded green (best) to yellow (lowest) among units whose probe reads true. Comment is the probe\'s status: PROBE ISSUE where the rate cannot be real (over twice the target, over 15 km/L without one, or moved and used none).' },
     ],
     footer: `${fleet} · Fuel Consumption Rate · ${range}`,
     landscape: true,
