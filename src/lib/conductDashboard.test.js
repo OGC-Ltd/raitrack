@@ -538,6 +538,43 @@ describe('a group with no cases', () => {
   });
 });
 
+/* Option B (operator, 21 Dec 2026): Shared on WhatsApp leads, Action taken beside it. */
+describe('the Shared on WhatsApp card and its sentence', () => {
+  const kpis = { breaches: 392, vehicles: 26, cases: 34, acted: 1, actionRate: 3, shared: 12, sharedActionRate: 8 };
+
+  it('leads with the shared count, Action taken beside it, the share of the shared', () => {
+    const [card] = kpiTiles({ kpis, coverage: {} }).filter((t) => t.key === 'acted');
+    expect(card).toMatchObject({
+      label: 'Shared on WhatsApp', value: '12',
+      aside: { label: 'Action taken', value: '1' },
+      sub: '8% actioned. Target is 70%.', bar: 8, target: 70,
+    });
+  });
+
+  it('says so when nothing was shared', () => {
+    const [card] = kpiTiles({ kpis: { ...kpis, shared: 0, acted: 0, sharedActionRate: null }, coverage: {} })
+      .filter((t) => t.key === 'acted');
+    expect(card.value).toBe('0');
+    expect(card.sub).toBe('None shared yet');
+    expect(card.bar).toBeNull();
+  });
+
+  it('keeps the old card where the server sends no shared count', () => {
+    const [card] = kpiTiles({ kpis: { cases: 34, acted: 1, actionRate: 3 }, coverage: {} }).filter((t) => t.key === 'acted');
+    expect(card.label).toBe('Action taken');
+    expect(card.aside).toBeUndefined();
+  });
+
+  it('the summary names the shared cases and the share of them', () => {
+    const say = (k) => summaryWords({ ...SAMPLE, kpis: { ...SAMPLE.kpis, ...k }, groups: [] });
+    expect(say(kpis)).toContain('There were 34 cases reported and 12 shared on WhatsApp, but feedback was recorded on only 8% of those shared.');
+    expect(say({ ...kpis, shared: 10, acted: 8, sharedActionRate: 80 }))
+      .toContain('There were 34 cases reported and 10 shared on WhatsApp, and feedback was recorded on 80% of those shared.');
+    expect(say({ ...kpis, shared: 0, acted: 0, sharedActionRate: null }))
+      .toContain('There were 34 cases reported, and none was shared on WhatsApp.');
+  });
+});
+
 /* The two tiles that take a tone from what they hold, as the sample does. */
 describe('the card row\'s own warnings', () => {
   it('says "under 1%" rather than rounding a real follow-up down to nothing', () => {

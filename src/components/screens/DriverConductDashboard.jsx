@@ -252,7 +252,10 @@ function Summary({ data }) {
               <Icon svg={t.key === 'coverage' && t.tone === 'warn' ? TILE_ICONS.coverageWarn : TILE_ICONS[ICON_BY_TILE[i]]} />
               <span className="dcd-kpi-label">{t.label}</span>
             </header>
-            <div className="dcd-kpi-value">{t.value}</div>
+            <div className="dcd-kpi-value">
+              {t.value}
+              {t.aside && <span className="dcd-kpi-aside">{t.aside.label} <b>{t.aside.value}</b></span>}
+            </div>
             {t.sub && <div className={`dcd-kpi-sub${t.subTone ? ` is-${t.subTone}` : ''}`}>{t.sub}</div>}
             {t.sub2 && <div className="dcd-kpi-sub">{t.sub2}</div>}
             {t.bar != null && (
