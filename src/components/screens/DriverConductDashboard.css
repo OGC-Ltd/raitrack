@@ -184,6 +184,7 @@
 /* A second figure beside the main one: "Action taken 1" on the Shared on WhatsApp card */
 .dcd-kpi-aside { margin-left: 14px; font-size: var(--dcd-fs-body); font-weight: 500; color: var(--dcd-ink); white-space: nowrap; }
 .dcd-kpi-aside b { font-weight: 700; color: var(--dcd-fig); }
+.dcd-kpi-unit { margin-left: 6px; font-size: var(--dcd-fs-body); font-weight: 400; color: var(--dcd-label); }
 .dcd-kpi-sub { margin-top: 3px; font-size: var(--dcd-fs-body); font-weight: 500; color: var(--dcd-ink); }
 .dcd-kpi-sub.is-good { color: var(--dcd-good); }
 .dcd-kpi-sub.is-bad  { color: var(--dcd-bad); }
@@ -371,6 +372,8 @@
 .dcd-chip.is-bad  { background: color-mix(in srgb, var(--dcd-bad) 14%, var(--dcd-card)); color: var(--dcd-bad); }
 .dcd-chip.is-good { background: color-mix(in srgb, var(--dcd-good) 16%, var(--dcd-card)); color: var(--dcd-good); }
 .dcd-chip.is-mut  { background: var(--dcd-wash); color: var(--dcd-label); }
+.dcd-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.dcd-chips .dcd-chip { margin-top: 0; }
 
 /* What the cameras and trackers picked up */
 .dcd-fam h3 { color: var(--dcd-blue); }

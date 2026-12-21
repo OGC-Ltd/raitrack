@@ -22,7 +22,7 @@ import {
   TOP_REPEAT, repeatRows, cohortWindowWords, actionEffectWords, dayShort,
   thingsUnderReview, kindTable,
   weekSpans, attentionTiles, groupShares,
-  incidentsPerWeekSvg, actionedPerWeekSvg, actionedWords,
+  incidentsPerWeekSvg, actionedPerWeekSvg, actionedWords, groupFollowUp,
 } from './conductDashboard';
 import { groupIcon, groupColour, kindIcon, TILE_ICONS, REVIEW_ICONS, C } from './conductIcons';
 
@@ -71,6 +71,7 @@ h3 { font-size:10.2pt; font-weight:700; color:${NAVY}; margin:0 0 .8mm }
 .cd-tile b { font-size:8.4pt; font-weight:400; color:var(--mut) }
 .cd-tile strong { display:block; font-size:23pt; font-weight:700; color:${INK}; line-height:1.1 }
 .cd-tile strong .cd-aside { font-style:normal; font-size:8.4pt; font-weight:500; color:var(--ink); margin-left:4mm; white-space:nowrap }
+.cd-tile strong .cd-unit { font-style:normal; font-size:8.4pt; font-weight:400; color:var(--mut); margin-left:1.6mm }
 .cd-tile strong .cd-aside b { font-weight:700; color:${INK} }
 .cd-tile span { display:block; font-size:8.4pt; color:var(--ink); margin-top:1.4mm; line-height:1.45 }
 .cd-tile i { display:block; height:1.2mm; border-radius:.6mm; background:#eceff3; margin-top:auto; position:relative; overflow:hidden }
@@ -121,7 +122,9 @@ h3 { font-size:10.2pt; font-weight:700; color:${NAVY}; margin:0 0 .8mm }
 .cd-chip.bad { background:#fdecea; color:${BAD} } .cd-chip.good { background:#d8efdc; color:${C.greenText} }
 .cd-chip.mut { background:#eef1f4; color:var(--mut) }
 .cd-gc.is-bad { border:.9pt solid ${BAD}; background:#fdecea }
-.cd-gc.is-bad span em { color:${BAD}; font-style:normal; font-weight:700 }
+.cd-gc span em.bad { color:${BAD}; font-style:normal; font-weight:700 }
+.cd-gc .cd-chips { display:flex; flex-wrap:wrap; gap:1.4mm; margin-top:2mm }
+.cd-gc .cd-chips .cd-chip { margin-top:0 }
 
 /* ── what the cameras and trackers picked up ──────────────────────────── */
 .cd-fam h3 { color:${BLUE} } .cd-fam.sys h3 { color:${ORANGE} }
@@ -177,14 +180,7 @@ h3 { font-size:10.2pt; font-weight:700; color:${NAVY}; margin:0 0 .8mm }
 `;
 
 const who = (name) => `<span class="cd-av">${esc(initials(name))}</span>${esc(name)}`;
-/**
- * The follow-up chip's colour, on the same 70% target the summary uses.
- *
- * No middle tier: the sample paints 5% and 0% the same red, and a group at
- * half the target is not half-good.
- */
-const TARGET = 70;
-const chipTone = (rate) => (rate >= TARGET ? 'good' : 'bad');
+// The follow-up chips' colours, on the 70% target, are set in groupFollowUp.
 const bar = (share, colour, target) => '<i>' +
   `<u style="width:${Math.max(0, Math.min(100, share || 0))}%${colour ? `;background:${colour}` : ''}"></u>` +
   `${target == null ? '' : `<em style="left:${Math.max(0, Math.min(100, target))}%"></em>`}</i>`;
@@ -213,7 +209,7 @@ function tilesHtml(data) {
     const icon = t.key === 'coverage' && t.tone === 'warn' ? TILE_ICONS.coverageWarn : TILE_ICONS[ICON_BY_TILE[i]];
     return `<div class="cd-tile${t.tone ? ` is-${t.tone}` : ''}">` +
       `<header>${icon ?? ''}<b>${esc(t.label)}</b></header>` +
-      `<strong>${esc(t.value)}${t.aside ? `<em class="cd-aside">${esc(t.aside.label)} <b>${esc(t.aside.value)}</b></em>` : ''}</strong>` +
+      `<strong>${esc(t.value)}${t.unit ? `<em class="cd-unit">${esc(t.unit)}${t.aside ? ' ·' : ''}</em>` : ''}${t.aside ? `<em class="cd-aside">${esc(t.aside.label)} <b>${esc(t.aside.value)}</b></em>` : ''}</strong>` +
       `${t.sub ? `<span class="${t.subTone ? `is-${t.subTone}` : ''}">${esc(t.sub)}</span>` : ''}` +
       `${t.sub2 ? `<span>${esc(t.sub2)}</span>` : ''}` +
       `${t.bar == null ? '' : bar(t.bar, null, t.target)}</div>`;
@@ -240,17 +236,16 @@ function followUpHtml(data) {
     || (b.breaches || 0) - (a.breaches || 0) || a.group.localeCompare(b.group));
   return '<h2>Supervisor follow-up by fleet group</h2>' +
     `<div class="cd-cards">${ordered.map((g) => {
-      const quiet = !g.cases;
-      const bad = !quiet && !g.acted;
-      return `<div class="cd-gc cd-gc--act${bad ? ' is-bad' : ''}"><header>${groupIcon(g.group)}<b>${esc(g.group)}</b></header>` +
-        `<strong>${num(g.cases)}<em>cases</em></strong>` +
-        (quiet
-          ? '<span>No incidents this period</span>'
-          : `<span><em>${num(g.acted)} actioned</em> · ${num(g.open)} with no feedback</span>`) +
-        bar(quiet ? 0 : g.actionRate) +
-        // Green only once the group is at the target the summary measures
-        // everyone against; amber short of it; red where nothing was answered.
-        `<span class="cd-chip ${quiet ? 'good' : chipTone(g.actionRate)}">${quiet ? 'Clean' : `${percent(g.actionRate)} actioned`}</span>` +
+      // The same card as the page: shared over the group's dashcam cases, a
+      // chip each for shared and actioned against the target, and a red
+      // border where either is short (approved 21 Dec 2026).
+      const c = groupFollowUp(g);
+      const line = c.lineBad ? `<em class="bad">${esc(c.line)}</em>` : c.rest ? `<em>${esc(c.line)}</em>` : esc(c.line);
+      return `<div class="cd-gc cd-gc--act${c.bad ? ' is-bad' : ''}"><header>${groupIcon(g.group)}<b>${esc(g.group)}</b></header>` +
+        `<strong>${esc(c.value)}<em>${esc(c.unit)}</em></strong>` +
+        `<span>${line}${esc(c.rest ?? '')}</span>` +
+        bar(c.bar) +
+        `<div class="cd-chips">${c.chips.map((x) => `<span class="cd-chip ${x.tone}">${esc(x.text)}</span>`).join('')}</div>` +
         '</div>';
     }).join('')}</div>`;
 }
