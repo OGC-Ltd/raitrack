@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import ExcelJS from 'exceljs';
-import { isMorlFcr, morlFcrRows, morlFcrCells, morlFcrTable, rateScale, fcrMorlDoc, morlFcrSheet, probeStatus, expectedFigures, MORL_FCR_HEADS, MORL_FCR_COLUMNS, RATE_COL, EXPECT_COL, THEFT_COL, COMMENT_COL, ABOVE_FILL } from './fuelRateMorl';
+import { missingOnTrackL, MISSING_MARGIN_L, isMorlFcr, morlFcrRows, morlFcrCells, morlFcrTable, rateScale, fcrMorlDoc, morlFcrSheet, probeStatus, expectedFigures, MORL_FCR_HEADS, MORL_FCR_COLUMNS, RATE_COL, EXPECT_COL, THEFT_COL, COMMENT_COL, ABOVE_FILL } from './fuelRateMorl';
 import { buildWorkbook } from '../utils/xlsxExport';
 
 // As the server sends them (reports/fuel-consumption-rate), figures from Menengai's own sheet
@@ -24,7 +24,7 @@ describe("Menengai's fuel consumption sheet (operator, 13 Nov 2026)", () => {
   });
   it('their columns, in order, with probe, actual and variance beside one another', () => {
     expect(MORL_FCR_HEADS).toEqual(['Reg', 'Target Consumption', 'Missed Fillings', 'Missing (Recorded by MORL, Missing on Track3)',
-      'Possible Theft (L)', 'Return Pipe Theft', 'Total Distance Covered', 'Initial Level', 'Amount Filled (Probe reading)',
+      'Possible Return Pipe Theft (L)', 'Return Pipe Theft', 'Total Distance Covered', 'Initial Level', 'Amount Filled (Probe reading)',
       'Amount Filled (Actual Fill)', 'Variance', 'Final Level',
       'Amnt Consumed (With Thefts)', 'Consumption Rate (With Thefts)', 'Amnt Consumed (Minus Thefts)', 'Consumption Rate (Minus Thefts)', 'Expected Consumption (L)', 'Expected', 'Comment']);
   });
@@ -174,5 +174,36 @@ describe("Menengai's sheet as a CSV (review, 13 Nov 2026)", async () => {
     const csv = buildCsv(s.head, s.body);
     expect(csv).not.toContain('[object Object]');
     expect(csv.split('\r\n')[1].startsWith('KCK 456G,')).toBe(true);
+  });
+});
+
+describe('Missing (Recorded by MORL, Missing on Track3): the actual fill over the probe, past 10 L (21 Dec 2026)', () => {
+  it('shows the full difference where the actual fill is more than 10 L over the probe', () => {
+    expect(MISSING_MARGIN_L).toBe(10);
+    expect(missingOnTrackL({ filledL: 46.6, actualFilledL: 98 })).toBeCloseTo(51.4, 5);
+    expect(missingOnTrackL({ filledL: 40, actualFilledL: 50 })).toBeNull();      // exactly 10: within the margin
+    expect(missingOnTrackL({ filledL: 40, actualFilledL: 50.1 })).toBeCloseTo(10.1, 5);
+    expect(missingOnTrackL({ filledL: 213.5, actualFilledL: 60 })).toBeNull();   // actual less than the probe
+    expect(missingOnTrackL({ filledL: 0, actualFilledL: null })).toBeNull();     // no actual fill recorded
+  });
+  it('fills the Missing cell, and leaves every other cell as it was', () => {
+    const [r] = morlFcrRows([KBE]);
+    const before = morlFcrCells({ ...r, actualFilledL: null, varianceL: null });
+    const after = morlFcrCells({ ...r, actualFilledL: (r.filledL ?? 0) + 51.4, varianceL: 51.4 });
+    expect(after[3]).toBe('51.4');
+    expect(before[3]).toBe('');
+    expect(after.filter((_, i) => ![3, 9, 10].includes(i))).toEqual(before.filter((_, i) => ![3, 9, 10].includes(i)));
+  });
+  it('carries it into the Excel file and the PDF table', async () => {
+    const [r] = morlFcrRows([KBE]);
+    const row = { ...KBE, actualFilledL: (r.filledL ?? 0) + 51.4 };
+    const s = morlFcrSheet([row]);
+    const wb = buildWorkbook(ExcelJS, { head: s.head, body: s.body, headFills: s.headFills, title: 'Fuel Consumption Rate' });
+    const ws = wb.worksheets[0];
+    let headRow = null;
+    ws.eachRow((x, n) => { if (x.getCell(1).value === 'Reg') headRow = n; });
+    expect(ws.getCell(headRow, 4).value).toBe('Missing (Recorded by MORL, Missing on Track3)');
+    expect(ws.getCell(headRow, 5).value).toBe('Possible Return Pipe Theft (L)');
+    expect(String(ws.getCell(headRow + 1, 4).value)).toBe('51.4');
   });
 });

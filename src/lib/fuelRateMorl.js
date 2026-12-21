@@ -40,6 +40,25 @@ export const TARGET_MULTIPLE = 2;
 export const OVER_SHARE = 0.10;
 export const OVER_MIN_L = 5;
 
+/**
+ * Missing (Recorded by MORL, Missing on Track3): fuel MORL recorded as filled
+ * that the probe did not see — the actual fill over the probe's, shown in full
+ * when it is more than this (operator, 21 Dec 2026: "where filled actual is
+ * more than filled probe, we can give it a margin of 10 litres"). Shown only:
+ * no other figure is worked out from it, and a figure typed in with Edit
+ * replaces it.
+ */
+export const MISSING_MARGIN_L = 10;
+
+/** The Missing cell's litres, or null: the actual fill less the probe's, past the margin. */
+export function missingOnTrackL(r) {
+  const actual = num(r?.actualFilledL);
+  const probe = num(r?.filledL);
+  if (actual == null || probe == null) return null;
+  const gap = actual - probe;
+  return gap > MISSING_MARGIN_L ? gap : null;
+}
+
 /** Their heads, in their order, with each head's fill. */
 export const MORL_FCR_COLUMNS = [
   { head: 'Reg', fill: BLUE },
@@ -48,7 +67,8 @@ export const MORL_FCR_COLUMNS = [
   { head: 'Missing (Recorded by MORL, Missing on Track3)', fill: BLUE },
   // Possible theft, in the place Actual Theft held (operator, 11 Dec 2026).
   // It is what the two consumption pairs are now worked out from.
-  { head: 'Possible Theft (L)', fill: BLUE },
+  // Renamed from Possible Theft (L) (operator, 21 Dec 2026)
+  { head: 'Possible Return Pipe Theft (L)', fill: BLUE },
   { head: 'Return Pipe Theft', fill: BLUE },
   { head: 'Total Distance Covered', fill: BLUE },
   { head: 'Initial Level', fill: BLUE },
@@ -194,7 +214,8 @@ export function morlFcrCells(r) {
   return [
     r.plate ?? '',
     r.targetKmPerL != null ? fig(r.targetKmPerL) : (r.target?.words ?? ''),
-    '', '',                                  // Missed fillings, Missing: MORL's figures
+    '',                                      // Missed fillings: MORL's figure
+    oneDecimal(missingOnTrackL(r)).replace('—', ''),  // Missing: actual fill over the probe's, past the margin
     fig(r.possibleTheftL),
     '',                                      // Return pipe theft: MORL's figure
     fig(r.distanceKm), fig(r.startL), fig(r.filledL), oneDecimal(r.actualFilledL), variance, fig(r.endL),
@@ -263,7 +284,7 @@ export function fcrMorlDoc(rows, { from, to, fleet, orgCode, now = Date.now() })
     blocks: [
       { kind: 'bar', title: range, aside: `${list.length} vehicle${list.length === 1 ? '' : 's'}` },
       list.length ? { kind: 'table', cols, head: [], size: 6.6, rows: [headRow, ...body] } : { kind: 'none', text: 'No units to report in this period.' },
-      { kind: 'note', text: 'Missed Fillings, Missing (Recorded by MORL, Missing on Track3) and Return Pipe Theft are MORL\'s own figures: type them in with Edit. Expected Consumption is the distance divided by the unit\'s target (km/L). Expected: Above expected (red) where the fuel used is more than 10% and at least 5 L over the expected, and the litres over are the Possible Theft (red). Amnt Consumed (With Thefts) is the fuel the tank lost, the possible theft included; Amnt Consumed (Minus Thefts) is that less the possible theft, which is what the unit would have used at its target. Consumption Rate is km per litre; shaded green (best) to yellow (lowest) among units whose probe reads true. Comment is the probe\'s status: PROBE ISSUE where the rate cannot be real (over twice the target, over 15 km/L without one, or moved and used none).' },
+      { kind: 'note', text: 'Missed Fillings and Return Pipe Theft are MORL\'s own figures: type them in with Edit. Missing (Recorded by MORL, Missing on Track3) is the actual fill less the probe\'s, where it is more than 10 L; a figure typed in with Edit replaces it. Expected Consumption is the distance divided by the unit\'s target (km/L). Expected: Above expected (red) where the fuel used is more than 10% and at least 5 L over the expected, and the litres over are the Possible Return Pipe Theft (red). Amnt Consumed (With Thefts) is the fuel the tank lost, the possible theft included; Amnt Consumed (Minus Thefts) is that less the possible theft, which is what the unit would have used at its target. Consumption Rate is km per litre; shaded green (best) to yellow (lowest) among units whose probe reads true. Comment is the probe\'s status: PROBE ISSUE where the rate cannot be real (over twice the target, over 15 km/L without one, or moved and used none).' },
     ],
     footer: `${fleet} · Fuel Consumption Rate · ${range}`,
     landscape: true,
