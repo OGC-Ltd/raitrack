@@ -25,7 +25,7 @@ import {
   num, percent, longDate, periodWords, fleetDayOf, initials, summaryWords, kpiTiles,
   thingsUnderReview, kindTable, weekSpans, attentionTiles, groupShares,
   incidentsPerWeekSvg, actionedPerWeekSvg, actionedWords,
-  repeatRows, cohortWindowWords, actionEffectWords, dayShort,
+  repeatRows, cohortWindowWords, actionEffectWords, dayShort, groupSharedWords,
 } from '../../lib/conductDashboard';
 import { groupIcon, groupColour, kindIcon, TILE_ICONS, REVIEW_ICONS } from '../../lib/conductIcons';
 import EmptyNote from '../shared/EmptyNote';
@@ -348,6 +348,7 @@ function FollowUp({ data }) {
                      chip={g.cases ? `${percent(g.actionRate)} actioned` : 'Clean'}
                      chipTone={g.cases ? (g.actionRate >= TARGET ? 'good' : 'bad') : 'good'}>
             <div className="dcd-gc-value">{num(g.cases)}<em>cases</em></div>
+            {groupSharedWords(g) && <p>{groupSharedWords(g)}</p>}
             {g.cases
               ? <p><em className={g.acted ? '' : 'is-bad'}>{num(g.acted)} actioned</em> · {num(g.open)} with no feedback</p>
               : <p>No incidents this period</p>}

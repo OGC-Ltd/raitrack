@@ -22,7 +22,7 @@ import {
   TOP_REPEAT, repeatRows, cohortWindowWords, actionEffectWords, dayShort,
   thingsUnderReview, kindTable,
   weekSpans, attentionTiles, groupShares,
-  incidentsPerWeekSvg, actionedPerWeekSvg, actionedWords,
+  incidentsPerWeekSvg, actionedPerWeekSvg, actionedWords, groupSharedWords,
 } from './conductDashboard';
 import { groupIcon, groupColour, kindIcon, TILE_ICONS, REVIEW_ICONS, C } from './conductIcons';
 
@@ -244,6 +244,7 @@ function followUpHtml(data) {
       const bad = !quiet && !g.acted;
       return `<div class="cd-gc cd-gc--act${bad ? ' is-bad' : ''}"><header>${groupIcon(g.group)}<b>${esc(g.group)}</b></header>` +
         `<strong>${num(g.cases)}<em>cases</em></strong>` +
+        (groupSharedWords(g) ? `<span>${esc(groupSharedWords(g))}</span>` : '') +
         (quiet
           ? '<span>No incidents this period</span>'
           : `<span><em>${num(g.acted)} actioned</em> · ${num(g.open)} with no feedback</span>`) +
