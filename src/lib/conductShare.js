@@ -45,14 +45,16 @@ const s = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 /**
  * The Alert line: who, how many breaches, and where they came from.
  * "John Otieno has recorded 3 policy breaches as of now, with 1 from no seatbelt and 2 from on phone."
- * With no driver: "This unit has recorded …".
+ * With no driver: "This unit has recorded …". A kind at 0 is left out
+ * (operator, 21 Dec 2026): "… 2 policy breaches as of now, with 2 from no seatbelt."
  */
 export function alertWords(c) {
   const who = String(c?.driver ?? '').trim() || 'This unit';
   const belt = c?.seatbelt ?? 0;
   const phone = c?.phone ?? 0;
-  return `${who} has recorded ${s(belt + phone, 'policy breach', 'policy breaches')} as of now, `
-    + `with ${belt} from no seatbelt and ${phone} from on phone.`;
+  const parts = [belt && `${belt} from no seatbelt`, phone && `${phone} from on phone`].filter(Boolean);
+  return `${who} has recorded ${s(belt + phone, 'policy breach', 'policy breaches')} as of now`
+    + (parts.length ? `, with ${parts.join(' and ')}.` : '.');
 }
 
 /**

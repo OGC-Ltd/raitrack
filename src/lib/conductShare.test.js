@@ -42,7 +42,12 @@ describe('the WhatsApp message', () => {
   });
 
   it('with no driver says "This unit"', () => {
-    expect(alertWords(kase({ driver: '', phone: 1 }))).toBe('This unit has recorded 1 policy breach as of now, with 0 from no seatbelt and 1 from on phone.');
+    expect(alertWords(kase({ driver: '', phone: 1 }))).toBe('This unit has recorded 1 policy breach as of now, with 1 from on phone.');
+  });
+
+  it('leaves out a kind at 0', () => {
+    expect(alertWords(kase({ driver: '', seatbelt: 2, phone: 0 }))).toBe('This unit has recorded 2 policy breaches as of now, with 2 from no seatbelt.');
+    expect(alertWords(kase({ driver: '', seatbelt: 0, phone: 0 }))).toBe('This unit has recorded 0 policy breaches as of now.');
   });
 
   it('leaves what is not known blank rather than guessing', () => {

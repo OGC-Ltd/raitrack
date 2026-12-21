@@ -89,6 +89,19 @@ export function ShareDialog({ kase, vehicle, lastAt, onShared, onClose }) {
   }, [onClose]);
 
   const open = () => window.open(whatsAppUrl(text), '_blank', 'noopener');
+  // The message as it stands, for a group or a desktop chat the link does not reach
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // No clipboard access (an old browser, or not allowed): select it to copy by hand
+      box.current?.select();
+      setProblem('Press Ctrl+C to copy the selected message.');
+    }
+  };
   const mark = async () => {
     setSaving(true);
     setProblem(null);
@@ -123,6 +136,7 @@ export function ShareDialog({ kase, vehicle, lastAt, onShared, onClose }) {
         <div className="sp4-modal-foot">
           {problem && <span className="oi-problem" role="alert">{problem}</span>}
           <button type="button" className="sp4-ghost-btn" onClick={onClose}>Cancel</button>
+          <button type="button" className="sp4-ghost-btn" onClick={copy} aria-live="polite">{copied ? 'Copied' : 'Copy'}</button>
           <button type="button" className="sp4-ghost-btn cs-open" onClick={open}><WhatsAppIcon size={14} /> Open WhatsApp</button>
           <button type="button" className="sp4-submit-btn" onClick={mark} disabled={saving}>Mark as shared</button>
         </div>
