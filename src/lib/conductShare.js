@@ -10,7 +10,44 @@
 // Sharing changes no report figure: the server keeps it apart from status and
 // action (sharedAt), and a shared case stays pending until an action is saved.
 //
+// An incident an operator logged (On phone, No seatbelt, Camera covered) was
+// reported by them already, so the plate's case for that day counts as shared
+// (operator, 21 Dec 2026), dashcam alarms or not. Worked out on the page from
+// the logged list: nothing is written, and no report figure changes. "Other"
+// entries count nothing and share nothing.
+//
 // Pure: no React, no fetching.
+
+import { fleetDay } from './fleetReports';
+import { keyOf, vehicleKeys } from './fleetGroups';
+
+/** The logged kinds that share a case. */
+const SHARING_KINDS = new Set(['phone', 'seatbelt', 'covered']);
+
+/**
+ * "<vehicle key>|<fleet day>" for every logged entry that shares a case: under
+ * the plate as typed, and every key of the vehicle it was logged against, so it
+ * meets the case however that case keys its vehicle.
+ */
+export function loggedShareKeys(entries, vehicles) {
+  const byId = new Map();
+  for (const v of vehicles ?? []) if (v?.vehicleId) byId.set(v.vehicleId, v);
+  const keys = new Set();
+  for (const e of entries ?? []) {
+    if (!SHARING_KINDS.has(e?.kind) || !Number.isFinite(e?.at)) continue;
+    const day = fleetDay(e.at);
+    const v = byId.get(e.vehicleId);
+    for (const k of [keyOf(e.plate), ...(v ? vehicleKeys(v) : [])]) if (k) keys.add(`${k}|${day}`);
+  }
+  return keys;
+}
+
+/** The cases, each with `loggedShare: true` where an operator logged that plate that day. */
+export function withLoggedShare(cases, keys) {
+  if (!keys?.size) return cases ?? [];
+  return (cases ?? []).map((c) => (keys.has(`${c.unitKey}|${c.day}`) || keys.has(`${keyOf(c.plate)}|${c.day}`)
+    ? { ...c, loggedShare: true } : c));
+}
 
 /** The policy breaches a message counts: no seatbelt and on phone, nothing else for now. */
 export const breachesOf = (c) => (c?.seatbelt ?? 0) + (c?.phone ?? 0);
@@ -20,12 +57,13 @@ export const breachesOf = (c) => (c?.seatbelt ?? 0) + (c?.phone ?? 0);
  *   'none'      no case
  *   'done'      an action is recorded
  *   'share'     pending, with breaches to share, not shared yet: the WhatsApp icon
- *   'feedback'  pending and shared: Feedback pending
+ *   'feedback'  pending and shared, or an operator logged it: Feedback pending
  *   'email'     pending, harsh driving only: nothing shown, it goes by email report
  */
 export function shareState(c) {
   if (!c) return 'none';
   if (c.status === 'done') return 'done';
+  if (c.loggedShare) return 'feedback';
   if (breachesOf(c) === 0) return 'email';
   return c.sharedAt == null ? 'share' : 'feedback';
 }

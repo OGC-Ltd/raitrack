@@ -1,5 +1,50 @@
 import { describe, it, expect } from 'vitest';
-import { shareState, shareMessage, alertWords, dateWords, whatsAppUrl, breachesOf } from './conductShare';
+import { shareState, shareMessage, alertWords, dateWords, whatsAppUrl, breachesOf, loggedShareKeys, withLoggedShare } from './conductShare';
+
+describe('a case an operator logged counts as shared', () => {
+  // 21 Dec 2026, 10:00 Nairobi
+  const at = Date.parse('2026-12-21T07:00:00Z');
+  const kase = (over) => ({ id: 'KCU770H|2026-12-21', unitKey: 'KCU770H', plate: 'KCU 770H', day: '2026-12-21', status: 'pending', seatbelt: 2, phone: 0, sharedAt: null, ...over });
+  const vehicles = [{ vehicleId: 'v1', id: 'KCU 770H', name: 'KCU 770H' }];
+
+  it('the same plate on the same day: Feedback pending, dashcam alarms or not', () => {
+    const keys = loggedShareKeys([{ kind: 'phone', at, plate: 'KCU 770H', vehicleId: 'v1' }], vehicles);
+    const [c] = withLoggedShare([kase()], keys);
+    expect(c.loggedShare).toBe(true);
+    expect(shareState(c)).toBe('feedback');
+  });
+
+  it('matches through the vehicle when the plate was typed differently', () => {
+    const keys = loggedShareKeys([{ kind: 'seatbelt', at, plate: 'kcu-770h', vehicleId: 'v1' }], vehicles);
+    expect(shareState(withLoggedShare([kase()], keys)[0])).toBe('feedback');
+  });
+
+  it('a camera-covered entry shares a case with no seatbelt or phone count', () => {
+    const keys = loggedShareKeys([{ kind: 'covered', at, plate: 'KCU 770H' }], vehicles);
+    expect(shareState(withLoggedShare([kase({ seatbelt: 0, covered: 1 })], keys)[0])).toBe('feedback');
+  });
+
+  it('another day, another plate, or Other: no change', () => {
+    const keys = loggedShareKeys([
+      { kind: 'phone', at: at - 86_400_000, plate: 'KCU 770H' },
+      { kind: 'phone', at, plate: 'KDC 099U' },
+      { kind: 'other', other: 'passenger', at, plate: 'KCU 770H' },
+    ], vehicles);
+    const [c] = withLoggedShare([kase()], keys);
+    expect(c.loggedShare).toBeUndefined();
+    expect(shareState(c)).toBe('share');
+  });
+
+  it('a case with a response stays Action taken', () => {
+    const keys = loggedShareKeys([{ kind: 'phone', at, plate: 'KCU 770H' }], vehicles);
+    expect(shareState(withLoggedShare([kase({ status: 'done', action: 'Driver called' })], keys)[0])).toBe('done');
+  });
+
+  it('with nothing logged, the list is returned as it is', () => {
+    const list = [kase()];
+    expect(withLoggedShare(list, loggedShareKeys([], vehicles))).toBe(list);
+  });
+});
 
 const kase = (over = {}) => ({
   id: 'KCS596A|2026-12-20', plate: 'KCS 596A', driver: 'JULIUS OGADA OGOLLA', status: 'pending',
