@@ -575,6 +575,98 @@ describe('the Shared on WhatsApp card and its sentence', () => {
   });
 });
 
+// ── Sharing read over the dashcam cases (approved 21 Dec 2026) ───────────────
+import { groupFollowUp, sharingWords, sharingBehindWords } from './conductDashboard';
+
+describe('sharing over the dashcam cases, feedback over the shared', () => {
+  const kpis = {
+    breaches: 900, vehicles: 40, cases: 210, acted: 5, actionRate: 2,
+    dashcamCases: 136, systemOnlyCases: 74, shared: 21, sharedActed: 3, sharedRate: 15, sharedActionRate: 14,
+  };
+  const tile = (k, key) => kpiTiles({ kpis: k, coverage: {} }).find((t) => t.key === key);
+
+  it('splits Cases reported into dashcam and system only', () => {
+    expect(tile(kpis, 'cases')).toMatchObject({
+      value: '210', sub: '136 with dashcam incidents · 74 system incidents only',
+      sub2: "A case is one vehicle's incidents on a single day",
+    });
+  });
+
+  it('gives the shared count over the dashcam cases, with both shares on the card', () => {
+    expect(tile(kpis, 'acted')).toMatchObject({
+      label: 'Shared on WhatsApp', value: '21', unit: 'shared of 136 dashcam cases',
+      aside: { label: 'Action taken', value: '3' },
+      sub: '15% shared · 14% actioned. Target is 70% for both.', bar: 15, target: 70, tone: 'bad',
+    });
+  });
+
+  it('is red when either share is short of 70%, green when both reach it', () => {
+    expect(tile({ ...kpis, sharedRate: 80, sharedActionRate: 69 }, 'acted').tone).toBe('bad');
+    expect(tile({ ...kpis, sharedRate: 69, sharedActionRate: 80 }, 'acted').tone).toBe('bad');
+    expect(tile({ ...kpis, sharedRate: 70, sharedActionRate: 70 }, 'acted').tone).toBe('good');
+  });
+
+  it('says nothing was shared, and that there were no dashcam cases', () => {
+    expect(tile({ ...kpis, shared: 0, sharedActed: 0, sharedRate: 0, sharedActionRate: null }, 'acted').sub)
+      .toBe('0% shared. Target is 70%.');
+    const none = tile({ ...kpis, dashcamCases: 0, systemOnlyCases: 210, shared: 0, sharedActed: 0, sharedRate: null, sharedActionRate: null }, 'acted');
+    expect(none.sub).toBe('No dashcam cases');
+    expect(none.tone).toBeNull();
+  });
+
+  it('writes the summary sentence as approved', () => {
+    expect(sharingWords(kpis)).toBe('There were 210 cases reported, 136 with dashcam incidents. 21 of those were shared on WhatsApp (15%), ' +
+      'and feedback was recorded on 3 of the shared cases (14%), against a 70% target for both.');
+    expect(sharingWords({ ...kpis, shared: 0, sharedActed: 0, sharedRate: 0, sharedActionRate: null }))
+      .toBe('There were 210 cases reported, 136 with dashcam incidents. None of those was shared on WhatsApp, against the 70% target.');
+    expect(sharingWords({ ...kpis, dashcamCases: 0 })).toBe('There were 210 cases reported, none with dashcam incidents.');
+    const said = summaryWords({ ...SAMPLE, kpis: { ...SAMPLE.kpis, ...kpis }, groups: [] });
+    expect(said).toContain('21 of those were shared on WhatsApp (15%)');
+    expect(said).not.toContain('feedback was recorded on only');
+  });
+
+  const g = (group, dashcamCases, shared, sharedActed) => ({
+    group, cases: dashcamCases + 5, dashcamCases, systemOnlyCases: 5, shared, sharedActed,
+    sharedRate: dashcamCases ? Math.round((shared / dashcamCases) * 100) : null,
+    sharedActionRate: shared ? Math.round((sharedActed / shared) * 100) : null,
+  });
+
+  it('names the groups behind on each measure, worst first, up to three', () => {
+    const groups = [g('Trucks', 10, 4, 4), g('Plant', 6, 0, 0), g('Prime Movers', 10, 10, 3), g('Saloons', 10, 9, 9), g('Tractors', 0, 0, 0)];
+    expect(sharingBehindWords(groups))
+      .toBe('Sharing is behind in Plant (0%) and Trucks (40%); feedback is behind in Prime Movers (30%), all below the 70% target.');
+    expect(sharingBehindWords([g('Trucks', 10, 4, 4)])).toBe('Sharing is behind in Trucks (40%), below the 70% target.');
+    expect(sharingBehindWords([g('A', 10, 10, 1), g('B', 10, 10, 2)])).toBe('Feedback is behind in A (10%) and B (20%), both below the 70% target.');
+    expect(sharingBehindWords([g('Saloons', 10, 9, 9)])).toBe('');
+    const many = [g('A', 10, 1, 1), g('B', 10, 2, 2), g('C', 10, 3, 3), g('D', 10, 4, 4)];
+    expect(sharingBehindWords(many)).toBe('Sharing is behind in A (10%), B (20%) and C (30%), all below the 70% target.');
+  });
+
+  it('builds each group card as approved', () => {
+    expect(groupFollowUp(g('Trucks', 12, 10, 3))).toEqual({
+      value: '10', unit: 'shared · of 12 dashcam cases', line: '3 actioned', rest: ' · 7 shared with no feedback', lineBad: false,
+      bar: 83, chips: [{ text: '83% shared', tone: 'good' }, { text: '30% actioned', tone: 'bad' }], bad: true,
+    });
+    expect(groupFollowUp(g('Plant', 12, 0, 0))).toMatchObject({
+      value: '0', unit: 'shared · of 12 dashcam cases', line: 'None shared yet', lineBad: true,
+      chips: [{ text: '0% shared', tone: 'bad' }], bad: true,
+    });
+    expect(groupFollowUp({ group: 'Tractors', cases: 67, dashcamCases: 0, systemOnlyCases: 67, shared: 0, sharedActed: 0 })).toMatchObject({
+      line: 'No dashcam cases · 67 system incidents only', chips: [{ text: 'Email report', tone: 'mut' }], bad: false,
+    });
+    expect(groupFollowUp({ group: 'Saloons', cases: 0, dashcamCases: 0 })).toMatchObject({
+      line: 'No incidents this period', chips: [{ text: 'Clean', tone: 'good' }], bad: false,
+    });
+    expect(groupFollowUp(g('Vans', 10, 8, 8)).bad).toBe(false);
+  });
+
+  it('keeps the old card where the server sends no sharing figures', () => {
+    expect(groupFollowUp({ group: 'Trucks', cases: 74, acted: 2, open: 72, actionRate: 3 })).toMatchObject({
+      value: '74', unit: 'cases', line: '2 actioned', chips: [{ text: '3% actioned', tone: 'bad' }], bad: true,
+    });
+  });
+});
+
 /* The two tiles that take a tone from what they hold, as the sample does. */
 describe('the card row\'s own warnings', () => {
   it('says "under 1%" rather than rounding a real follow-up down to nothing', () => {
