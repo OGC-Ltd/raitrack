@@ -52,6 +52,41 @@ export const productOf = (r) => (isOtherWeighment(r) ? r.productName || "Other" 
 /** The Type column's word for a ticket. */
 export const typeOf = (r) => (isOtherWeighment(r) ? "Other" : isTransfer(r) ? "Transfer" : "Delivery");
 
+/** The Type filter's choices (operator, 21 Dec 2026). */
+export const TYPE_FILTERS = [
+  { value: "all", label: "All types" },
+  { value: "Delivery", label: "Delivery" },
+  { value: "Transfer", label: "Transfer" },
+  { value: "Other", label: "Other" },
+];
+
+/**
+ * The Product filter's choices: the products on these tickets, most tickets
+ * first, so the list never offers one with nothing behind it. A product picked
+ * earlier stays offered while the period has none of it, so the box still
+ * says what is filtering the table.
+ */
+export function productOptions(rows, picked = "all") {
+  const count = new Map();
+  for (const r of rows ?? []) { const p = productOf(r); count.set(p, (count.get(p) ?? 0) + 1); }
+  if (picked !== "all" && !count.has(picked)) count.set(picked, 0);
+  const products = [...count].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([p]) => p);
+  return [{ value: "all", label: "All products" }, ...products.map((p) => ({ value: p, label: titleCase(p) }))];
+}
+
+const titleCase = (s) => String(s).toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase());
+
+/** The tickets a Type and a Product leave showing; both "all" returns the same array. */
+export function filterByKind(rows, type = "all", product = "all") {
+  if (type === "all" && product === "all") return rows ?? [];
+  return (rows ?? []).filter((r) => (type === "all" || typeOf(r) === type) && (product === "all" || productOf(r) === product));
+}
+
+/** The words a picked Type and Product add to a count line or a file, e.g. "other · sugar". */
+export function kindWords(type = "all", product = "all") {
+  return [type !== "all" ? type : "", product !== "all" ? titleCase(product) : ""].filter(Boolean).join(" · ");
+}
+
 /** The figure a click opens: the ticket itself travels with it. */
 const statTicket = (r) => (r && r.netWeightKg != null
   ? { token: r.token, vehicleNo: r.vehicleNo, centerName: r.centerName, netWeightKg: r.netWeightKg, at: r.tokenAt, row: r }

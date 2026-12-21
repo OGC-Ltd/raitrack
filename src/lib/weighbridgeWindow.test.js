@@ -143,3 +143,38 @@ describe("other weighments: in the grid, out of every figure (21 Dec 2026)", () 
     expect(sortTickets(rows, { key: "product", dir: "asc" }).map(productOf)).toEqual(["Cane", "DIESEL", "SUGAR"]);
   });
 });
+
+import { TYPE_FILTERS, productOptions, filterByKind, kindWords } from "./weighbridgeWindow";
+
+describe("the Type and Product filters (21 Dec 2026)", () => {
+  const other = (id, productName) => row(id, "2026-12-18T08:00:00+03:00", 101, 1_000, { category: "OTHER_WEIGHMENT", productName });
+  const rows = [...data.rows, other(9, "SUGAR"), other(10, "SUGAR"), other(11, "DIESEL")];
+
+  it("offers every type", () => {
+    expect(TYPE_FILTERS.map((o) => o.value)).toEqual(["all", "Delivery", "Transfer", "Other"]);
+  });
+
+  it("offers the period's products, most tickets first", () => {
+    expect(productOptions(rows).map((o) => o.label)).toEqual(["All products", "Cane", "Sugar", "Diesel"]);
+    expect(productOptions(rows).map((o) => o.value)).toEqual(["all", "Cane", "SUGAR", "DIESEL"]);
+  });
+
+  it("keeps a picked product offered when the period has none of it", () => {
+    expect(productOptions(data.rows, "SUGAR").map((o) => o.value)).toEqual(["all", "Cane", "SUGAR"]);
+  });
+
+  it("narrows by type, by product, and by both", () => {
+    expect(filterByKind(rows, "all", "all")).toBe(rows);
+    expect(filterByKind(rows, "Transfer").map((r) => r.id)).toEqual([3]);
+    expect(filterByKind(rows, "Delivery").map((r) => r.id)).toEqual([1, 2]);
+    expect(filterByKind(rows, "all", "SUGAR").map((r) => r.id)).toEqual([9, 10]);
+    expect(filterByKind(rows, "Other", "Cane")).toEqual([]);
+    expect(filterByKind(rows, "Other", "DIESEL").map((r) => r.id)).toEqual([11]);
+  });
+
+  it("says what was picked", () => {
+    expect(kindWords()).toBe("");
+    expect(kindWords("Other", "SUGAR")).toBe("Other · Sugar");
+    expect(kindWords("all", "FILTER MUD")).toBe("Filter Mud");
+  });
+});
