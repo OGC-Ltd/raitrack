@@ -398,6 +398,16 @@ describe('the vehicle type on the case tables and in Export (21 Dec 2026)', () =
   ];
   const typeOf = caseTypes(units);
 
+  it('reads the group where the fleet keeps groups, as the group picker names it', () => {
+    const byGroup = caseTypes([
+      { key: 'KCA918P', plate: 'KCA 918P', type: 'Tanker', group: 'Tankers' },
+      { key: 'KDA1', plate: 'KDA 1', type: 'Hino', group: 'Van Sales' },
+      { key: 'KDA2', plate: 'KDA 2', type: 'FG', group: 'Finished Goods' },
+      { key: 'KDA3', plate: 'KDA 3', type: 'Tipper', group: 'MORL Farm and Equipment' },
+    ]);
+    expect(['KCA918P', 'KDA1', 'KDA2', 'KDA3'].map((k) => byGroup({ unitKey: k }))).toEqual(['Tankers', 'Van Sales', 'Finished Goods', 'MORL Farm and Equipment']);
+  });
+
   it('reads the type the Report shows, by the case unit or its plate', () => {
     expect(typeOf({ unitKey: 'KCA918P', plate: 'KCA 918P' })).toBe('Tanker');
     expect(typeOf({ unitKey: 'other', plate: 'KDE230P' })).toBe('Truck');
@@ -417,5 +427,16 @@ describe('the vehicle type on the case tables and in Export (21 Dec 2026)', () =
   it('exports cases unchanged when no type is given', () => {
     const c = { id: 'a|2026-12-15', day: '2026-12-15', openedAt: 1 };
     expect(JSON.parse(exportWithType([c], 'X')).cases[0]).toEqual(c);
+  });
+});
+
+import { reportGroupsFor, scopeUnits as scopeForTypes } from './fleetGroups';
+
+describe('Menengai cases read their group, with its real lists (21 Dec 2026)', () => {
+  const live = ['KCA 918P', 'KCH 467T', 'KBT 112R', 'KTCC 085A'].map((p, i) => ({ vehicleId: `v${i}`, regPlate: p, name: p }));
+  const typeOf = caseTypes(scopeForTypes(live, reportGroupsFor('MENENGAI')).units);
+  it('names each as the group picker does', () => {
+    expect(['KCA 918P', 'KCH 467T', 'KBT 112R', 'KTCC 085A'].map((plate) => typeOf({ plate })))
+      .toEqual(['Tankers', 'Van Sales', 'Finished Goods', 'MORL Farm and Equipment']);
   });
 });

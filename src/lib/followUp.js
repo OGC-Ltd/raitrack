@@ -277,15 +277,20 @@ export function exportCases(list, orgCode, typeOf = null) {
 }
 
 /**
- * The vehicle type of a case, as the Report shows it for that vehicle: the
- * report's units (fleetGroups scopeUnits) by key, or by plate.
+ * What a case's Type column says. Where the fleet keeps groups (Menengai:
+ * Tankers, Finished Goods, Van Sales …) it is the vehicle's group, named as
+ * in the page's group picker (operator, 21 Dec 2026: "type should either be
+ * FG, van sales etc, not the type of vehicle"); elsewhere it is the vehicle
+ * type the Report shows. Units are the report's (fleetGroups scopeUnits),
+ * matched by key, then by plate.
  * @returns {(c: object) => string}
  */
 export function caseTypes(units) {
   const byKey = new Map();
   for (const u of units ?? []) {
-    if (!u?.type) continue;
-    for (const k of [u.key, keyOf(u.plate)]) if (k && !byKey.has(k)) byKey.set(k, u.type);
+    const label = u?.group || u?.type;
+    if (!label) continue;
+    for (const k of [u.key, keyOf(u.plate)]) if (k && !byKey.has(k)) byKey.set(k, label);
   }
   return (c) => byKey.get(c?.unitKey) ?? byKey.get(keyOf(c?.plate)) ?? '';
 }
