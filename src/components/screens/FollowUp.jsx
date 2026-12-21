@@ -5,7 +5,7 @@
  */
 
 import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { actionOptions, incidentWords, isOverdue, escalations, exportCases, importCases, feedbackOptions } from '../../lib/followUp';
+import { actionOptions, incidentWords, exportCases, importCases, feedbackOptions } from '../../lib/followUp';
 import TablePager, { usePager } from '../body/TablePager';
 import { vehicleOrDriver } from '../../lib/reportTables';
 import { outsideWords } from '../../lib/conductTabs';
@@ -166,8 +166,6 @@ export const FollowUpPanel = memo(function FollowUpPanel({ cases, allCases, orgC
   }, [cases, find]);
   const pending = shownCases.filter((c) => c.status === 'pending');
   const list = (show === 'pending' ? pending : show === 'done' ? shownCases.filter((c) => c.status === 'done').reverse() : [...shownCases].reverse());
-  // Worked out once per list, not every case against every case on each row
-  const escalate = useMemo(() => escalations(cases), [cases]);
   // A page at a time, the Drivers roster's pager: a month left ~1,000 rows on one screen (25 Nov 2026)
   const pager = usePager(list, `${show}|${find}`);
 
@@ -234,13 +232,12 @@ export const FollowUpPanel = memo(function FollowUpPanel({ cases, allCases, orgC
             <thead>
               <tr>
                 <th>Opened</th><th>Vehicle</th><th>Driver</th><th>Incidents</th>
-                <th>{show === 'pending' ? 'Open for' : 'Status'}</th><th>Flags</th><th aria-label="Actions" />
+                {/* No Flags column (operator, 21 Dec 2026): Overdue and Escalate both came off */}
+                <th>{show === 'pending' ? 'Open for' : 'Status'}</th><th aria-label="Actions" />
               </tr>
             </thead>
             <tbody>
               {pager.pageRows.map((c) => {
-                const late = isOverdue(c, now);
-                const esc = escalate.has(c.id);
                 return (
                   <tr key={c.id} className="sp4-tr">
                     <td className="oi-nowrap">{fmtAt.format(c.openedAt)}</td>
@@ -250,10 +247,6 @@ export const FollowUpPanel = memo(function FollowUpPanel({ cases, allCases, orgC
                     <td className="oi-nowrap">
                       {c.status === 'pending' ? openFor(now - c.openedAt)
                         : <span title={c.note || undefined}>{c.action}<span className="fu-by"> · {c.by || 'Operator'}, {fmtAt.format(c.actedAt)}</span></span>}
-                    </td>
-                    <td className="oi-nowrap">
-                      {late && <span className="fu-flag fu-flag--overdue">Overdue</span>}
-                      {esc && <span className="fu-flag fu-flag--escalate">Escalate</span>}
                     </td>
                     <td className="oi-actions">
                       {/* Pending: shared on WhatsApp first where there are breaches to share (ConductShare) */}
