@@ -246,7 +246,18 @@ export function summaryWords(data) {
       : `, ${num(Math.abs(delta))} ${delta < 0 ? 'fewer' : 'more'} than ${before}`;
   const on = kpis.vehicles == null ? '' : ` on ${num(kpis.vehicles)} ${kpis.vehicles === 1 ? 'vehicle' : 'vehicles'}`;
   out.push(`A total of ${num(kpis.breaches)} driver conduct ${kpis.breaches === 1 ? 'incident was' : 'incidents were'} recorded${on}${moved}.`);
-  if (kpis.cases) {
+  if (kpis.cases && kpis.shared != null) {
+    // Feedback as a share of the cases shared on WhatsApp, as the card has it
+    // (operator, 21 Dec 2026): "There were 34 cases reported and 12 shared on
+    // WhatsApp, but feedback was recorded on only 8% of those shared."
+    const rate = kpis.sharedActionRate;
+    const low = rate != null && rate < TARGET;
+    const reported = `There ${kpis.cases === 1 ? 'was 1 case' : `were ${num(kpis.cases)} cases`} reported`;
+    out.push(!kpis.shared
+      ? `${reported}, and none was shared on WhatsApp.`
+      : `${reported} and ${num(kpis.shared)} shared on WhatsApp` +
+        (rate == null ? '.' : `, ${low ? 'but' : 'and'} feedback was recorded on ${low ? 'only ' : ''}${rate}% of those shared.`));
+  } else if (kpis.cases) {
     const rate = kpis.actionRate;
     const low = rate != null && rate < TARGET;
     // Every case raised in the period, handled or not; actioned means the
@@ -573,7 +584,18 @@ export function kpiTiles(data) {
     // The count leads and the share sits under it (operator, 16 Dec 2026:
     // "the 7 should be up and the percentage go down"): seven cases answered
     // is the fact a supervisor acts on; 1% is how bad that is.
-    {
+    // Shared on WhatsApp leads, Action taken beside it, and the share is of the
+    // shared cases (operator, 21 Dec 2026, "option B"). A case with feedback
+    // counts as shared, so the share never passes 100%. Kept as it was below
+    // where the server does not send the shared count yet.
+    kpis.shared != null ? {
+      key: 'acted', label: 'Shared on WhatsApp', value: num(kpis.shared),
+      aside: { label: 'Action taken', value: num(kpis.acted) },
+      sub: kpis.sharedActionRate == null
+        ? 'None shared yet'
+        : `${kpis.acted > 0 && kpis.sharedActionRate < 1 ? 'Under 1%' : percent(kpis.sharedActionRate)} actioned. Target is ${TARGET}%.`,
+      bar: kpis.sharedActionRate, target: TARGET, tone: rating(kpis.sharedActionRate)?.tone ?? null,
+    } : {
       key: 'acted', label: 'Action taken', value: num(kpis.acted),
       // "Under 1%" where a real follow-up would otherwise round away to 0%,
       // and the target named beside the share, as the sample has it: a bare

@@ -70,6 +70,8 @@ h3 { font-size:10.2pt; font-weight:700; color:${NAVY}; margin:0 0 .8mm }
 .cd-tile .cd-i { width:5mm; height:5mm; flex:none }
 .cd-tile b { font-size:8.4pt; font-weight:400; color:var(--mut) }
 .cd-tile strong { display:block; font-size:23pt; font-weight:700; color:${INK}; line-height:1.1 }
+.cd-tile strong .cd-aside { font-style:normal; font-size:8.4pt; font-weight:500; color:var(--ink); margin-left:4mm; white-space:nowrap }
+.cd-tile strong .cd-aside b { font-weight:700; color:${INK} }
 .cd-tile span { display:block; font-size:8.4pt; color:var(--ink); margin-top:1.4mm; line-height:1.45 }
 .cd-tile i { display:block; height:1.2mm; border-radius:.6mm; background:#eceff3; margin-top:auto; position:relative; overflow:hidden }
 .cd-tile i u { display:block; height:100%; background:${BLUE} }
@@ -211,7 +213,7 @@ function tilesHtml(data) {
     const icon = t.key === 'coverage' && t.tone === 'warn' ? TILE_ICONS.coverageWarn : TILE_ICONS[ICON_BY_TILE[i]];
     return `<div class="cd-tile${t.tone ? ` is-${t.tone}` : ''}">` +
       `<header>${icon ?? ''}<b>${esc(t.label)}</b></header>` +
-      `<strong>${esc(t.value)}</strong>` +
+      `<strong>${esc(t.value)}${t.aside ? `<em class="cd-aside">${esc(t.aside.label)} <b>${esc(t.aside.value)}</b></em>` : ''}</strong>` +
       `${t.sub ? `<span class="${t.subTone ? `is-${t.subTone}` : ''}">${esc(t.sub)}</span>` : ''}` +
       `${t.sub2 ? `<span>${esc(t.sub2)}</span>` : ''}` +
       `${t.bar == null ? '' : bar(t.bar, null, t.target)}</div>`;
