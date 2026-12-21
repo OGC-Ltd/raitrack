@@ -37,6 +37,8 @@ export function WhatsAppIcon({ size = 16 }) {
 export function FollowUpControl({ kase, onShare, onOpen }) {
   const state = shareState(kase);
   if (state === 'none') return <span className="rpt-fu-none">No case</span>;
+  // Harsh driving only: nothing here, it goes out in the emailed report (operator, 21 Dec 2026)
+  if (state === 'email') return null;
   if (state === 'share') {
     return (
       <button type="button" className="cs-wa" onClick={() => onShare(kase)}
@@ -48,7 +50,7 @@ export function FollowUpControl({ kase, onShare, onOpen }) {
   if (state === 'feedback') {
     return (
       <button type="button" className="cs-feedback" onClick={() => onOpen(kase)}
-              title={kase.sharedAt ? 'Shared on WhatsApp: record the feedback and the action taken' : 'Record the feedback and the action taken'}>
+              title="Shared on WhatsApp: record the feedback and the action taken">
         Feedback pending
       </button>
     );

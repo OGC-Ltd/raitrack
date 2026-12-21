@@ -14,8 +14,11 @@ describe('where a case stands on the Follow-up column', () => {
     expect(shareState(kase({ sharedAt: Date.now() }))).toBe('feedback');
   });
 
-  it('harsh driving only has nothing to share: straight to feedback pending', () => {
-    expect(shareState(kase({ phone: 0, brake: 68 }))).toBe('feedback');
+  it('harsh driving only shows nothing: it goes out in the emailed report', () => {
+    expect(shareState(kase({ phone: 0, brake: 68 }))).toBe('email');
+    expect(shareState(kase({ phone: 0, corner: 13, accel: 2 }))).toBe('email');
+    // An action recorded on one still shows
+    expect(shareState(kase({ phone: 0, brake: 68, status: 'done' }))).toBe('done');
   });
 
   it('counts only no seatbelt and on phone as breaches', () => {
