@@ -246,14 +246,7 @@ export function summaryWords(data) {
       : `, ${num(Math.abs(delta))} ${delta < 0 ? 'fewer' : 'more'} than ${before}`;
   const on = kpis.vehicles == null ? '' : ` on ${num(kpis.vehicles)} ${kpis.vehicles === 1 ? 'vehicle' : 'vehicles'}`;
   out.push(`A total of ${num(kpis.breaches)} driver conduct ${kpis.breaches === 1 ? 'incident was' : 'incidents were'} recorded${on}${moved}.`);
-  if (kpis.cases && kpis.dashcamCases != null) {
-    // What goes on WhatsApp is the dashcam cases, so sharing is read over
-    // those and feedback over the shared ones, 70% target for both (operator,
-    // 21 Dec 2026). A case with system incidents only goes by email report.
-    out.push(sharingWords(kpis));
-    const behind = sharingBehindWords(data.groups);
-    if (behind) out.push(behind);
-  } else if (kpis.cases && kpis.shared != null) {
+  if (kpis.cases && kpis.shared != null) {
     // Feedback as a share of the cases shared on WhatsApp, as the card has it
     // (operator, 21 Dec 2026): "There were 34 cases reported and 12 shared on
     // WhatsApp, but feedback was recorded on only 8% of those shared."
@@ -322,87 +315,6 @@ export function summaryWords(data) {
 
 /** The action-taken mark a group or the fleet is held to. */
 const TARGET = 70;
-
-/**
- * "There were 210 cases reported, 136 with dashcam incidents. 21 of those
- * were shared on WhatsApp (15%), and feedback was recorded on 3 of the shared
- * cases (14%), against a 70% target for both." (approved 21 Dec 2026)
- */
-export function sharingWords(kpis) {
-  const reported = `There ${kpis.cases === 1 ? 'was 1 case' : `were ${num(kpis.cases)} cases`} reported`;
-  if (!kpis.dashcamCases) return `${reported}, none with dashcam incidents.`;
-  const first = `${reported}, ${num(kpis.dashcamCases)} with dashcam incidents.`;
-  if (!kpis.shared) {
-    return `${first} ${kpis.dashcamCases === 1 ? 'It was not' : 'None of those was'} shared on WhatsApp, against the ${TARGET}% target.`;
-  }
-  return `${first} ${num(kpis.shared)} of those ${kpis.shared === 1 ? 'was' : 'were'} shared on WhatsApp (${kpis.sharedRate}%), ` +
-    `and feedback was recorded on ${num(kpis.sharedActed)} of the shared ${kpis.shared === 1 ? 'case' : 'cases'} ` +
-    `(${kpis.sharedActionRate}%), against a ${TARGET}% target for both.`;
-}
-
-/**
- * "Sharing is behind in Trucks (40%) and Plant (0%); feedback is behind in
- * Prime Movers (30%), all below the 70% target." Up to three groups each,
- * furthest behind first; a part with no group behind is left out, and so is
- * the sentence where neither has one. Sharing is judged only where a group
- * had dashcam cases, and feedback only where it shared some.
- */
-export function sharingBehindWords(groups) {
-  const worst = (key, has) => (groups ?? [])
-    .filter((g) => has(g) && g[key] != null && g[key] < TARGET)
-    .sort((a, b) => a[key] - b[key] || (b.dashcamCases || 0) - (a.dashcamCases || 0) || a.group.localeCompare(b.group))
-    .slice(0, 3);
-  const sharing = worst('sharedRate', (g) => g.dashcamCases > 0);
-  const feedback = worst('sharedActionRate', (g) => g.shared > 0);
-  if (!sharing.length && !feedback.length) return '';
-  const named = (list, key) => listWords(list.map((g) => `${g.group} (${g[key]}%)`));
-  const parts = [
-    sharing.length ? `sharing is behind in ${named(sharing, 'sharedRate')}` : null,
-    feedback.length ? `feedback is behind in ${named(feedback, 'sharedActionRate')}` : null,
-  ].filter(Boolean);
-  const n = sharing.length + feedback.length;
-  const every = n === 1 ? '' : n === 2 ? 'both ' : 'all ';
-  return `${capital(parts.join('; '))}, ${every}below the ${TARGET}% target.`;
-}
-
-/**
- * One group's follow-up card, for the page and the PDF alike: the shared
- * count over the group's dashcam cases, what came back, and a chip each for
- * the two shares against the target (approved 21 Dec 2026). A server that
- * does not send the sharing figures yet keeps the card as it was.
- */
-export function groupFollowUp(g) {
-  const tone = (rate) => (rate >= TARGET ? 'good' : 'bad');
-  const card = (c) => ({ ...c, bad: c.chips.some((x) => x.tone === 'bad') });
-  if (!g.cases) {
-    return card({ value: num(0), unit: 'cases', line: 'No incidents this period', bar: 0, chips: [{ text: 'Clean', tone: 'good' }] });
-  }
-  if (g.dashcamCases == null) {
-    return card({
-      value: num(g.cases), unit: 'cases', line: `${num(g.acted)} actioned`, rest: ` · ${num(g.open)} with no feedback`, lineBad: !g.acted,
-      bar: g.actionRate, chips: [{ text: `${percent(g.actionRate)} actioned`, tone: tone(g.actionRate) }],
-    });
-  }
-  if (!g.dashcamCases) {
-    return card({
-      value: num(g.cases), unit: 'cases', line: `No dashcam cases · ${num(g.systemOnlyCases)} system incidents only`,
-      bar: 0, chips: [{ text: 'Email report', tone: 'mut' }],
-    });
-  }
-  const unit = `shared · of ${num(g.dashcamCases)} dashcam ${g.dashcamCases === 1 ? 'case' : 'cases'}`;
-  if (!g.shared) {
-    return card({ value: num(0), unit, line: 'None shared yet', lineBad: true, bar: 0, chips: [{ text: '0% shared', tone: 'bad' }] });
-  }
-  const open = g.shared - g.sharedActed;
-  return card({
-    value: num(g.shared), unit, line: `${num(g.sharedActed)} actioned`, rest: ` · ${num(open)} shared with no feedback`, lineBad: !g.sharedActed,
-    bar: g.sharedRate,
-    chips: [
-      { text: `${percent(g.sharedRate)} shared`, tone: tone(g.sharedRate) },
-      { text: `${percent(g.sharedActionRate)} actioned`, tone: tone(g.sharedActionRate) },
-    ],
-  });
-}
 /** Coverage below this and the fleet-coverage tile warns. */
 const HALF = 50;
 /*
@@ -667,14 +579,7 @@ export function kpiTiles(data) {
     // particular unit in a particular day. we should be brief and clear").
     {
       key: 'cases', label: 'Cases reported', value: num(kpis.cases),
-      // Split by what the case carries (operator, 21 Dec 2026): any dashcam
-      // incident makes it a dashcam case; the rest are system incidents only.
-      ...(kpis.dashcamCases != null
-        ? {
-          sub: `${num(kpis.dashcamCases)} with dashcam incidents · ${num(kpis.systemOnlyCases)} system incidents only`,
-          sub2: "A case is one vehicle's incidents on a single day",
-        }
-        : { sub: "A case is one vehicle's incidents on a single day" }),
+      sub: "A case is one vehicle's incidents on a single day",
     },
     // The count leads and the share sits under it (operator, 16 Dec 2026:
     // "the 7 should be up and the percentage go down"): seven cases answered
@@ -683,21 +588,7 @@ export function kpiTiles(data) {
     // shared cases (operator, 21 Dec 2026, "option B"). A case with feedback
     // counts as shared, so the share never passes 100%. Kept as it was below
     // where the server does not send the shared count yet.
-    // Shared over the dashcam cases, Action taken over the shared, 70% for
-    // both, and red where either is short (operator, 21 Dec 2026).
-    kpis.dashcamCases != null ? {
-      key: 'acted', label: 'Shared on WhatsApp', value: num(kpis.shared),
-      unit: `shared of ${num(kpis.dashcamCases)} dashcam ${kpis.dashcamCases === 1 ? 'case' : 'cases'}`,
-      aside: { label: 'Action taken', value: num(kpis.sharedActed) },
-      sub: !kpis.dashcamCases
-        ? 'No dashcam cases'
-        : kpis.sharedActionRate == null
-          ? `${percent(kpis.sharedRate)} shared. Target is ${TARGET}%.`
-          : `${percent(kpis.sharedRate)} shared · ${percent(kpis.sharedActionRate)} actioned. Target is ${TARGET}% for both.`,
-      bar: kpis.sharedRate, target: TARGET,
-      tone: !kpis.dashcamCases ? null
-        : [kpis.sharedRate, kpis.sharedActionRate].some((r) => r != null && r < TARGET) ? 'bad' : 'good',
-    } : kpis.shared != null ? {
+    kpis.shared != null ? {
       key: 'acted', label: 'Shared on WhatsApp', value: num(kpis.shared),
       aside: { label: 'Action taken', value: num(kpis.acted) },
       sub: kpis.sharedActionRate == null
