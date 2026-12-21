@@ -25,7 +25,7 @@ import {
   num, percent, longDate, periodWords, fleetDayOf, initials, summaryWords, kpiTiles,
   thingsUnderReview, kindTable, weekSpans, attentionTiles, groupShares,
   incidentsPerWeekSvg, actionedPerWeekSvg, actionedWords,
-  repeatRows, cohortWindowWords, actionEffectWords, dayShort, groupFollowUp,
+  repeatRows, cohortWindowWords, actionEffectWords, dayShort,
 } from '../../lib/conductDashboard';
 import { groupIcon, groupColour, kindIcon, TILE_ICONS, REVIEW_ICONS } from '../../lib/conductIcons';
 import EmptyNote from '../shared/EmptyNote';
@@ -254,7 +254,6 @@ function Summary({ data }) {
             </header>
             <div className="dcd-kpi-value">
               {t.value}
-              {t.unit && <span className="dcd-kpi-unit">{t.unit}{t.aside ? ' ·' : ''}</span>}
               {t.aside && <span className="dcd-kpi-aside">{t.aside.label} <b>{t.aside.value}</b></span>}
             </div>
             {t.sub && <div className={`dcd-kpi-sub${t.subTone ? ` is-${t.subTone}` : ''}`}>{t.sub}</div>}
@@ -321,21 +320,20 @@ function WeekByWeek({ data }) {
 }
 
 /** One card a fleet group: its caseload, what was answered, and how far short. */
-function GroupCard({ group, children, chip, chipTone, chips, bad, share, colour }) {
-  const list = chips ?? [{ text: chip, tone: chipTone }];
+function GroupCard({ group, children, chip, chipTone, share, colour }) {
   return (
-    <article className={`dcd-gc${(bad ?? chipTone === 'bad') ? ' is-bad' : ''}`}>
+    <article className={`dcd-gc${chipTone === 'bad' ? ' is-bad' : ''}`}>
       <header><Icon svg={groupIcon(group)} /><b>{group}</b></header>
       {children}
       <div className="dcd-gc-bar" role="img" aria-label={`${share ?? 0}%`}>
         <u style={{ width: `${Math.max(0, Math.min(100, share ?? 0))}%`, ...(colour ? { background: colour } : {}) }} />
       </div>
-      <div className="dcd-chips">
-        {list.map((c) => <span key={c.text} className={`dcd-chip is-${c.tone}`}>{c.text}</span>)}
-      </div>
+      <span className={`dcd-chip is-${chipTone}`}>{chip}</span>
     </article>
   );
 }
+
+const TARGET = 70;
 
 function FollowUp({ data }) {
   const groups = [...(data.groups ?? [])].sort((a, b) => (b.cases || 0) - (a.cases || 0)
@@ -345,15 +343,16 @@ function FollowUp({ data }) {
     <section aria-labelledby="dcd-follow">
       <h2 className="dcd-sec" id="dcd-follow">Supervisor follow-up by fleet group</h2>
       <div className="dcd-cards">
-        {groups.map((g) => {
-          const c = groupFollowUp(g);
-          return (
-            <GroupCard key={g.group} group={g.group} share={c.bar} chips={c.chips} bad={c.bad}>
-              <div className="dcd-gc-value">{c.value}<em>{c.unit}</em></div>
-              <p>{c.lineBad ? <em className="is-bad">{c.line}</em> : c.rest ? <em>{c.line}</em> : c.line}{c.rest ?? ''}</p>
-            </GroupCard>
-          );
-        })}
+        {groups.map((g) => (
+          <GroupCard key={g.group} group={g.group} share={g.cases ? g.actionRate : 0}
+                     chip={g.cases ? `${percent(g.actionRate)} actioned` : 'Clean'}
+                     chipTone={g.cases ? (g.actionRate >= TARGET ? 'good' : 'bad') : 'good'}>
+            <div className="dcd-gc-value">{num(g.cases)}<em>cases</em></div>
+            {g.cases
+              ? <p><em className={g.acted ? '' : 'is-bad'}>{num(g.acted)} actioned</em> · {num(g.open)} with no feedback</p>
+              : <p>No incidents this period</p>}
+          </GroupCard>
+        ))}
       </div>
     </section>
   );
