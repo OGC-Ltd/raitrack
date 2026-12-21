@@ -16,6 +16,29 @@ export const OPERATOR_KINDS = [
 ];
 export const KIND_LABEL = Object.fromEntries(OPERATOR_KINDS.map((k) => [k.key, k.label]));
 
+/**
+ * The kinds the Log incident form offers to tick (operator, 21 Dec 2026): the
+ * breaches the reports count, then Other, which counts nothing. One entry is
+ * saved per kind ticked, so each breach counts on its own.
+ */
+export const COUNTED_KINDS = OPERATOR_KINDS.filter((k) => k.key !== 'other');
+
+/**
+ * The entries one form saves: one per kind ticked, in the list's order, each a
+ * new entry. An entry being edited is one incident: one kind, its own id kept,
+ * even when the kind is changed.
+ */
+export function entriesFromForm(form, kinds, editing = null) {
+  const order = OPERATOR_KINDS.map((k) => k.key).filter((k) => kinds.has(k));
+  const picked = editing ? order.slice(0, 1) : order;
+  return picked.map((kind) => ({
+    ...form,
+    id: editing ? editing.id : undefined,
+    kind,
+    other: kind === 'other' ? form.other ?? '' : '',
+  }));
+}
+
 /** An entry and a camera alarm of the same kind this close on one vehicle are one incident. */
 export const SAME_INCIDENT_MS = 5 * 60_000;
 

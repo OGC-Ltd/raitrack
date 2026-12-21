@@ -8,7 +8,7 @@
  */
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { OPERATOR_KINDS, KIND_LABEL, exportJson, importJson } from '../../lib/operatorLog';
+import { COUNTED_KINDS, KIND_LABEL, entriesFromForm, exportJson, importJson } from '../../lib/operatorLog';
 import { displayOf } from '../../lib/fleetGroups';
 import { toLocalInput, fromLocalInput } from '../../lib/fleetReports';
 import { usePlaceName } from '../../hooks/usePlaceName';
@@ -32,7 +32,15 @@ export function IncidentDialog({ vehicles, entry, by, onSave, onClose }) {
     return [...seen.values()].sort((a, b) => a.plate.localeCompare(b.plate));
   }, [vehicles]);
 
-  const [kind, setKind] = useState(entry?.kind ?? 'phone');
+  // The kinds ticked: several at once on a new entry, each saved as its own (operator, 21 Dec 2026)
+  const [kinds, setKinds] = useState(() => new Set(entry ? [entry.kind] : []));
+  const toggle = (k) => setKinds((s) => {
+    // An entry being changed is one incident: picking another kind replaces it
+    if (entry) return new Set([k]);
+    const next = new Set(s);
+    if (next.has(k)) next.delete(k); else next.add(k);
+    return next;
+  });
   const [other, setOther] = useState(entry?.other ?? '');
   const [plate, setPlate] = useState(entry?.plate ?? '');
   const [at, setAt] = useState(() => toLocalInput(entry?.at ?? Date.now()));
@@ -66,10 +74,11 @@ export function IncidentDialog({ vehicles, entry, by, onSave, onClose }) {
   }, [onClose]);
 
   const atMs = fromLocalInput(at);
-  const problem = !picked ? 'Choose the vehicle from the list'
+  const problem = !kinds.size ? 'Choose what was seen'
+    : !picked ? 'Choose the vehicle from the list'
     : !Number.isFinite(atMs) ? 'Enter the date and time'
     : atMs > Date.now() + 5 * 60_000 ? 'The time is in the future'
-    : kind === 'other' && !other.trim() ? 'Say what was seen'
+    : kinds.has('other') && !other.trim() ? 'Say what else was seen'
     : null;
   const [tried, setTried] = useState(false);
 
@@ -77,12 +86,18 @@ export function IncidentDialog({ vehicles, entry, by, onSave, onClose }) {
     e.preventDefault();
     setTried(true);
     if (problem) return;
-    onSave({
-      id: entry?.id, kind, other: kind === 'other' ? other : '', at: atMs,
-      vehicleId: picked.v.vehicleId ?? null, plate: picked.plate,
+    const form = {
+      other, at: atMs, vehicleId: picked.v.vehicleId ?? null, plate: picked.plate,
       driver, location, status, details, by: entry?.by ?? by, loggedAt: entry?.loggedAt ?? Date.now(),
-    });
+    };
+    onSave(entriesFromForm(form, kinds, entry));
   };
+  const tick = (k, i) => (
+    <button key={k.key} type="button" role="checkbox" aria-checked={kinds.has(k.key)} ref={i === 0 ? first : undefined}
+            className={`oi-seg__opt${kinds.has(k.key) ? ' oi-seg__opt--on' : ''}`} onClick={() => toggle(k.key)}>
+      {k.label}
+    </button>
+  );
 
   return (
     <div className="sp4-modal-overlay" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
@@ -94,18 +109,23 @@ export function IncidentDialog({ vehicles, entry, by, onSave, onClose }) {
 
         <div className="sp4-modal-body oi-body">
           <div className="oi-field">
-            <span className="oi-label" id={`${titleId}-kind`}>Incident observed</span>
-            <div className="oi-seg" role="radiogroup" aria-labelledby={`${titleId}-kind`}>
-              {OPERATOR_KINDS.map((k, i) => (
-                <button key={k.key} type="button" role="radio" aria-checked={kind === k.key} ref={i === 0 ? first : undefined}
-                        className={`oi-seg__opt${kind === k.key ? ' oi-seg__opt--on' : ''}`} onClick={() => setKind(k.key)}>
-                  {k.label}
-                </button>
-              ))}
+            <span className="oi-label" id={`${titleId}-kind`}>
+              Incident observed{entry ? '' : ' (tick all that apply)'}
+            </span>
+            {/* Chosen, not typed: the kinds the reports count, each saved as its own entry */}
+            <div className="oi-seg oi-seg--wrap" role="group" aria-labelledby={`${titleId}-kind`}>
+              {COUNTED_KINDS.map(tick)}
             </div>
-            {kind === 'other' && (
+            {/* Other stays for what has no kind yet (passenger, helmet, a camera fault); it counts nothing */}
+            <div className="oi-seg oi-seg--wrap" role="group" aria-label="Other">
+              <button type="button" role="checkbox" aria-checked={kinds.has('other')}
+                      className={`oi-seg__opt${kinds.has('other') ? ' oi-seg__opt--on' : ''}`} onClick={() => toggle('other')}>
+                Other (not counted)
+              </button>
+            </div>
+            {kinds.has('other') && (
               <input className="sp4-input" value={other} onChange={(e) => setOther(e.target.value)} maxLength={120}
-                     placeholder="What was seen, e.g. unauthorised passenger" aria-label="Describe the incident" />
+                     placeholder="What else was seen, e.g. unauthorised passenger" aria-label="Describe the other incident" />
             )}
           </div>
 
