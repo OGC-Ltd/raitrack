@@ -315,6 +315,16 @@ export function summaryWords(data) {
 
 /** The action-taken mark a group or the fleet is held to. */
 const TARGET = 70;
+
+/**
+ * "42 of 297 cases shared on WhatsApp" on a group's follow-up card (approved
+ * 21 Dec 2026). None for a group with no cases, or where the server sends no
+ * shared count.
+ */
+export function groupSharedWords(g) {
+  if (!g?.cases || g.shared == null) return null;
+  return `${num(g.shared)} of ${num(g.cases)} ${g.cases === 1 ? 'case' : 'cases'} shared on WhatsApp`;
+}
 /** Coverage below this and the fleet-coverage tile warns. */
 const HALF = 50;
 /*

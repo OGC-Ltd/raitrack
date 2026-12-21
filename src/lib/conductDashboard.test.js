@@ -575,6 +575,21 @@ describe('the Shared on WhatsApp card and its sentence', () => {
   });
 });
 
+// ── Shared count on each group card (approved 21 Dec 2026) ──────────────────
+import { groupSharedWords } from './conductDashboard';
+
+describe('the shared line on a group card', () => {
+  it('reads "x of n cases shared on WhatsApp"', () => {
+    expect(groupSharedWords({ cases: 297, shared: 42 })).toBe('42 of 297 cases shared on WhatsApp');
+    expect(groupSharedWords({ cases: 4, shared: 0 })).toBe('0 of 4 cases shared on WhatsApp');
+    expect(groupSharedWords({ cases: 1, shared: 1 })).toBe('1 of 1 case shared on WhatsApp');
+  });
+  it('is left off a group with no cases, or where the server sends no count', () => {
+    expect(groupSharedWords({ cases: 0, shared: 0 })).toBeNull();
+    expect(groupSharedWords({ cases: 12 })).toBeNull();
+  });
+});
+
 /* The two tiles that take a tone from what they hold, as the sample does. */
 describe('the card row\'s own warnings', () => {
   it('says "under 1%" rather than rounding a real follow-up down to nothing', () => {
