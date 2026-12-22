@@ -48,6 +48,7 @@ import { HealthSummary, CheckList } from './FaultsParts';
 import { getVehicleDashcamStatus } from '../../api/vehicleCamera';
 import { dashcamCheck } from '../../lib/dashcamCheck';
 import { partChecks } from '../../lib/partChecks';
+import { useProbeFault } from '../../hooks/useProbeFault';
 import './VehicleHeader.css';
 // The panel's shared list, filter and empty-state styles (af-*): the Alerts
 // tab's filter row, the Safety timeline, EmptyNote.
@@ -754,6 +755,8 @@ export default function VehicleDetailPanel({ vehicle, onClose }) {
     Number.isFinite(vehicle?.lng) ? vehicle.lng : null,
   );
   const dayTele = useDayTelemetry(orgId, vehicleId, fleetDayKey());
+  // An open fuel-probe case and the probe's last real level, while Faults is open (lib/partChecks)
+  const probeFault = useProbeFault(orgId, vehicleId, tab === 'faults' && can('sensor:read'));
   const tele  = useLiveTelemetry(dayTele, vehicle);
   const today = useMemo(
     () => summariseDay(tele.pings, vehicle?.tankCapacityL),
@@ -808,7 +811,7 @@ export default function VehicleDetailPanel({ vehicle, onClose }) {
 
   // Faults: each part that reports, and how it is doing. The probe and the meters
   // say Not reporting, with their last reading, while the tracker is silent (lib/partChecks).
-  const parts = partChecks(readings, { tracked, probeHold: vehicle.probeHold });
+  const parts = partChecks(readings, { tracked, probeHold: vehicle.probeHold, probeFault, tankL: vehicle.tankCapacityL });
   const checks = [
     parts.fuel,
     !tracked
