@@ -278,10 +278,10 @@ describe('the sample layout pieces', () => {
     expect(kpiTiles(SAMPLE).some((t) => t.key === 'median')).toBe(false);
   });
 
-  it('gives five tiles, tinting only what the figures call for', () => {
+  it('gives four tiles, tinting only what the figures call for', () => {
     const tiles = kpiTiles(SAMPLE);
     expect(tiles.map((t) => t.label)).toEqual([
-      'Cases reported', 'Action taken', 'Dashcam alarms', 'System incidents', 'Fleet coverage',
+      'Cases reported', 'Action taken', 'Dashcam alarms', 'System incidents',
     ]);
     // The count leads, the share sits under it.
     expect(tiles.find((t) => t.key === 'acted')).toMatchObject({
@@ -590,6 +590,38 @@ describe('the shared line on a group card', () => {
   });
 });
 
+// ── Case breakdown table (22 Dec 2026) ────────────────────────────────────────
+import { caseBreakdown, CASE_BREAKDOWN_COLUMNS } from './conductDashboard';
+
+describe('the Case breakdown table', () => {
+  const g = (group, cases, systemOnlyCases, dashcamCases, shared, acted) =>
+    ({ group, cases, breaches: cases * 3, systemOnlyCases, dashcamCases, shared, acted });
+
+  it('names the agreed columns in order', () => {
+    expect(CASE_BREAKDOWN_COLUMNS.map((c) => c.label))
+      .toEqual(['Cases', 'System generated', 'Dashcam', 'WhatsApp reported', 'Action taken']);
+  });
+
+  it('lists the groups biggest caseload first and totals the rows', () => {
+    const t = caseBreakdown({ groups: [g('Plant', 8, 2, 6, 0, 0), g('Trucks', 33, 10, 23, 11, 1), g('Trailers', 0, 0, 0, 0, 0)] });
+    expect(t.rows.map((r) => r.group)).toEqual(['Trucks', 'Plant', 'Trailers']);
+    expect(t.rows[0]).toEqual({ group: 'Trucks', cases: 33, systemOnlyCases: 10, dashcamCases: 23, shared: 11, acted: 1 });
+    expect(t.total).toEqual({ cases: 41, systemOnlyCases: 12, dashcamCases: 29, shared: 11, acted: 1 });
+  });
+
+  it('shows a dash where the server sends no split, and zeros for a group with no cases', () => {
+    const t = caseBreakdown({ groups: [{ group: 'Trucks', cases: 5, acted: 1 }, { group: 'Saloons', cases: 0 }] });
+    expect(t.rows[0].dashcamCases).toBeNull();
+    expect(t.rows[1]).toMatchObject({ cases: 0, dashcamCases: 0, shared: 0, acted: 0 });
+    expect(t.total).toMatchObject({ cases: 5, dashcamCases: null, acted: 1 });
+  });
+
+  it('is left off where there are no groups', () => {
+    expect(caseBreakdown({ groups: [] })).toBeNull();
+    expect(caseBreakdown({})).toBeNull();
+  });
+});
+
 /* The two tiles that take a tone from what they hold, as the sample does. */
 describe('the card row\'s own warnings', () => {
   it('says "under 1%" rather than rounding a real follow-up down to nothing', () => {
@@ -603,13 +635,19 @@ describe('the card row\'s own warnings', () => {
     expect(none.sub).toBe('0% of cases. Target is 70%.');
   });
 
-  it('warns on coverage once fewer than half the fleet is sending data', () => {
-    const tone = (percent) => kpiTiles({ kpis: { cases: 1, acted: 0, actionRate: 0 }, coverage: { percent } })
-      .find((t) => t.key === 'coverage').tone;
-    expect(tone(34)).toBe('warn');
-    expect(tone(49)).toBe('warn');
-    expect(tone(50)).toBe(null);
-    expect(tone(72)).toBe(null);
+  // Fleet coverage came off the row on 22 Dec 2026 for Shared on email: the
+  // system generated cases, which go out in the email report.
+  it('puts Shared on email beside Shared on WhatsApp, in place of Fleet coverage', () => {
+    const kpis = { ...SAMPLE.kpis, shared: 35, sharedActionRate: 11, systemOnlyCases: 45 };
+    const tiles = kpiTiles({ ...SAMPLE, kpis });
+    expect(tiles.map((t) => t.label)).toEqual([
+      'Cases reported', 'Shared on WhatsApp', 'Shared on email', 'Dashcam alarms', 'System incidents',
+    ]);
+    const email = tiles.find((t) => t.key === 'email');
+    expect(email).toEqual({
+      key: 'email', label: 'Shared on email', value: '45', sub: 'System generated cases, sent in the email report',
+    });
+    expect(tiles.some((t) => t.key === 'coverage')).toBe(false);
   });
 });
 

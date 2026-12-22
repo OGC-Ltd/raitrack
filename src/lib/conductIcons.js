@@ -106,15 +106,13 @@ export const kindIcon = (type, { flagged = false } = {}) => {
   return dashcam ? svg(KIND_PATH[type], C.blue, C.blueSoft) : svg(KIND_PATH[type], C.orange, '#f7e3d2');
 };
 
-/** The five figures on the card row, in the sample's colours. */
+/** The figures on the card row, in the sample's colours. */
 export const TILE_ICONS = {
   cases: svg('<path d="M6.2 3h7.6l4 4v14H6.2z"/><path d="M13.8 3v4h4"/><path d="M9 12.5h6M9 16h6"/>', C.ink, '#eef1f4'),
   acted: svg('<circle cx="12" cy="12" r="8.4"/><path d="M8.4 12.3l2.5 2.4 4.7-5"/>', C.red, C.redSoft),
   dashcam: svg(KIND_PATH['Camera covered'], C.blue, C.blueSoft),
   system: svg('<path d="M4 16.5a8 8 0 0 1 16 0"/><path d="M12 16.5l4.2-4.7"/>', C.orange, '#f7e3d2'),
-  coverage: svg('<path d="M4 20v-8.5M9.5 20V6M15 20v-6.5M20.5 20V8.5"/>', C.ink, '#eef1f4'),
-  /** The same bars in amber, for a fleet where most units sent nothing. */
-  coverageWarn: svg('<path d="M4 20v-8.5M9.5 20V6M15 20v-6.5M20.5 20V8.5"/>', C.amber, C.amberSoft),
+  email: svg('<path d="M3.5 6h17v12h-17z"/><path d="M3.5 6.8l8.5 6.4 8.5-6.4"/>', C.navy, '#e4ebf4'),
 };
 
 /** The two notes under "Things under review". */

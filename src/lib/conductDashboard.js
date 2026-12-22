@@ -316,6 +316,41 @@ export function summaryWords(data) {
 /** The action-taken mark a group or the fleet is held to. */
 const TARGET = 70;
 
+/** The columns of the Case breakdown table, after Fleet group (22 Dec 2026). */
+export const CASE_BREAKDOWN_COLUMNS = [
+  { key: 'cases', label: 'Cases' },
+  { key: 'systemOnlyCases', label: 'System generated' },
+  { key: 'dashcamCases', label: 'Dashcam' },
+  { key: 'shared', label: 'WhatsApp reported' },
+  { key: 'acted', label: 'Action taken' },
+];
+
+/**
+ * The Case breakdown table: each fleet group's cases split by source, then
+ * how many went out on WhatsApp and how many came back with feedback
+ * (operator feedback, "system generated, dashcam and WhatsApp reported";
+ * agreed 22 Dec 2026). Counted in cases, as the cards are. System generated
+ * is a case with system incidents only; Dashcam one with any dashcam
+ * incident, so the two add up to Cases. WhatsApp reported is the dashcam
+ * cases shared, and Action taken the cases with feedback, as the group cards
+ * count them. Rows follow the cards: biggest caseload first. The total adds
+ * the rows. A figure the server does not send reads as a dash. Null where
+ * there are no groups.
+ */
+export function caseBreakdown(data) {
+  const groups = [...(data?.groups ?? [])].sort((a, b) => (b.cases || 0) - (a.cases || 0)
+    || (b.breaches || 0) - (a.breaches || 0) || a.group.localeCompare(b.group));
+  if (!groups.length) return null;
+  const cell = (g, key) => (g.cases === 0 ? 0 : g[key] ?? null);
+  const rows = groups.map((g) => ({
+    group: g.group,
+    ...Object.fromEntries(CASE_BREAKDOWN_COLUMNS.map((c) => [c.key, cell(g, c.key)])),
+  }));
+  const total = Object.fromEntries(CASE_BREAKDOWN_COLUMNS.map((c) => [c.key,
+    rows.some((r) => r[c.key] == null) ? null : rows.reduce((n, r) => n + r[c.key], 0)]));
+  return { rows, total };
+}
+
 /**
  * "42 of 297 cases shared on WhatsApp" on a group's follow-up card (approved
  * 21 Dec 2026). None for a group with no cases, or where the server sends no
@@ -575,7 +610,7 @@ export function kindWords(parts) {
  * colours only the line under it.
  */
 export function kpiTiles(data) {
-  const { kpis, coverage, meta } = data ?? {};
+  const { kpis, meta } = data ?? {};
   if (!kpis) return [];
   const split = kindSplit(data);
   const change = breachChange(kpis.breaches, kpis.breachesPrev, meta?.days);
@@ -615,6 +650,16 @@ export function kpiTiles(data) {
         : `${kpis.acted > 0 && kpis.actionRate < 1 ? 'Under 1%' : percent(kpis.actionRate)} of cases. Target is ${TARGET}%.`,
       bar: kpis.actionRate, target: TARGET, tone: rating(kpis.actionRate)?.tone ?? null,
     },
+    // The cases with system incidents only go out in the email report rather
+    // than on WhatsApp (operator, 22 Dec 2026: "shared on email - this will
+    // be the system generated cases"). Nothing records the email itself, so
+    // the card carries no target and no colour. It took the place of Fleet
+    // coverage, which is still in the header, the summary and What needs
+    // attention.
+    ...(kpis.systemOnlyCases == null ? [] : [{
+      key: 'email', label: 'Shared on email', value: num(kpis.systemOnlyCases),
+      sub: 'System generated cases, sent in the email report',
+    }]),
     // The camera kinds the cases carry, counted like the System incidents tile
     // beside it, so the two add up to the period's total (operator, 16 Dec
     // 2026: "if we have 6,390, and system incidents were 5,601, then the
@@ -639,15 +684,6 @@ export function kpiTiles(data) {
       // red or green reads as a verdict on them. The period-on-period change
       // is in the summary, in words.
       sub: kindWords(split.system.parts),
-    },
-    {
-      key: 'coverage', label: 'Fleet coverage', value: percent(coverage?.percent),
-      sub: `${num(coverage?.reportingUnits)} of ${num(coverage?.activeUnits)} units reported`,
-      bar: coverage?.percent ?? null,
-      // Amber once fewer than half the fleet is sending data: every figure on
-      // the report is then about a minority of the vehicles, and the tile is
-      // where the reader should see that.
-      tone: coverage?.percent != null && coverage.percent < HALF ? 'warn' : null,
     },
   ];
 }
