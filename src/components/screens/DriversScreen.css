@@ -2155,6 +2155,10 @@
 .ud-grid--counts th:nth-child(3) { width: 22%; }
 .ud-grid--counts th:nth-child(4) { width: 13%; }
 .ud-grid--counts th:nth-child(n + 5) { width: 9%; }
+.ud-grid--km th:nth-child(2) { width: 24%; }
+.ud-grid--km th:nth-child(3) { width: 20%; }
+.ud-grid--km th:nth-child(4) { width: 12%; }
+.ud-grid--km th:nth-child(n + 5) { width: 8%; }
 .ud-grid .ud-num { text-align: right; font-variant-numeric: tabular-nums; }
 .ud-grid tbody .ud-num { font-weight: 600; color: var(--ink); }
 .ud-grid tbody td { white-space: normal; }
@@ -2181,6 +2185,14 @@
   .ud-grid tbody td:nth-child(5) { grid-area: outs; }
   .ud-grid tbody td:nth-child(6) { grid-area: ins; }
   .ud-grid tbody td:nth-child(7) { grid-area: disp; }
+  .ud-grid--km tbody tr {
+    grid-template-areas:
+      "who  who  status status"
+      "rule rule rule   rule"
+      "veh  when when   when"
+      "outs ins  disp   km";
+  }
+  .ud-grid tbody td:nth-child(8) { grid-area: km; }
   .ud-grid tbody .ud-num { text-align: left; font-size: 13px; }
   .ud-grid tbody td:nth-child(1) { grid-area: veh; }
   .ud-grid tbody td:nth-child(2) { grid-area: who; }
@@ -2203,6 +2215,41 @@
   /* A day with nobody has no span and no source: no caption over nothing. */
   .ud-grid tbody td:empty { display: none; }
   .ud-unit { max-width: none; }
+}
+
+/* By unit › Trips (operator, 2026-12-23: "kilometer covered on every
+   dispatch, signout - signin"): one row per trip under the day table. */
+.ud-trips { margin-top: 16px; }
+.ud-trips__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px;
+  padding: 14px var(--dg-gutter, 16px) 10px; }
+.ud-trips__title { margin: 0; font-size: 15px; font-weight: 700; color: var(--ink); }
+.ud-trips__aside { font-size: 12px; color: var(--dg-label, var(--text-2)); }
+.ud-trips__none { padding: 0 var(--dg-gutter, 16px) 16px; }
+.ud-trips__muted { color: var(--dg-label, var(--text-2)); }
+.ud-tripgrid { min-width: 640px; }
+.ud-tripgrid thead th { padding: 9px 14px; cursor: default; }
+.ud-tripgrid thead th:first-child { padding-left: var(--dg-gutter, 16px); }
+.ud-tripgrid thead th:last-child { padding-right: var(--dg-gutter, 16px); }
+.ud-tripgrid th:nth-child(1), .ud-tripgrid th:nth-child(2) { width: 22%; }
+.ud-tripgrid th:nth-child(3) { width: 16%; }
+.ud-tripgrid th:nth-child(4) { width: 28%; }
+.ud-tripgrid th:nth-child(5) { width: 12%; }
+.ud-tripgrid tbody td { white-space: normal; }
+.ud-tripgrid .ud-num { text-align: right; font-variant-numeric: tabular-nums; }
+.ud-tripgrid tbody .ud-num { font-weight: 600; color: var(--ink); }
+@media (max-width: 700px) {
+  .ud-tripgrid { min-width: 0; }
+  .ud-tripgrid tbody tr { grid-template-areas: "out out km" "in in len" "who who who"; }
+  .ud-tripgrid tbody td:nth-child(1) { grid-area: out; }
+  .ud-tripgrid tbody td:nth-child(2) { grid-area: in; }
+  .ud-tripgrid tbody td:nth-child(3) { grid-area: len; }
+  .ud-tripgrid tbody td:nth-child(4) { grid-area: who; }
+  .ud-tripgrid tbody td:nth-child(5) { grid-area: km; text-align: right; }
+  .ud-tripgrid tbody td::before {
+    content: attr(data-label); display: block; margin-bottom: 2px;
+    font-size: 11px; font-weight: 600; color: var(--dg-label);
+  }
+  .ud-tripgrid tbody td:empty { display: none; }
 }
 
 /* Analytics › Period (operator, 2026-12-23): the toolbar row above the strip,

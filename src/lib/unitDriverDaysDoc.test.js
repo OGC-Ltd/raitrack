@@ -43,3 +43,32 @@ describe("unitDaysDoc notes", () => {
     expect(doc.blocks.filter((b) => b.kind === "note")).toEqual([]);
   });
 });
+
+describe("unitDaysDoc km", () => {
+  const withKm = {
+    ...data,
+    days: data.days.map((d, i) => ({ ...d, km: i === 0 ? 84.25 : 0 })),
+    trips: [
+      { out: "2026-12-01T04:00:00Z", in: "2026-12-01T12:30:00Z", open: false, km: 84.3, source: "odometer", driver: "JOHN LUBALE" },
+      { out: "2026-12-01T14:00:00Z", in: null, open: false, km: null, source: null, driver: "JOHN LUBALE" },
+    ],
+  };
+  const doc = unitDaysDoc(withKm, { fleet: "Sukari", orgCode: "SUKARI", who, now: Date.parse("2026-12-22T10:00:00Z") });
+  it("adds a Km column and figure", () => {
+    const fig = Object.fromEntries(doc.blocks.find((b) => b.kind === "figures").items.map((i) => [i.label, i.value]));
+    expect(fig["Km covered"]).toBe("84.3 km");
+    const table = doc.blocks.filter((b) => b.kind === "table")[1];
+    expect(table.head.at(-1)).toBe("Km");
+    expect(table.rows[0].at(-1).text).toBe("84.3");
+  });
+  it("lists each trip, sign-out to sign-in, with its km", () => {
+    const trips = doc.blocks.filter((b) => b.kind === "table")[2];
+    expect(trips.head).toEqual(["#", "Signed out", "Signed in", "Time out", "Driver", "Km"]);
+    expect(trips.rows.map((r) => [r[1].text, r[2].text, r[3].text, r[5].text])).toEqual([
+      ["Tue 1 Dec 07:00", "Tue 1 Dec 15:30", "8 h 30 min", "84.3"],
+      ["Tue 1 Dec 17:00", "no sign-in", "", "-"],
+      ["Total", "", "", "84.3"],
+    ]);
+    expect(doc.blocks.find((b) => b.kind === "h2" && b.title.endsWith("Notes")).title).toBe("5. Notes");
+  });
+});

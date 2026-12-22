@@ -24,7 +24,7 @@ import { saveFile } from "../../api/tripReport";
 import { unitDaysDoc } from "../../lib/unitDriverDaysDoc";
 import { displayPlate } from "../../lib/plate";
 import {
-  dayLabel, heldLabel, nameOf, csvRows, driverTally, periodSummary, tableRows, initialsOf, eatTime, SOURCE_LABEL, hasCounts, countText,
+  dayLabel, heldLabel, nameOf, csvRows, driverTally, periodSummary, tableRows, initialsOf, eatTime, SOURCE_LABEL, hasCounts, countText, hasKm, kmText, tripRows, tripsKm,
 } from "../../lib/unitDriverDays";
 
 const DAY = 86_400_000;
@@ -69,9 +69,11 @@ export default function UnitDriverDaysView({ who, fleet = "Fleet", orgCode = nul
   const rows = useMemo(() => tableRows(data?.days), [data]);
   const plate = data?.plate ?? (unit ? displayPlate(unit) : "");
   const counts = hasCounts(data?.days);
+  const km = counts && hasKm(data?.days);
+  const trips = useMemo(() => tripRows(data?.trips), [data]);
 
   const csv = () => downloadTableCsv({
-    head: ["Date", who.title, "Employee no. / role", "On the unit", "Source", ...(counts ? ["Sign-outs", "Sign-ins", "Dispatches"] : [])],
+    head: ["Date", who.title, "Employee no. / role", "On the unit", "Source", ...(counts ? ["Sign-outs", "Sign-ins", "Dispatches"] : []), ...(km ? ["Km"] : [])],
     body: csvRows(data?.days),
     filenameSlug: `${String(plate).replace(/\s+/g, "")}-drivers-${period.from}-to-${period.to}`,
   });
@@ -134,7 +136,7 @@ export default function UnitDriverDaysView({ who, fleet = "Fleet", orgCode = nul
 
           <div className="dr-grid-card">
             <div className="dr-grid-scroll">
-              <table className={`dr-grid ud-grid${counts ? " ud-grid--counts" : ""}`}>
+              <table className={`dr-grid ud-grid${counts ? " ud-grid--counts" : ""}${km ? " ud-grid--km" : ""}`}>
                 <thead>
                   <tr>
                     <th>Date</th><th>{who.title}</th><th>On the unit</th><th>Source</th>
@@ -142,6 +144,7 @@ export default function UnitDriverDaysView({ who, fleet = "Fleet", orgCode = nul
                       <th className="ud-num" title="Times the gate signed the unit out that day">Sign-outs</th>
                       <th className="ud-num" title="Times the gate signed the unit back in that day">Sign-ins</th>
                       <th className="ud-num" title="Dispatch and sales runs that started that day">Dispatches</th>
+                      {km && <th className="ud-num" title="Km of the trips signed out that day, from sign-out to sign-in">Km</th>}
                     </>}
                   </tr>
                 </thead>
@@ -169,7 +172,7 @@ export default function UnitDriverDaysView({ who, fleet = "Fleet", orgCode = nul
                           {SOURCE_LABEL[r.driver.source] ?? r.driver.source}
                         </span>
                       </td>
-                      {counts && <CountCells r={r} />}
+                      {counts && <CountCells r={r} km={km} />}
                     </tr>
                   ) : (
                     <tr key={r.key} className="ud-row--gap">
@@ -182,13 +185,14 @@ export default function UnitDriverDaysView({ who, fleet = "Fleet", orgCode = nul
                       </td>
                       <td className="ud-held" data-label="On the unit" />
                       <td className="ud-src" />
-                      {counts && <CountCells r={r} />}
+                      {counts && <CountCells r={r} km={km} />}
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
           </div>
+          {Array.isArray(data.trips) && <TripsCard trips={trips} total={tripsKm(data.trips)} who={who} />}
         </>
       ) : null}
     </section>
@@ -196,14 +200,52 @@ export default function UnitDriverDaysView({ who, fleet = "Fleet", orgCode = nul
 }
 
 /** The day's sign-outs, sign-ins and dispatches, on its first row only. */
-function CountCells({ r }) {
-  const keys = [["signOuts", "Sign-outs"], ["signIns", "Sign-ins"], ["dispatches", "Dispatches"]];
+function CountCells({ r, km }) {
+  const keys = [["signOuts", "Sign-outs"], ["signIns", "Sign-ins"], ["dispatches", "Dispatches"], ...(km ? [["km", "Km"]] : [])];
   return keys.map(([k, label]) => (
     <td key={k} className="ud-num" data-label={label}
-        title={r.first && r.counts[k] == null ? "The gate log could not be read" : undefined}>
-      {r.first ? countText(r.counts[k]) : ""}
+        title={r.first && r.counts[k] == null ? (k === "km" ? "The km could not be measured" : "The gate log could not be read") : undefined}>
+      {r.first ? (k === "km" ? kmText(r.counts[k]) : countText(r.counts[k])) : ""}
     </td>
   ));
+}
+
+/** Every trip through the gate: sign-out, sign-in, who had the unit, and the km between. */
+function TripsCard({ trips, total, who }) {
+  return (
+    <div className="dr-grid-card ud-trips">
+      <div className="ud-trips__head">
+        <h3 className="ud-trips__title">Trips</h3>
+        <span className="ud-trips__aside">{plural(trips.length, "trip")}, {kmText(total)} km from sign-out to sign-in</span>
+      </div>
+      {trips.length === 0 ? (
+        <p className="ud-quiet ud-trips__none">The gate signed this unit out on no trip in the period.</p>
+      ) : (
+        <div className="dr-grid-scroll">
+          <table className="dr-grid ud-tripgrid">
+            <thead>
+              <tr>
+                <th>Signed out</th><th>Signed in</th><th>Time out</th><th>{who.title}</th>
+                <th className="ud-num" title="From sign-out to sign-in, on the tracker's odometer where it sends one, else the GPS">Km</th>
+              </tr>
+            </thead>
+            <tbody>
+              {trips.map((t) => (
+                <tr key={t.key}>
+                  <td className="ud-day" data-label="Signed out">{t.out}</td>
+                  <td data-label="Signed in" className={t.noIn || t.open ? "ud-held ud-trips__muted" : "ud-held"}>{t.in}</td>
+                  <td data-label="Time out" className="ud-held">{t.length}</td>
+                  <td data-label={who.title} className="ud-held">{t.driver}</td>
+                  <td className="ud-num" data-label="Km"
+                      title={t.km ? (t.source === "odometer" ? "From the odometer" : "From the GPS") : t.noIn ? "No sign-in, so no km" : undefined}>{t.km}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
 }
 
 /** The unit, its three facts, and the period drawn as one cell per day. */
