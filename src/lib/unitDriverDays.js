@@ -43,14 +43,26 @@ export function nameOf(d) {
   return n.toLowerCase().replace(/(^|[\s'-])(\p{L})/gu, (_, a, b) => a + b.toUpperCase());
 }
 
+/** Whether the server sent the day's gate and dispatch counts (fleet-server after #300). */
+export const hasCounts = (days) => (days ?? []).some((d) => d.dispatches !== undefined);
+
+/** A count for a cell: blank where the gate log could not be read. */
+export const countText = (n) => (n == null ? "" : String(n));
+
+/** The day's three counts, for its first row only, so a day is never counted twice. */
+const countCells = (d) => [countText(d.signOuts), countText(d.signIns), countText(d.dispatches)];
+
 /** Table rows for the CSV: one per driver per day, and one for a day without. */
 export function csvRows(days) {
+  const counts = hasCounts(days);
   const out = [];
-  for (const { day, drivers } of days ?? []) {
-    if (!drivers.length) { out.push([day, "", "", "No driver recorded", ""]); continue; }
-    for (const d of drivers) {
-      out.push([day, nameOf(d), d.employeeId ?? d.role ?? "", heldLabel(d, day), SOURCE_LABEL[d.source] ?? d.source]);
-    }
+  for (const d0 of days ?? []) {
+    const { day, drivers } = d0;
+    const tail = (first) => (counts ? (first ? countCells(d0) : ["", "", ""]) : []);
+    if (!drivers.length) { out.push([day, "", "", "No driver recorded", "", ...tail(true)]); continue; }
+    drivers.forEach((d, i) => {
+      out.push([day, nameOf(d), d.employeeId ?? d.role ?? "", heldLabel(d, day), SOURCE_LABEL[d.source] ?? d.source, ...tail(i === 0)]);
+    });
   }
   return out;
 }
@@ -69,3 +81,49 @@ export function driverTally(days) {
   }
   return [...m.values()].sort((a, b) => b.days - a.days || a.name.localeCompare(b.name));
 }
+
+const identity = (d) => d.userId ?? `name:${nameOf(d).toLowerCase()}`;
+
+/**
+ * The strip's figures, all counted from the days the server returned:
+ * days with and without a driver, handovers (the holder changing from one
+ * entry to the next, gaps skipped), days per source, yard sign-ins, and who
+ * holds the unit on the last day of the period.
+ */
+export function periodSummary(days) {
+  const list = days ?? [];
+  const covered = list.filter((d) => d.drivers.length > 0).length;
+  const sources = { run: 0, posting: 0, "work-plan": 0 };
+  let handovers = 0;
+  let signIns = 0;
+  let last = null;
+  for (const { drivers } of list) {
+    const seen = new Set();
+    for (const d of drivers) {
+      if (!seen.has(d.source)) { seen.add(d.source); if (d.source in sources) sources[d.source] += 1; }
+      if (d.returnedAt) signIns += 1;
+      const id = identity(d);
+      if (last !== null && id !== last) handovers += 1;
+      last = id;
+    }
+  }
+  const tail = list.length ? list[list.length - 1] : null;
+  const now = tail?.drivers.length ? tail.drivers[tail.drivers.length - 1] : null;
+  return { total: list.length, covered, gaps: list.length - covered, handovers, signIns, sources, now, lastDay: tail?.day ?? null };
+}
+
+/** One row per driver per day, and one for a day with nobody, newest day first. */
+export function tableRows(days) {
+  const out = [];
+  for (const d0 of [...(days ?? [])].reverse()) {
+    const { day, drivers } = d0;
+    const counts = { signOuts: d0.signOuts, signIns: d0.signIns, dispatches: d0.dispatches };
+    if (!drivers.length) { out.push({ key: `${day}-none`, day, driver: null, first: true, counts }); continue; }
+    drivers.forEach((d, i) => out.push({ key: `${day}-${i}`, day, driver: d, first: i === 0, counts }));
+  }
+  return out;
+}
+
+/** "JL" for "John Lubale Keri". */
+export const initialsOf = (d) =>
+  nameOf(d).split(/\s+/).map((w) => w[0]).filter(Boolean).join("").slice(0, 2).toUpperCase() || "–";

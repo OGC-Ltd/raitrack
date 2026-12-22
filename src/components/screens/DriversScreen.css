@@ -2062,14 +2062,31 @@
 .dr-duo__part--gap .dr-statchart__value--reading { color: var(--ink); }
 .dr-duo__share { margin-left: 8px; font-size: 11px; font-weight: 600; color: var(--text-2); }
 
-/* ── By unit (2026-12-22): one unit's driver on every day of a period ──── */
-.ud { display: flex; flex-direction: column; gap: 12px; }
-.ud-filters { align-items: center; }
-/* flex-basis auto: under the phone breakpoint .dr-filters is a column, where a
-   280px basis became 280px of empty height. The picker's --sp4-* tokens live on
-   the Workshop and Sensor Monitor roots, so this hands it the page's own. */
+/* ══ By unit ═══════════════════════════════════════════════════════════════
+ * Hallmark · redesign 2026-12-22 · full · scope: app screen (Drivers › By unit)
+ * genre: modern-minimal · theme: in-project tokens, preserved (the Analytics tab's)
+ * pre-emit critique: P5 H4 E5 S5 R5 V4 · weakest: H, a day list has no hero by nature
+ * states: no unit (EmptyNote) · loading (StaffSpinner) · error (LoadError, 404 + 422 worded)
+ *   · empty period (zero bar, "No driver recorded" rows) · day hover (bar title)
+ * waive 24b .ud-grid thead th: 9px 14px is the roster head's own (.dr-grid__sort), so both grids' heads sit on one line
+ *
+ * The view borrows the Analytics tab whole rather than echoing it: the toolbar
+ * is .dr-filters with the roster's "Rank by" label grammar, the figures are the
+ * hairline .dr-strip with the Drivers cell (lead figure, three facts, a stacked
+ * bar pinned to the foot) and two Summary cells, and the list is .dr-grid with
+ * the roster's avatar and badge. What is its own: the stacked bar has one
+ * segment per DAY, oldest first, so the period reads as a timeline at a glance,
+ * and the strip has three cells, so it takes three columns.
+ * ────────────────────────────────────────────────────────────────────────── */
+.ud { display: flex; flex-direction: column; gap: 0; }
+
+/* The unit field: a label in the chips' grammar, then the picker. The picker's
+   --sp4-* tokens live on the Workshop and Sensor Monitor roots, so this hands
+   it the page's own. flex-basis auto: under the phone breakpoint .dr-filters
+   is a column, where a fixed basis became empty height. */
 .ud-unit {
-  flex: 1 1 auto; min-width: 220px; max-width: 420px;
+  display: flex; align-items: center; gap: 8px;
+  flex: 1 1 auto; min-width: 240px; max-width: 420px;
   --sp4-surface: var(--card);
   --sp4-raised: var(--border);
   --sp4-line: var(--border);
@@ -2079,17 +2096,111 @@
   --sp4-text-3: var(--text-2);
   --sp4-text-4: var(--text-2);
   --sp4-accent: var(--accent);
-  --sp4-body: 14px;
+  --sp4-body: 13px;
   --sp4-label: 12px;
 }
-.ud-unit .sp4-search { background: var(--card); }
-.ud-note, .ud-summary { margin: 0; font-size: 14px; color: var(--dg-label, var(--text-2)); }
-.ud-summary strong { color: var(--ink); font-weight: 600; }
-.ud-grid { min-width: 560px; }
-.ud-grid td { vertical-align: top; }
+.ud-unit .upk { flex: 1 1 auto; min-width: 0; }
+.ud-unit .sp4-search { background: var(--card); border-color: var(--border); }
+.ud-unit .sp4-search:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.ud-empty { padding: 24px 16px; }
+
+/* Three cells, not four: the unit leads at the Drivers cell's 1.5fr. */
+.ud-strip { grid-template-columns: minmax(0, 1.5fr) repeat(2, minmax(0, 1fr)); }
+@container drstrip (max-width: 1149px) {
+  .ud-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ud-strip .ud-unitcell { grid-column: 1 / -1; }
+}
+@container drstrip (max-width: 600px) {
+  .ud-strip { grid-template-columns: minmax(0, 1fr); }
+}
+/* A plate is words, not a count: no tabular figures, and it may wrap. */
+.ud-plate { font-variant-numeric: normal; overflow-wrap: break-word; min-width: 0; }
+/* One segment a day: a hairline gap between them so 92 days still count. */
+.ud-daybar { gap: 1px; }
+.ud-daybar .dr-fleet__seg { min-width: 1px; }
+
+/* Rows without a dot: the name column starts at the cell's edge. */
+.ud-who { grid-template-columns: minmax(0, 1fr) auto; color: var(--ink); }
+.ud-who .dr-summary__name { color: var(--ink); }
+.ud-quiet { margin: 4px 0 0; font-size: 11px; color: var(--text-2); }
+
+/* The last day's holder: avatar beside name over span, the roster's stack. */
+.ud-now { align-items: center; gap: 12px; }
+.ud-now__who { display: flex; flex-direction: column; min-width: 0; }
+.ud-now__name {
+  font-size: 15px; font-weight: 700; color: var(--ink); line-height: 1.2;
+  overflow-wrap: break-word; min-width: 0;
+}
+
+/* The grid: four columns, so its floor is lower than the roster's 720px. */
+.ud-grid { min-width: 600px; table-layout: fixed; }
+/* The roster's heads hold a sort button that carries the padding (and its own
+   th is zeroed for it, at 1113). These are plain labels, so the cell takes the
+   button's 9/14 back, and the edge gutter at both ends, or DATE sits on the
+   card's edge. Not sortable, so no pointer. */
+.ud-grid thead th { padding: 9px 14px; cursor: default; }
+.ud-grid thead th:first-child { padding-left: var(--dg-gutter, 16px); }
+.ud-grid thead th:last-child { padding-right: var(--dg-gutter, 16px); }
+/* Four columns sized to what they hold, so the words sit together instead
+   of spreading across a 1,200px row. */
+.ud-grid th:nth-child(1) { width: 15%; }
+.ud-grid th:nth-child(2) { width: 35%; }
+.ud-grid th:nth-child(3) { width: 32%; }
+.ud-grid th:nth-child(4) { width: 18%; }
+/* With the day's counts: three narrow number columns at the end. */
+.ud-grid--counts { min-width: 820px; }
+.ud-grid--counts th:nth-child(1) { width: 12%; }
+.ud-grid--counts th:nth-child(2) { width: 26%; }
+.ud-grid--counts th:nth-child(3) { width: 22%; }
+.ud-grid--counts th:nth-child(4) { width: 13%; }
+.ud-grid--counts th:nth-child(n + 5) { width: 9%; }
+.ud-grid .ud-num { text-align: right; font-variant-numeric: tabular-nums; }
+.ud-grid tbody .ud-num { font-weight: 600; color: var(--ink); }
+.ud-grid tbody td { white-space: normal; }
+.ud-grid .ud-day { white-space: nowrap; }
 .ud-day { white-space: nowrap; font-weight: 600; color: var(--ink); }
-.ud-name { display: block; color: var(--ink); }
-.ud-sub { display: block; font-size: 12px; color: var(--dg-label, var(--text-2)); }
-.ud-more td { border-top-style: dashed; }
-.ud-gap td { color: var(--dg-label, var(--text-2)); font-style: italic; }
-.ud-gap .ud-day { font-style: normal; }
+.ud-sub { display: block; font-size: 11px; color: var(--dg-label, var(--text-2)); margin-top: 1px; }
+/* A second holder on the same day: the date steps back so the day reads once. */
+.ud-row--same .ud-day { color: var(--dg-label, var(--text-2)); font-weight: 500; }
+.ud-row--gap .dr-driver__name { color: var(--dg-label, var(--text-2)); font-weight: 500; }
+.ud-avatar--none { border-style: dashed; }
+.dr-grid__badge--plan { --tone: var(--tone-mileage); }
+
+@media (max-width: 700px) {
+  /* The roster's cards are keyed to its twelve columns; this list has four,
+     so it names its own areas: who and the source on top, the day and the
+     span under the rule. */
+  .ud-grid tbody tr {
+    grid-template-areas:
+      "who  who  status"
+      "rule rule rule"
+      "veh  when when"
+      "outs ins  disp";
+  }
+  .ud-grid tbody td:nth-child(5) { grid-area: outs; }
+  .ud-grid tbody td:nth-child(6) { grid-area: ins; }
+  .ud-grid tbody td:nth-child(7) { grid-area: disp; }
+  .ud-grid tbody .ud-num { text-align: left; font-size: 13px; }
+  .ud-grid tbody td:nth-child(1) { grid-area: veh; }
+  .ud-grid tbody td:nth-child(2) { grid-area: who; }
+  .ud-grid tbody td:nth-child(3) { grid-area: when; white-space: normal; }
+  .ud-grid tbody td:nth-child(4) { grid-area: status; justify-self: end; align-self: center; }
+  .ud-grid tbody td:nth-child(2)::before,
+  .ud-grid tbody td:nth-child(n + 4)::before { content: none; }
+  .ud-grid tbody td:nth-child(1)::before,
+  .ud-grid tbody td:nth-child(3)::before,
+  .ud-grid tbody td.ud-num::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 2px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--dg-label);
+  }
+  .ud-grid tbody td:nth-child(1),
+  .ud-grid tbody td:nth-child(3) { font-size: 13px; font-weight: 600; color: var(--ink); }
+  /* A day with nobody has no span and no source: no caption over nothing. */
+  .ud-grid tbody td:empty { display: none; }
+  .ud-unit { max-width: none; }
+}
