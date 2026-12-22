@@ -2,6 +2,11 @@
 // to see the driver it was assigned to on each and every single day within the
 // selected period"). One unit, a period of up to 92 days, and a row for every
 // day — a day with nobody on the unit says so rather than dropping out.
+//
+// Laid out in the Analytics tab's grammar (operator, 2026-12-22: "match the
+// analytics page"): the toolbar row, then the hairline strip of cells — the
+// unit with its days drawn as one bar, the drivers ranked by days, and who
+// holds it on the last day — then the roster grid, avatar and badge included.
 
 import { useMemo, useState } from "react";
 import { useFleetLiveShared } from "../../context/FleetLiveContext";
@@ -10,15 +15,24 @@ import { getUnitDriverDays } from "../../api/drivers";
 import UnitPicker from "../body/UnitPicker";
 import DateRangePicker from "../layout/DateRangePicker";
 import LoadError from "../shared/LoadError";
+import EmptyNote from "../shared/EmptyNote";
 import { StaffSpinner } from "./StaffLoading";
 import { downloadTableCsv } from "../../utils/tableExport";
 import { displayPlate } from "../../lib/plate";
-import { dayLabel, heldLabel, nameOf, csvRows, driverTally, SOURCE_LABEL } from "../../lib/unitDriverDays";
+import {
+  dayLabel, heldLabel, nameOf, csvRows, driverTally, periodSummary, tableRows, initialsOf, eatTime, SOURCE_LABEL,
+} from "../../lib/unitDriverDays";
 
 const DAY = 86_400_000;
 const MAX_DAYS = 92;
 const eatDay = (ms) => new Date(ms + 3 * 3_600_000).toISOString().slice(0, 10);
 const iso = (ms) => new Date(ms).toISOString().slice(0, 10);
+/** "1 Dec", for the day bar's tooltips. */
+const shortDay = (day) => new Date(`${day}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+const fmt = (n) => Number(n ?? 0).toLocaleString("en-GB");
+const plural = (n, one, many = `${one}s`) => `${fmt(n)} ${n === 1 ? one : many}`;
+/** The badge tone per source: a run is the live link, a posting standing, a plan planned. */
+const SOURCE_TONE = { run: "active", posting: "unknown", "work-plan": "plan" };
 
 function periods(now = Date.now()) {
   const today = eatDay(now);
@@ -46,8 +60,9 @@ export default function UnitDriverDaysView({ who, initialUnit = null }) {
     [orgId, unitId, period.from, period.to],
     { cacheKey: unitId ? `ft-unit-driver-days:${orgId}:${unitId}:${period.from}:${period.to}` : null },
   );
-  const days = useMemo(() => [...(data?.days ?? [])].reverse(), [data]); // newest first
   const tally = useMemo(() => driverTally(data?.days), [data]);
+  const summary = useMemo(() => periodSummary(data?.days), [data]);
+  const rows = useMemo(() => tableRows(data?.days), [data]);
   const plate = data?.plate ?? (unit ? displayPlate(unit) : "");
 
   const csv = () => downloadTableCsv({
@@ -58,9 +73,14 @@ export default function UnitDriverDaysView({ who, initialUnit = null }) {
 
   return (
     <section className="ud" aria-label={`${who.title} by unit`}>
+      {/* The toolbar, in the roster's row: what to read, then the export. */}
       <div className="dr-filters ud-filters">
-        <div className="ud-unit"><UnitPicker vehicles={vehicles} value={unitId} onChange={setUnitId} /></div>
+        <div className="ud-unit">
+          <span className="dr-rankby__label" aria-hidden="true">Unit</span>
+          <UnitPicker vehicles={vehicles} value={unitId} onChange={setUnitId} />
+        </div>
         <div className="dr-filters__chips" role="group" aria-label="Period">
+          <span className="dr-rankby__label" aria-hidden="true">Period</span>
           <span className="dr-seg">
             {options.map((p) => (
               <button key={p.key} type="button" aria-pressed={period.key === p.key}
@@ -71,24 +91,33 @@ export default function UnitDriverDaysView({ who, initialUnit = null }) {
           <DateRangePicker from={period.from} to={period.to} today={today} maxDays={MAX_DAYS} quickPicks={false}
                            label="Period" onChange={(from, to) => setPeriod({ key: null, from, to })} />
         </div>
-        <button type="button" className="dr-pager__btn" disabled={!data?.days?.length} onClick={csv}
-                title="Every day of the period as a CSV (opens in Excel)">CSV</button>
+        <div className="dr-filters__tools">
+          <button type="button" className="dr-pager__btn" disabled={!data?.days?.length} onClick={csv}
+                  title="Every day of the period as a CSV (opens in Excel)">CSV</button>
+        </div>
       </div>
 
       {!unitId ? (
-        <p className="ud-note">Pick a unit to see who it was assigned to on each day of the period.</p>
+        <div className="dr-grid-card ud-empty">
+          <EmptyNote icon="ti-truck" tone="info" title="No unit picked">
+            Pick a unit to see who it was assigned to on each day of the period.
+          </EmptyNote>
+        </div>
       ) : error ? (
         <LoadError label={`${plate} ${who.many}`} onRetry={retry}
                    message={error?.status === 404 ? "The server doesn't offer this view yet. It needs the fleet-server update." : error?.status === 422 ? error.message : undefined} />
       ) : loading && !data ? (
-        <StaffSpinner what={`${plate} days`} />
+        <div className="dr-grid-card"><StaffSpinner what={`${plate} days`} /></div>
       ) : data ? (
         <>
-          <p className="ud-summary">
-            <strong>{plate}</strong>: a {who.one} on {data.coveredDays} of {data.days.length} days
-            {tally.length > 0 && <> · {tally.slice(0, 4).map((t) => `${t.name} (${t.days} ${t.days === 1 ? "day" : "days"})`).join(", ")}{tally.length > 4 ? `, and ${tally.length - 4} more` : ""}</>}
-            {data.workPlansOk === false && <> · FactorySuite work plans could not be read just now</>}
-          </p>
+          <div className="dr-layout">
+            <section className="dr-strip ud-strip" aria-label={`${plate}, ${data.from} to ${data.to}`}>
+              <UnitCell plate={plate} days={data.days} summary={summary} tally={tally} who={who} />
+              <DriversCell tally={tally} summary={summary} who={who} />
+              <NowCell summary={summary} who={who} workPlansOk={data.workPlansOk} />
+            </section>
+          </div>
+
           <div className="dr-grid-card">
             <div className="dr-grid-scroll">
               <table className="dr-grid ud-grid">
@@ -96,22 +125,43 @@ export default function UnitDriverDaysView({ who, initialUnit = null }) {
                   <tr><th>Date</th><th>{who.title}</th><th>On the unit</th><th>Source</th></tr>
                 </thead>
                 <tbody>
-                  {days.map(({ day, drivers }) => drivers.length === 0 ? (
-                    <tr key={day} className="ud-gap">
-                      <td className="ud-day">{dayLabel(day)}</td>
-                      <td colSpan={3}>No {who.one} recorded</td>
-                    </tr>
-                  ) : drivers.map((d, i) => (
-                    <tr key={`${day}-${i}`} className={i > 0 ? "ud-more" : undefined}>
-                      <td className="ud-day">{i === 0 ? dayLabel(day) : ""}</td>
-                      <td>
-                        <span className="ud-name">{nameOf(d)}</span>
-                        {(d.employeeId || d.role) && <span className="ud-sub">{d.employeeId ?? d.role}</span>}
+                  {rows.map((r) => r.driver ? (
+                    <tr key={r.key} className={r.first ? undefined : "ud-row--same"}>
+                      <td className="ud-day" data-label="Date">{dayLabel(r.day)}</td>
+                      <td className="dr-drivercell">
+                        <span className="dr-driver">
+                          <span className="dr-avatar">{initialsOf(r.driver)}</span>
+                          <span className="dr-driver__ident">
+                            <span className="dr-driver__name">{nameOf(r.driver)}</span>
+                            {(r.driver.employeeId || r.driver.role) && (
+                              <span className="dr-driver__sub">{r.driver.employeeId ?? r.driver.role}</span>
+                            )}
+                          </span>
+                        </span>
                       </td>
-                      <td>{heldLabel(d, day)}{d.returnedAt ? <span className="ud-sub">signed in at the yard</span> : null}</td>
-                      <td>{SOURCE_LABEL[d.source] ?? d.source}</td>
+                      <td className="ud-held" data-label="On the unit">
+                        {heldLabel(r.driver, r.day)}
+                        {r.driver.returnedAt && <span className="ud-sub">signed in at the yard {eatTime(r.driver.returnedAt)}</span>}
+                      </td>
+                      <td className="ud-src">
+                        <span className={`dr-grid__badge dr-grid__badge--${SOURCE_TONE[r.driver.source] ?? "unknown"}`}>
+                          {SOURCE_LABEL[r.driver.source] ?? r.driver.source}
+                        </span>
+                      </td>
                     </tr>
-                  )))}
+                  ) : (
+                    <tr key={r.key} className="ud-row--gap">
+                      <td className="ud-day" data-label="Date">{dayLabel(r.day)}</td>
+                      <td className="dr-drivercell">
+                        <span className="dr-driver">
+                          <span className="dr-avatar ud-avatar--none" aria-hidden="true" />
+                          <span className="dr-driver__name">No {who.one} recorded</span>
+                        </span>
+                      </td>
+                      <td className="ud-held" data-label="On the unit" />
+                      <td className="ud-src" />
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </div>
@@ -119,5 +169,117 @@ export default function UnitDriverDaysView({ who, initialUnit = null }) {
         </>
       ) : null}
     </section>
+  );
+}
+
+/** The unit, its three facts, and the period drawn as one cell per day. */
+function UnitCell({ plate, days, summary, tally, who }) {
+  const facts = [
+    { label: `${who.title}s`, value: fmt(tally.length) },
+    { label: "Handovers", value: fmt(summary.handovers) },
+    { label: "Days without", value: fmt(summary.gaps) },
+  ];
+  return (
+    <div className="dr-cell dr-fleet ud-unitcell">
+      <div className="dr-statchart__head">
+        <span className="dr-statchart__label">Unit</span>
+      </div>
+      <div className="dr-summary__lead">
+        <span className="dr-summary__figure ud-plate">{plate}</span>
+        <span className="dr-summary__caption">a {who.one} on {fmt(summary.covered)} of {plural(summary.total, "day")}</span>
+      </div>
+      <dl className="dr-fleet__facts">
+        {facts.map((f) => (
+          <div key={f.label} className="dr-fleet__fact">
+            <dt>{f.label}</dt>
+            <dd>{f.value}</dd>
+          </div>
+        ))}
+      </dl>
+      <div className="dr-fleet__mix">
+        <span className="dr-fleet__mixlabel">Days, oldest first</span>
+        <span className="dr-fleet__bar ud-daybar" role="img"
+              aria-label={`${plural(summary.covered, "day")} with a ${who.one}, ${plural(summary.gaps, "day")} without`}>
+          {days.map((d) => (
+            <span key={d.day}
+                  className={`dr-fleet__seg ${d.drivers.length ? "dr-fleet__seg--done" : "dr-fleet__seg--new"}`}
+                  style={{ flexGrow: 1 }}
+                  title={`${shortDay(d.day)}: ${d.drivers.length ? [...new Set(d.drivers.map(nameOf))].join(", ") : `no ${who.one}`}`} />
+          ))}
+        </span>
+        <ul className="dr-fleet__legend">
+          <li className="dr-fleet__key dr-fleet__key--done"><span className="dr-fleet__swatch" aria-hidden="true" />With a {who.one}<b>{fmt(summary.covered)}</b></li>
+          <li className="dr-fleet__key dr-fleet__key--new"><span className="dr-fleet__swatch" aria-hidden="true" />No {who.one}<b>{fmt(summary.gaps)}</b></li>
+        </ul>
+      </div>
+    </div>
+  );
+}
+
+/** Who drove it, most days first, in the Summary cell's rows. */
+function DriversCell({ tally, summary, who }) {
+  const shown = tally.slice(0, 5);
+  const lead = tally[0] ?? null;
+  return (
+    <div className="dr-cell dr-summary">
+      <div className="dr-statchart__head">
+        <span className="dr-statchart__label">{who.title}s</span>
+      </div>
+      <div className="dr-summary__lead">
+        <span className="dr-summary__figure">{fmt(lead?.days ?? 0)}</span>
+        <span className="dr-summary__caption">{lead ? <>days with<br />{lead.name}</> : <>days with<br />any {who.one}</>}</span>
+      </div>
+      <div className="dr-summary__incidents">
+        {shown.length === 0 ? (
+          <p className="ud-quiet">No {who.one} on this unit in the period.</p>
+        ) : shown.map((t) => (
+          <div key={t.name} className="dr-summary__incident ud-who" title={`${t.name} (${plural(t.days, "day")})`}>
+            <span className="dr-summary__name">{t.name}</span>
+            <span className="dr-summary__count">{fmt(t.days)}</span>
+          </div>
+        ))}
+        {tally.length > shown.length && <p className="ud-quiet">and {fmt(tally.length - shown.length)} more</p>}
+        {summary.signIns > 0 && <p className="ud-quiet">{plural(summary.signIns, "yard sign-in")} in the period</p>}
+      </div>
+    </div>
+  );
+}
+
+/** Who holds it on the period's last day, and the days by where the link came from. */
+function NowCell({ summary, who, workPlansOk }) {
+  const now = summary.now;
+  const rows = [
+    { key: "run", label: SOURCE_LABEL.run },
+    { key: "posting", label: SOURCE_LABEL.posting },
+    { key: "work-plan", label: SOURCE_LABEL["work-plan"] },
+  ];
+  return (
+    <div className="dr-cell dr-summary">
+      <div className="dr-statchart__head">
+        <span className="dr-statchart__label">{summary.lastDay ? dayLabel(summary.lastDay) : "Last day"}</span>
+      </div>
+      <div className="dr-summary__lead ud-now">
+        {now ? (
+          <>
+            <span className="dr-avatar">{initialsOf(now)}</span>
+            <span className="ud-now__who">
+              <span className="ud-now__name">{nameOf(now)}</span>
+              <span className="dr-summary__caption">{heldLabel(now, summary.lastDay)}</span>
+            </span>
+          </>
+        ) : (
+          <span className="dr-summary__caption">No {who.one} on the unit<br />on the last day</span>
+        )}
+      </div>
+      <div className="dr-summary__incidents">
+        {rows.map((r) => (
+          <div key={r.key} className="dr-summary__incident ud-who">
+            <span className="dr-summary__name">{r.label} days</span>
+            <span className="dr-summary__count">{fmt(summary.sources[r.key])}</span>
+          </div>
+        ))}
+        {workPlansOk === false && <p className="ud-quiet">FactorySuite work plans could not be read just now.</p>}
+      </div>
+    </div>
   );
 }

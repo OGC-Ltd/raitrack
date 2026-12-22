@@ -38,3 +38,25 @@ describe("unitDriverDays", () => {
     expect(driverTally(days)).toEqual([{ name: "Amina", days: 2 }, { name: "Brian", days: 1 }]);
   });
 });
+
+import { periodSummary, tableRows, initialsOf } from "./unitDriverDays";
+
+describe("periodSummary and tableRows", () => {
+  const days = [
+    { day: "2026-12-01", drivers: [{ userId: "u1", name: "Amina", source: "run", returnedAt: "2026-12-01T15:00:00.000Z" }] },
+    { day: "2026-12-02", drivers: [] },
+    { day: "2026-12-03", drivers: [{ userId: "u1", name: "Amina", source: "run" }, { userId: "u2", name: "BRIAN WEKESA", source: "posting", open: true }] },
+  ];
+  it("counts days, gaps, handovers, sources and sign-ins, and names today's holder", () => {
+    const s = periodSummary(days);
+    expect(s).toMatchObject({ total: 3, covered: 2, gaps: 1, handovers: 1, signIns: 1, sources: { run: 2, posting: 1, "work-plan": 0 }, lastDay: "2026-12-03" });
+    expect(s.now.name).toBe("BRIAN WEKESA");
+    expect(periodSummary([]).now).toBe(null);
+  });
+  it("lists rows newest day first, a row for an empty day, and initials", () => {
+    expect(tableRows(days).map((r) => [r.day, r.driver?.name ?? null, r.first])).toEqual([
+      ["2026-12-03", "Amina", true], ["2026-12-03", "BRIAN WEKESA", false], ["2026-12-02", null, true], ["2026-12-01", "Amina", true],
+    ]);
+    expect(initialsOf({ name: "BRIAN WEKESA" })).toBe("BW");
+  });
+});

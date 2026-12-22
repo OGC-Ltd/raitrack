@@ -69,3 +69,47 @@ export function driverTally(days) {
   }
   return [...m.values()].sort((a, b) => b.days - a.days || a.name.localeCompare(b.name));
 }
+
+const identity = (d) => d.userId ?? `name:${nameOf(d).toLowerCase()}`;
+
+/**
+ * The strip's figures, all counted from the days the server returned:
+ * days with and without a driver, handovers (the holder changing from one
+ * entry to the next, gaps skipped), days per source, yard sign-ins, and who
+ * holds the unit on the last day of the period.
+ */
+export function periodSummary(days) {
+  const list = days ?? [];
+  const covered = list.filter((d) => d.drivers.length > 0).length;
+  const sources = { run: 0, posting: 0, "work-plan": 0 };
+  let handovers = 0;
+  let signIns = 0;
+  let last = null;
+  for (const { drivers } of list) {
+    const seen = new Set();
+    for (const d of drivers) {
+      if (!seen.has(d.source)) { seen.add(d.source); if (d.source in sources) sources[d.source] += 1; }
+      if (d.returnedAt) signIns += 1;
+      const id = identity(d);
+      if (last !== null && id !== last) handovers += 1;
+      last = id;
+    }
+  }
+  const tail = list.length ? list[list.length - 1] : null;
+  const now = tail?.drivers.length ? tail.drivers[tail.drivers.length - 1] : null;
+  return { total: list.length, covered, gaps: list.length - covered, handovers, signIns, sources, now, lastDay: tail?.day ?? null };
+}
+
+/** One row per driver per day, and one for a day with nobody, newest day first. */
+export function tableRows(days) {
+  const out = [];
+  for (const { day, drivers } of [...(days ?? [])].reverse()) {
+    if (!drivers.length) { out.push({ key: `${day}-none`, day, driver: null, first: true }); continue; }
+    drivers.forEach((d, i) => out.push({ key: `${day}-${i}`, day, driver: d, first: i === 0 }));
+  }
+  return out;
+}
+
+/** "JL" for "John Lubale Keri". */
+export const initialsOf = (d) =>
+  nameOf(d).split(/\s+/).map((w) => w[0]).filter(Boolean).join("").slice(0, 2).toUpperCase() || "–";
