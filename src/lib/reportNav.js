@@ -138,7 +138,7 @@ export const MOVEMENTS_TAB_GROUPS = [
   { key: 'deliveries', label: 'Deliveries', tabs: ['deliveries'] },
   { key: 'fuel', label: 'Fuel', tabs: ['fuelConsumption', 'fuelGraphs', 'fuelFilled', 'fuellingPlan', 'probes'] },
   { key: 'safety', label: 'Safety and conduct', tabs: ['speed', 'alarmDist', 'unauthorizedPassengers'] },
-  { key: 'sites', label: 'Sites and machinery', tabs: ['geofences', 'dormant', 'machinery', 'shiftHours'] },
+  { key: 'sites', label: 'Sites and machinery', tabs: ['geofences', 'geofences2', 'dormant', 'machinery', 'shiftHours'] },
   // GPS tracker and dashcam per unit, the operator's FleetRegister sheet (10 Dec 2026)
   { key: 'fleetRegister', label: 'Fleet Register', tabs: ['fleetRegister'] },
 ];

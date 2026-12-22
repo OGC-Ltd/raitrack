@@ -61,6 +61,7 @@ import { flowDoc } from '../../lib/reportDocs';
 import TankersReport from './TankersReport';
 import HourWindow, { hh, hoursText } from './HourWindow';
 import GeofenceReport from './GeofenceReport';
+import GeofenceDayReport from './GeofenceDayReport';
 import { DeliveriesReports } from './DeliveriesReport';
 import ChoicePicker from './ChoicePicker';
 import { useSitePick } from '../../hooks/useSitePick';
@@ -768,6 +769,8 @@ function MovementsPage(props) {
     // One Deliveries tab; its Van Sales and Finished Goods reports are picked inside it (operator, 13 Nov 2026)
     deliveries && { key: 'deliveries', label: 'Deliveries' },
     geofences && { key: 'geofences', label: 'Geofences' },
+    // One day, a section a geofence; beside Geofences until it takes its place (operator, 22 Dec 2026)
+    geofences && { key: 'geofences2', label: 'Geofence 2' },
     tatFuel && { key: 'tatFuel', label: 'TAT and Fuel' },
     recovery && { key: 'recovery', label: 'Recovery' },
     speed && { key: 'speed', label: 'Speed Report' },
@@ -853,6 +856,11 @@ function MovementsPanels({ tab, orgId, vehicles, orgCode, companyName, tankers, 
       {geofences && (
       <div className="mvt-panel" role="tabpanel" id="mvt-geofences-panel" aria-labelledby="mvt-geofences" hidden={tab !== 'geofences'}>
         <GeofenceReport orgId={orgId} vehicles={vehicles} orgCode={orgCode} companyName={companyName} />
+      </div>
+      )}
+      {geofences && (
+      <div className="mvt-panel" role="tabpanel" id="mvt-geofences2-panel" aria-labelledby="mvt-geofences2" hidden={tab !== 'geofences2'}>
+        <GeofenceDayReport orgId={orgId} vehicles={vehicles} orgCode={orgCode} />
       </div>
       )}
       {tatFuel && (
