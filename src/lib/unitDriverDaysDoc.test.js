@@ -35,3 +35,11 @@ describe("unitDaysDoc", () => {
     expect(old.blocks.filter((b) => b.kind === "table")[1].head).toHaveLength(4);
   });
 });
+
+describe("unitDaysDoc notes", () => {
+  it("carries no advisory notes", () => {
+    const doc = unitDaysDoc({ plate: "KDR 427Q", from: "2026-12-01", to: "2026-12-01", days: [{ day: "2026-12-01", drivers: [], signOuts: 0, signIns: 0, dispatches: 0 }] },
+      { fleet: "F", orgCode: null, who: { one: "driver", many: "drivers", title: "Driver" } });
+    expect(doc.blocks.filter((b) => b.kind === "note")).toEqual([]);
+  });
+});
