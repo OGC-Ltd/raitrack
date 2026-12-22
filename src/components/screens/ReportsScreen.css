@@ -593,6 +593,10 @@ select.mvr-edit { min-width: 110px; }
 .gfr-pick .drp-field { min-width: 150px; max-width: 240px; }
 .gfr-pick__q { width: calc(100% - 16px); margin: 0 8px 6px; }
 .gfr-table td:nth-child(3), .gfr-table td:nth-child(4) { font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* Geofence 2: a section a geofence (operator, 22 Dec 2026) */
+.gf2-section { margin: 0 0 18px; }
+.gf2-title { margin: 14px 0 8px; font-size: 14px; font-weight: 500; }
+.gf2-table td:nth-child(2) { font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 /* End of shift's custom range (operator, 3 Nov 2026) */
 .stp-custom { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--sp4-line, color-mix(in srgb, var(--rpt-grey-50) 25%, transparent)); }
