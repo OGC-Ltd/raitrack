@@ -1,0 +1,40 @@
+import { describe, it, expect } from "vitest";
+import { dayLabel, eatTime, heldLabel, nameOf, csvRows, driverTally } from "./unitDriverDays";
+
+describe("unitDriverDays", () => {
+  it("labels days and EAT times", () => {
+    expect(dayLabel("2026-12-01")).toBe("Tue 1 Dec");
+    expect(eatTime("2026-12-01T03:40:00.000Z")).toBe("06:40");
+  });
+
+  it("says when on the day the unit was held", () => {
+    const day = "2026-12-01";
+    expect(heldLabel({ source: "run", from: "2026-11-30T21:00:00.000Z", to: "2026-12-01T21:00:00.000Z" }, day)).toBe("all day");
+    expect(heldLabel({ source: "run", from: "2026-12-01T03:40:00.000Z", to: "2026-12-01T15:10:00.000Z" }, day)).toBe("06:40–18:10");
+    expect(heldLabel({ source: "run", from: "2026-11-30T21:00:00.000Z", to: "2026-12-01T06:00:00.000Z" }, day)).toBe("until 09:00");
+    expect(heldLabel({ source: "posting", from: "2026-12-01T03:40:00.000Z", to: "2026-12-01T21:00:00.000Z" }, day)).toBe("from 06:40");
+    expect(heldLabel({ source: "posting", open: true, from: "2026-11-30T21:00:00.000Z", to: "2026-12-01T09:00:00.000Z" }, day)).toBe("all day, still on it");
+    expect(heldLabel({ source: "work-plan", shiftStart: "06:00", plannedHours: 8 }, day)).toBe("shift 06:00, 8 h planned");
+  });
+
+  it("title-cases a shouted name only", () => {
+    expect(nameOf({ name: "EMMANUEL VICENT MTULO" })).toBe("Emmanuel Vicent Mtulo");
+    expect(nameOf({ name: "Amina Otieno" })).toBe("Amina Otieno");
+  });
+
+  it("writes a CSV row for each driver and for an empty day, and tallies days per driver", () => {
+    const days = [
+      { day: "2026-12-01", drivers: [{ userId: "u1", name: "Amina", source: "run", from: "2026-11-30T21:00:00.000Z", to: "2026-12-01T21:00:00.000Z" }] },
+      { day: "2026-12-02", drivers: [] },
+      { day: "2026-12-03", drivers: [{ userId: "u1", name: "Amina", source: "run", from: "2026-12-02T21:00:00.000Z", to: "2026-12-03T05:00:00.000Z" },
+                                     { userId: "u2", name: "Brian", source: "run", from: "2026-12-03T05:00:00.000Z", to: "2026-12-03T21:00:00.000Z" }] },
+    ];
+    expect(csvRows(days)).toEqual([
+      ["2026-12-01", "Amina", "", "all day", "Dispatch run"],
+      ["2026-12-02", "", "", "No driver recorded", ""],
+      ["2026-12-03", "Amina", "", "until 08:00", "Dispatch run"],
+      ["2026-12-03", "Brian", "", "from 08:00", "Dispatch run"],
+    ]);
+    expect(driverTally(days)).toEqual([{ name: "Amina", days: 2 }, { name: "Brian", days: 1 }]);
+  });
+});

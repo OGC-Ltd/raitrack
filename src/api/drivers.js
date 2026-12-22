@@ -58,3 +58,15 @@ export async function downloadDriverScoresPdf({ companyId, from, to, driverIds =
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
+
+/**
+ * Who held one unit on each day of a period (fleet-server driver-days):
+ * `{ plate, from, to, days: [{ day, drivers: [...] }], coveredDays, workPlansOk }`.
+ * Every day in the period has a row, an empty one included. At most 92 days.
+ */
+export async function getUnitDriverDays({ orgId, vehicleId, from, to }) {
+  if (!orgId || !vehicleId) return null;
+  const q = new URLSearchParams({ from, to });
+  const res = await apiFetch(`/api/v1/organisations/${orgId}/vehicles/${vehicleId}/driver-days?${q}`);
+  return res.data ?? null;
+}

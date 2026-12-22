@@ -15,6 +15,7 @@ import { withWeighbridgeTonnes } from "../../lib/weighbridgeTonnage";
 import DriverScorecard from "./DriverScorecard";
 import SupervisorScorecard from "./SupervisorScorecard";
 import OperatorsView from "./OperatorsView";
+import UnitDriverDaysView from "./UnitDriverDaysView";
 import { hasOperators } from "../../lib/factoryOperators";
 import StaffLoading from "./StaffLoading";
 import TrendStat from "./TrendStat";
@@ -378,7 +379,7 @@ export default function DriversScreen() {
     if (isEmpty && operatorsTab) setView("operators");
   }, [loading, isEmpty, operatorsTab]);
   useEffect(() => { landed.current = false; }, [activeCompanyId]);
-  const views = [["analytics", "Analytics"], ["scorecard", "Scorecard"], ...(operatorsTab ? [["operators", "Operators"]] : [])];
+  const views = [["analytics", "Analytics"], ["scorecard", "Scorecard"], ["unit", "By unit"], ...(operatorsTab ? [["operators", "Operators"]] : [])];
   const typeName = vehicleType === ALL_TYPES ? null : driverTypeLabel(vehicleType);
 
   return (
@@ -388,9 +389,11 @@ export default function DriversScreen() {
         {(!isEmpty || view !== "analytics" || operatorsTab) && (
           <div className="dr-head">
             <div>
-              <h1 className="dr-title">{view === "scorecard" ? `${scoreWho === "supervisors" ? "Supervisor" : who.title} Scorecard` : view === "operators" ? "Operators" : `${who.title} Analytics`}</h1>
+              <h1 className="dr-title">{view === "unit" ? `${who.title} by unit` : view === "scorecard" ? `${scoreWho === "supervisors" ? "Supervisor" : who.title} Scorecard` : view === "operators" ? "Operators" : `${who.title} Analytics`}</h1>
               <div className="dr-subtitle">
-                {view === "operators"
+                {view === "unit"
+                  ? `Who each unit was assigned to, day by day · ${activeCompany?.name || "Fleet"}`
+                  : view === "operators"
                   ? operatorsSub || "Loading…"
                   : view === "scorecard" && scoreWho === "supervisors"
                   ? `Supervisors' machines and shifts against the hours run · ${activeCompany?.name || "Fleet"}`
@@ -431,6 +434,10 @@ export default function DriversScreen() {
               <DriverScorecard lead={operatorsTab ? <ScoreWhoSwitch who={scoreWho} onPick={setScoreWho} driversLabel={who.title} /> : null} />
             </ErrorBoundary>
           )
+        ) : view === "unit" ? (
+          <ErrorBoundary label={`${who.title} by unit`}>
+            <UnitDriverDaysView who={who} />
+          </ErrorBoundary>
         ) : view === "operators" ? (
           <OperatorsView companyId={activeCompanyId} company={activeCompany?.name || "Fleet"} onSubtitle={setOperatorsSub} />
         ) : error ? (
