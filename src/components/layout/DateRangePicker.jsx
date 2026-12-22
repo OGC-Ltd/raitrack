@@ -20,6 +20,10 @@
  * is a report made for one day: a click picks it, and there is no range. Days are fleet
  * day keys ('YYYY-MM-DD'), laid out by lib/dayRange monthGrid.
  *
+ * `pickRange` is for a screen where every pick is a slow read (Drivers ›
+ * Analytics): the first click only marks the first day, the second picks the
+ * range, and closing with one day marked keeps that one day.
+ *
  * A screen that asks for more than days (Movements: the hours each day)
  * puts it under the calendar as `children({ close })`; the calendar then stays
  * open after a range is drawn, and the screen closes it. `text` replaces what
@@ -48,16 +52,29 @@ export function pickedText(from, to, today) {
  * `from`/`to` are the picked days; `onChange(from, to)` picks others. `align`
  * is the side of the field the calendar lines up with.
  */
-export default function DateRangePicker({ from, to, today, maxDays = 14, onChange, align = 'left', label = 'Dates', minDay = null, spans = null, quickPicks = true, text = null, on = false, disabled = false, children = null }) {
+export default function DateRangePicker({ from, to, today, maxDays = 14, onChange, align = 'left', label = 'Dates', minDay = null, spans = null, quickPicks = true, pickRange = false, text = null, on = false, disabled = false, children = null }) {
   const [open, setOpen] = useState(false);
   const [anchor, setAnchor] = useState(null);   // a first click waiting for a second
   const [hover, setHover] = useState(null);
   const [month, setMonth] = useState(to.slice(0, 7));
   const rootRef = useRef(null);
 
+  // Closing with a first day marked keeps that day (pickRange held it back)
+  const anchorRef = useRef(null);
+  anchorRef.current = anchor;
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+
   // Opens on the month of the last day picked, with nothing half-drawn
   useEffect(() => {
-    if (!open) return undefined;
+    if (!open) {
+      if (pickRange && anchorRef.current != null) {
+        const d = anchorRef.current;
+        setAnchor(null);
+        onChangeRef.current(d, d);
+      }
+      return undefined;
+    }
     setMonth(to.slice(0, 7));
     setAnchor(null);
     setHover(null);
@@ -78,7 +95,7 @@ export default function DateRangePicker({ from, to, today, maxDays = 14, onChang
   const oneDay = maxDays === 1;
   const clickDay = (d) => {
     if (oneDay) { pick(d, d); if (!children) setOpen(false); return; }
-    if (anchor == null) { setAnchor(d); pick(d, d); return; }
+    if (anchor == null) { setAnchor(d); if (!pickRange) pick(d, d); return; }
     const [f, t] = rangeFromClicks(anchor, d);
     pick(f, t);
     setAnchor(null);
@@ -168,6 +185,7 @@ export default function DateRangePicker({ from, to, today, maxDays = 14, onChang
           <p className="drp-hint" aria-live="polite">
             {oneDay ? 'Click a day.' : anchor != null
               ? `${dayText(anchor)} is picked. Click a second day for a range${children ? '' : ', or close this to keep the one day'}.`
+              : pickRange ? `Click the first day, then the last, for up to ${maxDays} days.`
               : `Click a day, or two days for a range of up to ${maxDays}.`}
           </p>
           {children && <div className="drp-more">{children({ close: () => setOpen(false) })}</div>}

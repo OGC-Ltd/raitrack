@@ -275,13 +275,20 @@ export default function DriversScreen() {
   const periodOptions = useMemo(() => analyticsPeriods(), []);
   const [period, setPeriod] = useState(periodOptions[0]);
   const defaultPeriod = period.key === "90d";
-  const { data: serverOverview, loading, error, retry } = useApiData(
+  const { data: freshOverview, loading, error, retry } = useApiData(
     () => getDriversOverview(defaultPeriod
       ? { companyId: activeCompanyId }
       : { companyId: activeCompanyId, from: period.from, to: period.to }),
     [activeCompanyId, period.from, period.to, defaultPeriod],
     { cacheKey: defaultPeriod ? `ft-drivers-ov:${activeCompanyId}` : `ft-drivers-ov:${activeCompanyId}:${period.from}:${period.to}` }
   );
+  // A new period with nothing cached keeps the last figures on screen (same
+  // company only) while it reads. Dropping them swapped the whole page for the
+  // loader, which took the period picker with it mid-pick.
+  const lastOverview = useRef({ company: null, data: null });
+  if (freshOverview) lastOverview.current = { company: activeCompanyId, data: freshOverview };
+  const serverOverview = freshOverview
+    ?? (lastOverview.current.company === activeCompanyId ? lastOverview.current.data : null);
 
   // Cane tonnes from the weighbridge (lib/weighbridgeTonnage). The server
   // counts only the tonnage typed on a sales run, so every cane driver read
@@ -486,23 +493,6 @@ export default function DriversScreen() {
           />
         ) : (
           <ErrorBoundary label="Drivers">
-            {/* The period every figure below covers: strip, grid, panel and PDFs. */}
-            <div className="dr-filters dr-period">
-              <div className="dr-filters__chips" role="group" aria-label="Period">
-                <span className="dr-rankby__label" aria-hidden="true">Period</span>
-                <span className="dr-seg">
-                  {periodOptions.map((p) => (
-                    <button key={p.key} type="button" aria-pressed={period.key === p.key}
-                            className={`dr-chip${period.key === p.key ? " dr-chip--active" : ""}`}
-                            onClick={() => setPeriod(p)}>{p.label}</button>
-                  ))}
-                </span>
-                <DateRangePicker from={period.from} to={period.to} today={periodOptions[0].to} maxDays={PERIOD_MAX_DAYS}
-                                 quickPicks={false} label="Period"
-                                 onChange={(from, to) => setPeriod({ key: null, from, to })} />
-              </div>
-              {loading && serverOverview && <span className="dr-period__busy" role="status">Reading {periodText(period)}…</span>}
-            </div>
             <div className="dr-layout">
               {/* The whole roster in one strip (operator, 2026-10-13): who is on
                   it, what they hauled, how far, and what went wrong. One
@@ -550,6 +540,10 @@ export default function DriversScreen() {
               selectedName={selectedName}
               onDriverReport={detail?.driver ? handleDriverReport : null}
               onAllDriversReport={handleAllDriversReport}
+              periodBar={
+                <PeriodBar options={periodOptions} period={period} onChange={setPeriod}
+                           busy={loading && !!serverOverview} />
+              }
               typePicker={
                 <TypePicker value={vehicleType} options={typeOptions} total={roster.length} onChange={setTypePick} />
               }
@@ -1348,9 +1342,31 @@ function TypePicker({ value, options, total, onChange }) {
   );
 }
 
+/** Period chips and a from–to calendar: strip, grid, panel and PDFs follow it. */
+function PeriodBar({ options, period, onChange, busy }) {
+  return (
+    <div className="dr-filters dr-period">
+      <div className="dr-filters__chips" role="group" aria-label="Period">
+        <span className="dr-rankby__label" aria-hidden="true">Period</span>
+        <span className="dr-seg">
+          {options.map((p) => (
+            <button key={p.key} type="button" aria-pressed={period.key === p.key}
+                    className={`dr-chip${period.key === p.key ? " dr-chip--active" : ""}`}
+                    onClick={() => onChange(p)}>{p.label}</button>
+          ))}
+        </span>
+        <DateRangePicker from={period.from} to={period.to} today={options[0].to} maxDays={PERIOD_MAX_DAYS}
+                         quickPicks={false} label="Period" pickRange
+                         onChange={(from, to) => onChange({ key: null, from, to })} />
+      </div>
+      {busy && <span className="dr-period__busy" role="status">Reading {periodText(period)}…</span>}
+    </div>
+  );
+}
+
 function AllDriversSection({
   drivers, details, selectedId, onSelect,
-  selectedName, onDriverReport, onAllDriversReport, typePicker = null,
+  selectedName, onDriverReport, onAllDriversReport, typePicker = null, periodBar = null,
 }) {
   const [query, setQuery] = useState("");
   const [sortKey, setSortKey] = useState("mileageKm");
@@ -1421,6 +1437,9 @@ function AllDriversSection({
 
   return (
     <>
+      {/* The period every figure on the page covers, set beside the table it
+          ranks (operator, 2026-12-23). */}
+      {periodBar}
       {/* Filters — chips + search, full width above the row (like maint-filters). */}
       <div data-tour="page-filters" className="dr-filters">
         {/* `display: contents` at every width above 768px, so the chips still
