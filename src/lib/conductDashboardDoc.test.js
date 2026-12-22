@@ -202,3 +202,20 @@ describe('Week by week and the Case breakdown on one page (22 Dec 2026)', () => 
     expect(flow).toContain('<h2>Case breakdown</h2>');
   });
 });
+
+describe('no card for a group with nothing in it (22 Dec 2026)', () => {
+  it('leaves a group with no cases off the follow-up cards, and one with no incidents off Who reported', () => {
+    const groups = [
+      { group: 'Trucks', cases: 5, breaches: 40, acted: 1, open: 4, actionRate: 20, coverage: { active: 10, reporting: 8 } },
+      { group: 'Saloons', cases: 0, breaches: 0, acted: 0, open: 0, actionRate: null, coverage: { active: 3, reporting: 0 } },
+    ];
+    const { html } = conductDashboardHtml({ ...SAMPLE, groups }, { logos, now });
+    const flow = html.slice(html.indexOf('id="flow"'));
+    const follow = flow.slice(flow.indexOf('<h2>Supervisor follow-up by fleet group</h2>'), flow.indexOf('What the cameras and trackers picked up'));
+    expect(follow).toContain('Trucks');
+    expect(follow).not.toContain('Saloons');
+    const sources = flow.slice(flow.indexOf('Who reported, and where the incidents came from'));
+    expect(sources).toContain('Trucks');
+    expect(sources).not.toContain('Saloons');
+  });
+});

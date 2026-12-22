@@ -250,7 +250,8 @@ function caseBreakdownHtml(data) {
 
 /** The follow-up cards: one per fleet group, worst rate first, as the sample. */
 function followUpHtml(data) {
-  const groups = data.groups ?? [];
+  // A group with no cases has no card, as on the page.
+  const groups = (data.groups ?? []).filter((g) => g.cases > 0);
   if (!groups.length) return '';
   // Biggest caseload first, as the sample orders them, with the groups that
   // had nothing to answer at the end. Worst-rate-first put an eleven-case

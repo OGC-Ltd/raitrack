@@ -880,11 +880,13 @@ export const weekSpanNote = (w) => (w?.partial ? `${w.days} ${w.days === 1 ? 'da
  * Each fleet group's share of the period's incidents, biggest first.
  *
  * A share, not a new count: `breaches` is the figure the group table prints,
- * over the fleet total the card row prints.
+ * over the fleet total the card row prints. A group with no incidents has no
+ * card (operator, 22 Dec 2026: "remove cards with 0").
  */
 export function groupShares(data) {
   const total = data?.kpis?.breaches ?? 0;
   return [...(data?.groups ?? [])]
+    .filter((g) => g.breaches > 0)
     .map((g) => ({ ...g, share: total ? Math.round((g.breaches / total) * 100) : 0 }))
     .sort((a, b) => b.breaches - a.breaches);
 }

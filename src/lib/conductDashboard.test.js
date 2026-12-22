@@ -501,12 +501,12 @@ describe('the sample\'s derived figures', () => {
     expect(tiles[2].value).toBe('481');
   });
 
-  it('gives each group its share of the incidents, biggest first', () => {
+  it('gives each group with incidents its share of them, biggest first', () => {
     const shares = groupShares({
       kpis: { breaches: 3533 },
       groups: [{ group: 'Tractors', breaches: 604 }, { group: 'Trucks', breaches: 2684 }, { group: 'Saloons', breaches: 0 }],
     });
-    expect(shares.map((g) => [g.group, g.share])).toEqual([['Trucks', 76], ['Tractors', 17], ['Saloons', 0]]);
+    expect(shares.map((g) => [g.group, g.share])).toEqual([['Trucks', 76], ['Tractors', 17]]);
   });
 
   it('says where the actions went, under the chart', () => {

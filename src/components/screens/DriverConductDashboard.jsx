@@ -369,7 +369,8 @@ function CaseBreakdown({ data }) {
 }
 
 function FollowUp({ data }) {
-  const groups = [...(data.groups ?? [])].sort((a, b) => (b.cases || 0) - (a.cases || 0)
+  // A group with no cases has no card (operator, 22 Dec 2026: "remove cards with 0").
+  const groups = (data.groups ?? []).filter((g) => g.cases > 0).sort((a, b) => (b.cases || 0) - (a.cases || 0)
     || (b.breaches || 0) - (a.breaches || 0) || a.group.localeCompare(b.group));
   if (!groups.length) return null;
   return (
