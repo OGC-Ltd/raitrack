@@ -78,8 +78,9 @@ function activeSpan(detail) {
  * grid holds, biggest tonnage first; `details` the overview's per-driver
  * analytics, for each driver's active days.
  */
-export function driversDoc(drivers, { details = {}, fleet, orgCode, days = 90, typeName = null, weighbridge = false, now = Date.now() }) {
-  const win = windowOf(days, now);
+export function driversDoc(drivers, { details = {}, fleet, orgCode, days = 90, range = null, typeName = null, weighbridge = false, now = Date.now() }) {
+  // A period picked on the page, or the trailing window.
+  const win = range ?? windowOf(days, now);
   const period = span(win.from, win.to);
   const sum = (k) => drivers.reduce((n, d) => n + (Number(d[k]) || 0), 0);
   const rated = drivers.filter((d) => !unrated(d));
@@ -175,12 +176,12 @@ const byTime = (a, b) => String(a.at).localeCompare(String(b.at));
  * flagged case with its date, time and unit, so each can be traced.
  * `detail` is the overview's /analytics/drivers/:id payload for them.
  */
-export function driverDoc(detail, { fleet, orgCode, vehicle = null, now = Date.now() }) {
+export function driverDoc(detail, { fleet, orgCode, vehicle = null, range = null, now = Date.now() }) {
   const { driver, totals = {}, heaviestLoad, byDay = [], incidents = {} } = detail;
   const name = nameCase(driver.fullName);
   const active = byDay.length ? span(byDay[0].day, byDay.at(-1).day) : 'no activity';
   const windowDays = totals.windowDays ?? 90;
-  const win = windowOf(windowDays, now);
+  const win = range ?? windowOf(windowDays, now);
   const period = span(win.from, win.to);
   const per = (n, d) => (d > 0 ? n / d : null);
   const dash = (v, dec, unit) => (v == null ? '-' : `${num(v, dec)}${unit}`);

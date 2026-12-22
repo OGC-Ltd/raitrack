@@ -16,11 +16,14 @@ const EMPTY_OVERVIEW = { drivers: [], details: {} };
  * this payload warm in memory, so it returns instantly and selecting a driver
  * on the page is a pure in-memory lookup — no per-selection fetch.
  */
-export async function getDriversOverview({ companyId, days = 90 } = {}) {
+export async function getDriversOverview({ companyId, days = 90, from = null, to = null } = {}) {
   const orgId = await resolveOrgId(companyId);
   if (!orgId) return EMPTY_OVERVIEW;
+  // A period of fleet days (YYYY-MM-DD, both ends included) when given; the
+  // trailing `days` otherwise, which the server keeps warm.
+  const q = from && to ? new URLSearchParams({ from, to }) : new URLSearchParams({ days: String(days) });
   const res = await apiFetch(
-    `/api/v1/organisations/${orgId}/analytics/drivers/overview?days=${days}`
+    `/api/v1/organisations/${orgId}/analytics/drivers/overview?${q}`
   );
   return res.data ?? EMPTY_OVERVIEW;
 }

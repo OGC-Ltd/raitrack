@@ -26,6 +26,13 @@ export function fleetDays(count, today = fleetToday()) {
   return Array.from({ length: count }, (_, i) => new Date(end - (count - 1 - i) * DAY_MS).toISOString().slice(0, 10));
 }
 
+/** Every `YYYY-MM-DD` from `from` to `to`, both included. */
+export function daysBetween(from, to) {
+  const out = [];
+  for (let t = Date.parse(`${from}T12:00:00Z`); t <= Date.parse(`${to}T12:00:00Z`); t += DAY_MS) out.push(new Date(t).toISOString().slice(0, 10));
+  return out;
+}
+
 // Only what the matching reads, as a short tuple with times in seconds, so
 // ninety days fit in the browser's storage.
 const sec = (iso) => (iso ? Math.round(Date.parse(iso) / 1000) : 0);
@@ -139,10 +146,12 @@ export async function loadTrips(orgId, from, to, onProgress) {
  * the tickets are in, so the page has figures while the trips are read.
  * @returns {Promise<ReturnType<typeof creditTonnage> & {days: number, tripsRead: boolean}>}
  */
-export async function loadWeighbridgeCredit({ orgId, drivers, days = 90, onProgress, onPartial }) {
-  const list = fleetDays(days);
+export async function loadWeighbridgeCredit({ orgId, drivers, days = 90, period = null, onProgress, onPartial }) {
+  // A period of fleet days (the Drivers page's Analytics period), or the last `days`.
+  const list = period ? daysBetween(period.from, period.to) : fleetDays(days);
+  days = list.length;
   const from = Date.parse(`${list[0]}T00:00:00+03:00`) - DAY_MS;
-  const to = Date.now();
+  const to = Math.min(Date.now(), Date.parse(`${list[list.length - 1]}T00:00:00+03:00`) + 2 * DAY_MS);
   let ticketsDone = false;
   const ticketsP = loadTickets(orgId, list, (done, total) => onProgress?.({ step: "tickets", done, total }))
     .then((t) => {
