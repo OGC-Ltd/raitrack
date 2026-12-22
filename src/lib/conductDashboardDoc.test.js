@@ -180,3 +180,15 @@ describe('the Case breakdown table in the PDF (22 Dec 2026)', () => {
     expect(table).toContain('<tr class="total"><td class="who">Total</td><td class="n">301</td><td class="n">161</td><td class="n">140</td><td class="n">42</td><td class="n">19</td></tr>');
   });
 });
+
+describe('Week by week and the Case breakdown on one page (22 Dec 2026)', () => {
+  it('deals the charts and the table as one block', () => {
+    const { html } = conductDashboardHtml(SAMPLE, { logos, now });
+    const flow = html.slice(html.indexOf('id="flow"'));
+    const start = flow.indexOf('<div class="cd-keep"><h2>Week by week</h2>');
+    expect(start).toBeGreaterThan(0);
+    const block = flow.slice(start, flow.indexOf('Supervisor follow-up by fleet group'));
+    expect(block).toContain('Incidents per week');
+    expect(block).toContain('<h2>Case breakdown</h2>');
+  });
+});

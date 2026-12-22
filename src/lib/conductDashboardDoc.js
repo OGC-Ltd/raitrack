@@ -35,10 +35,10 @@ const capitalFirst = (s) => s.charAt(0).toUpperCase() + s.slice(1);
  * taller than what is left of a page jumps to the next and leaves the rest
  * blank.
  *
- * 232 is what puts the spread where the sample has it: the two charts and the
- * follow-up cards fill page 2, and what the cameras picked up starts page 3.
+ * 200 since 22 Dec 2026, so the two charts and the Case breakdown table
+ * under them fit one page together, for a fleet of up to about eight groups.
  */
-const CHART = { height: 300 };
+const CHART = { height: 200 };
 
 /*
  * The sample's palette, read out of the PDF it was shared as (lib/conductIcons
@@ -160,6 +160,7 @@ h3 { font-size:10.2pt; font-weight:700; color:${NAVY}; margin:0 0 .8mm }
 .cd-dt td.m { color:var(--mut) }
 .cd-dt td.after { text-align:right; font-size:11pt; font-weight:700; color:${BAD}; padding-right:0 }
 .cd-dt td.after.ok { color:${C.greenText} }
+.cd-dt.cd-cb td { padding-top:1.1mm; padding-bottom:1.1mm }
 .cd-dt.cd-cb td.n { width:auto; font-weight:400 }
 .cd-dt.cd-cb tr.total td { font-weight:700; border-bottom:0; border-top:.5pt solid #c9d0d9 }
 .cd-dt tr.worst td { background:${C.redSoft} }
@@ -392,15 +393,18 @@ export function conductDashboardHtml(data, { companyName, orgCode, logos, now = 
 
   // ── page 2 ───────────────────────────────────────────────────────────────
   const weeks = weekSpans(data.weekly, meta);
-  flow.push('<h2>Week by week</h2>', `<div class="cd-two">
+  // The charts and the Case breakdown table are one block, so the pager keeps
+  // them on the same page (operator, 22 Dec 2026: "the table and the graph
+  // should be on the same page"); dealt apart, the table jumped to page 3 and
+  // left half of page 2 blank.
+  flow.push(`<div class="cd-keep"><h2>Week by week</h2><div class="cd-two">
     <div class="cd-card cd-card--wide"><h3>Incidents per week</h3>
       <div class="cd-key"><span><i></i>Dashcam alarms</span><span><i class="sys"></i>System incidents</span></div>
       ${incidentsPerWeekSvg(weeks, CHART)}</div>
     <div class="cd-card"><h3>Cases actioned per week</h3>
       <p class="cd-note">${esc(actionedWords(data))}</p>
       ${actionedPerWeekSvg(weeks, CHART)}</div>
-  </div>`);
-  flow.push(caseBreakdownHtml(data));
+  </div>${caseBreakdownHtml(data)}</div>`);
   flow.push(followUpHtml(data));
 
   // ── page 3 ───────────────────────────────────────────────────────────────
