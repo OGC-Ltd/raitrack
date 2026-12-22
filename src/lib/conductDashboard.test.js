@@ -278,10 +278,10 @@ describe('the sample layout pieces', () => {
     expect(kpiTiles(SAMPLE).some((t) => t.key === 'median')).toBe(false);
   });
 
-  it('gives five tiles, tinting only what the figures call for', () => {
+  it('gives four tiles, tinting only what the figures call for', () => {
     const tiles = kpiTiles(SAMPLE);
     expect(tiles.map((t) => t.label)).toEqual([
-      'Cases reported', 'Action taken', 'Dashcam alarms', 'System incidents', 'Fleet coverage',
+      'Cases reported', 'Action taken', 'Dashcam alarms', 'System incidents',
     ]);
     // The count leads, the share sits under it.
     expect(tiles.find((t) => t.key === 'acted')).toMatchObject({
@@ -635,13 +635,19 @@ describe('the card row\'s own warnings', () => {
     expect(none.sub).toBe('0% of cases. Target is 70%.');
   });
 
-  it('warns on coverage once fewer than half the fleet is sending data', () => {
-    const tone = (percent) => kpiTiles({ kpis: { cases: 1, acted: 0, actionRate: 0 }, coverage: { percent } })
-      .find((t) => t.key === 'coverage').tone;
-    expect(tone(34)).toBe('warn');
-    expect(tone(49)).toBe('warn');
-    expect(tone(50)).toBe(null);
-    expect(tone(72)).toBe(null);
+  // Fleet coverage came off the row on 22 Dec 2026 for Shared on email: the
+  // system generated cases, which go out in the email report.
+  it('puts Shared on email beside Shared on WhatsApp, in place of Fleet coverage', () => {
+    const kpis = { ...SAMPLE.kpis, shared: 35, sharedActionRate: 11, systemOnlyCases: 45 };
+    const tiles = kpiTiles({ ...SAMPLE, kpis });
+    expect(tiles.map((t) => t.label)).toEqual([
+      'Cases reported', 'Shared on WhatsApp', 'Shared on email', 'Dashcam alarms', 'System incidents',
+    ]);
+    const email = tiles.find((t) => t.key === 'email');
+    expect(email).toEqual({
+      key: 'email', label: 'Shared on email', value: '45', sub: 'System generated cases, sent in the email report',
+    });
+    expect(tiles.some((t) => t.key === 'coverage')).toBe(false);
   });
 });
 

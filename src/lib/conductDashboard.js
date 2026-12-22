@@ -610,7 +610,7 @@ export function kindWords(parts) {
  * colours only the line under it.
  */
 export function kpiTiles(data) {
-  const { kpis, coverage, meta } = data ?? {};
+  const { kpis, meta } = data ?? {};
   if (!kpis) return [];
   const split = kindSplit(data);
   const change = breachChange(kpis.breaches, kpis.breachesPrev, meta?.days);
@@ -650,6 +650,16 @@ export function kpiTiles(data) {
         : `${kpis.acted > 0 && kpis.actionRate < 1 ? 'Under 1%' : percent(kpis.actionRate)} of cases. Target is ${TARGET}%.`,
       bar: kpis.actionRate, target: TARGET, tone: rating(kpis.actionRate)?.tone ?? null,
     },
+    // The cases with system incidents only go out in the email report rather
+    // than on WhatsApp (operator, 22 Dec 2026: "shared on email - this will
+    // be the system generated cases"). Nothing records the email itself, so
+    // the card carries no target and no colour. It took the place of Fleet
+    // coverage, which is still in the header, the summary and What needs
+    // attention.
+    ...(kpis.systemOnlyCases == null ? [] : [{
+      key: 'email', label: 'Shared on email', value: num(kpis.systemOnlyCases),
+      sub: 'System generated cases, sent in the email report',
+    }]),
     // The camera kinds the cases carry, counted like the System incidents tile
     // beside it, so the two add up to the period's total (operator, 16 Dec
     // 2026: "if we have 6,390, and system incidents were 5,601, then the
@@ -674,15 +684,6 @@ export function kpiTiles(data) {
       // red or green reads as a verdict on them. The period-on-period change
       // is in the summary, in words.
       sub: kindWords(split.system.parts),
-    },
-    {
-      key: 'coverage', label: 'Fleet coverage', value: percent(coverage?.percent),
-      sub: `${num(coverage?.reportingUnits)} of ${num(coverage?.activeUnits)} units reported`,
-      bar: coverage?.percent ?? null,
-      // Amber once fewer than half the fleet is sending data: every figure on
-      // the report is then about a minority of the vehicles, and the tile is
-      // where the reader should see that.
-      tone: coverage?.percent != null && coverage.percent < HALF ? 'warn' : null,
     },
   ];
 }

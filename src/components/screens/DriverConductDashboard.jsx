@@ -224,7 +224,6 @@ function Icon({ svg }) {
   return <span className="dcd-i" aria-hidden="true" dangerouslySetInnerHTML={{ __html: svg }} />;
 }
 
-const ICON_BY_TILE = ['cases', 'acted', 'dashcam', 'system', 'coverage'];
 
 /**
  * Coverage leads the summary, deliberately (see lib coverageWords), and the
@@ -248,10 +247,10 @@ function Summary({ data }) {
         ))}
       </div>
       <div className="dcd-kpis">
-        {kpiTiles(data).map((t, i) => (
+        {kpiTiles(data).map((t) => (
           <article key={t.key} className={`dcd-kpi${t.tone ? ` is-${t.tone}` : ''}`}>
             <header>
-              <Icon svg={t.key === 'coverage' && t.tone === 'warn' ? TILE_ICONS.coverageWarn : TILE_ICONS[ICON_BY_TILE[i]]} />
+              <Icon svg={TILE_ICONS[t.key]} />
               <span className="dcd-kpi-label">{t.label}</span>
             </header>
             <div className="dcd-kpi-value">

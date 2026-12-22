@@ -207,13 +207,10 @@ function summaryHtml(data) {
   return `<div class="cd-sum">${paras.map((p) => `<p>${p.join(' ')}</p>`).join('')}</div>`;
 }
 
-const ICON_BY_TILE = ['cases', 'acted', 'dashcam', 'system', 'coverage'];
-
 function tilesHtml(data) {
-  return `<div class="cd-tiles">${kpiTiles(data).map((t, i) => {
-    // The coverage tile's icon warns with the tile; the rest keep their own
-    // colour, which is what says which family a figure belongs to.
-    const icon = t.key === 'coverage' && t.tone === 'warn' ? TILE_ICONS.coverageWarn : TILE_ICONS[ICON_BY_TILE[i]];
+  return `<div class="cd-tiles">${kpiTiles(data).map((t) => {
+    // Each card keeps its own colour, which says which family a figure belongs to.
+    const icon = TILE_ICONS[t.key];
     return `<div class="cd-tile${t.tone ? ` is-${t.tone}` : ''}">` +
       `<header>${icon ?? ''}<b>${esc(t.label)}</b></header>` +
       `<strong>${esc(t.value)}${t.aside ? `<em class="cd-aside">${esc(t.aside.label)} <b>${esc(t.aside.value)}</b></em>` : ''}</strong>` +
