@@ -92,8 +92,6 @@ export function unitDaysDoc(data, { fleet, orgCode, who, now = Date.now() }) {
     days.length
       ? { kind: 'table', cols: dayCols, head: dayHead, size: 7.8, rows: dayRows }
       : { kind: 'none', text: 'No days in the period.' },
-    { kind: 'note', text: `On the unit is when the unit was under the ${who.one}'s name that day: a dispatch run holds its truck until the next dispatch, so all day can include time in the yard.` },
-    ...(counts ? [{ kind: 'note', text: 'Sign-outs and sign-ins are the gate\'s own events for the unit, one crossing counted once. Dispatches are the dispatch and sales runs that started that day. Gate events are kept for 90 days.' }] : []),
     ...(data?.workPlansOk === false ? [{ kind: 'note', text: 'FactorySuite work plans could not be read, so planned operators may be missing.' }] : []),
     ...notesBlocks(4),
   ];
