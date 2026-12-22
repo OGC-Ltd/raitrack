@@ -149,3 +149,11 @@ describe('driverDoc', () => {
     expectNotesLast(quiet, 6);
   });
 });
+
+describe('a picked period', () => {
+  it('prints the period the page was showing, not the last 90 days', () => {
+    const doc = driversDoc([], { fleet: 'Sukari', orgCode: 'SUKARI', range: { from: '2026-12-01', to: '2026-12-10' }, now: Date.parse('2026-12-23T10:00:00Z') });
+    expect(doc.meta.find((m) => m.label === 'Period').value).toBe('01/12/2026 – 10/12/2026');
+    expect(doc.date).toBe('10/12/2026');
+  });
+});

@@ -36,6 +36,7 @@ import { navLabel, peopleWords } from "../../lib/orgLabels";
 import { claimSidePanel, onSidePanelClaim } from "../../lib/sidePanels";
 import { fleetType, fleetTypeLabel } from "../../lib/vehicleMap";
 import TablePager from "../body/TablePager";
+import DateRangePicker from "../layout/DateRangePicker";
 
 // Vehicle-type filter. A driver's type is the class of the unit on their row
 // (last driven, else posted), resolved by the same fleetType the map's Fleets
@@ -130,6 +131,32 @@ const activeWindow = (detail) => {
   const from = byDay[0].day, to = byDay.at(-1).day;
   return { from, to, days: byDay.length, label: from === to ? fmtDay(from) : `${fmtDay(from)} – ${fmtDay(to)}` };
 };
+
+/**
+ * The Analytics tab's periods (operator, 2026-12-23: "on the analytics we need
+ * also to filter by period"). The 90 days the page always read stay the
+ * default, and the server keeps that window warm; any other period is read on
+ * demand. Fleet days (EAT), both ends included.
+ */
+const PERIOD_DAY = 86_400_000;
+const PERIOD_MAX_DAYS = 366;
+const eatToday = (now = Date.now()) => new Date(now + 3 * 3_600_000).toISOString().slice(0, 10);
+const isoDay = (ms) => new Date(ms).toISOString().slice(0, 10);
+function analyticsPeriods(now = Date.now()) {
+  const today = eatToday(now);
+  const t0 = Date.parse(`${today}T00:00:00Z`);
+  const firstOfMonth = `${today.slice(0, 8)}01`;
+  const lastMonthEnd = Date.parse(`${firstOfMonth}T00:00:00Z`) - PERIOD_DAY;
+  return [
+    { key: "90d", label: "90 days", text: "the last 90 days", from: isoDay(t0 - 89 * PERIOD_DAY), to: today },
+    { key: "30d", label: "30 days", text: "the last 30 days", from: isoDay(t0 - 29 * PERIOD_DAY), to: today },
+    { key: "month", label: "This month", text: "this month", from: firstOfMonth, to: today },
+    { key: "last", label: "Last month", text: "last month", from: `${isoDay(lastMonthEnd).slice(0, 8)}01`, to: isoDay(lastMonthEnd) },
+  ];
+}
+const periodDays = (p) => Math.round((Date.parse(`${p.to}T00:00:00Z`) - Date.parse(`${p.from}T00:00:00Z`)) / PERIOD_DAY) + 1;
+/** "the last 90 days", or "1 Dec – 10 Dec" for a picked range. */
+const periodText = (p) => p.text ?? (p.from === p.to ? fmtDay(p.from) : `${fmtDay(p.from)} – ${fmtDay(p.to)}`);
 
 // Roster table shows the top drivers a page at a time; the rest paginate.
 const ROSTER_PAGE_SIZE = 6;
@@ -245,10 +272,15 @@ export default function DriversScreen() {
   // server). Selecting a driver is then a pure in-memory lookup — instant,
   // no per-selection fetch — and the localStorage cache repaints the whole
   // page on revisit without waiting on the network.
+  const periodOptions = useMemo(() => analyticsPeriods(), []);
+  const [period, setPeriod] = useState(periodOptions[0]);
+  const defaultPeriod = period.key === "90d";
   const { data: serverOverview, loading, error, retry } = useApiData(
-    () => getDriversOverview({ companyId: activeCompanyId }),
-    [activeCompanyId],
-    { cacheKey: `ft-drivers-ov:${activeCompanyId}` }
+    () => getDriversOverview(defaultPeriod
+      ? { companyId: activeCompanyId }
+      : { companyId: activeCompanyId, from: period.from, to: period.to }),
+    [activeCompanyId, period.from, period.to, defaultPeriod],
+    { cacheKey: defaultPeriod ? `ft-drivers-ov:${activeCompanyId}` : `ft-drivers-ov:${activeCompanyId}:${period.from}:${period.to}` }
   );
 
   // Cane tonnes from the weighbridge (lib/weighbridgeTonnage). The server
@@ -256,7 +288,7 @@ export default function DriversScreen() {
   // 0 t; each weighbridge ticket is credited to the driver of the trip the
   // truck was on, or failing that to the driver the ticket names. Read in the
   // background; the page shows the server's figures until it is in.
-  const wb = useWeighbridgeCredit(activeCompanyId, serverOverview?.drivers);
+  const wb = useWeighbridgeCredit(activeCompanyId, serverOverview?.drivers, period);
   const overview = useMemo(
     () => withWeighbridgeTonnes(serverOverview, wb.credit),
     [serverOverview, wb.credit],
@@ -355,7 +387,8 @@ export default function DriversScreen() {
   // 90-day window (api/drivers getDriversOverview).
   const handleAllDriversReport = () =>
     savePdf(driversDoc(drivers, {
-      details: overview?.details, fleet: fleetName, orgCode, days: 90,
+      details: overview?.details, fleet: fleetName, orgCode, days: periodDays(period),
+      range: defaultPeriod ? null : { from: period.from, to: period.to },
       typeName: vehicleType === ALL_TYPES ? null : driverTypeLabel(vehicleType),
       // Said only when some ticket was credited to a driver.
       weighbridge: ((overview?.weighbridge?.viaTrip ?? 0) + (overview?.weighbridge?.viaName ?? 0)) > 0,
@@ -367,7 +400,7 @@ export default function DriversScreen() {
   const handleDriverReport = () => {
     if (!detail?.driver) return undefined;
     const vehicle = drivers.find((d) => d.id === detail.driver.id)?.vehicle ?? null;
-    return savePdf(driverDoc(detail, { fleet: fleetName, orgCode, vehicle }));
+    return savePdf(driverDoc(detail, { fleet: fleetName, orgCode, vehicle, range: defaultPeriod ? null : { from: period.from, to: period.to } }));
   };
 
   const isEmpty = !loading && roster.length === 0;
@@ -453,12 +486,29 @@ export default function DriversScreen() {
           />
         ) : (
           <ErrorBoundary label="Drivers">
+            {/* The period every figure below covers: strip, grid, panel and PDFs. */}
+            <div className="dr-filters dr-period">
+              <div className="dr-filters__chips" role="group" aria-label="Period">
+                <span className="dr-rankby__label" aria-hidden="true">Period</span>
+                <span className="dr-seg">
+                  {periodOptions.map((p) => (
+                    <button key={p.key} type="button" aria-pressed={period.key === p.key}
+                            className={`dr-chip${period.key === p.key ? " dr-chip--active" : ""}`}
+                            onClick={() => setPeriod(p)}>{p.label}</button>
+                  ))}
+                </span>
+                <DateRangePicker from={period.from} to={period.to} today={periodOptions[0].to} maxDays={PERIOD_MAX_DAYS}
+                                 quickPicks={false} label="Period"
+                                 onChange={(from, to) => setPeriod({ key: null, from, to })} />
+              </div>
+              {loading && serverOverview && <span className="dr-period__busy" role="status">Reading {periodText(period)}…</span>}
+            </div>
             <div className="dr-layout">
               {/* The whole roster in one strip (operator, 2026-10-13): who is on
                   it, what they hauled, how far, and what went wrong. One
                   driver's figures are in the panel a row opens. */}
               <section className="dr-strip" aria-label="All drivers">
-                <FleetCard fleet={fleet} loading={loading} />
+                <FleetCard fleet={fleet} loading={loading} periodLabel={periodText(period)} />
                 <TrendStat
                   title="Tonnes ferried"
                   series={fleet.byDay}
@@ -516,6 +566,7 @@ export default function DriversScreen() {
           liveVehicle={liveVehicle}
           onReport={handleDriverReport}
           onClose={closeDriver}
+          period={period}
         />
       )}
     </div>
@@ -544,10 +595,13 @@ const PANEL_CASES = 6;
  * Weighbridge tonnes per driver, read once per organisation and roster (the
  * roster's names are what a ticket without a trip is matched by).
  */
-function useWeighbridgeCredit(companyId, rosterDrivers) {
+function useWeighbridgeCredit(companyId, rosterDrivers, period = null) {
   const [state, setState] = useState({ credit: null, step: null, done: 0, total: 0, error: null, loading: false });
   const names = useMemo(() => (rosterDrivers ?? []).map((d) => ({ id: d.id, fullName: d.fullName })), [rosterDrivers]);
-  const key = names.length ? `${companyId}|${names.length}|${names[0].id}` : null;
+  const span = period && period.key !== "90d" ? { from: period.from, to: period.to } : null;
+  const key = names.length ? `${companyId}|${names.length}|${names[0].id}|${span ? `${span.from}..${span.to}` : "90"}` : null;
+  const spanRef = useRef(span);
+  spanRef.current = span;
   const namesRef = useRef(names);
   namesRef.current = names;
   useEffect(() => {
@@ -559,7 +613,7 @@ function useWeighbridgeCredit(companyId, rosterDrivers) {
         const orgId = await resolveOrgId(companyId);
         if (!orgId) throw new Error("No organisation");
         const credit = await loadWeighbridgeCredit({
-          orgId, drivers: namesRef.current,
+          orgId, drivers: namesRef.current, period: spanRef.current,
           onProgress: ({ step, done, total }) => { if (live) setState((s) => ({ ...s, step, done, total })); },
           // Tickets matched by name are shown while the trips are still being read.
           onPartial: (partial) => { if (live) setState((s) => ({ ...s, credit: partial, step: "trips", done: 0, total: 0 })); },
@@ -585,7 +639,7 @@ function WeighbridgeNote({ wb }) {
   const s = wb.credit.stats;
   const used = s.viaTrip + s.viaName;
   const title = [
-    `${fmt(s.tickets)} weighbridge tickets in the last ${fmt(wb.credit.days)} days.`,
+    `${fmt(s.tickets)} weighbridge tickets over ${fmt(wb.credit.days)} days.`,
     `${fmt(s.viaTrip)} credited by the trip the truck was on, ${fmt(s.viaName)} by the driver named on the ticket.`,
     s.review ? `${fmt(s.review)} set aside: the ticket names a different driver from the trip.` : null,
     s.unmatched ? `${fmt(s.unmatched)} matched no trip and no single driver.` : null,
@@ -598,7 +652,7 @@ function WeighbridgeNote({ wb }) {
   );
 }
 
-function DriverPanel({ companyId, orgId, detail, row, liveVehicle, onReport, onClose }) {
+function DriverPanel({ companyId, orgId, detail, row, liveVehicle, onReport, onClose, period = null }) {
   const { driver, totals, heaviestLoad, byDay = [], incidents } = detail;
   const tier = ratingTier(driver.rating, driver.ratingBand);
   const st = statusMeta(row?.status ?? driver.status);
@@ -654,7 +708,7 @@ function DriverPanel({ companyId, orgId, detail, row, liveVehicle, onReport, onC
                       totals={totals} windowDays={totals.windowDays ?? 90} companyId={companyId} orgId={orgId} />
 
         <section className="dr-panel__sec">
-          <h3 className="dr-panel__h">Last {fmt(windowDays)} Days</h3>
+          <h3 className="dr-panel__h">{!period || period.key === "90d" ? `Last ${fmt(windowDays)} Days` : periodText(period).replace(/^\w/, (c) => c.toUpperCase())}</h3>
           <dl className="dr-window__lead">
             {headline.map((x) => (
               <div key={x.label}>
@@ -668,7 +722,7 @@ function DriverPanel({ companyId, orgId, detail, row, liveVehicle, onReport, onC
               Tonnes include {fmt(totals.weighbridgeTonnes, 1)} t from {fmt(totals.weighbridgeLoads)} weighbridge ticket{totals.weighbridgeLoads === 1 ? "" : "s"}
             </p>
           )}
-          <ActivityStrip byDay={byDay} days={windowDays} />
+          <ActivityStrip byDay={byDay} days={windowDays} endDay={period?.to ?? null} />
           <dl className="dr-window__rates">
             {rates.map((x) => (
               <div key={x.label}><dt>{x.label}</dt><dd>{x.value}</dd></div>
@@ -727,9 +781,11 @@ const ymd = (d) => d.toISOString().slice(0, 10);
  * trip. "41 of 90" says how many; the strip says whether they were steady
  * or all at the start, which the count cannot.
  */
-function ActivityStrip({ byDay, days }) {
+function ActivityStrip({ byDay, days, endDay = null }) {
   const on = new Set(byDay.map((x) => x.day));
-  const today = new Date();
+  // The period's last day, or today for the trailing window.
+  const today = endDay ? new Date(`${endDay}T00:00:00Z`) : new Date();
+  const isToday = !endDay || endDay === eatToday();
   const cells = Array.from({ length: days }, (_, i) => {
     const d = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - (days - 1 - i)));
     return ymd(d);
@@ -742,14 +798,14 @@ function ActivityStrip({ byDay, days }) {
         <b>{fmt(active)} <span>of {fmt(days)}</span></b>
       </div>
       <div className="dr-activity__strip" role="img"
-           aria-label={`Active on ${active} of the last ${days} days`}
+           aria-label={`Active on ${active} of ${days} days`}
            style={{ "--n": days }}>
         {cells.map((c) => (
           <span key={c} className={`dr-activity__day${on.has(c) ? " dr-activity__day--on" : ""}`} title={fmtDay(c)} />
         ))}
       </div>
       <div className="dr-activity__ends" aria-hidden="true">
-        <span>{fmtDay(cells[0])}</span><span>Today</span>
+        <span>{fmtDay(cells[0])}</span><span>{isToday ? "Today" : fmtDay(cells.at(-1))}</span>
       </div>
     </div>
   );
@@ -1006,7 +1062,7 @@ const MIX = [
  * average, because an average of 3.4 hides whether that is everyone at 3.4 or
  * half the roster at 5 and half unrated.
  */
-function FleetCard({ fleet, loading }) {
+function FleetCard({ fleet, loading, periodLabel = "the last 90 days" }) {
   if (loading && !fleet.count) {
     return (
       <div className="dr-cell dr-fleet">
@@ -1016,7 +1072,7 @@ function FleetCard({ fleet, loading }) {
   }
   const facts = [
     { label: "Driving now", value: fmt(fleet.onRoad), live: fleet.onRoad > 0 },
-    { label: "Drove in 90 days", value: fmt(fleet.drove) },
+    { label: `Drove in ${periodLabel.replace(/^the /, "")}`, value: fmt(fleet.drove) },
     { label: "Average rating", value: fleet.avgRating == null ? "-" : `${fmt(fleet.avgRating, 1)} / 5` },
   ];
   return (
@@ -1672,7 +1728,7 @@ function VehicleCell({ plate, from }) {
 function PeriodCell({ w }) {
   if (!w) return <td className="dr-when dr-when--none" data-label="Period">No activity</td>;
   return (
-    <td className="dr-when" data-label="Period" title={`${w.days} active day${w.days === 1 ? "" : "s"} in the last 90`}>
+    <td className="dr-when" data-label="Period" title={`${w.days} active day${w.days === 1 ? "" : "s"} in the period`}>
       {w.label}
     </td>
   );

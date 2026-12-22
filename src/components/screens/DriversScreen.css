@@ -2204,3 +2204,7 @@
   .ud-grid tbody td:empty { display: none; }
   .ud-unit { max-width: none; }
 }
+
+/* Analytics › Period (operator, 2026-12-23): the toolbar row above the strip,
+   in the Rank by grammar; a quiet line while another period is read. */
+.dr-period__busy { font-size: 12px; color: var(--dg-label, var(--text-2)); }
