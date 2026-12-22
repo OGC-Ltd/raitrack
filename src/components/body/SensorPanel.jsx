@@ -38,7 +38,8 @@ import ProbeHealthPanel, { ProbeReportActions } from "./ProbeHealthPanel";
 import RepairJobsPanel from "./RepairJobsPanel";
 import RepairTrackingLine from "./RepairTrackingLine";
 import { listRepairItems, mayWorkJob, stageLabelOf, stagePillOf } from "../../api/repairs";
-import { faultsLabel } from "../../api/repairWorkflow";
+import { faultsLabel, categoriesForFaultKinds } from "../../api/repairWorkflow";
+import FlagRepairDialog from "./FlagRepairDialog";
 import { faultAction } from "../../api/probeHealth";
 import { usePermissions } from "../../hooks/usePermissions";
 // The client's fleet list, for the unit's operational status (operator, 16 Dec 2026:
@@ -1758,7 +1759,7 @@ export function WialonFaultsPanel({ headerStart = null } = {}) {
   const { orgId } = useFleetLiveShared();
   /* The organisation's fleet list, for the Operational status column. The
      uploaded Excel wins; without one, only Menengai has a list built in. */
-  const { orgCode } = usePermissions();
+  const { orgCode, can } = usePermissions();
   const fleetListShared = useFleetList(orgId);
   const fleetList = useMemo(
     () => fleetListMap(fleetListShared.data?.current?.entries ?? builtInFleetList(orgCode) ?? {}),
@@ -1826,11 +1827,95 @@ export function WialonFaultsPanel({ headerStart = null } = {}) {
   const slug = ["wialon-faults", windowKey, state, faultyFor === "custom" ? `${customHours.min || 0}-${customHours.max || "x"}h` : faultyFor && `${faultyFor}h`,
     errorType && errorType.replace(/[^a-z0-9]+/gi, "-").toLowerCase()].filter(Boolean).join("-");
 
+  /* Flag for repair, as System › Probes does it (operator, 22 Dec 2026: "flag
+     them for repair, they follow the route the ones under system already
+     follow"): one unit from its sidebar, or several ticked in the list, through
+     the same dialog, so a telematics fault goes to ControlTech and a mechanical
+     one to the workshop. A unit with a repair already open is marked Reported
+     and left out, as the server would refuse it. */
+  const mayFlag = can("repair:flag");
+  const openRepairs = useOpenRepairs(can("repair:read"));
+  const openByVehicle = openRepairs.byVehicle;
+  const [picked, setPicked] = useState(() => new Map()); // vehicleId → its row
+  const [flagFor, setFlagFor] = useState(null); // the rows the dialog is open for
+  const [flagNote, setFlagNote] = useState(null);
+  useEffect(() => { setPicked(new Map()); }, [orgId, windowKey, filterKey]);
+  useEffect(() => {
+    if (!flagNote) return undefined;
+    const t = setTimeout(() => setFlagNote(null), 6000);
+    return () => clearTimeout(t);
+  }, [flagNote]);
+  const tick = useMemo(() => (mayFlag ? {
+    picked,
+    onTick: (r) => setPicked((cur) => {
+      const next = new Map(cur);
+      if (next.has(r.vehicleId)) next.delete(r.vehicleId); else next.set(r.vehicleId, r);
+      return next;
+    }),
+    onTickPage: (rows, add) => setPicked((cur) => {
+      const next = new Map(cur);
+      for (const r of rows) { if (add) next.set(r.vehicleId, r); else next.delete(r.vehicleId); }
+      return next;
+    }),
+    note: (r) => (openByVehicle?.has(r.vehicleId) ? <div className="sp4-ph-reported">Reported</div> : null),
+  } : null), [mayFlag, picked, openByVehicle]);
+  const flaggable = [...picked.values()].filter((r) => !openByVehicle?.has(r.vehicleId));
+  const alreadyOpen = picked.size - flaggable.length;
+  const flagCategories = (rows) => {
+    const c = [...new Set(rows.flatMap((r) => categoriesForFaultKinds(r.kinds)))];
+    return c.length ? c : ["tracker"];
+  };
+  const routeWords = (route) => (route === "workshop" ? "the workshop" : route === "both" ? "ControlTech and the workshop" : "ControlTech");
+  const selectionBar = mayFlag && picked.size > 0 ? (
+    <div className="sp4-ph-selbar" role="region" aria-label="Selected units">
+      <span className="sp4-ph-selbar__n">
+        <b>{picked.size}</b> selected
+        {alreadyOpen > 0 && <span className="sp4-muted">, {alreadyOpen} already reported</span>}
+      </span>
+      <span className="sp4-ph-selbar__acts">
+        <button type="button" className="sp4-act-btn sp4-act-btn--warn"
+                disabled={!flaggable.length} onClick={() => setFlagFor(flaggable)}
+                title={flaggable.length ? `Flag ${flaggable.length} for repair in one go` : "Every selected unit already has a repair open"}>
+          Flag {flaggable.length} for repair
+        </button>
+        <button type="button" className="sp4-ghost-btn" onClick={() => setPicked(new Map())}>Clear</button>
+      </span>
+    </div>
+  ) : null;
+  const unitActions = mayFlag ? (unit) => (
+    <div className="sp4-probe-report">
+      {openByVehicle?.has(unit.vehicleId)
+        ? <span className="sp4-muted">A repair is already open for this unit.</span>
+        : <button type="button" className="sp4-act-btn sp4-act-btn--warn" onClick={() => setFlagFor([unit])}>Flag for repair</button>}
+    </div>
+  ) : null;
+
   if (!orgId) return null;
   return (
     <div className="sp4-root sp4-root--framed">
       {/* The page's breadcrumb and view chips, on the header row (operator, 2026-11-27). */}
       {headerStart && <div className="sp4-header">{headerStart}</div>}
+      {flagNote && (
+        <div className="sp4-toast sp4-toast--ok" role="status" aria-live="polite">
+          <span className="sp4-toast-text">{flagNote}</span>
+          <button type="button" className="sp4-toast-x" aria-label="Dismiss" onClick={() => setFlagNote(null)}>×</button>
+        </div>
+      )}
+      {flagFor && (
+        <FlagRepairDialog
+          key={flagFor.map((r) => r.vehicleId).join(",")}
+          orgId={orgId}
+          open
+          presetVehicleIds={flagFor.map((r) => r.vehicleId)}
+          presetCategories={flagCategories(flagFor)}
+          onClose={() => setFlagFor(null)}
+          onFlagged={(_, route) => {
+            const n = flagFor.length;
+            setFlagNote(`${n === 1 ? (flagFor[0].plate ?? "The unit") : `${n} units`} flagged and sent to ${routeWords(route)}.`);
+            setPicked(new Map());
+          }}
+        />
+      )}
       <FilterBar
         peek={(
           <div className="sp4-search-wrap">
@@ -1912,6 +1997,9 @@ export function WialonFaultsPanel({ headerStart = null } = {}) {
           exportSlug={slug}
           search={search}
           emptyLabel="No faults reported by the trackers for these filters."
+          tick={tick}
+          selectionBar={selectionBar}
+          unitActions={unitActions}
         />
       </div>
     </div>

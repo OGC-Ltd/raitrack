@@ -75,6 +75,24 @@ export function categoriesForProbeRow(row) {
   return out;
 }
 
+/**
+ * The faults to tick for a unit flagged from Maintenance › Wialon, from the
+ * fault kinds on its row (operator, 22 Dec 2026). The Sensor column names the
+ * same parts: Fuel probe, GPS, Ignition. "Vehicle battery disconnected" is
+ * the tracker losing its power feed, so it is a Tracker fault, ControlTech's
+ * to check, as is a tracker gone silent. The dialog lets them be changed.
+ */
+const FAULT_KIND_CATEGORY = {
+  fuel_probe_dead: "fuel_probe", fuel_probe_fault: "fuel_probe", fuel_probe_status: "fuel_probe", fuel_probe_battery: "fuel_probe",
+  gnss_fault: "gps", frozen_gps: "gps", low_accuracy: "gps", gps_not_reporting: "gps",
+  transit_no_engine: "ignition", speed_no_engine: "ignition", ignition_not_reporting: "ignition",
+  power_cut: "tracker", signal_lost: "tracker",
+};
+export function categoriesForFaultKinds(kinds) {
+  const list = String(kinds ?? "").split(",").map((k) => FAULT_KIND_CATEGORY[k.trim()]).filter(Boolean);
+  return [...new Set(list)];
+}
+
 /** "controltech", "workshop", or "both" when the picked faults split. */
 export function routeOfAll(categories, chosenQueue) {
   const routes = new Set(categories.map((c) => routeOf(c, chosenQueue)));
