@@ -47,6 +47,7 @@ import { ReadingsCard, FactsCard, OverspeedReadout, DriverRow, SummaryCard } fro
 import { HealthSummary, CheckList } from './FaultsParts';
 import { getVehicleDashcamStatus } from '../../api/vehicleCamera';
 import { dashcamCheck } from '../../lib/dashcamCheck';
+import { partChecks } from '../../lib/partChecks';
 import './VehicleHeader.css';
 // The panel's shared list, filter and empty-state styles (af-*): the Alerts
 // tab's filter row, the Safety timeline, EmptyNote.
@@ -785,7 +786,6 @@ export default function VehicleDetailPanel({ vehicle, onClose }) {
 
   const tag      = statusTag(vehicle);
   const hasDriver = Boolean(vehicle.driver && vehicle.driver !== 'Unassigned');
-  const fuelPct  = readings.fuelPct;
   const updated  = readings.lastReportedAt ? fmtTime(readings.lastReportedAt) : null;
   const site     = unitSite(vehicle, activeCompany?.code ?? ORG_CODE_BY_COMPANY[activeCompany?.id]);
   const rating   = Number.isFinite(vehicle.driverRatingScore) ? `${num(vehicle.driverRatingScore, 1)} / 5` : null;
@@ -806,26 +806,18 @@ export default function VehicleDetailPanel({ vehicle, onClose }) {
   const limitWords = limitLabel(tele.pings, limit);   // '80', or '60–100 by zone'
   const lastReport = readings.lastReportedAt ? `${fmtTime(readings.lastReportedAt)} · ${timeAgo(readings.lastReportedAt)}` : null;
 
-  // Faults: each part that reports, and how it is doing
+  // Faults: each part that reports, and how it is doing. The probe and the meters
+  // say Not reporting, with their last reading, while the tracker is silent (lib/partChecks).
+  const parts = partChecks(readings, { tracked, probeHold: vehicle.probeHold });
   const checks = [
-    vehicle.probeHold
-      ? { name: 'Fuel probe', icon: 'ti-gas-station', state: 'Reported', tone: 'warn', sub: 'Awaiting repair · alerts still come' }
-      : readings.fuelProbeFault
-      ? { name: 'Fuel probe', icon: 'ti-gas-station', state: 'Fault', tone: 'alert', sub: 'Reporting a fault instead of a level' }
-      : readings.fuelLitres != null
-        ? { name: 'Fuel probe', icon: 'ti-gas-station', state: 'Reporting', tone: 'ok', sub: `${num(readings.fuelLitres)} L in tank${fuelPct != null ? ` · ${fuelPct}%` : ''}` }
-        : { name: 'Fuel probe', icon: 'ti-gas-station', state: 'No reading', tone: 'none', sub: 'No calibrated probe' },
+    parts.fuel,
     !tracked
       ? { name: 'GPS tracker', icon: 'ti-satellite', state: 'Not fitted', tone: 'none', sub: 'No GPS unit on this vehicle' }
       : readings.isReporting
         ? { name: 'GPS tracker', icon: 'ti-satellite', state: 'Reporting', tone: 'ok', sub: lastReport ? `Last report ${lastReport}` : null }
         : { name: 'GPS tracker', icon: 'ti-satellite', state: 'Not reporting', tone: 'warn', sub: lastReport ? `Last report ${lastReport}` : 'No report received' },
-    readings.engineHours != null
-      ? { name: 'Engine-hours meter', icon: 'ti-engine', state: `${num(readings.engineHours)} h`, tone: 'ok', sub: engineWord ? `Engine ${engineWord.toLowerCase()}` : 'Engine state unknown' }
-      : { name: 'Engine-hours meter', icon: 'ti-engine', state: 'No reading', tone: 'none' },
-    readings.odometerKm != null
-      ? { name: 'Odometer', icon: 'ti-road', state: `${num(readings.odometerKm)} km`, tone: 'ok', sub: 'Total mileage' }
-      : { name: 'Odometer', icon: 'ti-road', state: 'No reading', tone: 'none' },
+    parts.engine,
+    parts.odometer,
     // Only where the fleet carries cameras at all; nothing was asked otherwise.
     ...(hasCameras ? [dashcamCheck(dashcam)] : []),
   ];
