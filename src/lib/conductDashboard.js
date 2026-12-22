@@ -316,6 +316,41 @@ export function summaryWords(data) {
 /** The action-taken mark a group or the fleet is held to. */
 const TARGET = 70;
 
+/** The columns of the Case breakdown table, after Fleet group (22 Dec 2026). */
+export const CASE_BREAKDOWN_COLUMNS = [
+  { key: 'cases', label: 'Cases' },
+  { key: 'systemOnlyCases', label: 'System generated' },
+  { key: 'dashcamCases', label: 'Dashcam' },
+  { key: 'shared', label: 'WhatsApp reported' },
+  { key: 'acted', label: 'Action taken' },
+];
+
+/**
+ * The Case breakdown table: each fleet group's cases split by source, then
+ * how many went out on WhatsApp and how many came back with feedback
+ * (operator feedback, "system generated, dashcam and WhatsApp reported";
+ * agreed 22 Dec 2026). Counted in cases, as the cards are. System generated
+ * is a case with system incidents only; Dashcam one with any dashcam
+ * incident, so the two add up to Cases. WhatsApp reported is the dashcam
+ * cases shared, and Action taken the cases with feedback, as the group cards
+ * count them. Rows follow the cards: biggest caseload first. The total adds
+ * the rows. A figure the server does not send reads as a dash. Null where
+ * there are no groups.
+ */
+export function caseBreakdown(data) {
+  const groups = [...(data?.groups ?? [])].sort((a, b) => (b.cases || 0) - (a.cases || 0)
+    || (b.breaches || 0) - (a.breaches || 0) || a.group.localeCompare(b.group));
+  if (!groups.length) return null;
+  const cell = (g, key) => (g.cases === 0 ? 0 : g[key] ?? null);
+  const rows = groups.map((g) => ({
+    group: g.group,
+    ...Object.fromEntries(CASE_BREAKDOWN_COLUMNS.map((c) => [c.key, cell(g, c.key)])),
+  }));
+  const total = Object.fromEntries(CASE_BREAKDOWN_COLUMNS.map((c) => [c.key,
+    rows.some((r) => r[c.key] == null) ? null : rows.reduce((n, r) => n + r[c.key], 0)]));
+  return { rows, total };
+}
+
 /**
  * "42 of 297 cases shared on WhatsApp" on a group's follow-up card (approved
  * 21 Dec 2026). None for a group with no cases, or where the server sends no

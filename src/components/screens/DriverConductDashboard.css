@@ -403,6 +403,8 @@
 .dcd-dt td.n { text-align: right; padding-right: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
 .dcd-dt td.after { text-align: right; padding-right: 0; font-size: var(--dcd-fs-strong); font-weight: 700; color: var(--dcd-bad); font-variant-numeric: tabular-nums; }
 .dcd-dt td.after.is-ok { color: var(--dcd-good); }
+.dcd-dt.dcd-cb td.n { font-weight: 400; }
+.dcd-dt.dcd-cb tr.is-total td { font-weight: 700; border-bottom: 0; border-top: 1px solid var(--dcd-quiet); }
 .dcd-dt tr.is-worst td { background: color-mix(in srgb, var(--dcd-bad) 7%, transparent); }
 .dcd-done {
   display: inline-block; margin-left: 8px; padding: 1px 6px; border-radius: 8px;

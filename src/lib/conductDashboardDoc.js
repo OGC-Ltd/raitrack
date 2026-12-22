@@ -23,6 +23,7 @@ import {
   thingsUnderReview, kindTable,
   weekSpans, attentionTiles, groupShares,
   incidentsPerWeekSvg, actionedPerWeekSvg, actionedWords, groupSharedWords,
+  caseBreakdown, CASE_BREAKDOWN_COLUMNS,
 } from './conductDashboard';
 import { groupIcon, groupColour, kindIcon, TILE_ICONS, REVIEW_ICONS, C } from './conductIcons';
 
@@ -159,6 +160,8 @@ h3 { font-size:10.2pt; font-weight:700; color:${NAVY}; margin:0 0 .8mm }
 .cd-dt td.m { color:var(--mut) }
 .cd-dt td.after { text-align:right; font-size:11pt; font-weight:700; color:${BAD}; padding-right:0 }
 .cd-dt td.after.ok { color:${C.greenText} }
+.cd-dt.cd-cb td.n { width:auto; font-weight:400 }
+.cd-dt.cd-cb tr.total td { font-weight:700; border-bottom:0; border-top:.5pt solid #c9d0d9 }
 .cd-dt tr.worst td { background:${C.redSoft} }
 .cd-dt td.n { text-align:right; font-weight:700; color:${INK}; width:12mm; padding-right:0 }
 .cd-dt .meter { width:100%; height:2.6mm; border-radius:1.3mm; background:#eceff3; overflow:hidden }
@@ -226,6 +229,18 @@ function attentionHtml(data) {
   return '<h2>What needs attention</h2>' +
     `<div class="cd-att">${tiles.map((t) => `<div class="is-${t.tone}"><u>${esc(t.value)}</u>` +
       `<div><b>${esc(t.label)}</b><span>${esc(t.detail)}</span></div></div>`).join('')}</div>`;
+}
+
+/** Each fleet group's cases by source, shared and actioned, as the page has it. */
+function caseBreakdownHtml(data) {
+  const table = caseBreakdown(data);
+  if (!table) return '';
+  const cells = (r) => CASE_BREAKDOWN_COLUMNS.map((c) => `<td class="n">${num(r[c.key])}</td>`).join('');
+  return '<h2>Case breakdown</h2><div class="cd-card"><table class="cd-dt cd-cb">' +
+    `<colgroup><col style="width:25%">${CASE_BREAKDOWN_COLUMNS.map(() => '<col style="width:15%">').join('')}</colgroup>` +
+    `<thead><tr><th>Fleet group</th>${CASE_BREAKDOWN_COLUMNS.map((c) => `<th class="r">${esc(c.label)}</th>`).join('')}</tr></thead>` +
+    `<tbody>${table.rows.map((r) => `<tr><td class="who">${esc(r.group)}</td>${cells(r)}</tr>`).join('')}` +
+    `<tr class="total"><td class="who">Total</td>${cells(table.total)}</tr></tbody></table></div>`;
 }
 
 /** The follow-up cards: one per fleet group, worst rate first, as the sample. */
@@ -388,6 +403,7 @@ export function conductDashboardHtml(data, { companyName, orgCode, logos, now = 
       <p class="cd-note">${esc(actionedWords(data))}</p>
       ${actionedPerWeekSvg(weeks, CHART)}</div>
   </div>`);
+  flow.push(caseBreakdownHtml(data));
   flow.push(followUpHtml(data));
 
   // ── page 3 ───────────────────────────────────────────────────────────────

@@ -26,6 +26,7 @@ import {
   thingsUnderReview, kindTable, weekSpans, attentionTiles, groupShares,
   incidentsPerWeekSvg, actionedPerWeekSvg, actionedWords,
   repeatRows, cohortWindowWords, actionEffectWords, dayShort, groupSharedWords,
+  caseBreakdown, CASE_BREAKDOWN_COLUMNS,
 } from '../../lib/conductDashboard';
 import { groupIcon, groupColour, kindIcon, TILE_ICONS, REVIEW_ICONS } from '../../lib/conductIcons';
 import EmptyNote from '../shared/EmptyNote';
@@ -113,6 +114,7 @@ export function ConductReport({ data }) {
       <Summary data={data} />
       <Attention data={data} />
       <WeekByWeek data={data} />
+      <CaseBreakdown data={data} />
       <FollowUp data={data} />
       <PickedUp data={data} />
       <Sources data={data} />
@@ -334,6 +336,38 @@ function GroupCard({ group, children, chip, chipTone, share, colour }) {
 }
 
 const TARGET = 70;
+
+/** Each fleet group's cases by source, shared and actioned (22 Dec 2026). */
+function CaseBreakdown({ data }) {
+  const table = caseBreakdown(data);
+  if (!table) return null;
+  return (
+    <section aria-labelledby="dcd-breakdown">
+      <h2 className="dcd-sec" id="dcd-breakdown">Case breakdown</h2>
+      <div className="dcd-card">
+        <div className="dcd-x">
+          <table className="dcd-dt dcd-cb">
+            <thead>
+              <tr><th>Fleet group</th>{CASE_BREAKDOWN_COLUMNS.map((c) => <th key={c.key} className="r">{c.label}</th>)}</tr>
+            </thead>
+            <tbody>
+              {table.rows.map((r) => (
+                <tr key={r.group}>
+                  <td className="who">{r.group}</td>
+                  {CASE_BREAKDOWN_COLUMNS.map((c) => <td key={c.key} className="n">{num(r[c.key])}</td>)}
+                </tr>
+              ))}
+              <tr className="is-total">
+                <td className="who">Total</td>
+                {CASE_BREAKDOWN_COLUMNS.map((c) => <td key={c.key} className="n">{num(table.total[c.key])}</td>)}
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  );
+}
 
 function FollowUp({ data }) {
   const groups = [...(data.groups ?? [])].sort((a, b) => (b.cases || 0) - (a.cases || 0)

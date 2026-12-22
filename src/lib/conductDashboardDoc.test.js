@@ -20,7 +20,7 @@ describe('the Supervisor Action report PDF', () => {
   it('carries the sample\'s sections in the sample\'s order', () => {
     const order = [
       'Summary for directors', 'What needs attention',
-      'Week by week', 'Supervisor follow-up by fleet group',
+      'Week by week', 'Case breakdown', 'Supervisor follow-up by fleet group',
       'What the cameras and trackers picked up', 'Who reported, and where the incidents came from',
       'Things under review',
     ];
@@ -161,5 +161,22 @@ describe('the Supervisor Action report PDF', () => {
     const odd = conductDashboardHtml({ ...SAMPLE, repeatOffenders: [{ ...SAMPLE.repeatOffenders[0], driver: '<b>x</b>' }] }, { logos, now });
     expect(odd.html).not.toContain('<b>x</b>');
     expect(odd.html).toContain('&lt;b&gt;x&lt;/b&gt;');
+  });
+});
+
+describe('the Case breakdown table in the PDF (22 Dec 2026)', () => {
+  const groups = [
+    { group: 'Plant', cases: 4, breaches: 9, systemOnlyCases: 1, dashcamCases: 3, shared: 0, acted: 0 },
+    { group: 'Trucks', cases: 297, breaches: 900, systemOnlyCases: 160, dashcamCases: 137, shared: 42, acted: 19 },
+  ];
+  const { html } = conductDashboardHtml({ ...SAMPLE, groups }, { logos, now });
+  const table = html.slice(html.indexOf('<h2>Case breakdown</h2>'), html.indexOf('Supervisor follow-up by fleet group'));
+
+  it('has the agreed columns, biggest caseload first, and a total', () => {
+    expect(table).toContain('<th>Fleet group</th><th class="r">Cases</th><th class="r">System generated</th>' +
+      '<th class="r">Dashcam</th><th class="r">WhatsApp reported</th><th class="r">Action taken</th>');
+    expect(table.indexOf('Trucks')).toBeLessThan(table.indexOf('Plant'));
+    expect(table).toContain('<tr><td class="who">Trucks</td><td class="n">297</td><td class="n">160</td><td class="n">137</td><td class="n">42</td><td class="n">19</td></tr>');
+    expect(table).toContain('<tr class="total"><td class="who">Total</td><td class="n">301</td><td class="n">161</td><td class="n">140</td><td class="n">42</td><td class="n">19</td></tr>');
   });
 });
