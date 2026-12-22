@@ -119,7 +119,7 @@ const tableFor = (columns, rows) => {
  * list must not re-fetch the list, and paging its cases must not disturb the
  * page behind it.
  */
-function Detail({ unit, columns, fetchPage, range, reportTitle, exportSlug, caption, timeline = false, fetchReadings = null }) {
+function Detail({ unit, columns, fetchPage, range, reportTitle, exportSlug, caption, timeline = false, fetchReadings = null, actions = null }) {
   const fleet = useLetterheadFleet();
 
   /* The unit's tracker readings now, where the panel offers them (the Wialon view; operator,
@@ -182,6 +182,7 @@ function Detail({ unit, columns, fetchPage, range, reportTitle, exportSlug, capt
         name={plate}
         sub={`${unit.name ? `${unit.name} · ` : ""}every case in the window`}
       />
+      {actions}
 
       {/* The same three buttons the list behind it carries, over this unit's
           cases rather than the fleet's units — somebody who opened a unit to
@@ -383,6 +384,13 @@ export default function IncidentReport({
   search = "",        // plate or name, from the panel's search box
   filterKey = "",     // any other filter the fetchers close over (Wialon's error type): a new list when it changes
   fetchUnitReadings = null, // (vehicleId) => the unit's tracker readings now, shown before its cases (Wialon view)
+  /* Ticking units, for a panel that acts on several at once (Wialon's Flag
+     for repair, 22 Dec 2026): { picked: Set of vehicleIds, onTick(row),
+     onTickPage(rows, add), note(row) → a line under the unit, e.g. Reported }.
+     Null: no boxes, the table as it always was. */
+  tick = null,
+  selectionBar = null, // drawn above the table: what the ticked units can do
+  unitActions = null,  // (unit) => buttons at the head of the unit's sidebar
 }) {
   const fleet = useLetterheadFleet();
   const [rows, setRows] = useState([]);
@@ -457,6 +465,8 @@ export default function IncidentReport({
   const restoreAll = useCallback(() => setDropped(new Set()), []);
   const kept = useMemo(() => shown.filter((r) => !dropped.has(r.vehicleId)), [shown, dropped]);
   const lastPage = pager.page === pager.pageCount - 1;
+  const pageAll = !!tick && pager.pageRows.length > 0 && pager.pageRows.every((r) => tick.picked.has(r.vehicleId));
+  const pageSome = !!tick && pager.pageRows.some((r) => tick.picked.has(r.vehicleId));
   // As in the unit's cases: the next batch is read when the last page is reached.
   useEffect(() => {
     if (lastPage && more && !loading && !error) void load(cursor);
@@ -518,6 +528,7 @@ export default function IncidentReport({
         caption={caption}
         timeline={timeline}
         fetchReadings={fetchUnitReadings}
+        actions={unitActions ? unitActions(unit) : null}
       />
     </DetailSidebar>
   );
@@ -575,13 +586,26 @@ export default function IncidentReport({
       {error || (loading && shown.length === 0) ? null : shown.length === 0
         ? <Empty>{needle ? `No units match "${search.trim()}" on this day.` : emptyLabel}</Empty> : (
         <>
+          {selectionBar}
           {/* Its own sideways scroller on a phone, so the bar above stays put. */}
           <div className="sp4-keep-table">
           <table className="sp4-table">
             <thead>
               <tr>
                 {summaryColumns.map((c, i) => (
-                  <th key={c.key} title={c.title} className={headClass(c, i === 0)}>{c.label}</th>
+                  <th key={c.key} title={c.title} className={headClass(c, i === 0)}>
+                    {tick && i === 0 ? (
+                      <label className="sp4-ph-unit">
+                        <input
+                          type="checkbox" className="sp4-ph-tick"
+                          checked={pageAll} onChange={() => tick.onTickPage(pager.pageRows, !pageAll)}
+                          ref={(el) => { if (el) el.indeterminate = pageSome && !pageAll; }}
+                          aria-label="Select every unit on this page"
+                        />
+                        <span>{c.label}</span>
+                      </label>
+                    ) : c.label}
+                  </th>
                 ))}
               </tr>
             </thead>
@@ -602,7 +626,25 @@ export default function IncidentReport({
                   onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setUnit(r); } }}
                 >
                   {summaryColumns.map((c, i) => (
-                    <td key={c.key} className={cellClass(c, i === 0)}>{c.render(r)}</td>
+                    <td key={c.key} className={cellClass(c, i === 0)}>
+                      {tick && i === 0 ? (
+                        <span className="sp4-ph-unit">
+                          {/* The box keeps its click to itself: the row still opens the unit. */}
+                          <input
+                            type="checkbox" className="sp4-ph-tick"
+                            checked={tick.picked.has(r.vehicleId)}
+                            onChange={() => tick.onTick(r)}
+                            onClick={(e) => e.stopPropagation()}
+                            onKeyDown={(e) => e.stopPropagation()}
+                            aria-label={`Select ${r.plate ?? r.vehicleId}`}
+                          />
+                          <span>
+                            {c.render(r)}
+                            {tick.note?.(r)}
+                          </span>
+                        </span>
+                      ) : c.render(r)}
+                    </td>
                   ))}
                 </tr>
               ))}
