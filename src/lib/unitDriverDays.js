@@ -49,16 +49,58 @@ export const hasCounts = (days) => (days ?? []).some((d) => d.dispatches !== und
 /** A count for a cell: blank where the gate log could not be read. */
 export const countText = (n) => (n == null ? "" : String(n));
 
-/** The day's three counts, for its first row only, so a day is never counted twice. */
-const countCells = (d) => [countText(d.signOuts), countText(d.signIns), countText(d.dispatches)];
+/** Whether the server sent km per day and per trip (fleet-server after #306). */
+export const hasKm = (days) => (days ?? []).some((d) => d.km !== undefined);
+
+/** Km for a cell, one decimal: blank where it could not be measured. */
+export const kmText = (n) => (n == null ? "" : Number(n).toLocaleString("en-GB", { minimumFractionDigits: 1, maximumFractionDigits: 1 }));
+
+/** The day's counts (and km), for its first row only, so a day is never counted twice. */
+const countCells = (d, km) => [countText(d.signOuts), countText(d.signIns), countText(d.dispatches), ...(km ? [kmText(d.km)] : [])];
+
+/** "Mon 1 Dec 06:40" in EAT, for an ISO instant. */
+export function eatStamp(iso) {
+  const t = Date.parse(iso ?? "");
+  if (Number.isNaN(t)) return "";
+  const k = new Date(t + EAT_MS).toISOString();
+  return `${dayLabel(k.slice(0, 10))} ${k.slice(11, 16)}`;
+}
+
+/** Hours and minutes between two instants: "5 h 20 min", "40 min". */
+export function tripLength(fromIso, toIso) {
+  const ms = Date.parse(toIso ?? "") - Date.parse(fromIso ?? "");
+  if (!(ms >= 0)) return "";
+  const m = Math.round(ms / 60_000);
+  const h = Math.floor(m / 60);
+  return h ? `${h} h${m % 60 ? ` ${m % 60} min` : ""}` : `${m} min`;
+}
+
+/** The trips, newest first, with the words each cell shows. */
+export function tripRows(trips) {
+  return [...(trips ?? [])].reverse().map((t, i) => ({
+    key: `${t.out}-${i}`,
+    out: eatStamp(t.out),
+    in: t.in ? eatStamp(t.in) : t.open ? "still out" : "no sign-in",
+    length: t.in ? tripLength(t.out, t.in) : t.open ? `${tripLength(t.out, new Date().toISOString())} so far` : "",
+    driver: t.driver ? nameOf({ name: t.driver }) : "",
+    km: kmText(t.km),
+    source: t.source,
+    open: !!t.open,
+    noIn: !t.in && !t.open,
+  }));
+}
+
+/** Total km of the trips measured. */
+export const tripsKm = (trips) => (trips ?? []).reduce((n, t) => n + (Number(t.km) || 0), 0);
 
 /** Table rows for the CSV: one per driver per day, and one for a day without. */
 export function csvRows(days) {
   const counts = hasCounts(days);
+  const km = hasKm(days);
   const out = [];
   for (const d0 of days ?? []) {
     const { day, drivers } = d0;
-    const tail = (first) => (counts ? (first ? countCells(d0) : ["", "", ""]) : []);
+    const tail = (first) => (counts ? (first ? countCells(d0, km) : countCells({}, km).map(() => "")) : []);
     if (!drivers.length) { out.push([day, "", "", "No driver recorded", "", ...tail(true)]); continue; }
     drivers.forEach((d, i) => {
       out.push([day, nameOf(d), d.employeeId ?? d.role ?? "", heldLabel(d, day), SOURCE_LABEL[d.source] ?? d.source, ...tail(i === 0)]);
@@ -117,7 +159,7 @@ export function tableRows(days) {
   const out = [];
   for (const d0 of [...(days ?? [])].reverse()) {
     const { day, drivers } = d0;
-    const counts = { signOuts: d0.signOuts, signIns: d0.signIns, dispatches: d0.dispatches };
+    const counts = { signOuts: d0.signOuts, signIns: d0.signIns, dispatches: d0.dispatches, km: d0.km };
     if (!drivers.length) { out.push({ key: `${day}-none`, day, driver: null, first: true, counts }); continue; }
     drivers.forEach((d, i) => out.push({ key: `${day}-${i}`, day, driver: d, first: i === 0, counts }));
   }

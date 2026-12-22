@@ -6,7 +6,7 @@
 
 import { reportNumber } from './reportLetterhead';
 import { drawable, notesBlocks } from './driverReportDocs';
-import { heldLabel, nameOf, driverTally, periodSummary, hasCounts, SOURCE_LABEL } from './unitDriverDays';
+import { heldLabel, nameOf, driverTally, periodSummary, hasCounts, hasKm, kmText, tripRows, tripsKm, SOURCE_LABEL } from './unitDriverDays';
 
 const num = (n) => Number(n ?? 0).toLocaleString('en-GB');
 const plural = (n, one, many = `${one}s`) => `${num(n)} ${n === 1 ? one : many}`;
@@ -31,6 +31,9 @@ export function unitDaysDoc(data, { fleet, orgCode, who, now = Date.now() }) {
   const tally = driverTally(days);
   const counts = hasCounts(days);
   const gateRead = counts && days.every((d) => d.signOuts != null);
+  const km = counts && hasKm(days);
+  const trips = Array.isArray(data?.trips) ? data.trips : null;
+  const totalKm = trips ? tripsKm(trips) : sumOf(days, 'km');
   const title = who.title;
   const many = who.many.charAt(0).toUpperCase() + who.many.slice(1);
 
@@ -44,18 +47,22 @@ export function unitDaysDoc(data, { fleet, orgCode, who, now = Date.now() }) {
       { label: 'Sign-ins', value: gateRead ? num(sumOf(days, 'signIns')) : '-' },
       { label: 'Dispatches', value: num(sumOf(days, 'dispatches')) },
     ] : []),
+    ...(km ? [{ label: 'Km covered', value: `${kmText(totalKm)} km` }] : []),
   ];
 
-  const dayCols = counts
+  const dayCols = km
+    ? [{ w: 24 }, { w: 42, wrap: true }, { w: 36, wrap: true }, { w: 22, wrap: true },
+      { w: 15, align: 'right' }, { w: 15, align: 'right' }, { w: 15, align: 'right' }, { w: 15, align: 'right' }]
+    : counts
     ? [{ w: 24 }, { w: 48, wrap: true }, { w: 40, wrap: true }, { w: 24, wrap: true },
       { w: 16, align: 'right' }, { w: 16, align: 'right' }, { w: 16, align: 'right' }]
     : [{ w: 28 }, { w: 64, wrap: true }, { w: 60, wrap: true }, { w: 32, wrap: true }];
-  const dayHead = ['Date', title, 'On the unit', 'Source', ...(counts ? ['Sign-outs', 'Sign-ins', 'Dispatches'] : [])];
+  const dayHead = ['Date', title, 'On the unit', 'Source', ...(counts ? ['Sign-outs', 'Sign-ins', 'Dispatches'] : []), ...(km ? ['Km'] : [])];
   const dayRows = [];
   for (const d of days) {
     const tail = (first) => (counts ? (first
-      ? [cell(count(d.signOuts)), cell(count(d.signIns)), cell(num(d.dispatches))]
-      : [cell(''), cell(''), cell('')]) : []);
+      ? [cell(count(d.signOuts)), cell(count(d.signIns)), cell(num(d.dispatches)), ...(km ? [cell(d.km == null ? '-' : kmText(d.km))] : [])]
+      : [cell(''), cell(''), cell(''), ...(km ? [cell('')] : [])]) : []);
     const date = `${weekday(d.day)} ${dmy(d.day)}`;
     if (!d.drivers.length) {
       dayRows.push([cell(date, true), cell(`No ${who.one} recorded`), cell(''), cell(''), ...tail(true)]);
@@ -76,8 +83,24 @@ export function unitDaysDoc(data, { fleet, orgCode, who, now = Date.now() }) {
     dayRows.push([cell('Total', true), cell(''), cell(''), cell(''),
       cell(gateRead ? num(sumOf(days, 'signOuts')) : '-', true),
       cell(gateRead ? num(sumOf(days, 'signIns')) : '-', true),
-      cell(num(sumOf(days, 'dispatches')), true)]);
+      cell(num(sumOf(days, 'dispatches')), true),
+      ...(km ? [cell(kmText(sumOf(days, 'km')), true)] : [])]);
   }
+
+  // Oldest first in print, as the day table runs.
+  const tripLines = trips ? [...tripRows(trips)].reverse() : [];
+  const tripBlocks = trips ? [
+    { kind: 'h2', title: '4. Trips', aside: `${plural(trips.length, 'trip')}, ${kmText(totalKm)} km` },
+    trips.length
+      ? { kind: 'table', size: 7.8,
+        cols: [{ w: 8, align: 'right' }, { w: 36 }, { w: 36 }, { w: 26 }, { w: 58, wrap: true }, { w: 20, align: 'right' }],
+        head: ['#', 'Signed out', 'Signed in', 'Time out', title, 'Km'],
+        rows: [
+          ...tripLines.map((t, i) => [cell(i + 1), cell(t.out, true), cell(t.in), cell(t.length), cell(t.driver), cell(t.km || '-', true)]),
+          [cell(''), cell('Total', true), cell(''), cell(''), cell(''), cell(kmText(totalKm), true)],
+        ] }
+      : { kind: 'none', text: `The gate signed ${plate} out on no trip in the period.` },
+  ] : [];
 
   const blocks = [
     { kind: 'h2', title: '1. Overview', aside: period },
@@ -93,7 +116,8 @@ export function unitDaysDoc(data, { fleet, orgCode, who, now = Date.now() }) {
       ? { kind: 'table', cols: dayCols, head: dayHead, size: 7.8, rows: dayRows }
       : { kind: 'none', text: 'No days in the period.' },
     ...(data?.workPlansOk === false ? [{ kind: 'note', text: 'FactorySuite work plans could not be read, so planned operators may be missing.' }] : []),
-    ...notesBlocks(4),
+    ...tripBlocks,
+    ...notesBlocks(trips ? 5 : 4),
   ];
 
   return {
