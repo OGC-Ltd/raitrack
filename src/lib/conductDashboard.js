@@ -333,15 +333,17 @@ export const CASE_BREAKDOWN_COLUMNS = [
  * is a case with system incidents only; Dashcam one with any dashcam
  * incident, so the two add up to Cases. WhatsApp reported is the dashcam
  * cases shared, and Action taken the cases with feedback, as the group cards
- * count them. Rows follow the cards: biggest caseload first. The total adds
- * the rows. A figure the server does not send reads as a dash. Null where
- * there are no groups.
+ * count them. Rows follow the cards: biggest caseload first. A group with no
+ * cases in the period is left out, its row being all zeros (operator, 22 Dec
+ * 2026: "remove all categories with 0 total"). The total adds the rows. A
+ * figure the server does not send reads as a dash. Null where no group had a
+ * case.
  */
 export function caseBreakdown(data) {
-  const groups = [...(data?.groups ?? [])].sort((a, b) => (b.cases || 0) - (a.cases || 0)
+  const groups = [...(data?.groups ?? [])].filter((g) => g.cases > 0).sort((a, b) => (b.cases || 0) - (a.cases || 0)
     || (b.breaches || 0) - (a.breaches || 0) || a.group.localeCompare(b.group));
   if (!groups.length) return null;
-  const cell = (g, key) => (g.cases === 0 ? 0 : g[key] ?? null);
+  const cell = (g, key) => g[key] ?? null;
   const rows = groups.map((g) => ({
     group: g.group,
     ...Object.fromEntries(CASE_BREAKDOWN_COLUMNS.map((c) => [c.key, cell(g, c.key)])),

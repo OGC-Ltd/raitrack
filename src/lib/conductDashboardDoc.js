@@ -40,7 +40,7 @@ const capitalFirst = (s) => s.charAt(0).toUpperCase() + s.slice(1);
  */
 const CHART = { height: 180 };
 /**
- * Up to this many fleet groups, the charts and the Case breakdown are dealt as
+ * Up to this many rows in the Case breakdown, the charts and the Case breakdown are dealt as
  * one block and so share a page. A page holds about ten rows under the
  * charts; past that the block would be cut off at the foot of the page (the
  * pager clips, it does not shrink), so the table is dealt on its own.
@@ -404,7 +404,7 @@ export function conductDashboardHtml(data, { companyName, orgCode, logos, now = 
   // them on the same page (operator, 22 Dec 2026: "the table and the graph
   // should be on the same page"); dealt apart, the table jumped to page 3 and
   // left half of page 2 blank.
-  const keep = (data.groups?.length ?? 0) <= KEEP_GROUPS;
+  const keep = (caseBreakdown(data)?.rows.length ?? 0) <= KEEP_GROUPS;
   flow.push(`<div class="cd-keep"><h2>Week by week</h2><div class="cd-two">
     <div class="cd-card cd-card--wide"><h3>Incidents per week</h3>
       <div class="cd-key"><span><i></i>Dashcam alarms</span><span><i class="sys"></i>System incidents</span></div>
