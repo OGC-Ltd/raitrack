@@ -224,6 +224,16 @@ export function isRunningNow({ engineOn, speedKmh, movement, capturedAt, capture
 }
 
 /**
+ * Is the fix recent enough to say what the unit is doing now: within
+ * RUNNING_EVIDENCE_MS, as isRunningNow. True where the fix has no time.
+ */
+export function fixIsRecent({ capturedAt, capturedAtMs }, now = Date.now()) {
+  const ms = capturedAtMs ?? (capturedAt ? Date.parse(capturedAt) : null)
+  if (!Number.isFinite(ms)) return true
+  return now - ms <= RUNNING_EVIDENCE_MS
+}
+
+/**
  * Five states: theft > speeding > parked(offline) > idling > ok.
  *
  * `idling` comes from the SERVER's movement tracker, never from engineOn here:
@@ -235,7 +245,10 @@ export function deriveStatus({ speedKmh, flags, capturedAt, capturedAtMs, moveme
   if (flags?.fuelInconsistency) return 'theft'
   const spd = speedKmh ?? 0
   // The unit's OWN limit when the server sent one — see FALLBACK_SPEED_LIMIT.
-  if (flags?.overspeeding || spd > (speedLimitKmh ?? FALLBACK_SPEED_LIMIT)) return 'speeding'
+  // Only on a recent fix (operator, 22 Dec 2026: Menengai KBY 345B read
+  // "overspeeding" for hours on the 87 km/h of a fix its tracker never followed
+  // up). A fix with no time is judged as before.
+  if ((flags?.overspeeding || spd > (speedLimitKmh ?? FALLBACK_SPEED_LIMIT)) && fixIsRecent({ capturedAt, capturedAtMs })) return 'speeding'
 
   // 'parked' (shown as OFFLINE) means the PROVIDER reports no connection —
   // not "hasn't moved" and not "hasn't pinged in a while". It is the one
