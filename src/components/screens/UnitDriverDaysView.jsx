@@ -20,7 +20,7 @@ import { StaffSpinner } from "./StaffLoading";
 import { downloadTableCsv } from "../../utils/tableExport";
 import { displayPlate } from "../../lib/plate";
 import {
-  dayLabel, heldLabel, nameOf, csvRows, driverTally, periodSummary, tableRows, initialsOf, eatTime, SOURCE_LABEL,
+  dayLabel, heldLabel, nameOf, csvRows, driverTally, periodSummary, tableRows, initialsOf, eatTime, SOURCE_LABEL, hasCounts, countText,
 } from "../../lib/unitDriverDays";
 
 const DAY = 86_400_000;
@@ -64,9 +64,10 @@ export default function UnitDriverDaysView({ who, initialUnit = null }) {
   const summary = useMemo(() => periodSummary(data?.days), [data]);
   const rows = useMemo(() => tableRows(data?.days), [data]);
   const plate = data?.plate ?? (unit ? displayPlate(unit) : "");
+  const counts = hasCounts(data?.days);
 
   const csv = () => downloadTableCsv({
-    head: ["Date", who.title, "Employee no. / role", "On the unit", "Source"],
+    head: ["Date", who.title, "Employee no. / role", "On the unit", "Source", ...(counts ? ["Sign-outs", "Sign-ins", "Dispatches"] : [])],
     body: csvRows(data?.days),
     filenameSlug: `${String(plate).replace(/\s+/g, "")}-drivers-${period.from}-to-${period.to}`,
   });
@@ -120,9 +121,16 @@ export default function UnitDriverDaysView({ who, initialUnit = null }) {
 
           <div className="dr-grid-card">
             <div className="dr-grid-scroll">
-              <table className="dr-grid ud-grid">
+              <table className={`dr-grid ud-grid${counts ? " ud-grid--counts" : ""}`}>
                 <thead>
-                  <tr><th>Date</th><th>{who.title}</th><th>On the unit</th><th>Source</th></tr>
+                  <tr>
+                    <th>Date</th><th>{who.title}</th><th>On the unit</th><th>Source</th>
+                    {counts && <>
+                      <th className="ud-num" title="Times the gate signed the unit out that day">Sign-outs</th>
+                      <th className="ud-num" title="Times the gate signed the unit back in that day">Sign-ins</th>
+                      <th className="ud-num" title="Dispatch and sales runs that started that day">Dispatches</th>
+                    </>}
+                  </tr>
                 </thead>
                 <tbody>
                   {rows.map((r) => r.driver ? (
@@ -148,6 +156,7 @@ export default function UnitDriverDaysView({ who, initialUnit = null }) {
                           {SOURCE_LABEL[r.driver.source] ?? r.driver.source}
                         </span>
                       </td>
+                      {counts && <CountCells r={r} />}
                     </tr>
                   ) : (
                     <tr key={r.key} className="ud-row--gap">
@@ -160,6 +169,7 @@ export default function UnitDriverDaysView({ who, initialUnit = null }) {
                       </td>
                       <td className="ud-held" data-label="On the unit" />
                       <td className="ud-src" />
+                      {counts && <CountCells r={r} />}
                     </tr>
                   ))}
                 </tbody>
@@ -170,6 +180,17 @@ export default function UnitDriverDaysView({ who, initialUnit = null }) {
       ) : null}
     </section>
   );
+}
+
+/** The day's sign-outs, sign-ins and dispatches, on its first row only. */
+function CountCells({ r }) {
+  const keys = [["signOuts", "Sign-outs"], ["signIns", "Sign-ins"], ["dispatches", "Dispatches"]];
+  return keys.map(([k, label]) => (
+    <td key={k} className="ud-num" data-label={label}
+        title={r.first && r.counts[k] == null ? "The gate log could not be read" : undefined}>
+      {r.first ? countText(r.counts[k]) : ""}
+    </td>
+  ));
 }
 
 /** The unit, its three facts, and the period drawn as one cell per day. */

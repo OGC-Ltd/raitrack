@@ -2148,6 +2148,15 @@
 .ud-grid th:nth-child(2) { width: 35%; }
 .ud-grid th:nth-child(3) { width: 32%; }
 .ud-grid th:nth-child(4) { width: 18%; }
+/* With the day's counts: three narrow number columns at the end. */
+.ud-grid--counts { min-width: 820px; }
+.ud-grid--counts th:nth-child(1) { width: 12%; }
+.ud-grid--counts th:nth-child(2) { width: 26%; }
+.ud-grid--counts th:nth-child(3) { width: 22%; }
+.ud-grid--counts th:nth-child(4) { width: 13%; }
+.ud-grid--counts th:nth-child(n + 5) { width: 9%; }
+.ud-grid .ud-num { text-align: right; font-variant-numeric: tabular-nums; }
+.ud-grid tbody .ud-num { font-weight: 600; color: var(--ink); }
 .ud-grid tbody td { white-space: normal; }
 .ud-grid .ud-day { white-space: nowrap; }
 .ud-day { white-space: nowrap; font-weight: 600; color: var(--ink); }
@@ -2166,8 +2175,13 @@
     grid-template-areas:
       "who  who  status"
       "rule rule rule"
-      "veh  when when";
+      "veh  when when"
+      "outs ins  disp";
   }
+  .ud-grid tbody td:nth-child(5) { grid-area: outs; }
+  .ud-grid tbody td:nth-child(6) { grid-area: ins; }
+  .ud-grid tbody td:nth-child(7) { grid-area: disp; }
+  .ud-grid tbody .ud-num { text-align: left; font-size: 13px; }
   .ud-grid tbody td:nth-child(1) { grid-area: veh; }
   .ud-grid tbody td:nth-child(2) { grid-area: who; }
   .ud-grid tbody td:nth-child(3) { grid-area: when; white-space: normal; }
@@ -2175,7 +2189,8 @@
   .ud-grid tbody td:nth-child(2)::before,
   .ud-grid tbody td:nth-child(n + 4)::before { content: none; }
   .ud-grid tbody td:nth-child(1)::before,
-  .ud-grid tbody td:nth-child(3)::before {
+  .ud-grid tbody td:nth-child(3)::before,
+  .ud-grid tbody td.ud-num::before {
     content: attr(data-label);
     display: block;
     margin-bottom: 2px;
