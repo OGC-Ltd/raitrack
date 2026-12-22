@@ -48,7 +48,7 @@ export default function UnitDriverDaysView({ who, initialUnit = null }) {
   );
   const days = useMemo(() => [...(data?.days ?? [])].reverse(), [data]); // newest first
   const tally = useMemo(() => driverTally(data?.days), [data]);
-  const plate = displayPlate(data?.plate ?? unit?.id ?? "");
+  const plate = data?.plate ?? (unit ? displayPlate(unit) : "");
 
   const csv = () => downloadTableCsv({
     head: ["Date", who.title, "Employee no. / role", "On the unit", "Source"],
@@ -78,7 +78,8 @@ export default function UnitDriverDaysView({ who, initialUnit = null }) {
       {!unitId ? (
         <p className="ud-note">Pick a unit to see who it was assigned to on each day of the period.</p>
       ) : error ? (
-        <LoadError label={`${plate} ${who.many}`} onRetry={retry} />
+        <LoadError label={`${plate} ${who.many}`} onRetry={retry}
+                   message={error?.status === 404 ? "The server doesn't offer this view yet. It needs the fleet-server update." : error?.status === 422 ? error.message : undefined} />
       ) : loading && !data ? (
         <StaffSpinner what={`${plate} days`} />
       ) : data ? (
