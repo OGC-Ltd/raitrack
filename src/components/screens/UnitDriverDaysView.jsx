@@ -18,6 +18,10 @@ import LoadError from "../shared/LoadError";
 import EmptyNote from "../shared/EmptyNote";
 import { StaffSpinner } from "./StaffLoading";
 import { downloadTableCsv } from "../../utils/tableExport";
+import DownloadReportButton from "../shared/DownloadReportButton";
+import { makeReportDoc } from "../../api/reports";
+import { saveFile } from "../../api/tripReport";
+import { unitDaysDoc } from "../../lib/unitDriverDaysDoc";
 import { displayPlate } from "../../lib/plate";
 import {
   dayLabel, heldLabel, nameOf, csvRows, driverTally, periodSummary, tableRows, initialsOf, eatTime, SOURCE_LABEL, hasCounts, countText,
@@ -47,7 +51,7 @@ function periods(now = Date.now()) {
   ];
 }
 
-export default function UnitDriverDaysView({ who, initialUnit = null }) {
+export default function UnitDriverDaysView({ who, fleet = "Fleet", orgCode = null, initialUnit = null }) {
   const { vehicles = [], orgId } = useFleetLiveShared();
   const options = useMemo(() => periods(), []);
   const today = options[0].to;
@@ -72,6 +76,13 @@ export default function UnitDriverDaysView({ who, initialUnit = null }) {
     filenameSlug: `${String(plate).replace(/\s+/g, "")}-drivers-${period.from}-to-${period.to}`,
   });
 
+  // The same letterhead PDF as the Analytics tab's reports, off the days on screen.
+  const pdf = async () => {
+    const doc = unitDaysDoc(data, { fleet, orgCode, who });
+    const { blob, filename } = await makeReportDoc({ orgId, doc, landscape: doc.landscape });
+    saveFile(blob, filename);
+  };
+
   return (
     <section className="ud" aria-label={`${who.title} by unit`}>
       {/* The toolbar, in the roster's row: what to read, then the export. */}
@@ -95,6 +106,8 @@ export default function UnitDriverDaysView({ who, initialUnit = null }) {
         <div className="dr-filters__tools">
           <button type="button" className="dr-pager__btn" disabled={!data?.days?.length} onClick={csv}
                   title="Every day of the period as a CSV (opens in Excel)">CSV</button>
+          <DownloadReportButton onGenerate={pdf} permission="driver:export" label={plate ? `${plate} PDF` : "Unit PDF"}
+                                disabledReason={!data?.days?.length ? "Pick a unit first" : undefined} />
         </div>
       </div>
 

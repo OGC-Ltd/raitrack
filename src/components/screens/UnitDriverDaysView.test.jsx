@@ -8,6 +8,7 @@ vi.mock("../../context/FleetLiveContext", () => ({
 }));
 vi.mock("../body/UnitPicker", () => ({ default: () => h("div", null, "unit picker") }));
 vi.mock("../layout/DateRangePicker", () => ({ default: () => h("div", null, "dates") }));
+vi.mock("../shared/DownloadReportButton", () => ({ default: ({ label }) => h("button", null, label) }));
 const state = vi.hoisted(() => ({ data: null }));
 vi.mock("../../hooks/useApiData", () => ({ useApiData: () => ({ data: state.data, loading: false, error: null, retry: () => {} }) }));
 

@@ -436,7 +436,7 @@ export default function DriversScreen() {
           )
         ) : view === "unit" ? (
           <ErrorBoundary label={`${who.title} by unit`}>
-            <UnitDriverDaysView who={who} />
+            <UnitDriverDaysView who={who} fleet={fleetName} orgCode={orgCode} />
           </ErrorBoundary>
         ) : view === "operators" ? (
           <OperatorsView companyId={activeCompanyId} company={activeCompany?.name || "Fleet"} onSubtitle={setOperatorsSub} />
