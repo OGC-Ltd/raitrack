@@ -5,7 +5,9 @@
 // The visits are lib/geofenceReport's (visitsOf): read from the units' own
 // positions, cut at the day's edges, so a unit inside at midnight reads Time in
 // 00:00 and one still inside when the day ends reads Time out 24:00, or "Still
-// inside" while the day is today. Every visit is listed, short ones too.
+// inside" while the day is today. A return within 10 minutes is the same
+// visit; visits under 10 minutes are not listed; each geofence gives the
+// average time inside its completed visits (operator, 22 Dec 2026).
 //
 // Pure: no React, no network.
 
@@ -59,23 +61,62 @@ export function visitCells(r, { from, to }, now = Date.now()) {
   return [r.vehicle, clockWords(r.in, from), still ? 'Still inside' : clockWords(r.out, from), durationWords(r.out - r.in)];
 }
 
+/** A unit back inside within this long of leaving is the same visit (GPS drift at the fence's edge). */
+export const MERGE_GAP_MS = 10 * 60_000;
+/** Visits shorter than this are not listed (operator, 22 Dec 2026). */
+export const MIN_VISIT_MS = 10 * 60_000;
+
 /**
- * The visits under each geofence picked, in the picker's order (A–Z), each
- * by time in. A geofence nobody visited is kept, with no rows.
- * @returns {Array<{ place: string, rows: object[], units: number }>}
+ * One unit's visits to one geofence, a return within MERGE_GAP_MS joined to the
+ * visit before it (KTCB 686Z at Amuka: 11:04–11:23, 11:33–11:34, 11:38–11:39
+ * and 11:44 on read as one visit from 11:04). `rows` by time in.
  */
-export function sectionsOf(rows, places) {
+export function mergeVisits(rows) {
+  const out = [];
+  for (const r of rows) {
+    const prev = out[out.length - 1];
+    if (prev && !prev.open && r.in - prev.out <= MERGE_GAP_MS) out[out.length - 1] = { ...prev, out: r.out, open: r.open };
+    else out.push({ ...r });
+  }
+  return out;
+}
+
+/**
+ * The average time inside: completed visits only, those that began and ended
+ * within the day (not inside at midnight, not still inside). Null when none.
+ */
+export function averageInside(rows, { from }) {
+  const done = rows.filter((r) => !r.open && r.in > from);
+  return done.length ? done.reduce((n, r) => n + (r.out - r.in), 0) / done.length : null;
+}
+
+const natural = (a, b) => a.localeCompare(b, 'en', { sensitivity: 'base', numeric: true });
+
+/**
+ * The visits under each geofence picked, in the picker's order (A–Z), each by
+ * time in: returns within MERGE_GAP_MS joined, visits under MIN_VISIT_MS left
+ * out. A geofence with none is kept, with no rows. `ctx`: the day as read.
+ * @returns {Array<{ place: string, rows: object[], units: number, average: number | null }>}
+ */
+export function sectionsOf(rows, places, ctx) {
   return places.map((place) => {
-    const mine = rows.filter((r) => r.place === place)
-      .sort((a, b) => a.in - b.in || a.vehicle.localeCompare(b.vehicle, 'en', { sensitivity: 'base', numeric: true }));
-    return { place, rows: mine, units: new Set(mine.map((r) => r.vehicleId ?? r.vehicle)).size };
+    const byUnit = new Map();
+    for (const r of rows.filter((x) => x.place === place)) {
+      const k = r.vehicleId ?? r.vehicle;
+      byUnit.set(k, [...(byUnit.get(k) ?? []), r]);
+    }
+    const mine = [...byUnit.values()].flatMap((list) => mergeVisits(list.sort((a, b) => a.in - b.in)))
+      .filter((r) => r.out - r.in >= MIN_VISIT_MS)
+      .sort((a, b) => a.in - b.in || natural(a.vehicle, b.vehicle));
+    return { place, rows: mine, units: new Set(mine.map((r) => r.vehicleId ?? r.vehicle)).size, average: averageInside(mine, ctx) };
   });
 }
 
-/** "12 visits · 9 units". */
-export const sectionWords = (s) => `${s.rows.length} visit${s.rows.length === 1 ? '' : 's'} · ${s.units} unit${s.units === 1 ? '' : 's'}`;
+/** "14 visits · 9 units · Average time inside 1h 05m". */
+export const sectionWords = (s) => `${s.rows.length} visit${s.rows.length === 1 ? '' : 's'} · ${s.units} unit${s.units === 1 ? '' : 's'}`
+  + ` · Average time inside ${s.average == null ? '-' : durationWords(s.average)}`;
 
-export const NO_VISITS = 'No visits on this day.';
+export const NO_VISITS = 'No visits of 10 minutes or more on this day.';
 
 /** The CSV: one table, the geofence first on each row. The Excel: a sheet a geofence. */
 export function exportTables(sections, ctx, day, now = Date.now()) {

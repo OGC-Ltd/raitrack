@@ -96,7 +96,7 @@ export default function GeofenceDayReport({ orgId, orgCode, vehicles }) {
 
   const done = run.status === 'done' ? run : null;
   const groups = useMemo(() => unitGroupsOf(done?.rows), [done]);
-  const sections = useMemo(() => (done ? sectionsOf(rowsOfGroup(done.rows, group), done.places) : []), [done, group]);
+  const sections = useMemo(() => (done ? sectionsOf(rowsOfGroup(done.rows, group), done.places, done.ctx) : []), [done, group]);
   const visits = sections.reduce((n, s) => n + s.rows.length, 0);
   const running = done && endsNow(done.ctx.to);
   const slug = done ? `geofence-visits-${done.day}` : 'geofence-visits';
