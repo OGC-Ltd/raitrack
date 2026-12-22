@@ -501,12 +501,12 @@ describe('the sample\'s derived figures', () => {
     expect(tiles[2].value).toBe('481');
   });
 
-  it('gives each group its share of the incidents, biggest first', () => {
+  it('gives each group with incidents its share of them, biggest first', () => {
     const shares = groupShares({
       kpis: { breaches: 3533 },
       groups: [{ group: 'Tractors', breaches: 604 }, { group: 'Trucks', breaches: 2684 }, { group: 'Saloons', breaches: 0 }],
     });
-    expect(shares.map((g) => [g.group, g.share])).toEqual([['Trucks', 76], ['Tractors', 17], ['Saloons', 0]]);
+    expect(shares.map((g) => [g.group, g.share])).toEqual([['Trucks', 76], ['Tractors', 17]]);
   });
 
   it('says where the actions went, under the chart', () => {
@@ -602,23 +602,24 @@ describe('the Case breakdown table', () => {
       .toEqual(['Cases', 'System generated', 'Dashcam', 'WhatsApp reported', 'Action taken']);
   });
 
-  it('lists the groups biggest caseload first and totals the rows', () => {
+  it('lists the groups biggest caseload first, leaves out a group with no cases, and totals the rows', () => {
     const t = caseBreakdown({ groups: [g('Plant', 8, 2, 6, 0, 0), g('Trucks', 33, 10, 23, 11, 1), g('Trailers', 0, 0, 0, 0, 0)] });
-    expect(t.rows.map((r) => r.group)).toEqual(['Trucks', 'Plant', 'Trailers']);
+    expect(t.rows.map((r) => r.group)).toEqual(['Trucks', 'Plant']);
     expect(t.rows[0]).toEqual({ group: 'Trucks', cases: 33, systemOnlyCases: 10, dashcamCases: 23, shared: 11, acted: 1 });
     expect(t.total).toEqual({ cases: 41, systemOnlyCases: 12, dashcamCases: 29, shared: 11, acted: 1 });
   });
 
-  it('shows a dash where the server sends no split, and zeros for a group with no cases', () => {
+  it('shows a dash where the server sends no split', () => {
     const t = caseBreakdown({ groups: [{ group: 'Trucks', cases: 5, acted: 1 }, { group: 'Saloons', cases: 0 }] });
+    expect(t.rows.map((r) => r.group)).toEqual(['Trucks']);
     expect(t.rows[0].dashcamCases).toBeNull();
-    expect(t.rows[1]).toMatchObject({ cases: 0, dashcamCases: 0, shared: 0, acted: 0 });
     expect(t.total).toMatchObject({ cases: 5, dashcamCases: null, acted: 1 });
   });
 
-  it('is left off where there are no groups', () => {
+  it('is left off where no group had a case', () => {
     expect(caseBreakdown({ groups: [] })).toBeNull();
     expect(caseBreakdown({})).toBeNull();
+    expect(caseBreakdown({ groups: [g('Trailers', 0, 0, 0, 0, 0)] })).toBeNull();
   });
 });
 

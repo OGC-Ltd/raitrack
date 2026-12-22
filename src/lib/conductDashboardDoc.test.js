@@ -180,3 +180,42 @@ describe('the Case breakdown table in the PDF (22 Dec 2026)', () => {
     expect(table).toContain('<tr class="total"><td class="who">Total</td><td class="n">301</td><td class="n">161</td><td class="n">140</td><td class="n">42</td><td class="n">19</td></tr>');
   });
 });
+
+describe('Week by week and the Case breakdown on one page (22 Dec 2026)', () => {
+  it('deals the charts and the table as one block', () => {
+    const { html } = conductDashboardHtml(SAMPLE, { logos, now });
+    const flow = html.slice(html.indexOf('id="flow"'));
+    const start = flow.indexOf('<div class="cd-keep"><h2>Week by week</h2>');
+    expect(start).toBeGreaterThan(0);
+    const block = flow.slice(start, flow.indexOf('Supervisor follow-up by fleet group'));
+    expect(block).toContain('Incidents per week');
+    expect(block).toContain('<h2>Case breakdown</h2>');
+  });
+
+  it('deals the table on its own for a fleet with more groups than fit under the charts', () => {
+    const groups = Array.from({ length: 10 }, (_, i) => ({ group: `G${i}`, cases: 10 - i, systemOnlyCases: 1, dashcamCases: 9 - i, shared: 0, acted: 0 }));
+    const { html } = conductDashboardHtml({ ...SAMPLE, groups }, { logos, now });
+    const flow = html.slice(html.indexOf('id="flow"'));
+    const start = flow.indexOf('<div class="cd-keep"><h2>Week by week</h2>');
+    const block = flow.slice(start, flow.indexOf('<h2>Case breakdown</h2>'));
+    expect(block.endsWith('</div>\n')).toBe(true);
+    expect(flow).toContain('<h2>Case breakdown</h2>');
+  });
+});
+
+describe('no card for a group with nothing in it (22 Dec 2026)', () => {
+  it('leaves a group with no cases off the follow-up cards, and one with no incidents off Who reported', () => {
+    const groups = [
+      { group: 'Trucks', cases: 5, breaches: 40, acted: 1, open: 4, actionRate: 20, coverage: { active: 10, reporting: 8 } },
+      { group: 'Saloons', cases: 0, breaches: 0, acted: 0, open: 0, actionRate: null, coverage: { active: 3, reporting: 0 } },
+    ];
+    const { html } = conductDashboardHtml({ ...SAMPLE, groups }, { logos, now });
+    const flow = html.slice(html.indexOf('id="flow"'));
+    const follow = flow.slice(flow.indexOf('<h2>Supervisor follow-up by fleet group</h2>'), flow.indexOf('What the cameras and trackers picked up'));
+    expect(follow).toContain('Trucks');
+    expect(follow).not.toContain('Saloons');
+    const sources = flow.slice(flow.indexOf('Who reported, and where the incidents came from'));
+    expect(sources).toContain('Trucks');
+    expect(sources).not.toContain('Saloons');
+  });
+});
