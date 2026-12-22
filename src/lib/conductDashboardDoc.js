@@ -35,10 +35,17 @@ const capitalFirst = (s) => s.charAt(0).toUpperCase() + s.slice(1);
  * taller than what is left of a page jumps to the next and leaves the rest
  * blank.
  *
- * 200 since 22 Dec 2026, so the two charts and the Case breakdown table
- * under them fit one page together, for a fleet of up to about eight groups.
+ * 180 since 22 Dec 2026, so the two charts and the Case breakdown table
+ * under them fit one page together (see KEEP_GROUPS).
  */
-const CHART = { height: 200 };
+const CHART = { height: 180 };
+/**
+ * Up to this many fleet groups, the charts and the Case breakdown are dealt as
+ * one block and so share a page. A page holds about ten rows under the
+ * charts; past that the block would be cut off at the foot of the page (the
+ * pager clips, it does not shrink), so the table is dealt on its own.
+ */
+const KEEP_GROUPS = 9;
 
 /*
  * The sample's palette, read out of the PDF it was shared as (lib/conductIcons
@@ -397,6 +404,7 @@ export function conductDashboardHtml(data, { companyName, orgCode, logos, now = 
   // them on the same page (operator, 22 Dec 2026: "the table and the graph
   // should be on the same page"); dealt apart, the table jumped to page 3 and
   // left half of page 2 blank.
+  const keep = (data.groups?.length ?? 0) <= KEEP_GROUPS;
   flow.push(`<div class="cd-keep"><h2>Week by week</h2><div class="cd-two">
     <div class="cd-card cd-card--wide"><h3>Incidents per week</h3>
       <div class="cd-key"><span><i></i>Dashcam alarms</span><span><i class="sys"></i>System incidents</span></div>
@@ -404,7 +412,8 @@ export function conductDashboardHtml(data, { companyName, orgCode, logos, now = 
     <div class="cd-card"><h3>Cases actioned per week</h3>
       <p class="cd-note">${esc(actionedWords(data))}</p>
       ${actionedPerWeekSvg(weeks, CHART)}</div>
-  </div>${caseBreakdownHtml(data)}</div>`);
+  </div>${keep ? caseBreakdownHtml(data) : ''}</div>`);
+  if (!keep) flow.push(caseBreakdownHtml(data));
   flow.push(followUpHtml(data));
 
   // ── page 3 ───────────────────────────────────────────────────────────────

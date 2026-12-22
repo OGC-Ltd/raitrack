@@ -191,4 +191,14 @@ describe('Week by week and the Case breakdown on one page (22 Dec 2026)', () => 
     expect(block).toContain('Incidents per week');
     expect(block).toContain('<h2>Case breakdown</h2>');
   });
+
+  it('deals the table on its own for a fleet with more groups than fit under the charts', () => {
+    const groups = Array.from({ length: 10 }, (_, i) => ({ group: `G${i}`, cases: 10 - i, systemOnlyCases: 1, dashcamCases: 9 - i, shared: 0, acted: 0 }));
+    const { html } = conductDashboardHtml({ ...SAMPLE, groups }, { logos, now });
+    const flow = html.slice(html.indexOf('id="flow"'));
+    const start = flow.indexOf('<div class="cd-keep"><h2>Week by week</h2>');
+    const block = flow.slice(start, flow.indexOf('<h2>Case breakdown</h2>'));
+    expect(block.endsWith('</div>\n')).toBe(true);
+    expect(flow).toContain('<h2>Case breakdown</h2>');
+  });
 });
