@@ -94,12 +94,12 @@ export function unitDaysDoc(data, { fleet, orgCode, who, now = Date.now() }) {
     trips.length
       ? { kind: 'table', size: 7.8,
         cols: [{ w: 8, align: 'right' }, { w: 36 }, { w: 36 }, { w: 26 }, { w: 58, wrap: true }, { w: 20, align: 'right' }],
-        head: ['#', 'Signed out', 'Signed in', 'Time out', title, 'Km'],
+        head: ['#', 'Dispatched', 'Closed', 'Time out', title, 'Km'],
         rows: [
           ...tripLines.map((t, i) => [cell(i + 1), cell(t.out, true), cell(t.in), cell(t.length), cell(t.driver), cell(t.km || '-', true)]),
           [cell(''), cell('Total', true), cell(''), cell(''), cell(''), cell(kmText(totalKm), true)],
         ] }
-      : { kind: 'none', text: `The gate signed ${plate} out on no trip in the period.` },
+      : { kind: 'none', text: `No dispatch run opened on ${plate} in the period.` },
   ] : [];
 
   const blocks = [

@@ -61,12 +61,12 @@ describe("unitDaysDoc km", () => {
     expect(table.head.at(-1)).toBe("Km");
     expect(table.rows[0].at(-1).text).toBe("84.3");
   });
-  it("lists each trip, sign-out to sign-in, with its km", () => {
+  it("lists each dispatch run, dispatch to close, with its km", () => {
     const trips = doc.blocks.filter((b) => b.kind === "table")[2];
-    expect(trips.head).toEqual(["#", "Signed out", "Signed in", "Time out", "Driver", "Km"]);
+    expect(trips.head).toEqual(["#", "Dispatched", "Closed", "Time out", "Driver", "Km"]);
     expect(trips.rows.map((r) => [r[1].text, r[2].text, r[3].text, r[5].text])).toEqual([
       ["Tue 1 Dec 07:00", "Tue 1 Dec 15:30", "8 h 30 min", "84.3"],
-      ["Tue 1 Dec 17:00", "no sign-in", "", "-"],
+      ["Tue 1 Dec 17:00", "not closed", "", "-"],
       ["Total", "", "", "84.3"],
     ]);
     expect(doc.blocks.find((b) => b.kind === "h2" && b.title.endsWith("Notes")).title).toBe("5. Notes");
