@@ -144,7 +144,7 @@ export default function UnitDriverDaysView({ who, fleet = "Fleet", orgCode = nul
                       <th className="ud-num" title="Times the gate signed the unit out that day">Sign-outs</th>
                       <th className="ud-num" title="Times the gate signed the unit back in that day">Sign-ins</th>
                       <th className="ud-num" title="Dispatch and sales runs that started that day">Dispatches</th>
-                      {km && <th className="ud-num" title="Km of the trips signed out that day, from sign-out to sign-in">Km</th>}
+                      {km && <th className="ud-num" title="Km of the dispatch runs opened that day, from dispatch to close">Km</th>}
                     </>}
                   </tr>
                 </thead>
@@ -210,34 +210,34 @@ function CountCells({ r, km }) {
   ));
 }
 
-/** Every trip through the gate: sign-out, sign-in, who had the unit, and the km between. */
+/** Every dispatch run: opened, closed, its driver, and the km Analytics counts for it. */
 function TripsCard({ trips, total, who }) {
   return (
     <div className="dr-grid-card ud-trips">
       <div className="ud-trips__head">
         <h3 className="ud-trips__title">Trips</h3>
-        <span className="ud-trips__aside">{plural(trips.length, "trip")}, {kmText(total)} km from sign-out to sign-in</span>
+        <span className="ud-trips__aside">{plural(trips.length, "trip")}, {kmText(total)} km from dispatch to close</span>
       </div>
       {trips.length === 0 ? (
-        <p className="ud-quiet ud-trips__none">The gate signed this unit out on no trip in the period.</p>
+        <p className="ud-quiet ud-trips__none">No dispatch run opened on this unit in the period.</p>
       ) : (
         <div className="dr-grid-scroll">
           <table className="dr-grid ud-tripgrid">
             <thead>
               <tr>
-                <th>Signed out</th><th>Signed in</th><th>Time out</th><th>{who.title}</th>
-                <th className="ud-num" title="From sign-out to sign-in, on the tracker's odometer where it sends one, else the GPS">Km</th>
+                <th>Dispatched</th><th>Closed</th><th>Time out</th><th>{who.title}</th>
+                <th className="ud-num" title="GPS km from the dispatch opening to its closing, the figure Analytics counts">Km</th>
               </tr>
             </thead>
             <tbody>
               {trips.map((t) => (
                 <tr key={t.key}>
-                  <td className="ud-day" data-label="Signed out">{t.out}</td>
-                  <td data-label="Signed in" className={t.noIn || t.open ? "ud-held ud-trips__muted" : "ud-held"}>{t.in}</td>
+                  <td className="ud-day" data-label="Dispatched">{t.out}</td>
+                  <td data-label="Closed" className={t.noIn || t.open ? "ud-held ud-trips__muted" : "ud-held"}>{t.in}</td>
                   <td data-label="Time out" className="ud-held">{t.length}</td>
                   <td data-label={who.title} className="ud-held">{t.driver}</td>
                   <td className="ud-num" data-label="Km"
-                      title={t.km ? (t.source === "odometer" ? "From the odometer" : "From the GPS") : t.noIn ? "No sign-in, so no km" : undefined}>{t.km}</td>
+                      title={t.km ? "From the GPS" : t.open ? "Still open, so no km yet" : "Not measured yet"}>{t.km}</td>
                 </tr>
               ))}
             </tbody>

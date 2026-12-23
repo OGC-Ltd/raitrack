@@ -75,12 +75,12 @@ export function tripLength(fromIso, toIso) {
   return h ? `${h} h${m % 60 ? ` ${m % 60} min` : ""}` : `${m} min`;
 }
 
-/** The trips, newest first, with the words each cell shows. */
+/** The dispatch runs, newest first, with the words each cell shows. */
 export function tripRows(trips) {
   return [...(trips ?? [])].reverse().map((t, i) => ({
     key: `${t.out}-${i}`,
     out: eatStamp(t.out),
-    in: t.in ? eatStamp(t.in) : t.open ? "still out" : "no sign-in",
+    in: t.in ? eatStamp(t.in) : t.open ? "still open" : "not closed",
     length: t.in ? tripLength(t.out, t.in) : t.open ? `${tripLength(t.out, new Date().toISOString())} so far` : "",
     driver: t.driver ? nameOf({ name: t.driver }) : "",
     km: kmText(t.km),
@@ -90,7 +90,7 @@ export function tripRows(trips) {
   }));
 }
 
-/** Total km of the trips measured. */
+/** Total km of the runs measured. */
 export const tripsKm = (trips) => (trips ?? []).reduce((n, t) => n + (Number(t.km) || 0), 0);
 
 /** Table rows for the CSV: one per driver per day, and one for a day without. */
