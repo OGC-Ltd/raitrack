@@ -198,6 +198,32 @@ describe('the work log opens by stage, to the right person', () => {
   it('opens nothing while awaiting assessment', () => {
     expect(entryOptions(render(mine('awaiting_assessment'), room))).toEqual([]);
   });
+
+  // Operator, 2026-12-23: FactorySuite marks the job done; the technician who accepted it confirms.
+  const fsDone = (over = {}) => mine('completed', {
+    completedById: null,
+    stageHistory: [
+      { stage: 'awaiting_assessment', at: '2026-12-23T10:30:00Z', byName: 'QA', note: 'Assessed roadworthy' },
+      { stage: 'completed', at: '2026-12-23T10:35:37Z', byName: 'FactorySuite', note: 'Repair done by Test Control Tech in FactorySuite (SR-2026-0004)' },
+    ],
+    ...over,
+  });
+
+  it('gives verification to the technician who accepted a job FactorySuite marked done, and says so', () => {
+    const html = render(fsDone(), tech);
+    expect(entryOptions(html)).toEqual(['Verification']);
+    expect(html).toContain('Next: Technician');
+    expect(html).toContain('Confirm the work FactorySuite marked done');
+    expect(html).toContain('Done in FactorySuite. Check the work');
+  });
+
+  it('not to another technician, nor on a job someone here completed', () => {
+    expect(entryOptions(render(fsDone(), tech, 'u2'))).toEqual([]);
+    expect(entryOptions(render(fsDone({ completedById: 'u3' }), tech))).toEqual([]);
+    expect(entryOptions(render(fsDone({ assignmentStatus: 'pending' }), tech))).toEqual([]);
+    // The Control Room still verifies it as before.
+    expect(entryOptions(render(fsDone(), room, 'sup-1'))).toEqual(['Verification']);
+  });
 });
 
 describe('the trail folds when long', () => {

@@ -185,11 +185,32 @@ export const viewOnly = (can, live = []) => (perm) =>
  */
 export const WORKSHOP_LIVE_VERBS = ["repair:assess"];
 
+/**
+ * Completed by FactorySuite: its move to completed, and nobody here completed
+ * it. The same rule as fleet-server repairs/factorysuite-done.
+ */
+export function doneInFactorySuite(job) {
+  if (!job || job.stage !== "completed" || job.completedById) return false;
+  const trail = Array.isArray(job.stageHistory) ? job.stageHistory : [];
+  for (let i = trail.length - 1; i >= 0; i--) {
+    if (trail[i]?.stage === "completed") return trail[i]?.byName === "FactorySuite";
+  }
+  return false;
+}
+
+/**
+ * The technician who accepted a job FactorySuite marked done verifies it
+ * (operator, 2026-12-23), though the technician role has no repair:verify.
+ */
+export function assigneeMayVerify(job, userId) {
+  return !!userId && job?.assignedToId === userId && job?.assignmentStatus === "accepted" && doneInFactorySuite(job);
+}
+
 /** The kinds this person may log on this job now: the job's own technician, or the Control Room at verification. */
 export function workKindsFor(job, can, userId) {
   if (!job || job.resolvedAt) return [];
   const kinds = WORK_KINDS_AT[job.stage] ?? [];
-  if (job.stage === "completed") return can("repair:verify") ? kinds : [];
+  if (job.stage === "completed") return can("repair:verify") || assigneeMayVerify(job, userId) ? kinds : [];
   const technician = (job.workshopTechnicianId && job.workshopTechnicianId === userId)
     || (job.assignedToId === userId && job.assignmentStatus === "accepted");
   return technician && can("repair:resolve") ? kinds : [];
