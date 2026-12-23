@@ -474,10 +474,10 @@ function p1(rep, ctx) {
     : rep.ops
       ? kpi('Tanker trips', F('ops.trips', n0(rep.ops.trips)), rep.ops.avgHours != null ? `${n1(rep.ops.avgHours)} h average, depot to MORL` : 'Depot to MORL', 'drop')
       : kpi('Trackers reporting', F('mon.reportingAll', pct(rep.monitoring.reportingAll)), 'every week of the month', 'bars');
-  return `<div class="tight"><div class="kick">Monthly fleet report</div><h1>${esc(rep.period.label)}</h1>
+  return `<div class="tight"><div class="kick">Monthly fleet report</div><h1>${esc(rep.period.label)}${rep.group ? ` · ${esc(rep.group.label)}` : ''}</h1>
 <div class="meta"><div><strong>${esc(ctx.companyName)}</strong></div><div><strong>1 – ${days} ${esc(rep.period.label)}${rep.period.complete ? '' : ' (to date)'}</strong>Reporting period</div><div><strong>${esc(ctx.reportNo)}</strong>Reference</div></div>
 <div class="kpis" style="--n:5">
-${kpi('Units in platform', F('use.units', n0(u.units)), `${n0(u.worked)} active · ${n0(rep.groups.length)} fleet ${plural(rep.groups.length, 'group')}`, 'truck')}
+${kpi('Units in platform', F('use.units', n0(u.units)), `${n0(u.worked)} active · ${rep.group ? esc(rep.group.label) : `${n0(rep.groups.length)} fleet ${plural(rep.groups.length, 'group')}`}`, 'truck')}
 ${kpi('Distance covered', `${F('use.km', n0(u.km))} <span>km</span>`, u.kmPerWorkingDay != null ? `${n0(u.kmPerWorkingDay)} km per unit per working day` : 'No unit moved', 'road')}
 ${kpi('Overspeed events', F('safety.events', n0(s.events)), `${F('safety.units', n0(s.units))} ${plural(s.units, 'unit')} · ${F('safety.hours', timeWords(s.hours))} above limit`, 'gauge')}
 ${kpi('Confirmed fuel theft', `${F('fuel.theftL', n0(f.theftL))} <span>L</span>`, `${n0(theftCases.length)} ${plural(theftCases.length, 'case')} across ${F('use.units', n0(u.units))} ${plural(u.units, 'unit')}`, 'warning')}
@@ -562,10 +562,10 @@ ${belt
     : kpi('Seatbelt alerts', '–', 'no dashcam alarms could be read', 'bell')}
 ${ph ? kpi('Phone use', n0(ph.total), ph.whole ? `on ${n0(ph.units)} ${plural(ph.units, 'unit')}` : `from ${dmy(ph.from)}, on ${n0(ph.units)} ${plural(ph.units, 'unit')}`, 'bell') : ''}
 </div>
-${secTitle('By fleet group')}
+${rep.group ? '' : `${secTitle('By fleet group')}
 ${table([['Group'], ['Distance, km', 1], ['Overspeeds', 1], ['Units', 1], ['Time over', 1], ['Night trips', 1], ...(belt ? [['Seatbelt', 1]] : []), ...(ph ? [['Phone use', 1]] : [])],
     groups.map((g) => [esc(g.label), g.noDistance ? '–' : F(`use.g.${g.kind}.km`, n0(g.km)), F(`safety.g.${g.kind}.events`, n0(g.events)), n0(g.units), timeWords(g.hours), g.noDistance ? '–' : n0(g.night), ...(belt ? [n0(g.seatbelt ?? 0)] : []), ...(ph ? [n0(g.phone ?? 0)] : [])]),
-    ['All groups', n0(rep.use.km), n0(s.events), n0(s.units), timeWords(s.hours), n0(s.night), ...(belt ? [n0(belt.total)] : []), ...(ph ? [n0(ph.total)] : [])])}
+    ['All groups', n0(rep.use.km), n0(s.events), n0(s.units), timeWords(s.hours), n0(s.night), ...(belt ? [n0(belt.total)] : []), ...(ph ? [n0(ph.total)] : [])])}`}
 ${secTitle('Policy breaches', total ? `${n0(total)} in total` : '')}
 <div class="chart">${total ? bars(breaches.map((b) => ({ ...b, label: b.short, text: pct(b.value / total) })), { max: total }) : '<p class="none">No breach was recorded this month.</p>'}
 </div>
@@ -651,7 +651,7 @@ function p4(rep) {
   });
   return `<h1 class="sm">Fleet utilization</h1>
 <div class="kpis" style="--n:5">
-${kpi('Units in platform', F('use.units', n0(u.units)), `${n0(rep.groups.length)} fleet ${plural(rep.groups.length, 'group')}`, 'truck')}
+${kpi('Units in platform', F('use.units', n0(u.units)), rep.group ? esc(rep.group.label) : `${n0(rep.groups.length)} fleet ${plural(rep.groups.length, 'group')}`, 'truck')}
 ${kpi('Units in service', F('use.worked', n0(u.worked)), 'moved, or ran their engine', 'wheel')}
 ${kpi('Share of serviceable units', pct(avg), 'of the units reporting telemetry', 'bars')}
 ${kpi('Distance covered', `${F('use.km', n0(u.km))} <span>km</span>`, u.kmPerWorkingDay != null ? `${n0(u.kmPerWorkingDay)} km per working unit a day` : '', 'road')}
@@ -660,17 +660,17 @@ ${kpi('No data received', F('use.glance.idleSilent', n0(u.noData ?? 0)), 'tracke
 ${secTitle('Active days by unit')}
 ${table(bandCols, bandRows, null, 'day-band-table')}
 ${!bandsCurrent ? '<p class="note">This saved report predates the current cumulative day bands. Run the report again to refresh these figures.</p>' : ''}
-<div class="wide2"><div>${secTitle('Share of each group that worked', `of the units with data · fleet average ${pct(avg)}`)}
+${rep.group ? '' : `<div class="wide2"><div>${secTitle('Share of each group that worked', `of the units with data · fleet average ${pct(avg)}`)}
 <div class="chart">${bars(groups.map((g) => ({ label: g.label, value: shareOf(g), colour: shareOf(g) < avg ? P.red : P.teal, text: `${pct(shareOf(g))} of ${n0(seen(g))}` })), { max: 1 })}
 ${groups.some((g) => !seen(g)) ? `<p class="note">${esc(groups.filter((g) => !seen(g)).map((x) => x.label).join(', '))}: no unit sent any data this month, so no share can be taken.</p>` : ''}</div>
 </div>
 <div>${secTitle('Distance by group', 'km this month')}
-<div class="chart">${bars(groups.filter((g) => !g.noDistance).map((g) => ({ label: g.label, value: g.km, text: `${n0(g.km)} km` })), { colour: P.navy })}</div></div></div>
+<div class="chart">${bars(groups.filter((g) => !g.noDistance).map((g) => ({ label: g.label, value: g.km, text: `${n0(g.km)} km` })), { colour: P.navy })}</div></div></div>`}
 ${secTitle('Units that did not work')}
 ${table([['Unit'], ['Group'], ['Last moved'], ['Tracker']], shown.map((r) => [esc(r.plate), esc(r.group), dayWords(r.lastMoved), r.silent ? 'Silent' : 'Reporting']))}
-${secTitle('Units worked more than 25 days', 'group share; each group’s most-worked unit')}
+${rep.group ? '' : `${secTitle('Units worked more than 25 days', 'group share; each group’s most-worked unit')}
 ${u.dayGroups ? table(dayGroupCols, dayGroupRows, null, 'group-day-table') : '<p class="none">Run the report again to calculate group activity.</p>'}
-<p class="note">Group % is units reaching 25+ days ÷ group size; top-unit % is qualifying days ÷ calendar days in the month.</p>
+<p class="note">Group % is units reaching 25+ days ÷ group size; top-unit % is qualifying days ÷ calendar days in the month.</p>`}
 ${takeaway('n2.take.use',
     avg >= 0.6
       ? `<b>${n0(u.worked)} of the ${n0(reporting)} units with data worked this month (${pct(avg)})</b>${u.km > 0 ? `, covering ${n0(u.km)} km` : ''}.${worstGroup && notWorking(worstGroup) ? ` ${esc(worstGroup.label)} is the weakest group, ${n0(notWorking(worstGroup))} of the ${n0(seen(worstGroup))} units it reported on standing.` : ''}`
@@ -694,8 +694,8 @@ ${kpi('Loads weighed', F('wb.loads', n0(w.loads)), `over ${n0(w.days)} ${plural(
 ${kpi('Average load', `${n1(w.avgTonnes)} <span>t</span>`, 'per load weighed', 'bars')}
 ${kpi('Vehicles weighed', n0(w.units), 'at least one load', 'wheel')}
 </div>
-${secTitle('Tonnage by group', `${n0(w.tonnes)} t in total`)}
-<div class="chart">${splitBar(parts)}${off ? `<p class="note">${n0(off.tonnes)} t (${pct(off.tonnes / w.tonnes)}) was weighed on vehicles that are not on the platform, so nothing else in this report covers them.</p>` : ''}</div>
+${rep.group ? '' : `${secTitle('Tonnage by group', `${n0(w.tonnes)} t in total`)}
+<div class="chart">${splitBar(parts)}${off ? `<p class="note">${n0(off.tonnes)} t (${pct(off.tonnes / w.tonnes)}) was weighed on vehicles that are not on the platform, so nothing else in this report covers them.</p>` : ''}</div>`}
 <div class="wide2"><div>${secTitle('Tonnage by week')}
 <div class="chart">${bars(w.byWeek.map((x) => ({ label: x.label, value: x.tonnes, text: `${n0(x.tonnes)} t` })), { colour: P.navy })}</div></div>
 <div>${secTitle('Tonnage by weighing point', 'busiest first')}
@@ -837,7 +837,12 @@ function p7(rep, ctx) {
  */
 export function execReport2Html(rep, { companyName, orgCode, logos, now = Date.now(), marks = false, texts = {}, history = [], landscape = false }) {
   MARK = { edited: rep.edited ?? new Set(), marks, texts: texts ?? {} };
-  const ctx = { companyName, logos, reportNo: reportNumber('MR2', orgCode, now), history, wide: landscape };
+  // A fleet group's report names the group in its reference and its file (operator, 23 Dec 2026)
+  const groupSlug = rep.group ? String(rep.group.label).replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '') : '';
+  const baseNo = reportNumber('MR2', orgCode, now);
+  // "MR2-SUKARI-TRACTORS-20261223-1005"
+  const reportNo = groupSlug ? baseNo.replace(/^(MR2-[A-Z0-9]+)-/, `$1-${groupSlug.replace(/-/g, '').slice(0, 12).toUpperCase()}-`) : baseNo;
+  const ctx = { companyName, logos, reportNo, history, wide: landscape };
   const main = [
     ['Executive summary', p1],
     ['Fuel', p2],
@@ -852,7 +857,7 @@ export function execReport2Html(rep, { companyName, orgCode, logos, now = Date.n
   const pages = main.map(([section, build], i) => pageHtml({ n: i + 1, total, section, body: build(rep, ctx), ctx }));
   return {
     reportNo: ctx.reportNo,
-    filename: `Monthly-Report-2-${String(orgCode ?? 'fleet').toUpperCase()}-${rep.period.key}.pdf`,
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Monthly report 2 ${esc(companyName)} ${esc(rep.period.label)}</title><style>${CSS(landscape)}${marks ? MARK_CSS : ''}</style></head><body>${pages.join('\n')}</body></html>`,
+    filename: `Monthly-Report-2-${String(orgCode ?? 'fleet').toUpperCase()}${groupSlug ? `-${groupSlug}` : ''}-${rep.period.key}.pdf`,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Monthly report 2 ${esc(companyName)} ${esc(rep.period.label)}${rep.group ? ` ${esc(rep.group.label)}` : ''}</title><style>${CSS(landscape)}${marks ? MARK_CSS : ''}</style></head><body>${pages.join('\n')}</body></html>`,
   };
 }
