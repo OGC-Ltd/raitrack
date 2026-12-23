@@ -220,7 +220,10 @@ export function packOps(doc) {
             h = partH(b, rr, n);
           } else h = b.H;
           if (used + gap + h > cap) {
-            if (first) out.push([[j + 1, 0], h, 0]);   // taller than a page: it goes in as it is
+            // Taller than a page and no break in it fits: it goes in as it is. Only then: in
+            // December "Fuel by machine" went on to page 8 whole, 16 mm past its foot, the total
+            // row under the page's footer, as the overrun cost less than carrying rows over.
+            if (first && !out.length) out.push([[j + 1, 0], h, 0]);
             return out;
           }
           used += gap + h;
@@ -797,7 +800,7 @@ Confirm ${esc(top.ref)}’s rating with a dip test${loose ? ', and re-rate the c
   { over: [['', 4], ['Consumed', 2], ['', 3]],
     total: ['Total', n0(add((r) => r.shifts)), hoursCell(add((r) => r.workedH), add((r) => r.plannedH)), n0(add((r) => r.issuedL)),
       n0(add((r) => r.workL)), n0(add((r) => r.idleL)), lphOf(totLph), lphOf(totStd), totLph != null ? vsCellLh(totLph - totStd, totStd) : '–'],
-    widths: ['13%', '7%', '12%', '10%', '11%', '11%', '8%', '9%', '19%'],
+    widths: ['11%', '7%', '14%', '10%', '11%', '11%', '8%', '9%', '19%'],
     post: `<div class="note"><b>Note:</b> ${machineNote}</div>` });
 
   // ── Section 2: fuel points ───────────────────────────────────────────────────
