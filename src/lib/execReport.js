@@ -52,6 +52,76 @@ export function filledByWeek(fills, period) {
   return out;
 }
 
+// ── One fleet group (operator, 23 Dec 2026: "generate the monthly report for the whole fleet or as
+// per fleet group") ─────────────────────────────────────────────────────────────────────────────────
+// A group's report is the same report over that group's units alone: its vehicles are the group's,
+// and every organisation-wide read (drains, fills, probes, repairs, job cards, scales, work plans)
+// keeps only what names one of them. Loads by vehicles not on the platform belong to no group and
+// are left out.
+
+/** The groups the report can be made for: the map filter's, as the report sorts its units. */
+export const reportGroups = (vehicles) => monthUnits(vehicles ?? []).groups;
+
+/** The group's units, as live vehicles (map shape): what its report is made over. */
+export function groupVehicles(vehicles, kind) {
+  if (!kind) return vehicles ?? [];
+  return monthUnits(vehicles ?? []).units.filter((u) => u.kind === kind).flatMap((u) => u.vehicles);
+}
+
+/** "November 2026 · Tractors": a report's title, the group after the month. */
+export const reportTitle = (periodLabel, group) => (group?.label ? `${periodLabel} · ${group.label}` : periodLabel);
+/** The group a saved draft or report was made for, from its title: the label after " · ", or null. */
+export const titleGroup = (title) => { const i = String(title ?? '').indexOf(' · '); return i < 0 ? null : String(title).slice(i + 3); };
+
+/**
+ * The organisation-wide reads, kept to what names one of `vehicles` (the group's). Pure.
+ * @param {object} reads  { thefts, fills, probes, repairs, jobCards, weighbridge, plans }
+ */
+export function scopeReads(reads, vehicles) {
+  const find = unitFinder(monthUnits(vehicles).units);
+  const ours = (it) => find(it) != null;
+  const ids = new Set(vehicles.map((v) => v.vehicleId).filter(Boolean));
+  const out = { ...reads };
+  if (reads.thefts) out.thefts = reads.thefts.filter((t) => ours({ vehicleId: t.vehicleId, plate: t.vehicle?.registrationPlate ?? t.vehicle?.name }));
+  if (reads.fills) out.fills = reads.fills.filter((f) => ids.has(f.vehicleId));
+  if (reads.probes) out.probes = reads.probes.filter((p) => ours(p));
+  if (reads.repairs) out.repairs = reads.repairs.filter((r) => ids.has(r.vehicleId));
+  if (reads.jobCards?.cards) out.jobCards = { ...reads.jobCards, cards: reads.jobCards.cards.filter((c) => ids.has(c.vehicleId)) };
+  if (reads.weighbridge) out.weighbridge = reads.weighbridge.filter((t) => { const l = ticketLoadForMonthReport(t); return l != null && ours({ vehicleId: l.vehicleId, plate: l.plate }); });
+  if (reads.plans?.fuel) {
+    // The group's machines on the plan, by the vehicle each is tracked as; a line is theirs by its machine
+    const refs = new Set((reads.plans.fuel.machines ?? []).filter((m) => ids.has(m.vehicleId)).map((m) => String(m.reference).toUpperCase()));
+    const lines = (reads.plans.fuel.lines ?? []).filter((l) => refs.has(String(l.machine).toUpperCase()));
+    const lineIds = new Set(lines.map((l) => l.lineId));
+    out.plans = {
+      ...reads.plans,
+      fuel: { ...reads.plans.fuel, machines: (reads.plans.fuel.machines ?? []).filter((m) => ids.has(m.vehicleId)), lines },
+      kept: reads.plans.kept ? { ...reads.plans.kept, shifts: (reads.plans.kept.shifts ?? []).filter((k) => lineIds.has(k.lineId)) } : reads.plans.kept,
+    };
+  }
+  return out;
+}
+
+/**
+ * Error types with their counts from fault cases, as the server's error-type summary gives them
+ * (incidents faults/details: the reading in volts taken off the message): for a group, whose
+ * summary has to be made from its own units' cases. Most units first.
+ * @returns {Array<{ kind: string, detail: string, episodes: number, units: number }>}
+ */
+export function faultDetailRows(cases) {
+  const m = new Map();
+  for (const c of cases ?? []) {
+    const detail = String(c.detail ?? '').replace(/ \([0-9.]+ ?V\)$/, '');
+    const k = `${c.kind}|${detail}`;
+    const e = m.get(k) ?? { kind: c.kind, detail, episodes: 0, who: new Set() };
+    e.episodes += 1;
+    e.who.add(c.vehicleId);
+    m.set(k, e);
+  }
+  return [...m.values()].map(({ who, ...e }) => ({ ...e, units: who.size }))
+    .sort((a, b) => b.units - a.units || b.episodes - a.episodes || a.detail.localeCompare(b.detail));
+}
+
 /** The last fleet day in the month the unit moved, or null. */
 const lastMovedDay = (r) => Object.entries(r.kmDays).filter(([, km]) => km >= MOVED_KM).map(([d]) => d).sort().pop() ?? null;
 
@@ -71,6 +141,7 @@ const lastMovedDay = (r) => Object.entries(r.kmDays).filter(([, km]) => km >= MO
  * @param {{ cards: object[] }|null} [o.jobCards]  FactorySuite's job cards over the month (Mufindi), null where not kept or read
  * @param {string|null} [o.tankerGroup]  the group whose trips depot → MORL count (Menengai's Tankers), from the usage's visits
  * @param {object[]|null} [o.weighbridge]  the month's weighbridge tickets (api/weighbridgeTonnage loadTickets); null without scales or rights
+ * @param {{ kind: string, label: string }|null} [o.group]  the one fleet group it is made for (vehicles and reads already kept to it, scopeReads); null for the whole fleet
  */
 export function buildExecReport(o) {
   const period = monthPeriod(o.month, o.now);
@@ -275,7 +346,8 @@ export function buildExecReport(o) {
     resolvedEpisodes: (o.wialon.resolvedDetails ?? []).reduce((total, row) => total + row.episodes, 0),
     unresolvedEpisodes: (o.wialon.openDetails ?? []).reduce((total, row) => total + row.episodes, 0),
   } : null;
-  const rep = { period, weeks, groups, use, safety, fuel, monitoring, wialon, units: list, fillsRead: Boolean(filled) };
+  // `group`: the one fleet group the report is made for ({ kind, label }), null for the whole fleet
+  const rep = { period, weeks, groups, group: o.group ?? null, use, safety, fuel, monitoring, wialon, units: list, fillsRead: Boolean(filled) };
   rep.ops = o.tankerGroup ? tankerOps(units, o.usage, o.tankerGroup, period, weeks) : null;
   rep.weighbridge = weighbridgeMonth(o.weighbridge, find, groups, period, weeks);
   rep.machinery = o.plans ? machineryPlan(o.plans, rows, period, weeks) : null;

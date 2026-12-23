@@ -31,7 +31,7 @@ import * as conductApi from '../../api/driverConduct';
 import { letterheadLogos, saveLetterheadPdf } from '../../api/letterheadPdf';
 import { behaviourRows, fleetDay, daysCovering } from '../../lib/fleetReports';
 import { monthPeriod, monthUnits, lastCompleteMonth, previousMonth } from '../../lib/monthlyReport';
-import { buildExecReport, trendPoint, TREND_FROM, TREND_MONTHS } from '../../lib/execReport';
+import { buildExecReport, trendPoint, TREND_FROM, TREND_MONTHS, reportGroups, groupVehicles, reportTitle, titleGroup, scopeReads, faultDetailRows } from '../../lib/execReport';
 import { templateFor } from '../../lib/reportTemplates';
 import { fleetTypeLabel } from '../../lib/vehicleMap';
 import { findStorages, storageAt } from '../../lib/deliveriesReport';
@@ -69,6 +69,9 @@ import { taskClear, taskEnd, taskUpdate } from '../../lib/backgroundTasks';
 import './MonthlyReport.css';
 import ReportStrip from './ReportStrip';
 
+/** What is kept for the user (api/workState), a month and a fleet group at a time; `kind` null: the whole fleet. */
+const workKey = (month, kind, part) => `monthly2:${month}${kind ? `:group:${kind}` : ''}:${part}`;
+
 /** The months offered: this one (to date) and the eleven before it. */
 const MONTHS_BACK = 12;
 const WIALON_FAULT_KINDS = ['fuel_probe_status', 'fuel_probe_battery', 'gnss_fault', 'fuel_probe_fault', 'power_cut'];
@@ -86,7 +89,7 @@ async function faultSummaryRows({ orgId, from, to, kind, signal }) {
   }
 }
 
-async function faultEpisodeRows({ orgId, vehicleId, from, to, signal }) {
+async function faultEpisodeRows({ orgId, vehicleId, from, to, signal, state = 'open' }) {
   const rows = [];
   let cursor;
   for (;;) {
@@ -97,7 +100,7 @@ async function faultEpisodeRows({ orgId, vehicleId, from, to, signal }) {
       from,
       to,
       kind: WIALON_FAULT_KINDS.join(','),
-      state: 'open',
+      state: state ?? undefined,
       cursor,
       limit: 200,
     });
@@ -108,7 +111,12 @@ async function faultEpisodeRows({ orgId, vehicleId, from, to, signal }) {
   }
 }
 
-async function loadWialonFaultData({ orgId, from, to, signal }) {
+/**
+ * `only`: a fleet group's vehicle ids. Its report counts their faults alone, and its open and resolved
+ * error types come from their own cases (the organisation's error-type summary cannot be kept to
+ * a group), read unit by unit; its open cases come with them.
+ */
+async function loadWialonFaultData({ orgId, from, to, signal, only = null }) {
   // The insights endpoint excludes the Wialon-only kinds; query each kind through the Wialon summary API.
   if (signal.aborted) throw signal.reason ?? new Error('Report cancelled');
   const [byKindRows, openDetails, resolvedDetails] = await Promise.all([
@@ -116,14 +124,14 @@ async function loadWialonFaultData({ orgId, from, to, signal }) {
       kind,
       rows: await faultSummaryRows({ orgId, from, to, kind, signal }),
     }))),
-    getFaultDetails({
+    only ? null : getFaultDetails({
       orgId,
       from,
       to,
       kind: WIALON_FAULT_KINDS.join(','),
       state: 'open',
     }),
-    getFaultDetails({
+    only ? null : getFaultDetails({
       orgId,
       from,
       to,
@@ -133,6 +141,7 @@ async function loadWialonFaultData({ orgId, from, to, signal }) {
   ]);
   if (signal.aborted) throw signal.reason ?? new Error('Report cancelled');
 
+  if (only) for (const k of byKindRows) k.rows = k.rows.filter((row) => only.has(row.vehicleId));
   const allRows = byKindRows.flatMap(({ rows }) => rows);
   const uniqueUnits = new Set(allRows.map((row) => row.vehicleId));
   const openUnits = [...new Map(allRows
@@ -148,7 +157,25 @@ async function loadWialonFaultData({ orgId, from, to, signal }) {
   })).filter((row) => row.episodes > 0)
     .sort((a, b) => b.episodes - a.episodes || a.kind.localeCompare(b.kind));
 
+  let groupCases = null;
+  if (only) {
+    const units = [...new Map(allRows.map((row) => [row.vehicleId, { vehicleId: row.vehicleId, plate: row.plate }])).values()];
+    const all = [];
+    for (let i = 0; i < units.length; i += 8) {
+      const batch = await Promise.all(units.slice(i, i + 8).map(async (unit) => (
+        await faultEpisodeRows({ orgId, vehicleId: unit.vehicleId, from, to, signal, state: null })
+      ).map((fault) => ({ ...fault, plate: unit.plate }))));
+      all.push(...batch.flat());
+    }
+    groupCases = all;
+  }
   return {
+    ...(groupCases ? {
+      openDetails: faultDetailRows(groupCases.filter((c) => c.recoveredAt == null)),
+      resolvedDetails: faultDetailRows(groupCases.filter((c) => c.recoveredAt != null)),
+      openCases: groupCases.filter((c) => c.recoveredAt == null)
+        .sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt) || a.plate.localeCompare(b.plate, 'en', { numeric: true })),
+    } : {}),
     insights: {
       episodes: allRows.reduce((sum, row) => sum + row.episodes, 0),
       units: uniqueUnits.size,
@@ -157,8 +184,7 @@ async function loadWialonFaultData({ orgId, from, to, signal }) {
       openNow: allRows.reduce((sum, row) => sum + row.openNow, 0),
       byKind,
     },
-    openDetails,
-    resolvedDetails,
+    ...(groupCases ? {} : { openDetails, resolvedDetails }),
     openUnits,
     probeUnits: probeUnits.size,
   };
@@ -240,6 +266,13 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
   const [now] = useState(() => Date.now());
   const options = useMemo(() => monthOptions(now), [now]);
   const [month, setMonth] = useState(() => lastCompleteMonth(now));
+  // The whole fleet, or one fleet group (operator, 23 Dec 2026): the group's kind, null for the whole fleet
+  const [groupKind, setGroupKind] = useState(null);
+  const fleetGroups = useMemo(() => reportGroups(vehicles), [vehicles]);
+  const group = fleetGroups.find((g) => g.kind === groupKind) ?? null;
+  /** The group as drafts, saved reports and the month-by-month points carry it: its label, null for the whole fleet. */
+  const groupLabel = group?.label ?? null;
+  const ofThisGroup = (title) => titleGroup(title) === groupLabel;
   const [run, setRunState] = useState({ status: 'idle' });
   /** The run as last set, read where a render may not have caught up (the restore below). */
   const runNow = useRef(run);
@@ -252,7 +285,7 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
     if (r.status === 'loading') {
       const parts = Object.values(r.prog ?? {});
       const share = parts.length ? parts.reduce((t, x) => t + (x.state === 'read' ? 1 : x.total > 0 ? Math.min(1, x.done / x.total) : 0), 0) / parts.length : 0;
-      taskUpdate(taskId, { label: `${v2 ? 'Monthly report 2' : 'Monthly report'}, ${monthPeriod(month, now).label}`, tab: 'reports', report: v2 ? 'monthly2' : 'monthly', done: Math.round(share * 100), total: 100 });
+      taskUpdate(taskId, { label: `${v2 ? 'Monthly report 2' : 'Monthly report'}, ${reportTitle(monthPeriod(month, now).label, group)}`, tab: 'reports', report: v2 ? 'monthly2' : 'monthly', done: Math.round(share * 100), total: 100 });
     } else if (r.status === 'done') taskEnd(taskId, 'ready');
     else if (r.status === 'error') taskEnd(taskId, 'failed');
     else taskClear(taskId);
@@ -296,10 +329,10 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
   const loadDrafts = () => {
     if (!orgId) return;
     listDrafts({ orgId, kind: 'monthly2', period: month })
-      .then((items) => setDrafts({ status: 'ready', items }))
+      .then((items) => setDrafts({ status: 'ready', items: items.filter((d) => ofThisGroup(d.title)) }))
       .catch(() => setDrafts({ status: 'unavailable', items: [] }));
   };
-  useEffect(loadDrafts, [orgId, month]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(loadDrafts, [orgId, month, groupKind]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Saved reports (operator, 1 Dec 2026: "ensure we can save the report in an s3 bucket"): Save to
   // reports files the PDF as shown, kept in S3 under ndoo/reports/ (api/reportFiles), listed here for
@@ -308,10 +341,10 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
   const loadFiled = () => {
     if (!orgId) return;
     listReportFiles({ orgId, kind: 'monthly2', period: month })
-      .then((items) => setFiled({ status: 'ready', items }))
+      .then((items) => setFiled({ status: 'ready', items: items.filter((f) => ofThisGroup(f.title)) }))
       .catch(() => setFiled({ status: 'unavailable', items: [] }));
   };
-  useEffect(loadFiled, [orgId, month]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(loadFiled, [orgId, month, groupKind]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (run.status === 'loading') return;
@@ -395,8 +428,12 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
     const toISO = new Date(to).toISOString();
     const firstDay = fleetDay(from);
     const lastDay = fleetDay(to - 1);
-    const { units } = monthUnits(vehicles);
+    // A group's report is made over its units alone, and the organisation's reads kept to them (scopeReads)
+    const made = group;
+    const fleet = groupVehicles(vehicles, made?.kind);
+    const { units } = monthUnits(fleet);
     const trackers = units.flatMap((u) => u.vehicles);
+    const only = made ? new Set(trackers.map((v) => v.vehicleId).filter(Boolean)) : null;
     const missed = [];
 
     // The steps, each with its own state: each unit's days are read alongside the rest, which
@@ -478,12 +515,14 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
       const probesRead = attempt('probes', async () => (await getProbeHealth({ orgId }))?.rows ?? [], []);
       const wialonRead = blocks.probes
         ? attempt('wialon', () => loadWialonFaultData({
-          orgId, from: fromISO, to: toISO, signal,
+          orgId, from: fromISO, to: toISO, signal, only,
         }), null)
         : Promise.resolve(null);
       const wialonDataRead = wialonRead.then(async (wialon) => {
         if (!wialon) return null;
-        const openCases = await attempt('openCases', () => loadOpenFaultCases({
+        // A group's open cases came with its faults
+        if (wialon.openCases) mark('openCases', { state: 'read' });
+        const openCases = wialon.openCases ?? await attempt('openCases', () => loadOpenFaultCases({
           orgId, from: fromISO, to: toISO, signal, units: wialon.openUnits,
         }), null);
         return {
@@ -512,7 +551,8 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
       const wialon = await wialonDataRead;
       if (!live()) return;
 
-      const report = buildExecReport({ month, now: Date.now(), vehicles, usage, overspeeds, conduct, dashcam, thefts, fills, probes, repairs, jobCards, plans, weighbridge, wialon, tankerGroup: watch?.group ?? null });
+      const reads = made ? scopeReads({ thefts, fills, probes, repairs, jobCards, weighbridge, plans }, fleet) : { thefts, fills, probes, repairs, jobCards, weighbridge, plans };
+      const report = buildExecReport({ month, now: Date.now(), vehicles: fleet, usage, overspeeds, conduct, dashcam, ...reads, wialon, tankerGroup: watch?.group ?? null, group: made ? { kind: made.kind, label: made.label } : null });
       over = true;
       setRun({ status: 'done', report, missed, made: Date.now() });
     } catch (err) {
@@ -535,7 +575,8 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
     (async () => {
       const all = await listDrafts({ orgId, kind: 'monthly2' }).catch(() => []);
       const newest = new Map();
-      for (const d of all) if (d.period >= TREND_FROM && d.period < period && !newest.has(d.period)) newest.set(d.period, d);
+      // A group's months against its own earlier reports only
+      for (const d of all) if (ofThisGroup(d.title) && d.period >= TREND_FROM && d.period < period && !newest.has(d.period)) newest.set(d.period, d);
       const pick = [...newest.values()].sort((a, b) => b.period.localeCompare(a.period)).slice(0, TREND_MONTHS - 1);
       const points = [];
       for (const d of pick) {
@@ -547,7 +588,7 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
       if (live) setHistory(points);
     })();
     return () => { live = false; };
-  }, [orgId, period]);
+  }, [orgId, period, groupKind]); // eslint-disable-line react-hooks/exhaustive-deps
   const pagesOf = (marks) => {
     const o = { companyName: companyName ?? orgCode ?? 'Fleet', orgCode, logos: letterheadLogos(), now: run.made, marks, history };
     // Monthly report 2 writes sentences from the figures; a sentence rewritten in Edit is kept
@@ -590,7 +631,7 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
       const { blob, filename } = await makePdf(true);
       setPdf((p) => ({ ...p, words: 'Saving to reports' }));
       const saved = await fileReport({
-        orgId, kind: 'monthly2', period: run.report.period.key, title: run.report.period.label,
+        orgId, kind: 'monthly2', period: run.report.period.key, title: reportTitle(run.report.period.label, run.report.group),
         fileName: filename, draftId: draftId ?? undefined, blob,
       });
       setPdf({ busy: false, words: '', error: null });
@@ -634,11 +675,11 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
   const [restored, setRestored] = useState(null);   // { savedAt } once picked up again
   useEffect(() => {
     if (run.status !== 'done' || run.restored || !orgId) return;
-    saveWork(orgId, `monthly2:${run.report.period.key}:report`, { v: 1, report: run.report, missed: run.missed, leftOut: run.leftOut ?? null, made: run.made, draft: run.draft ?? null });
+    saveWork(orgId, workKey(run.report.period.key, run.report.group?.kind, 'report'), { v: 1, report: run.report, missed: run.missed, leftOut: run.leftOut ?? null, made: run.made, draft: run.draft ?? null });
   }, [run, orgId]);
   useEffect(() => {
     if (run.status !== 'done' || !orgId) return undefined;
-    const key = `monthly2:${run.report.period.key}:edits`;
+    const key = workKey(run.report.period.key, run.report.group?.kind, 'edits');
     const t = setTimeout(() => saveWork(orgId, key, { made: run.made, edits, notes, draftId }), 1000);
     return () => clearTimeout(t);
   }, [edits, notes, draftId, run, orgId]);
@@ -647,10 +688,10 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
     if (!orgId || run.status !== 'idle') return undefined;
     let live = true;
     (async () => {
-      const kept = await readWork(orgId, `monthly2:${month}:report`);
+      const kept = await readWork(orgId, workKey(month, groupKind, 'report'));
       const d = kept.data;
       if (!live || !d?.report || ctl.current) return;
-      const ed = (await readWork(orgId, `monthly2:${month}:edits`)).data;
+      const ed = (await readWork(orgId, workKey(month, groupKind, 'edits'))).data;
       if (!live || ctl.current) return;
       const mine = ed && ed.made === d.made ? ed : null;
       // Asked of the run as last set, not inside an updater: React may run that only at the next
@@ -662,12 +703,13 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
       setRestored({ savedAt: (mine && ed.savedAt) || kept.savedAt || null });
     })().catch(() => {});
     return () => { live = false; };
-  }, [orgId, month]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [orgId, month, groupKind]); // eslint-disable-line react-hooks/exhaustive-deps
   /** Let go of what was kept for the month, and of the report on the page. */
   const clearKept = () => guard('Clear this report', () => {
     const m = run.status === 'done' ? run.report.period.key : month;
-    dropWork(orgId, `monthly2:${m}:report`);
-    dropWork(orgId, `monthly2:${m}:edits`);
+    const k = run.status === 'done' ? run.report.group?.kind : groupKind;
+    dropWork(orgId, workKey(m, k, 'report'));
+    dropWork(orgId, workKey(m, k, 'edits'));
     setRestored(null);
     setDraftId(null);
     setRun({ status: 'idle', cleared: Date.now() });
@@ -677,10 +719,10 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
   const steps = useMemo(() => stepsFor(blocks), [blocks]);
   const scope = useMemo(() => {
     const p = monthPeriod(month, now);
-    const trackers = monthUnits(vehicles).units.reduce((n, u) => n + u.vehicles.length, 0);
+    const trackers = monthUnits(groupVehicles(vehicles, groupKind)).units.reduce((n, u) => n + u.vehicles.length, 0);
     const days = daysCovering(p.from, p.to).length;
-    return { label: p.complete ? p.label : `${p.label} to date`, trackers, days, unitDays: trackers * days };
-  }, [month, now, vehicles]);
+    return { label: reportTitle(p.complete ? p.label : `${p.label} to date`, group), trackers, days, unitDays: trackers * days };
+  }, [month, now, vehicles, groupKind]); // eslint-disable-line react-hooks/exhaustive-deps
   const stateOf = (i) => {
     if (done) return 'read';
     if (!busy) return 'waiting';
@@ -710,6 +752,18 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
   const lastKey = lastCompleteMonth(now);
   const quick = [options.find((o) => o.value === lastKey), options[0].value !== lastKey ? options[0] : null].filter(Boolean);
   const pick = (v) => { if (!busy) setMonth(v); };
+  // Another group: its own report, drafts and saved reports; what is on the page goes (asked first if corrected)
+  const pickGroup = (kind) => {
+    if (busy || (kind ?? null) === groupKind) return;
+    guard('Change the fleet group', () => {
+      stop();
+      setDraftId(null);
+      setDraftMsg(null);
+      setRestored(null);
+      setRun({ status: 'idle' });
+      setGroupKind(kind ?? null);
+    });
+  };
 
   const openIt = async (id) => {
     setDraftMsg(null);
@@ -736,7 +790,7 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
     try {
       const period = run.report.period.key;
       const saved = await saveDraft({
-        orgId, id: draftId, kind: 'monthly2', period, title: run.report.period.label,
+        orgId, id: draftId, kind: 'monthly2', period, title: reportTitle(run.report.period.label, run.report.group),
         data: { v: 1, report: run.report, edits, notes, missed: run.missed, leftOut: run.leftOut, made: run.made },
       });
       setDraftId(saved.id);
@@ -802,6 +856,11 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
         )}
         <ChoicePicker icon="ti-calendar-month" label="Month" value={month}
                       options={options} onChange={(v) => pick(v ?? lastKey)} />
+        {fleetGroups.length > 1 && (
+          <ChoicePicker icon="ti-users-group" label="Fleet group" value={groupKind}
+                        options={[{ value: null, label: 'Whole fleet' }, ...fleetGroups.map((g) => ({ value: g.kind, label: g.label }))]}
+                        onChange={pickGroup} />
+        )}
         <button type="button" className="sp4-submit-btn frp-run rpt-run"
                 onClick={busy ? halt : () => guard('Run the report again', execute)}
                 disabled={!orgId || !vehicles.length}>
