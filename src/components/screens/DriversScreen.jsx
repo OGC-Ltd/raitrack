@@ -1342,25 +1342,17 @@ function TypePicker({ value, options, total, onChange }) {
   );
 }
 
-/** Period chips and a from–to calendar: strip, grid, panel and PDFs follow it. */
+/** The from–to calendar, on the Rank by row: strip, grid, panel and PDFs
+    follow it. The default stays the last 90 days; the preset chips went
+    (operator, 2026-12-23). */
 function PeriodBar({ options, period, onChange, busy }) {
   return (
-    <div className="dr-filters dr-period">
-      <div className="dr-filters__chips" role="group" aria-label="Period">
-        <span className="dr-rankby__label" aria-hidden="true">Period</span>
-        <span className="dr-seg">
-          {options.map((p) => (
-            <button key={p.key} type="button" aria-pressed={period.key === p.key}
-                    className={`dr-chip${period.key === p.key ? " dr-chip--active" : ""}`}
-                    onClick={() => onChange(p)}>{p.label}</button>
-          ))}
-        </span>
-        <DateRangePicker from={period.from} to={period.to} today={options[0].to} maxDays={PERIOD_MAX_DAYS}
-                         quickPicks={false} label="Period" pickRange
-                         onChange={(from, to) => onChange({ key: null, from, to })} />
-      </div>
+    <>
+      <DateRangePicker from={period.from} to={period.to} today={options[0].to} maxDays={PERIOD_MAX_DAYS}
+                       quickPicks={false} label="Period" pickRange
+                       onChange={(from, to) => onChange({ key: null, from, to })} />
       {busy && <span className="dr-period__busy" role="status">Reading {periodText(period)}…</span>}
-    </div>
+    </>
   );
 }
 
@@ -1437,9 +1429,6 @@ function AllDriversSection({
 
   return (
     <>
-      {/* The period every figure on the page covers, set beside the table it
-          ranks (operator, 2026-12-23). */}
-      {periodBar}
       {/* Filters — chips + search, full width above the row (like maint-filters). */}
       <div data-tour="page-filters" className="dr-filters">
         {/* `display: contents` at every width above 768px, so the chips still
@@ -1457,6 +1446,9 @@ function AllDriversSection({
             ))}
           </span>
         </div>
+        {/* The period every figure on the page covers, on the same line as
+            Rank by (operator, 2026-12-23). */}
+        {periodBar}
         {/* The glyph is drawn, not imported — the page carries no icon set, and
             it is the same two elements the Sensor Monitor bar and the User
             accounts roster draw, so the three search fields cannot fall out of
