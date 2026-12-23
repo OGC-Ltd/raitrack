@@ -29,7 +29,7 @@ import {
   bookJob, cancelBooking, arriveJob, assignWorkshop, voidWarranty, clearWarranty, addWork,
   voidJob, movePhase, requestPart, sourcePart, issuePart, fitPart, receivePart,
   PHASES, PHASE_OF_STAGE, NEXT_STEP, PATH_LABEL, INTERVENTION_LABEL, DAMAGE_LABEL,
-  INVESTIGATION_LABEL, INVESTIGATION_PILL, WORK_KIND_LABEL, WORK_KINDS_AT, workKindsFor, loggedThisStage, editWork, deleteWork, componentLabel, routeOf,
+  INVESTIGATION_LABEL, INVESTIGATION_PILL, WORK_KIND_LABEL, WORK_KINDS_AT, workKindsFor, assigneeMayVerify, doneInFactorySuite, loggedThisStage, editWork, deleteWork, componentLabel, routeOf,
   fetchStoresParts, CARD_STATUS, CARD_SOURCE, shortCard, faultsLabel } from "../../api/repairWorkflow";
 import { pickBody, registerNote, technicianGroups } from "../../lib/technicianPick";
 import "./RepairWorkflow.css";
@@ -1031,13 +1031,19 @@ export function JobView({ orgId, job, can, userId, onToast, onChanged, onAccepte
   } else if (s === "completed" && can("repair:verify")) {
     staged = false;
     action = <WorkHint>Log the verification in the work log below: verified closes the job, rejected sends it back.</WorkHint>;
+  } else if (s === "completed" && assigneeMayVerify(job, userId)) {
+    // FactorySuite marked it done; the technician who accepted it confirms (operator, 2026-12-23).
+    staged = false;
+    action = <WorkHint>Done in FactorySuite. Check the work, then log the verification in the work log below: verified closes the job, rejected sends it back.</WorkHint>;
   }
 
   const closed = !!job.resolvedAt;
   // A job FactorySuite is carrying: say what its card says, not the workflow's generic next step.
   const card = closed ? null : liveCard(job);
-  const nextWhat = needsBooking ? "Book a workshop day" : next.what;
-  const nextWho = needsBooking ? "Control Room" : next.who;
+  // Done in FactorySuite: the technician who accepted it confirms (operator, 2026-12-23).
+  const fsDone = !closed && doneInFactorySuite(job);
+  const nextWhat = needsBooking ? "Book a workshop day" : fsDone ? "Confirm the work FactorySuite marked done" : next.what;
+  const nextWho = needsBooking ? "Control Room" : fsDone ? "Technician" : next.who;
 
   return (
     <div className="wf-job">
