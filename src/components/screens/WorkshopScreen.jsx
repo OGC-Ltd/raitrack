@@ -220,7 +220,8 @@ const WORKSHOP_STAGES = ["booked", "towing", "field_inspection", "in_workshop"];
 export const mineGroup = (j) => (j.resolvedAt ? "closed"
   : j.stage === "awaiting_assessment" ? "assessment"
   : j.path === "physical" || j.queue === "workshop" || WORKSHOP_STAGES.includes(j.stage) ? "workshop" : "open");
-const MINE_GROUPS = [["open", "Open"], ["assessment", "Assessment"], ["workshop", "Workshop"], ["closed", "Closed"]];
+// Open is hidden on My jobs (user, 2026-12-24): the chips start at Assessment.
+const MINE_GROUPS = [["assessment", "Assessment"], ["workshop", "Workshop"], ["closed", "Closed"]];
 const MINE_EMPTY = {
   open: ["No Open Jobs", "Nothing is waiting to be claimed, and no open job is assigned to you."],
   assessment: ["None Awaiting Assessment", "None of your jobs is waiting on the Control Room to assess the unit."],
@@ -253,7 +254,7 @@ export function MyJobsTab({ orgId, userId, onOpen, openId, onToast, canClaim = t
       setBusy(null);
     }
   };
-  const [group, setGroup] = useState("open");
+  const [group, setGroup] = useState("assessment");
   const [search, setSearch] = useState("");
   // The search narrows before the counts, so each chip says how many match.
   const q = search.trim().toLowerCase();
