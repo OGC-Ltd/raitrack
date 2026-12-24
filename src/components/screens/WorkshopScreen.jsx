@@ -822,7 +822,7 @@ function CaseDetail({ orgId, c, canUpdate, onToast, onSaved }) {
 // ── The screen ──────────────────────────────────────────────────────────────
 
 export default function WorkshopScreen() {
-  const { orgId, orgCode, can, holdsOwn, flaggedOnly } = usePermissions();
+  const { orgId, orgCode, can, holdsOwn } = usePermissions();
   const { user } = useAuth();
   const userId = user?.id ?? null;
   const [toast, setToast] = useState(null);
@@ -834,10 +834,13 @@ export default function WorkshopScreen() {
   // sees only My jobs, which holds the ControlTech queue's unclaimed jobs too
   // (operator, 2026-10-26 and 2026-10-27).
   const board = can("repair:read") && can(BOARD_VERBS);
-  // A technician gets Auto Workshop only while one of their ControlTech or My
-  // jobs units is in it (operator, 2026-11-21); the server sends them those
-  // cards alone, so any card at all means one of theirs is in.
-  const techBoard = useLive(() => (flaggedOnly && FACTORY_WORKSHOP_ORGS.includes(orgCode) ? fetchFactoryBoard(orgId, 1) : null), [orgId, orgCode, flaggedOnly]);
+  // Everyone with repair:read sees the whole Auto Workshop board (operator,
+  // 2026-12-24). Whoever holds repair:workshop_own_cards (on no role; IAM sets
+  // it) gets the tab only while one of their ControlTech or My jobs units is
+  // in it; the server sends them those cards alone, so any card means one of
+  // theirs is in (the 2026-11-21 technician rule, now a right).
+  const ownCards = holdsOwn("repair:workshop_own_cards");
+  const techBoard = useLive(() => (ownCards && FACTORY_WORKSHOP_ORGS.includes(orgCode) ? fetchFactoryBoard(orgId, 1) : null), [orgId, orgCode, ownCards]);
   const techInWorkshop = (techBoard.data?.open?.length ?? 0) > 0;
   // Tabs follow the person's own verbs; everything inside them is view-only,
   // except the assessment and its technician pick (2026-12-21).
@@ -856,14 +859,14 @@ export default function WorkshopScreen() {
     && (p !== "repair:claim" || technician)), [look, can, technician]);
   const tabs = useMemo(() => [
     // Auto Workshop leads where the org has it (operator, 2026-11-21).
-    { key: "factory",  label: "Auto Workshop", allow: can("repair:read") && FACTORY_WORKSHOP_ORGS.includes(orgCode) && (!flaggedOnly || techInWorkshop) },
+    { key: "factory",  label: "Auto Workshop", allow: can("repair:read") && FACTORY_WORKSHOP_ORGS.includes(orgCode) && (!ownCards || techInWorkshop) },
     { key: "jobs",     label: "Jobs",          allow: board },
     // Flagged units for ControlTech to see (operator, 2026-11-21).
     { key: "controltech", label: "ControlTech", allow: board || can("repair:claim") },
     { key: "mine",     label: "My jobs",       allow: can("repair:claim") },
     { key: "day",      label: "Workshop Day",  allow: board },
     { key: "security", label: "Security Cases", allow: can("security_case:read") },
-  ].filter((t) => t.allow), [can, board, orgCode, flaggedOnly, techInWorkshop]);
+  ].filter((t) => t.allow), [can, board, orgCode, ownCards, techInWorkshop]);
   // No pick yet: the first view this role can open, Auto Workshop where there is one.
   const [tab, setTab] = useState(null);
   const active = tabs.some((t) => t.key === tab) ? tab : tabs[0]?.key;
