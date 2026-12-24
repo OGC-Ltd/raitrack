@@ -486,6 +486,9 @@ const SPRITE_FOR_TYPE = {
   MOTORBIKE:       'mc',
 }
 
+/** A registration in the KTC series: "KTCB 123A", "KTC 123A". */
+const KTC_PLATE = /\bKTC[A-Z]{0,2}\s*\d{3}\s*[A-Z]?\b/
+
 /** Body styles, checked only when nothing stronger decided. */
 const BODY_KEYWORDS = [
   [/\b(DOUBLE\s*CAB|D\/CABIN|PICK\s*-?\s*UP|HILUX|PROBOX|LAND\s*ROVER)\b/, 'lmv'],
@@ -511,6 +514,11 @@ export function spriteKind(vehicle) {
   if (code && SPRITE_FOR_CODE[code]) return SPRITE_FOR_CODE[code]
 
   const text = `${vehicle?.name ?? ''} ${vehicle?.id ?? ''}`.toUpperCase()
+
+  // A KTC registration is a tractor, on every fleet (operator, 24 Dec 2026:
+  // Nzoia's were drawn as trucks). Named by plate only, nothing else marks
+  // them. After the equipment code, so a named code still decides.
+  if (KTC_PLATE.test(`${text} ${String(vehicle?.regPlate ?? '').toUpperCase()}`)) return 'mtr'
 
   // 2. A named machine class beats everything else.
   for (const [re, kind] of MACHINE_KEYWORDS) if (re.test(text)) return kind
