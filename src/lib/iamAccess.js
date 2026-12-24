@@ -57,7 +57,7 @@ export function resolveIn(org, permission, standing) {
  */
 export const FULL_ACCESS = "access:full";
 export const FULL_ACCESS_EXCLUDED = new Set([
-  "vehicle:flagged_only",
+  "vehicle:flagged_only", "repair:workshop_own_cards",
   "organisation:create", "organisation:delete",
   "notification:push_control_room", "notification:push_tickets",
   "notification:push_completed", "notification:push_stores",
