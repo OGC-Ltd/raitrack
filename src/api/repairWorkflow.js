@@ -186,16 +186,23 @@ export const viewOnly = (can, live = []) => (perm) =>
 export const WORKSHOP_LIVE_VERBS = ["repair:assess"];
 
 /**
- * Completed by FactorySuite: its move to completed, and nobody here completed
- * it. The same rule as fleet-server repairs/factorysuite-done.
+ * Completed by FactorySuite: its move INTO completed, and nobody here
+ * completed it. The same rule as fleet-server repairs/factorysuite-done.
+ * Entries logged while the job already stood completed are notes, not moves
+ * ("Offgrid acknowledged the accepted job" refused MUFINDI - FT 13's
+ * technician, 2026-12-24), so the trailing run of completed (and stageless)
+ * entries is judged on its first.
  */
 export function doneInFactorySuite(job) {
   if (!job || job.stage !== "completed" || job.completedById) return false;
   const trail = Array.isArray(job.stageHistory) ? job.stageHistory : [];
+  let moveIn = null;
   for (let i = trail.length - 1; i >= 0; i--) {
-    if (trail[i]?.stage === "completed") return trail[i]?.byName === "FactorySuite";
+    const stage = trail[i]?.stage;
+    if (stage === "completed") moveIn = trail[i];
+    else if (stage) break;
   }
-  return false;
+  return moveIn?.byName === "FactorySuite";
 }
 
 /**
