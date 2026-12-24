@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { REPORT_NODES, reportKeysFor, firstReport, hasRecoveryTab, MOVEMENTS_TAB_GROUPS, groupMovementsTabs, groupOfTab, isSoloGroup } from './reportNav';
+import { REPORT_NODES, reportKeysFor, firstReport, hasRecoveryTab, hasTripBreakdownTab, MOVEMENTS_TAB_GROUPS, groupMovementsTabs, groupOfTab, isSoloGroup } from './reportNav';
 
 describe('the reports menu', () => {
   it('lists the reports A–Z by name', () => {
@@ -20,10 +20,16 @@ describe('the reports menu', () => {
     expect(hasRecoveryTab(() => true, 'MENENGAI')).toBe(false);
     expect(hasRecoveryTab((permission) => permission !== 'telemetry:read', 'SUKARI')).toBe(false);
   });
+
+  it('shows Trip breakdown under Movements › Trips for every organisation, to telemetry readers', () => {
+    expect(hasTripBreakdownTab(() => true)).toBe(true);
+    expect(hasTripBreakdownTab((permission) => permission !== 'telemetry:read')).toBe(false);
+    expect(MOVEMENTS_TAB_GROUPS.find((g) => g.key === 'trips').tabs.at(-1)).toBe('tripBreakdown');
+  });
 });
 
 describe('Movements tab headings', () => {
-  const all = ['hourly', 'tankers', 'deliveries', 'geofences', 'geofences2', 'tatFuel', 'recovery', 'speed', 'probes', 'dormant', 'alarmDist', 'unauthorizedPassengers', 'fuelConsumption', 'fuelGraphs', 'fuelFilled', 'fuellingPlan', 'machinery', 'shiftHours', 'fleetRegister'];
+  const all = ['hourly', 'tankers', 'deliveries', 'geofences', 'geofences2', 'tatFuel', 'recovery', 'tripBreakdown', 'speed', 'probes', 'dormant', 'alarmDist', 'unauthorizedPassengers', 'fuelConsumption', 'fuelGraphs', 'fuelFilled', 'fuellingPlan', 'machinery', 'shiftHours', 'fleetRegister'];
   const tabsOf = (keys) => keys.map((key) => ({ key, label: key }));
   const flat = (groups) => groups.flatMap((g) => g.tabs.map((t) => t.key));
 
