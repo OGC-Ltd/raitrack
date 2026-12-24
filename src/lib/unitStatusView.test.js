@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { DOT_KEYS, PROBE_TEXT, countRows, trackerOverdue, filenameSlug, filterNote, filterRows, isFiltering, sortRows } from './unitStatusView';
 
 const unit = (o = {}) => ({
@@ -215,7 +215,13 @@ describe('a tracker that is dark', () => {
     expect(trackerOverdue(unit({ trackerLastAt: null }), now)).toBe(true);
   });
 
+  // countRows reads the clock itself: pinned to the same morning, or the
+  // 17 Dec reading turns 7 days old on 24 Dec and counts as dark (it did).
+  afterEach(() => vi.useRealTimers());
+
   it('counts them for the masthead, where the dot-driven count sees none', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
     const seen = countRows([
       unit({ trackerDot: 'online', trackerLastAt: '2026-01-13T09:47:56.000Z' }),
       unit({ vehicleId: 'v2', trackerDot: 'online', trackerLastAt: null }),
