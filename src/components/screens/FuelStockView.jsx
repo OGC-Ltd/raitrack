@@ -47,7 +47,7 @@ function ActionCell({ n, tone, label, lines, onGo }) {
       <span className="fst-act__d">
         {n ? <>{top.map((x, i) => <span key={i}>{x}</span>)}{lines.length > 2 && <span>and {lines.length - 2} more</span>}</> : <span>None</span>}
       </span>
-      {n > 0 && <span className="fst-act__go">Click to see <i className="ti ti-arrow-down" aria-hidden="true" /></span>}
+      {n > 0 && <span className="fst-act__go">See more <i className="ti ti-arrow-down" aria-hidden="true" /></span>}
     </button>
   );
 }
@@ -138,7 +138,7 @@ function StockNow({ d, asOf, mark }) {
   );
 }
 
-// ── 3. Does the stock add up? ───────────────────────────────────────────────
+// ── 3. Stock does not add up ────────────────────────────────────────────────
 const BALANCE = [
   ['Opening dip L', 'openingDip', false], ['Deliveries L', 'dropsReceived', true], ['Transfers in L', 'transfersIn', true],
   ['Transfers out L', 'transfersOut', true], ['Drained in L', 'drainedIn', true], ['Marked dirty L', 'markedDirty', true],
@@ -150,7 +150,7 @@ function Balance({ d, mark }) {
   const rows = balanceRows(d.days);
   return (
     <section className="fst-card" id="fst-balance">
-      <div className="fst-head"><h3 className="fst-title">Does the stock add up?</h3><span className="fst-hint">{dlong(d.from)} – {dlong(d.to)}</span></div>
+      <div className="fst-head"><h3 className="fst-title">Stock does not add up</h3><span className="fst-hint">{dlong(d.from)} – {dlong(d.to)}</span></div>
       <div className="fst-scroll">
         <table className="fst-table fst-stack">
           <thead><tr>
@@ -177,7 +177,6 @@ function Balance({ d, mark }) {
           </tbody>
         </table>
       </div>
-      <div className="fst-note">FactorySuite works out a closing figure only for a tank with an opening dip in the period.</div>
     </section>
   );
 }
@@ -405,7 +404,6 @@ export default function FuelStockView({ orgId }) {
       <div className="fst-bar">
         <DateRangePicker from={range.from} to={range.to} today={today} maxDays={FUEL_STOCK_MAX_DAYS} spans={[]} label="Days"
                         onChange={(from, to) => setRange({ from, to: to ?? from })} />
-        {d && <span className="fst-hint">From FactorySuite, read {when(run.asOf)}</span>}
       </div>
       {run.status === 'loading' && <EmptyNote icon="ti-loader-2" tone="busy" title="Reading the Fuel Stock">Reading the tanks, dips, deliveries and transfers from FactorySuite…</EmptyNote>}
       {run.status === 'error' && <EmptyNote icon="ti-alert-triangle" tone="error" title="The Fuel Stock Could Not Be Read" action={{ label: 'Try again', onClick: load }}>{run.message}</EmptyNote>}

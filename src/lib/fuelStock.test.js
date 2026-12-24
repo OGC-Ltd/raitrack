@@ -111,8 +111,8 @@ describe('Fuel Stock page', () => {
   const html = renderToStaticMarkup(h(FuelStockBody, { d: D, asOf: AS_OF })).replace(/<!-- -->/g, '');
   const plain = html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
   it('opens on what needs action, in order', () => {
-    const order = ['Needs action', 'Stock now', 'Does the stock add up?', 'Deliveries', 'Activity in the period'];
-    const at = order.map((s) => plain.indexOf(s));
+    const order = ['Needs action', 'Stock now', 'Stock does not add up', 'Deliveries', 'Activity in the period'];
+    const at = order.map((s) => html.indexOf(`<h3 class="fst-title">${s}</h3>`));
     expect(at.every((i) => i >= 0)).toBe(true);
     expect(at).toEqual([...at].sort((a, b) => a - b));
     for (const s of ['Stock does not add up', 'Log 1 Filling Station Tank 1: −19,094 L', 'Open differences', 'Flagged deliveries of 3',
@@ -130,11 +130,11 @@ describe('Fuel Stock page', () => {
     expect(plain).toContain('All tanks');
     expect(plain).toContain('−19,094');
   });
-  it('says “Click to see” on a count with rows behind it, and leaves a count of none inert', () => {
+  it('says “See more” on a count with rows behind it, and leaves a count of none inert', () => {
     // Every count in D has rows, so six; a read with no open differences has five, the empty one disabled
-    expect(plain.match(/Click to see/g)).toHaveLength(6);
+    expect(plain.match(/See more/g)).toHaveLength(6);
     const quiet = renderToStaticMarkup(h(FuelStockBody, { d: { ...D, differences: [] }, asOf: AS_OF }));
-    expect(quiet.match(/Click to see/g)).toHaveLength(5);
+    expect(quiet.match(/See more/g)).toHaveLength(5);
     expect(quiet).toMatch(/<button type="button" class="fst-act__cell" disabled="">/);
   });
   it('has no small charts or donut of the first version', () => {
