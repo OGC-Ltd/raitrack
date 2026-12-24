@@ -121,6 +121,13 @@ export async function downloadRecoveryReport({ orgId, day, vehicle, landscape = 
   return apiFetchBlob(`/api/v1/organisations/${orgId}/reports/recovery.pdf?day=${encodeURIComponent(day)}${selectedVehicle}${orientation}`)
 }
 
+/** A unit's days in 20 km sections, as the server's PDF (YYYY-MM-DD, up to 7 days). */
+export async function downloadTripBreakdown({ orgId, vehicleId, from, to }) {
+  if (!orgId) throw new Error('No organisation selected')
+  const q = `vehicleId=${encodeURIComponent(vehicleId)}&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to ?? from)}`
+  return apiFetchBlob(`/api/v1/organisations/${orgId}/reports/trip-breakdown.pdf?${q}`)
+}
+
 /** Each unit that went over its limit on a fleet day (YYYY-MM-DD). */
 /** Every dashcam-fitted unit of the organisation, working or not (snapshot). */
 export async function loadDashcamHealth({ orgId }) {

@@ -56,6 +56,12 @@ export const hasTatFuelTab = (can, orgCode) => can('telemetry:read') && template
 export const hasRecoveryTab = (can, orgCode) => can('telemetry:read') && templateFor('recovery', orgCode) != null;
 
 /**
+ * Does Movements carry a Trip breakdown tab (a unit's day in 20 km sections,
+ * as a PDF)? Every organisation (operator, 24 Dec 2026).
+ */
+export const hasTripBreakdownTab = (can) => can('telemetry:read');
+
+/**
  * Does Movements carry a Speed Report tab (each unit over its limit, a day at
  * a time)? Moved under Movements (operator, 4 Nov 2026).
  */
@@ -133,7 +139,7 @@ export const hasOpsReport = (can, orgCode) => can('fuel_filling:read') && can('t
  * order on the page.
  */
 export const MOVEMENTS_TAB_GROUPS = [
-  { key: 'trips', label: 'Trips', tabs: ['hourly', 'tankers', 'tatFuel', 'recovery'] },
+  { key: 'trips', label: 'Trips', tabs: ['hourly', 'tankers', 'tatFuel', 'recovery', 'tripBreakdown'] },
   // Deliveries by itself (operator, 18 Nov 2026): it has its own Van Sales | Finished Goods trail inside
   { key: 'deliveries', label: 'Deliveries', tabs: ['deliveries'] },
   { key: 'fuel', label: 'Fuel', tabs: ['fuelConsumption', 'fuelGraphs', 'fuelFilled', 'fuellingPlan', 'probes'] },
