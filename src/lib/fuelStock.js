@@ -35,12 +35,6 @@ export function daysOf(from, to) {
   for (let t = Date.parse(`${from}T00:00:00Z`), end = Date.parse(`${to}T00:00:00Z`); t <= end; t += 86_400_000) out.push(new Date(t).toISOString().slice(0, 10));
   return out;
 }
-/** A value a day: `val(row)` added up on the day `dateOf(row)` falls on. */
-export function byDay(days, rows, dateOf, val) {
-  const m = Object.fromEntries(days.map((x) => [x, 0]));
-  for (const r of rows) { const k = String(dateOf(r) ?? '').slice(0, 10); if (k in m) m[k] += Number(val(r)) || 0; }
-  return days.map((x) => m[x]);
-}
 export function niceMax(v) {
   if (v <= 0) return 1;
   const p = 10 ** Math.floor(Math.log10(v)), n = v / p;
@@ -52,33 +46,6 @@ const LISTS = ['tanks', 'days', 'dips', 'deliveries', 'transfers', 'differences'
 /** The six lists, each an array even when FactorySuite left one out. */
 export const lists = (d) => Object.fromEntries(LISTS.map((k) => [k, Array.isArray(d?.[k]) ? d[k] : []]));
 export const isEmpty = (d) => LISTS.every((k) => !(d?.[k]?.length));
-
-/** The four cards' figures. */
-export function cards(d) {
-  const days = daysOf(d.from, d.to);
-  const tanks = d.tanks.filter((t) => t.kind === 'TANK'), bowsers = d.tanks.filter((t) => t.kind === 'BOWSER');
-  const open = d.differences.filter((x) => x.status === 'OPEN').length;
-  return {
-    onHand: sum(d.tanks, (t) => t.litres), capacity: sum(d.tanks, (t) => t.capacityLitres),
-    inTanks: sum(tanks, (t) => t.litres), inBowsers: sum(bowsers, (t) => t.litres),
-    lastDip: d.tanks.map((t) => t.lastDipAt).filter(Boolean).sort().pop() ?? null,
-    received: sum(d.deliveries, (r) => r.litresReceived), deliveries: d.deliveries.length,
-    flagged: d.deliveries.filter((x) => x.flagged).length,
-    receivedByDay: byDay(days, d.deliveries, (r) => r.dropDate, (r) => r.litresReceived),
-    moved: sum(d.transfers, (r) => r.litres), transfers: d.transfers.length,
-    pending: d.transfers.filter((x) => x.status === 'PENDING').length,
-    movedByDay: byDay(days, d.transfers, (r) => r.transferredAt, (r) => r.litres),
-    differences: d.differences.length, open, closed: d.differences.length - open,
-    differencesByDay: byDay(days, d.differences, (r) => r.dipAt, () => 1),
-  };
-}
-
-/** Closed differences counted by the reason given, most first. */
-export function closedReasons(differences) {
-  const n = new Map();
-  for (const x of differences) if (x.status === 'CLOSED') { const k = x.reason || 'No reason given'; n.set(k, (n.get(k) ?? 0) + 1); }
-  return [...n].map(([label, count]) => ({ label, count })).sort((a, b) => b.count - a.count);
-}
 
 /** The tanks named in a list's rows (tank, or either end of a transfer), A–Z. */
 export const tanksIn = (rows) => [...new Set(rows.flatMap((r) => [r.tank, r.fromTank, r.toTank]).filter(Boolean))].sort();
@@ -105,3 +72,35 @@ export const dipPoints = (dips, tank) => dips
   .map((x) => ({ t: Date.parse(`${String(x.readAt).slice(0, 16)}:00Z`), litres: Number(x.litres), at: x.readAt }))
   .filter((p) => !Number.isNaN(p.t) && Number.isFinite(p.litres))
   .sort((a, b) => a.t - b.t);
+
+// ── Version 2 (operator, 24 Dec 2026: "operational insights … clearly and straightforward") ──
+
+/** A tank not dipped for longer than this is named under Needs action (operator: keep 24 hours). */
+export const STALE_HOURS = 24;
+/** FactorySuite writes times in Nairobi time with no zone; read them, and now, the same way. */
+export const localMs = (s) => Date.parse(`${String(s).slice(0, 16)}:00Z`);
+export const nowLocal = (ms = Date.now()) => new Date(ms + 3 * 3_600_000).toISOString().slice(0, 16);
+export const notDipped = (t, asOf) => !t.lastDipAt || localMs(asOf) - localMs(t.lastDipAt) > STALE_HOURS * 3_600_000;
+export const daysSince = (s, asOf) => Math.floor((localMs(asOf) - localMs(s)) / 86_400_000);
+
+/** The six things to act on: FactorySuite's own flags and statuses, and dips older than STALE_HOURS. */
+export function needsAction(d, asOf) {
+  const shortFirst = (a, b) => (a.litresReceived / (a.litresOnNote || 1)) - (b.litresReceived / (b.litresOnNote || 1));
+  return {
+    balanceOff: d.days.filter((r) => r.flagged),
+    openDifferences: d.differences.filter((x) => x.status === 'OPEN'),
+    flaggedDeliveries: d.deliveries.filter((x) => x.flagged).sort(shortFirst),
+    toVerify: d.transfers.filter((x) => x.status === 'PENDING'),
+    low: d.tanks.filter((t) => t.low).sort((a, b) => (Number(a.percent) || 0) - (Number(b.percent) || 0)),
+    notDipped: d.tanks.filter((t) => notDipped(t, asOf)).sort((a, b) => String(a.lastDipAt ?? '').localeCompare(String(b.lastDipAt ?? ''))),
+  };
+}
+
+/** Stock now, problems first: an open difference, then not dipped, then low; then the emptiest. */
+export function stockRows(tanks, asOf) {
+  const rank = (t) => (t.openReconciliation ? 0 : notDipped(t, asOf) ? 1 : t.low ? 2 : 3);
+  return [...tanks].sort((a, b) => rank(a) - rank(b) || (Number(a.percent) || 0) - (Number(b.percent) || 0));
+}
+
+/** Each tank's period balance, the flagged ones first, then by name. */
+export const balanceRows = (days) => [...days].sort((a, b) => (Number(Boolean(b.flagged)) - Number(Boolean(a.flagged))) || String(a.tank).localeCompare(String(b.tank)));
