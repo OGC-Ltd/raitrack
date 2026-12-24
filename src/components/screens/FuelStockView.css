@@ -31,6 +31,17 @@
   background: var(--fst-card); border: 1px solid var(--fst-edge); border-radius: 12px;
   padding: 14px 16px; margin-bottom: 12px; min-width: 0; scroll-margin-top: 12px;
 }
+/* The rows behind a Needs action count light up when it is clicked, then fade to a light tint
+   that stays until another count is clicked (operator, 24 Dec 2026). */
+.fst-table tr.fst-row--flash td { animation: fst-row-flash 2.6s ease-out forwards; }
+.fst-table tr.fst-row--flash td:first-child { box-shadow: inset 3px 0 0 var(--sp4-accent, #0369a1); }
+@keyframes fst-row-flash {
+  0%, 40% { background: color-mix(in srgb, var(--sp4-accent, #0369a1) 18%, var(--fst-card)); }
+  100% { background: color-mix(in srgb, var(--sp4-accent, #0369a1) 7%, var(--fst-card)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fst-table tr.fst-row--flash td { animation: none; background: color-mix(in srgb, var(--sp4-accent, #0369a1) 9%, var(--fst-card)); }
+}
 .fst-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
 .fst-title { margin: 0; font-size: 14px; font-weight: 700; }
 .fst-hint { font-size: 12px; font-weight: 600; color: var(--fst-t2); font-variant-numeric: tabular-nums; }
@@ -44,7 +55,10 @@
   font: inherit; color: inherit; text-align: left; cursor: pointer;
 }
 .fst-act__cell:last-child { border-right: 0; }
-.fst-act__cell:hover { background: var(--fst-inner); }
+.fst-act__cell:hover:not(:disabled) { background: var(--fst-inner); }
+.fst-act__cell:disabled { cursor: default; }
+.fst-act__go { margin-top: auto; padding-top: 6px; font-size: 11.5px; font-weight: 600; color: var(--sp4-accent, #0369a1); }
+.fst-act__go .ti { font-size: 12px; vertical-align: -1px; }
 .fst-act__cell:focus-visible { outline: 2px solid var(--sp4-accent, #0369a1); outline-offset: -2px; }
 .fst-act__n { font-size: 24px; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .fst-act__n--none { color: var(--fst-t3); }
@@ -122,9 +136,52 @@
   .fst-act__cell:nth-child(3) { border-right: 0; }
   .fst-act__cell:nth-child(-n+3) { border-bottom: 1px solid var(--fst-edge); }
 }
+/* Phones (operator, 24 Dec 2026: "make it mobile responsive"): the counts two to a row, and every
+   table a block per row, its tank (or time) on top and each figure beside its label, so nothing
+   scrolls sideways. A cell FactorySuite left empty is left out. Sorting is a desktop affordance. */
 @media (max-width: 700px) {
+  .fst-root { padding: 12px 10px 32px; }
+  .fst-card { padding: 12px; border-radius: 10px; }
+  .fst-head { flex-wrap: wrap; gap: 2px 10px; }
+  .fst-hint { white-space: normal; }
+
   .fst-act { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .fst-act__cell { border-bottom: 1px solid var(--fst-edge); }
+  .fst-act__cell { padding: 10px 12px; border-bottom: 1px solid var(--fst-edge); }
   .fst-act__cell:nth-child(3) { border-right: 1px solid var(--fst-edge); }
   .fst-act__cell:nth-child(2n) { border-right: 0; }
+  .fst-act__cell:nth-last-child(-n+2) { border-bottom: 0; }
+  .fst-act__n { font-size: 22px; }
+
+  .fst-totals { gap: 12px 20px; }
+  .fst-totals__v { font-size: 18px; }
+
+  .fst-scroll { margin: 0 -12px -12px; }
+  .fst-scroll--tall { max-height: 70vh; }
+  .fst-stack, .fst-stack tbody { display: block; }
+  .fst-stack thead { display: none; }
+  .fst-stack tr { display: flex; flex-direction: column; padding: 10px 12px; border-bottom: 1px solid var(--fst-edge); }
+  .fst-stack tbody tr:last-child { border-bottom: 0; }
+  .fst-stack tbody tr:hover td { background: none; }
+  .fst-stack td {
+    display: flex; justify-content: space-between; align-items: baseline; gap: 12px;
+    padding: 2px 0; border: 0; white-space: normal; text-align: right;
+  }
+  .fst-stack td::before { content: attr(data-label); flex: none; font-size: 11.5px; font-weight: 600; color: var(--fst-t3); text-align: left; }
+  .fst-stack td.fst-stack-head { order: -1; justify-content: flex-start; padding-bottom: 4px; font-size: 13.5px; font-weight: 700; text-align: left; }
+  .fst-stack td.fst-stack-head::before { content: none; }
+  .fst-stack td:empty, .fst-stack td:has(> .fst-na:only-child) { display: none; }
+  .fst-stack td.fst-wrap { min-width: 0; max-width: none; }
+  .fst-stack tr.fst-sumrow { background: var(--fst-inner); }
+  .fst-stack tr.fst-row--flash { animation: fst-row-flash 2.6s ease-out forwards; box-shadow: inset 3px 0 0 var(--sp4-accent, #0369a1); }
+  .fst-stack tr.fst-row--flash td, .fst-stack tr.fst-row--flash td:first-child { animation: none; background: none; box-shadow: none; }
+  .fst-stack tr.fst-sumrow td { border-top: 0; background: none; }
+  .fst-lvl__track { width: 70px; }
+
+  .fst-tbl-bar { gap: 8px; }
+  .fst-seg { display: flex; width: 100%; }
+  .fst-seg button { flex: 1; padding: 6px 4px; }
+  .fst-spacer { display: none; }
+  .fst-filter { flex: 1 1 140px; }
+  .fst-filter .fst-select { flex: 1; min-width: 0; }
+  .fst-chart { height: 160px; }
 }

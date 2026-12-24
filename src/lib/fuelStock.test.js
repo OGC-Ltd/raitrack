@@ -130,6 +130,13 @@ describe('Fuel Stock page', () => {
     expect(plain).toContain('All tanks');
     expect(plain).toContain('−19,094');
   });
+  it('says “Click to see” on a count with rows behind it, and leaves a count of none inert', () => {
+    // Every count in D has rows, so six; a read with no open differences has five, the empty one disabled
+    expect(plain.match(/Click to see/g)).toHaveLength(6);
+    const quiet = renderToStaticMarkup(h(FuelStockBody, { d: { ...D, differences: [] }, asOf: AS_OF }));
+    expect(quiet.match(/Click to see/g)).toHaveLength(5);
+    expect(quiet).toMatch(/<button type="button" class="fst-act__cell" disabled="">/);
+  });
   it('has no small charts or donut of the first version', () => {
     expect(html).not.toContain('fst-spark');
     expect(html).not.toContain('fst-donut');

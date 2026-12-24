@@ -41,12 +41,13 @@ const plural = (n, one, many = `${one}s`) => `${fmt(n)} ${n === 1 ? one : many}`
 function ActionCell({ n, tone, label, lines, onGo }) {
   const top = lines.slice(0, 2);
   return (
-    <button type="button" className="fst-act__cell" onClick={onGo}>
+    <button type="button" className="fst-act__cell" onClick={n ? onGo : undefined} disabled={!n}>
       <span className={`fst-act__n${n ? ` fst-${tone}` : ' fst-act__n--none'}`}>{fmt(n)}</span>
       <span className="fst-act__l">{label}</span>
       <span className="fst-act__d">
         {n ? <>{top.map((x, i) => <span key={i}>{x}</span>)}{lines.length > 2 && <span>and {lines.length - 2} more</span>}</> : <span>None</span>}
       </span>
+      {n > 0 && <span className="fst-act__go">Click to see <i className="ti ti-arrow-down" aria-hidden="true" /></span>}
     </button>
   );
 }
@@ -57,17 +58,17 @@ function NeedsAction({ d, asOf, go }) {
     <section className="fst-card">
       <div className="fst-head"><h3 className="fst-title">Needs action</h3><span className="fst-hint">as of {when(asOf)}</span></div>
       <div className="fst-act">
-        <ActionCell n={a.balanceOff.length} tone="crit" label="Stock does not add up" onGo={() => go('balance')}
+        <ActionCell n={a.balanceOff.length} tone="crit" label="Stock does not add up" onGo={() => go('balance', 'balance')}
                     lines={a.balanceOff.map((r) => <>{r.tank}: <span className="fst-crit">{signed(r.variance)} L</span></>)} />
-        <ActionCell n={a.openDifferences.length} tone="crit" label="Open differences" onGo={() => go('activity', 'differences', 'OPEN')}
+        <ActionCell n={a.openDifferences.length} tone="crit" label="Open differences" onGo={() => go('activity', 'differences', { tab: 'differences', status: 'OPEN' })}
                     lines={a.openDifferences.map((x) => <>{x.tank} · {word('diff', x.kind)} <span className="fst-crit">{signed(x.variance)} L</span></>)} />
-        <ActionCell n={a.flaggedDeliveries.length} tone="crit" label={<>Flagged deliveries <span className="fst-mut">of {d.deliveries.length}</span></>} onGo={() => go('deliveries')}
+        <ActionCell n={a.flaggedDeliveries.length} tone="crit" label={<>Flagged deliveries <span className="fst-mut">of {d.deliveries.length}</span></>} onGo={() => go('deliveries', 'deliveries')}
                     lines={a.flaggedDeliveries.map((x) => `${dshort(x.dropDate)} · ${fmt(x.litresReceived)} of ${fmt(x.litresOnNote)} L`)} />
-        <ActionCell n={a.toVerify.length} tone="warn" label="Transfers to verify" onGo={() => go('activity', 'transfers', 'PENDING')}
+        <ActionCell n={a.toVerify.length} tone="warn" label="Transfers to verify" onGo={() => go('activity', 'toVerify', { tab: 'transfers', status: 'PENDING' })}
                     lines={a.toVerify.map((x) => `${x.fromTank} → ${x.toTank} · ${fmt(x.litres)} L`)} />
-        <ActionCell n={a.low.length} tone="warn" label={<>Low tanks <span className="fst-mut">of {d.tanks.length}</span></>} onGo={() => go('stock')}
+        <ActionCell n={a.low.length} tone="warn" label={<>Low tanks <span className="fst-mut">of {d.tanks.length}</span></>} onGo={() => go('stock', 'low')}
                     lines={a.low.map((t) => `${t.tank} · ${fmt(Number(t.percent) || 0, 1)}%`)} />
-        <ActionCell n={a.notDipped.length} tone="warn" label={`Not dipped in ${STALE_HOURS} h`} onGo={() => go('stock')}
+        <ActionCell n={a.notDipped.length} tone="warn" label={`Not dipped in ${STALE_HOURS} h`} onGo={() => go('stock', 'notDipped')}
                     lines={a.notDipped.map((t) => `${t.tank} · ${t.lastDipAt ? `since ${dshort(t.lastDipAt)}` : 'never'}`)} />
       </div>
     </section>
@@ -75,7 +76,25 @@ function NeedsAction({ d, asOf, go }) {
 }
 
 // ── 2. Stock now ────────────────────────────────────────────────────────────
-function StockNow({ d, asOf }) {
+/** The rows behind a Needs action count (operator, 24 Dec 2026: highlight the rows responsible). */
+const MARKS = {
+  balance: (r) => Boolean(r.flagged),
+  differences: (r) => r.status === 'OPEN',
+  deliveries: (r) => Boolean(r.flagged),
+  toVerify: (r) => r.status === 'PENDING',
+  low: (t) => Boolean(t.low),
+};
+const marker = (mark, asOf) => (row) => {
+  if (!mark) return false;
+  if (mark.kind === 'notDipped') return notDipped(row, asOf);
+  return MARKS[mark.kind]?.(row) ?? false;
+};
+/** A marked row's key carries the click count, so clicking the same count again flashes it again. */
+const rowKey = (mark, on, key) => (on ? `${key}-flash-${mark.n}` : key);
+const rowClass = (on) => (on ? 'fst-row--flash' : undefined);
+
+function StockNow({ d, asOf, mark }) {
+  const marked = marker(mark?.section === 'stock' ? mark : null, asOf);
   const tanks = d.tanks.filter((t) => t.kind === 'TANK'), bowsers = d.tanks.filter((t) => t.kind === 'BOWSER');
   return (
     <section className="fst-card" id="fst-stock">
@@ -86,7 +105,7 @@ function StockNow({ d, asOf }) {
         <div><div className="fst-totals__v">{fmt(sum(bowsers, (t) => t.litres))}<small>L</small></div><div className="fst-totals__k">in {plural(bowsers.length, 'bowser')}</div></div>
       </div>
       <div className="fst-scroll">
-        <table className="fst-table">
+        <table className="fst-table fst-stack">
           <thead><tr>
             <th scope="col">Tank</th><th scope="col">Type</th><th scope="col" className="fst-r">In stock L</th><th scope="col" className="fst-r">Capacity L</th>
             <th scope="col" className="fst-r">Full</th><th scope="col">Last dip</th><th scope="col" className="fst-r">Open difference L</th><th scope="col">Fuelling now</th>
@@ -95,20 +114,20 @@ function StockNow({ d, asOf }) {
             {stockRows(d.tanks, asOf).map((t) => {
               const late = notDipped(t, asOf), pct = Number(t.percent) || 0;
               return (
-                <tr key={t.tankId ?? t.tank}>
-                  <td className="fst-b">{t.tank}</td>
-                  <td>{word('kind', t.kind)}</td>
-                  <td className="fst-r">{num(t.litres)}</td>
-                  <td className="fst-r">{num(t.capacityLitres)}</td>
-                  <td className="fst-r">
+                <tr key={rowKey(mark, marked(t), t.tankId ?? t.tank)} className={rowClass(marked(t))}>
+                  <td className="fst-b fst-stack-head">{t.tank}</td>
+                  <td data-label="Type">{word('kind', t.kind)}</td>
+                  <td className="fst-r" data-label="In stock L">{num(t.litres)}</td>
+                  <td className="fst-r" data-label="Capacity L">{num(t.capacityLitres)}</td>
+                  <td className="fst-r" data-label="Full">
                     <span className="fst-lvl">
                       <span className="fst-lvl__track"><span className={`fst-lvl__fill${t.low ? ' fst-lvl__fill--low' : ''}`} style={{ width: `${Math.min(100, Math.max(0, pct))}%` }} /></span>
                       <span className={t.low ? 'fst-crit' : undefined}>{fmt(pct, 1)}%</span>
                     </span>
                   </td>
-                  <td className={late ? 'fst-warn' : undefined}>{at(t.lastDipAt)}{late && t.lastDipAt ? ` · ${plural(daysSince(t.lastDipAt, asOf), 'day')} ago` : ''}</td>
-                  <td className="fst-r">{t.openReconciliation ? <span className="fst-crit">{signed(t.openReconciliation.variance)}</span> : <Na />}</td>
-                  <td>{t.fuelingNow ? 'Yes' : <Na />}</td>
+                  <td className={late ? 'fst-warn' : undefined} data-label="Last dip">{at(t.lastDipAt)}{late && t.lastDipAt ? ` · ${plural(daysSince(t.lastDipAt, asOf), 'day')} ago` : ''}</td>
+                  <td className="fst-r" data-label="Open difference L">{t.openReconciliation ? <span className="fst-crit">{signed(t.openReconciliation.variance)}</span> : <Na />}</td>
+                  <td data-label="Fuelling now">{t.fuelingNow ? 'Yes' : <Na />}</td>
                 </tr>
               );
             })}
@@ -125,14 +144,15 @@ const BALANCE = [
   ['Transfers out L', 'transfersOut', true], ['Drained in L', 'drainedIn', true], ['Marked dirty L', 'markedDirty', true],
   ['Issued L', 'fuelIssued', true], ['Calculated closing L', 'calculatedClosing', false], ['Closing dip L', 'closingDip', true],
 ];
-function Balance({ d }) {
+function Balance({ d, mark }) {
+  const marked = marker(mark?.section === 'balance' ? mark : null);
   const tolerance = Object.fromEntries(d.tanks.map((t) => [t.tank, t.tolerance]));
   const rows = balanceRows(d.days);
   return (
     <section className="fst-card" id="fst-balance">
       <div className="fst-head"><h3 className="fst-title">Does the stock add up?</h3><span className="fst-hint">{dlong(d.from)} – {dlong(d.to)}</span></div>
       <div className="fst-scroll">
-        <table className="fst-table">
+        <table className="fst-table fst-stack">
           <thead><tr>
             <th scope="col">Tank</th>
             {BALANCE.map(([h]) => <th key={h} scope="col" className="fst-r">{h}</th>)}
@@ -140,17 +160,17 @@ function Balance({ d }) {
           </tr></thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.tankId ?? r.tank}>
-                <td className="fst-b">{r.tank}</td>
-                {BALANCE.map(([h, k]) => <td key={h} className="fst-r">{num(r[k])}</td>)}
-                <td className={`fst-r${r.flagged ? ' fst-crit' : ''}`}>{signed(r.variance)}</td>
-                <td className="fst-r">{num(tolerance[r.tank])}</td>
+              <tr key={rowKey(mark, marked(r), r.tankId ?? r.tank)} className={rowClass(marked(r))}>
+                <td className="fst-b fst-stack-head">{r.tank}</td>
+                {BALANCE.map(([h, k]) => <td key={h} className="fst-r" data-label={h}>{num(r[k])}</td>)}
+                <td className={`fst-r${r.flagged ? ' fst-crit' : ''}`} data-label="Variance L">{signed(r.variance)}</td>
+                <td className="fst-r" data-label="Tolerance L">{num(tolerance[r.tank])}</td>
               </tr>
             ))}
             {rows.length > 1 && (
               <tr className="fst-sumrow">
-                <td>All tanks</td>
-                {BALANCE.map(([h, k, add]) => <td key={h} className="fst-r">{add && rows.some((r) => r[k] != null) ? fmt(sum(rows, (r) => r[k])) : ''}</td>)}
+                <td className="fst-stack-head">All tanks</td>
+                {BALANCE.map(([h, k, add]) => <td key={h} className="fst-r" data-label={h}>{add && rows.some((r) => r[k] != null) ? fmt(sum(rows, (r) => r[k])) : ''}</td>)}
                 <td /><td />
               </tr>
             )}
@@ -163,7 +183,8 @@ function Balance({ d }) {
 }
 
 // ── 4. Deliveries ───────────────────────────────────────────────────────────
-function Deliveries({ d }) {
+function Deliveries({ d, mark }) {
+  const marked = marker(mark?.section === 'deliveries' ? mark : null);
   const rows = [...d.deliveries].sort((a, b) => String(b.dropDate).localeCompare(String(a.dropDate)));
   return (
     <section className="fst-card" id="fst-deliveries">
@@ -173,18 +194,19 @@ function Deliveries({ d }) {
       </div>
       {rows.length ? (
         <div className="fst-scroll">
-          <table className="fst-table">
+          <table className="fst-table fst-stack">
             <thead><tr>
               <th scope="col">Date</th><th scope="col">Tank</th><th scope="col">Supplier</th><th scope="col">Delivery note</th>
               <th scope="col" className="fst-r">On note L</th><th scope="col" className="fst-r">Tanker gave L</th><th scope="col" className="fst-r">Received L</th><th scope="col">Flag</th>
             </tr></thead>
             <tbody>
               {rows.map((r, i) => (
-                <tr key={r.id ?? i}>
-                  <td>{at(r.dropDate)}</td><td className="fst-b">{r.tank}</td><td>{text(r.supplier)}</td><td>{text(r.deliveryNoteNumber)}</td>
-                  <td className="fst-r">{num(r.litresOnNote)}</td><td className="fst-r">{num(r.tankerGiven)}</td>
-                  <td className={`fst-r${r.flagged ? ' fst-crit' : ''}`}>{num(r.litresReceived)}</td>
-                  <td className="fst-wrap">{r.flagged ? <span className="fst-crit">{r.flagNotes || 'Flagged'}</span> : <Na />}</td>
+                <tr key={rowKey(mark, marked(r), r.id ?? i)} className={rowClass(marked(r))}>
+                  <td data-label="Date">{at(r.dropDate)}</td><td className="fst-b fst-stack-head">{r.tank}</td>
+                  <td data-label="Supplier">{text(r.supplier)}</td><td data-label="Delivery note">{text(r.deliveryNoteNumber)}</td>
+                  <td className="fst-r" data-label="On note L">{num(r.litresOnNote)}</td><td className="fst-r" data-label="Tanker gave L">{num(r.tankerGiven)}</td>
+                  <td className={`fst-r${r.flagged ? ' fst-crit' : ''}`} data-label="Received L">{num(r.litresReceived)}</td>
+                  <td className="fst-wrap" data-label="Flag">{r.flagged ? <span className="fst-crit">{r.flagNotes || 'Flagged'}</span> : <Na />}</td>
                 </tr>
               ))}
             </tbody>
@@ -256,7 +278,8 @@ const TABS = {
   ] },
 };
 
-function Activity({ d, view, setView }) {
+function Activity({ d, view, setView, mark }) {
+  const marked = marker(mark?.section === 'activity' && mark.tab === view.tab ? mark : null);
   const [sort, setSort] = useState({});
   const { tab, tank, status } = view;
   const t = TABS[tab], all = t.rows(d);
@@ -308,7 +331,7 @@ function Activity({ d, view, setView }) {
       )}
       <div className="fst-scroll fst-scroll--tall">
         {rows.length ? (
-          <table className="fst-table">
+          <table className="fst-table fst-stack">
             <thead>
               <tr>
                 {t.cols.map((c, i) => (
@@ -322,8 +345,8 @@ function Activity({ d, view, setView }) {
             </thead>
             <tbody>
               {rows.map((r, n) => (
-                <tr key={r.id ?? n}>
-                  {t.cols.map((c) => <td key={c.h} className={[c.r && 'fst-r', c.wrap && 'fst-wrap'].filter(Boolean).join(' ') || undefined}>{c.f(r)}</td>)}
+                <tr key={rowKey(mark, marked(r), r.id ?? n)} className={rowClass(marked(r))}>
+                  {t.cols.map((c, i) => <td key={c.h} data-label={c.h} className={[c.r && 'fst-r', c.wrap && 'fst-wrap', i === 0 && 'fst-stack-head'].filter(Boolean).join(' ') || undefined}>{c.f(r)}</td>)}
                 </tr>
               ))}
             </tbody>
@@ -337,18 +360,20 @@ function Activity({ d, view, setView }) {
 /** The page under the date picker, for one read (`d`: the six lists with `from` and `to`). */
 export function FuelStockBody({ d, asOf }) {
   const [view, setView] = useState({ tab: 'transfers', tank: '', status: '' });
-  const go = (section, tab, status) => {
-    if (tab) setView({ tab, tank: '', status: status ?? '' });
+  const [mark, setMark] = useState(null);
+  const go = (section, kind, activity) => {
+    if (activity) setView({ tab: activity.tab, tank: '', status: activity.status ?? '' });
+    setMark((m) => ({ section, kind, tab: activity?.tab, n: (m?.n ?? 0) + 1 }));
     // After the activity tab has changed, so the section lands where it will be
     requestAnimationFrame(() => document.getElementById(`fst-${section}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   };
   return (
     <>
       <NeedsAction d={d} asOf={asOf} go={go} />
-      <StockNow d={d} asOf={asOf} />
-      <Balance d={d} />
-      <Deliveries d={d} />
-      <Activity d={d} view={view} setView={setView} />
+      <StockNow d={d} asOf={asOf} mark={mark} />
+      <Balance d={d} mark={mark} />
+      <Deliveries d={d} mark={mark} />
+      <Activity d={d} view={view} setView={(v) => { setMark(null); setView(v); }} mark={mark} />
     </>
   );
 }
