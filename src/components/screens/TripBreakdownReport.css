@@ -1,0 +1,35 @@
+/* Trip breakdown's unit search (operator, 24 Dec 2026: "this should be a search
+   not a dropdown"): the site's search box, its matches in a panel under it in
+   the Report type list's surface, radius and shadow. */
+.tbk-unit { position: relative; display: flex; align-items: center; gap: 8px; }
+.tbk-unit__box { width: 260px; }
+.tbk-unit__list {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 4px);
+  right: 0;
+  width: 260px;
+  max-height: min(60vh, 360px);
+  overflow-y: auto;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  border: 1px solid var(--sp4-line-hi);
+  border-radius: 6px;
+  background: var(--sp4-surface);
+  box-shadow: 0 12px 28px -6px color-mix(in srgb, var(--sp4-text-1) 16%, transparent),
+    0 2px 4px color-mix(in srgb, var(--sp4-text-1) 6%, transparent);
+}
+.tbk-unit__opt {
+  display: flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 4px;
+  font-size: 13px;
+  color: var(--sp4-text-1);
+  cursor: pointer;
+}
+.tbk-unit__opt--cursor { background: var(--sp4-raised); }
+.tbk-unit__opt--on { color: var(--sp4-accent); font-weight: 600; }
+.tbk-unit__none { padding: 8px 10px; font-size: 13px; color: var(--sp4-text-3); }

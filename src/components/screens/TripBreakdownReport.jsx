@@ -5,16 +5,84 @@
  * hand-made Menengai reports. Today by default; up to 7 days, one report a day.
  */
 
-import { useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { downloadTripBreakdown } from '../../api/reports';
 import { saveFile } from '../../api/tripReport';
 import { fleetDay } from '../../lib/fleetReports';
 import EmptyNote from '../shared/EmptyNote';
 import DateRangePicker from '../layout/DateRangePicker';
+import './TripBreakdownReport.css';
 
 export const TRIP_BREAKDOWN_MAX_DAYS = 7;
 
 const plateOf = (v) => String(v?.regPlate ?? v?.name ?? v?.vehicleId ?? '').trim();
+/** "kcn913" finds "KCN 913F": case, spaces and dashes ignored. */
+const squash = (s) => String(s ?? '').toLowerCase().replace(/[\s-]+/g, '');
+const SHOWN = 50;
+
+/** The units whose plate or name holds what was typed, plates that start with it first. */
+export function findUnits(units, query) {
+  const q = squash(query);
+  if (!q) return units;
+  const hits = units.filter((u) => squash(u.plate).includes(q) || squash(u.name).includes(q));
+  return [...hits.filter((u) => squash(u.plate).startsWith(q)), ...hits.filter((u) => !squash(u.plate).startsWith(q))];
+}
+
+/** A search box for one unit: type part of a plate, pick from the matches (arrows and Enter, or a click). */
+function UnitSearch({ units, value, onChange }) {
+  const picked = units.find((u) => u.id === value) ?? null;
+  const [query, setQuery] = useState('');
+  const [open, setOpen] = useState(false);
+  const [cursor, setCursor] = useState(0);
+  const rootRef = useRef(null);
+  const id = useId();
+  const matches = findUnits(units, query).slice(0, SHOWN);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const away = (e) => { if (!rootRef.current?.contains(e.target)) { setOpen(false); setQuery(''); } };
+    document.addEventListener('mousedown', away);
+    return () => document.removeEventListener('mousedown', away);
+  }, [open]);
+
+  const choose = (u) => { onChange(u.id); setQuery(''); setOpen(false); };
+  const onKey = (e) => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true); setCursor((c) => Math.min(c + 1, matches.length - 1)); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setCursor((c) => Math.max(c - 1, 0)); }
+    else if (e.key === 'Enter' && open && matches[cursor]) { e.preventDefault(); choose(matches[cursor]); }
+    else if (e.key === 'Escape') { setOpen(false); setQuery(''); }
+  };
+  const shown = open ? query : (picked?.plate ?? '');
+
+  return (
+    <div className="tbk-unit" ref={rootRef}>
+      <span className="rpt-field__l">Unit</span>
+      <div className="sp4-search-wrap tbk-unit__box">
+        <i className="ti ti-search sp4-search-icon" aria-hidden="true" />
+        <input className="sp4-search" type="search" role="combobox" aria-label="Find a unit by its plate"
+               aria-expanded={open} aria-controls={`${id}-list`} aria-autocomplete="list"
+               aria-activedescendant={open && matches[cursor] ? `${id}-${cursor}` : undefined}
+               placeholder="Find a unit, e.g. KCN 913F" value={shown}
+               onFocus={() => { setOpen(true); setCursor(0); }}
+               onChange={(e) => { setQuery(e.target.value); setOpen(true); setCursor(0); }}
+               onKeyDown={onKey} />
+        {(shown || picked) && <button type="button" className="sp4-search-clear" aria-label="Clear the unit" onClick={() => { onChange(''); setQuery(''); }}>✕</button>}
+      </div>
+      {open && (
+        <ul className="tbk-unit__list" id={`${id}-list`} role="listbox" aria-label="Units">
+          {matches.length === 0 && <li className="tbk-unit__none">No unit matches “{query}”</li>}
+          {matches.map((u, i) => (
+            <li key={u.id} id={`${id}-${i}`} role="option" aria-selected={u.id === value}
+                className={`tbk-unit__opt${i === cursor ? ' tbk-unit__opt--cursor' : ''}${u.id === value ? ' tbk-unit__opt--on' : ''}`}
+                onMouseEnter={() => setCursor(i)} onMouseDown={(e) => { e.preventDefault(); choose(u); }}>
+              {u.plate}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
 
 export default function TripBreakdownReport({ orgId, vehicles = [] }) {
   const today = fleetDay(Date.now());
@@ -24,8 +92,8 @@ export default function TripBreakdownReport({ orgId, vehicles = [] }) {
 
   const units = useMemo(() => {
     const seen = new Map();
-    for (const v of vehicles) if (v?.vehicleId && !seen.has(v.vehicleId)) seen.set(v.vehicleId, plateOf(v));
-    return [...seen].map(([id, plate]) => ({ id, plate })).sort((a, b) => a.plate.localeCompare(b.plate));
+    for (const v of vehicles) if (v?.vehicleId && !seen.has(v.vehicleId)) seen.set(v.vehicleId, { id: v.vehicleId, plate: plateOf(v), name: v.name ?? '' });
+    return [...seen.values()].sort((a, b) => a.plate.localeCompare(b.plate));
   }, [vehicles]);
 
   const problem = !orgId ? 'Waiting for the organisation to load'
@@ -49,13 +117,7 @@ export default function TripBreakdownReport({ orgId, vehicles = [] }) {
       <div className="sp4-filterbar frp-filterbar rpt-filterbar">
         <DateRangePicker from={days.from} to={days.to} today={today} maxDays={TRIP_BREAKDOWN_MAX_DAYS} spans={[]} label="Days"
                         onChange={(from, to) => setDays({ from, to: to ?? from })} />
-        <label className="rpt-field">
-          <span className="rpt-field__l">Unit</span>
-          <select className="rpt-select" value={vehicleId} aria-label="Unit" onChange={(event) => setVehicleId(event.target.value)}>
-            <option value="">Pick a unit</option>
-            {units.map((u) => <option key={u.id} value={u.id}>{u.plate}</option>)}
-          </select>
-        </label>
+        <UnitSearch units={units} value={vehicleId} onChange={setVehicleId} />
         <button type="button" className="sp4-submit-btn frp-run rpt-run" onClick={download}
                 disabled={Boolean(problem) || file.busy} title={problem ?? 'Download the report as a PDF'}>
           {file.busy ? 'Making the PDF…' : 'Download PDF'}
