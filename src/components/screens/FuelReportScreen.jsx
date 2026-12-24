@@ -45,6 +45,9 @@ import WhenField from "../shared/WhenField";
 import UnitPicker from "../body/UnitPicker";
 import FuelReportOverview from "./FuelReportOverview";
 import FuelPerformanceReview from "./FuelPerformanceReview";
+import FuelStockView from "./FuelStockView";
+import { hasFuelStock } from "../../lib/fuelStock";
+import { ORG_CODE_BY_COMPANY } from "../../api/org";
 import { useCompanies } from "../../context/AppContext";
 import { usePermissions } from "../../hooks/usePermissions";
 import { TripsView, ParkingsView } from "./FuelReportSegments";
@@ -1641,10 +1644,13 @@ export default function FuelReportScreen() {
   // The fleet review is its own grant (fuel_review:read): the operator gets
   // Vehicle analytics alone, and no mode strip (operator, 2026-10-26).
   const canReview = can("fuel_review:read");
+  // FactorySuite's fuel stock, a tab after Vehicle analytics where it keeps one (operator, 24 Dec 2026)
+  const canStock = hasFuelStock(activeCompany?.code ?? ORG_CODE_BY_COMPANY[activeCompany?.id]);
+  const modes = [canReview && ["review", "Performance"], ["unit", "Vehicle analytics"], canStock && ["stock", "Fuel Stock"]].filter(Boolean);
   const [stored, setModeState] = useState(() => {
-    try { return localStorage.getItem(MODE_KEY) === "unit" ? "unit" : "review"; } catch { return "review"; }
+    try { return localStorage.getItem(MODE_KEY) ?? "review"; } catch { return "review"; }
   });
-  const mode = canReview ? stored : "unit";
+  const mode = modes.some(([k]) => k === stored) ? stored : modes[0][0];
   const setMode = (m) => {
     setModeState(m);
     try { localStorage.setItem(MODE_KEY, m); } catch { /* per-viewer nicety only */ }
@@ -1655,9 +1661,9 @@ export default function FuelReportScreen() {
   };
   return (
     <div className="sp4-root frp-shell">
-      {canReview && (
+      {modes.length > 1 && (
         <div data-tour="page-modes" className="frp-modes" role="tablist" aria-label="Fuel metrics view">
-          {[["review", "Performance"], ["unit", "Vehicle analytics"]].map(([k, label]) => (
+          {modes.map(([k, label]) => (
             <button key={k} type="button" role="tab" aria-selected={mode === k}
                     className={`frp-mode${mode === k ? " frp-mode--on" : ""}`} onClick={() => setMode(k)}>{label}</button>
           ))}
@@ -1665,7 +1671,9 @@ export default function FuelReportScreen() {
       )}
       {mode === "review"
         ? <FuelPerformanceReview orgId={orgId} orgName={activeCompany?.name} onOpenUnit={openUnit} />
-        : <UnitFuelReport />}
+        : mode === "stock"
+          ? <FuelStockView key={orgId ?? "none"} orgId={orgId} />
+          : <UnitFuelReport />}
     </div>
   );
 }
