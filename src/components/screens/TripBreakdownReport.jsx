@@ -3,6 +3,8 @@
  * day cut into 20 km sections with the fuel used over each, as a PDF made on
  * the server (fleet-server reports/trip-breakdown.pdf), the same as the
  * hand-made Menengai reports. Today by default; up to 7 days, one report a day.
+ * "Include section pages" (operator, 25 Dec 2026), ticked by default: unticked,
+ * each day ends after its "sections at a glance" table.
  */
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -88,6 +90,7 @@ export default function TripBreakdownReport({ orgId, vehicles = [] }) {
   const today = fleetDay(Date.now());
   const [days, setDays] = useState({ from: today, to: today });
   const [vehicleId, setVehicleId] = useState('');
+  const [sections, setSections] = useState(true);
   const [file, setFile] = useState({ busy: false, error: null });
 
   const units = useMemo(() => {
@@ -104,7 +107,7 @@ export default function TripBreakdownReport({ orgId, vehicles = [] }) {
     if (problem || file.busy) return;
     setFile({ busy: true, error: null });
     try {
-      const { blob, filename } = await downloadTripBreakdown({ orgId, vehicleId, from: days.from, to: days.to });
+      const { blob, filename } = await downloadTripBreakdown({ orgId, vehicleId, from: days.from, to: days.to, sections });
       saveFile(blob, filename);
       setFile({ busy: false, error: null });
     } catch (err) {
@@ -118,6 +121,9 @@ export default function TripBreakdownReport({ orgId, vehicles = [] }) {
         <DateRangePicker from={days.from} to={days.to} today={today} maxDays={TRIP_BREAKDOWN_MAX_DAYS} spans={[]} label="Days"
                         onChange={(from, to) => setDays({ from, to: to ?? from })} />
         <UnitSearch units={units} value={vehicleId} onChange={setVehicleId} />
+        <label className="tbk-sections" title="Unticked, each day ends after the sections at a glance table">
+          <input type="checkbox" checked={sections} onChange={(e) => setSections(e.target.checked)} /> Include section pages
+        </label>
         <button type="button" className="sp4-submit-btn frp-run rpt-run" onClick={download}
                 disabled={Boolean(problem) || file.busy} title={problem ?? 'Download the report as a PDF'}>
           {file.busy ? 'Making the PDF…' : 'Download PDF'}

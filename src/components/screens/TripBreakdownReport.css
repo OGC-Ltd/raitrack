@@ -33,3 +33,6 @@
 .tbk-unit__opt--cursor { background: var(--sp4-raised); }
 .tbk-unit__opt--on { color: var(--sp4-accent); font-weight: 600; }
 .tbk-unit__none { padding: 8px 10px; font-size: 13px; color: var(--sp4-text-3); }
+
+/* "Include section pages" (operator, 25 Dec 2026), as the Deliveries report's tick box */
+.tbk-sections { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--sp4-text-1); cursor: pointer; white-space: nowrap; }

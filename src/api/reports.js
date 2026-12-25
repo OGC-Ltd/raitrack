@@ -121,10 +121,10 @@ export async function downloadRecoveryReport({ orgId, day, vehicle, landscape = 
   return apiFetchBlob(`/api/v1/organisations/${orgId}/reports/recovery.pdf?day=${encodeURIComponent(day)}${selectedVehicle}${orientation}`)
 }
 
-/** A unit's days in 20 km sections, as the server's PDF (YYYY-MM-DD, up to 7 days). */
-export async function downloadTripBreakdown({ orgId, vehicleId, from, to }) {
+/** A unit's days in 20 km sections, as the server's PDF (YYYY-MM-DD, up to 7 days). `sections: false`: each day's cover and table only. */
+export async function downloadTripBreakdown({ orgId, vehicleId, from, to, sections = true }) {
   if (!orgId) throw new Error('No organisation selected')
-  const q = `vehicleId=${encodeURIComponent(vehicleId)}&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to ?? from)}`
+  const q = `vehicleId=${encodeURIComponent(vehicleId)}&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to ?? from)}${sections ? '' : '&sections=false'}`
   return apiFetchBlob(`/api/v1/organisations/${orgId}/reports/trip-breakdown.pdf?${q}`)
 }
 
