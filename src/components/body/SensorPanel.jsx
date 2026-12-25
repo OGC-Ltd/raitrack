@@ -1779,6 +1779,34 @@ export function wialonColumns(fleetList) {
   return [...WIALON_SUMMARY_COLUMNS.slice(0, at + 1), column, ...WIALON_SUMMARY_COLUMNS.slice(at + 1)];
 }
 
+/**
+ * One open repair job in words, for the line under "Reported" (operator,
+ * 25 Dec 2026: "show what the open job is under Reported"): where it sits and
+ * the fault as it was written. A unit is Reported for ANY open job, so on
+ * Battery Disconnection a "Reported" unit may be in the workshop for a bearing.
+ */
+export const OPEN_JOB_TEXT_MAX = 48;
+export function openJobWords(job) {
+  const place = job?.queue === "workshop" ? "Workshop" : job?.queue === "controltech" ? "ControlTech" : null;
+  const full = String(job?.suspectedFault ?? job?.problemNote ?? "").replace(/\s+/g, " ").trim() || "No fault written";
+  const short = full.length > OPEN_JOB_TEXT_MAX ? `${full.slice(0, OPEN_JOB_TEXT_MAX - 1).trimEnd()}…` : full;
+  return { text: place ? `${place}: ${short}` : short, title: place ? `${place}: ${full}` : full };
+}
+const OPEN_JOBS_SHOWN = 2;
+
+/** "Reported", then each open job on its own line (two at most, then how many more). */
+export function ReportedNote({ jobs }) {
+  if (!jobs?.length) return null;
+  const shown = jobs.slice(0, OPEN_JOBS_SHOWN).map(openJobWords);
+  return (
+    <div className="sp4-ph-reported">
+      Reported
+      {shown.map((w, i) => <div key={i} className="sp4-ph-reported__job" title={w.title}>{w.text}</div>)}
+      {jobs.length > OPEN_JOBS_SHOWN && <div className="sp4-ph-reported__job">+{jobs.length - OPEN_JOBS_SHOWN} more</div>}
+    </div>
+  );
+}
+
 export function WialonFaultsPanel({ headerStart = null, view = "wialon" } = {}) {
   const v = FAULT_VIEWS[view] ?? FAULT_VIEWS.wialon;
   const { orgId } = useFleetLiveShared();
@@ -1861,6 +1889,13 @@ export function WialonFaultsPanel({ headerStart = null, view = "wialon" } = {}) 
   const mayFlag = can("repair:flag");
   const openRepairs = useOpenRepairs(can("repair:read"));
   const openByVehicle = openRepairs.byVehicle;
+  // Every open job of each unit, oldest first, for the lines under "Reported".
+  const openJobsByVehicle = useMemo(() => {
+    const m = new Map();
+    for (const r of openRepairs.rows ?? []) m.set(r.vehicleId, [...(m.get(r.vehicleId) ?? []), r]);
+    for (const list of m.values()) list.sort((a, b) => String(a.createdAt ?? "").localeCompare(String(b.createdAt ?? "")));
+    return m;
+  }, [openRepairs.rows]);
   const [picked, setPicked] = useState(() => new Map()); // vehicleId → its row
   const [flagFor, setFlagFor] = useState(null); // the rows the dialog is open for
   const [flagNote, setFlagNote] = useState(null);
@@ -1882,8 +1917,8 @@ export function WialonFaultsPanel({ headerStart = null, view = "wialon" } = {}) 
       for (const r of rows) { if (add) next.set(r.vehicleId, r); else next.delete(r.vehicleId); }
       return next;
     }),
-    note: (r) => (openByVehicle?.has(r.vehicleId) ? <div className="sp4-ph-reported">Reported</div> : null),
-  } : null), [mayFlag, picked, openByVehicle]);
+    note: (r) => (openByVehicle?.has(r.vehicleId) ? <ReportedNote jobs={openJobsByVehicle.get(r.vehicleId)} /> : null),
+  } : null), [mayFlag, picked, openByVehicle, openJobsByVehicle]);
   const flaggable = [...picked.values()].filter((r) => !openByVehicle?.has(r.vehicleId));
   const alreadyOpen = picked.size - flaggable.length;
   const flagCategories = (rows) => {

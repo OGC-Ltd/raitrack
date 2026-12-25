@@ -4557,6 +4557,15 @@
   font-weight: 700;
   color: var(--sp4-warn);
 }
+/* The open job under "Reported" (operator, 25 Dec 2026): plain, muted, one line each. */
+.sp4-ph-reported__job {
+  max-width: 260px;
+  font-weight: 400;
+  color: var(--sp4-text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 
 /* Where a unit stands with the Auto Workshop (Kasulu only). Quiet type, not a
    pill: this column explains a reading rather than judging it, and the row
