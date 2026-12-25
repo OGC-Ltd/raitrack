@@ -17,7 +17,7 @@ import { usePermissions } from "../../hooks/usePermissions";
 import { useAlertSummary, badgeText } from "../../hooks/useAlertSummary";
 import { useFuelAlarm } from "../../hooks/useFuelAlarm";
 import { NAV_ITEMS } from "../layout/SidePanel";
-import { openFuelAudit } from "../../lib/openFuelAudit";
+import { openFuelAudit, SHOW_FUEL_AUDIT } from "../../lib/openFuelAudit";
 import "./MapMoreMenu.css";
 
 const PAGES = [
@@ -42,13 +42,16 @@ const GROUPS = [
    11 Dec 2026 (lib/openFuelAudit) — so its grant is named here. Without this
    the lookup below returned undefined and the entry silently vanished from
    this menu, which is a worse outcome than the sidebar item it replaced. */
-const EXTRA_PERMISSION = { audit: 'fuel_audit:read' };
+const EXTRA_PERMISSION = SHOW_FUEL_AUDIT ? { audit: 'fuel_audit:read' } : {};
 
 const permissionFor = (key) => NAV_ITEMS.find((n) => n.key === key)?.permission ?? EXTRA_PERMISSION[key];
 
 /** The pages this person may open from the ☰, in order. Pure, for test. */
 export function morePages(can) {
-  return PAGES.filter((p) => { const perm = permissionFor(p.key); return Boolean(perm) && can(perm); });
+  return PAGES.filter((p) => {
+    if (p.key === 'audit' && !SHOW_FUEL_AUDIT) return false; // hidden for now (lib/openFuelAudit)
+    const perm = permissionFor(p.key); return Boolean(perm) && can(perm);
+  });
 }
 
 /** @param {{ workPlans: { on: boolean, onToggle: () => void, onShow?: () => void } | null }} props

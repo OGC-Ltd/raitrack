@@ -12,6 +12,15 @@
  * that no longer exists.
  */
 
+/**
+ * Fuel Audit hidden for now (operator, 25 Dec 2026: "temporarily remove this
+ * page of fuel audit"). One switch for every way in: the Maintenance tab, the
+ * map's ☰ menu, the alert's "Open Fuel Audit" link, and Maintenance in the
+ * sidebar for an account that holds fuel_audit:read alone. Nothing is
+ * removed; set it back to true to bring the page back.
+ */
+export const SHOW_FUEL_AUDIT = false;
+
 /** The tab and view that hold the audit. */
 export const FUEL_AUDIT_TAB = 'maintenance';
 export const FUEL_AUDIT_VIEW = 'audit';

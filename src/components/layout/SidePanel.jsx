@@ -27,6 +27,7 @@ import { REPORT_NODES, reportKeysFor, useCurrentReport, chooseReport, firstRepor
 import { buildNavRows, groupOf, toggleGroup } from '../../lib/navGroups';
 import './SidePanel.css';
 import { withOrgLabel } from '../../lib/orgLabels';
+import { SHOW_FUEL_AUDIT } from '../../lib/openFuelAudit';
 
 export const NAV_ITEMS = [
   { key: 'fleet',        label: 'Live Map',     icon: 'map-2',     permission: 'map:read'         },
@@ -55,7 +56,8 @@ export const NAV_ITEMS = [
   // without sensor:read reached the Audit page from its own sidebar item
   // before, and would otherwise have lost it with that item; inside the page
   // each view keeps its own permission, so neither grant leaks the other's.
-  { key: 'maintenance',  label: 'Maintenance',  icon: 'tool',      permission: ['sensor:read', 'fuel_audit:read'] },
+  // While Fuel Audit is hidden (SHOW_FUEL_AUDIT), fuel_audit:read alone would open an empty page.
+  { key: 'maintenance',  label: 'Maintenance',  icon: 'tool',      permission: SHOW_FUEL_AUDIT ? ['sensor:read', 'fuel_audit:read'] : 'sensor:read' },
   // Work Plan: FactorySuite's plan submissions board, which department sent
   // the day's work plan and whether by 16:00. Was Maintenance › Plan; its own
   // item since 2026-11-20 (operator: "rename to work plan"). Only where
