@@ -47,4 +47,17 @@ describe('Trip breakdown tab', () => {
     await downloadTripBreakdown({ orgId: 'o1', vehicleId: 'v1', from: '2026-12-24' });
     expect(apiFetchBlob).toHaveBeenLastCalledWith('/api/v1/organisations/o1/reports/trip-breakdown.pdf?vehicleId=v1&from=2026-12-24&to=2026-12-24');
   });
+
+  it('offers the section pages, ticked by default', () => {
+    const out = renderToStaticMarkup(h(TripBreakdownReport, { orgId: 'o1', vehicles }));
+    expect(out).toContain('Include section pages');
+    expect(out).toMatch(/<input type="checkbox" checked=""/);
+  });
+
+  it('asks for the summary only when the section pages are left out', async () => {
+    await downloadTripBreakdown({ orgId: 'o1', vehicleId: 'v1', from: '2026-12-25', sections: false });
+    expect(apiFetchBlob).toHaveBeenLastCalledWith('/api/v1/organisations/o1/reports/trip-breakdown.pdf?vehicleId=v1&from=2026-12-25&to=2026-12-25&sections=false');
+    await downloadTripBreakdown({ orgId: 'o1', vehicleId: 'v1', from: '2026-12-25', sections: true });
+    expect(apiFetchBlob).toHaveBeenLastCalledWith('/api/v1/organisations/o1/reports/trip-breakdown.pdf?vehicleId=v1&from=2026-12-25&to=2026-12-25');
+  });
 });
