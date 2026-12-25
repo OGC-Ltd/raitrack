@@ -19,6 +19,7 @@ import { useFleetLiveShared } from "../../context/FleetLiveContext";
 import MaintenancePage from "../body/MaintenancePage";
 import SensorPanel, { WialonFaultsPanel } from "../body/SensorPanel";
 import AuditScreen from "./AuditScreen";
+import { SHOW_FUEL_AUDIT } from "../../lib/openFuelAudit";
 import { usePermissions } from "../../hooks/usePermissions";
 import LoadError from "../shared/LoadError";
 import TabEmptyState from "../shared/TabEmptyState";
@@ -87,10 +88,12 @@ export default function MaintenanceScreen() {
      * — holding fuel_audit:read WITHOUT sensor:read — is why NAV_ITEMS now
      * lets either grant open Maintenance; without that, folding the page in
      * would have taken it away from those accounts. */
-    { key: "audit",   label: "Fuel Audit", enabled: can("fuel_audit:read") },
+    // Hidden for now (operator, 25 Dec 2026): see SHOW_FUEL_AUDIT.
+    { key: "audit",   label: "Fuel Audit", enabled: SHOW_FUEL_AUDIT && can("fuel_audit:read") },
   ];
   const available = VIEWS.filter((v) => v.enabled);
-  const activeTab = available.some((v) => v.key === savedView) ? savedView : available[0].key;
+  // No view at all (permissions still loading, or a view hidden): nothing to show yet, rather than a crash.
+  const activeTab = available.some((v) => v.key === savedView) ? savedView : (available[0]?.key ?? null);
 
   // Write the resolved choice back, so a stored view that is no longer
   // available stops being wrong — the same correction App.jsx applies to the
@@ -99,7 +102,7 @@ export default function MaintenanceScreen() {
   useEffect(() => {
     // Not before the org is known, so a view that depends on the org is not
     // lost for that moment on every refresh.
-    if (orgCode && activeTab !== savedView) setActiveTab(activeTab);
+    if (orgCode && activeTab && activeTab !== savedView) setActiveTab(activeTab);
   }, [activeTab, savedView, setActiveTab, orgCode]);
 
   // A lookup, not a ternary: the old `=== "service" ? … : "Sensor Monitor"`

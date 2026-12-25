@@ -22,9 +22,9 @@ const { default: MapMoreMenu, morePages } = await import('./MapMoreMenu');
 const can = (p) => [].concat(p).some((x) => allowed.has(x));
 
 describe('MapMoreMenu', () => {
-  it('lists Alerts, Fuel, Fuel audit, Fuel metrics, Logbook and Reports, each only with its right', () => {
+  it('lists Alerts, Fuel, Fuel metrics, Logbook and Reports, each only with its right; Fuel audit hidden for now', () => {
     allowed = new Set(['factory_fuel:read', 'fuel_audit:read', 'fuel_filling:read', 'analytics:read', 'logbook:read']);
-    expect(morePages(can).map((p) => p.label)).toEqual(['Alerts', 'Fuel', 'Fuel audit', 'Fuel metrics', 'Logbook', 'Reports']);
+    expect(morePages(can).map((p) => p.label)).toEqual(['Alerts', 'Fuel', 'Fuel metrics', 'Logbook', 'Reports']);
     allowed = new Set(['fuel_filling:read']);
     expect(morePages(can).map((p) => p.label)).toEqual(['Fuel metrics']);
     allowed = new Set(['alerts:read']);
