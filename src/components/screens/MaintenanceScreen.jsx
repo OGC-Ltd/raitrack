@@ -72,6 +72,8 @@ export default function MaintenanceScreen() {
     // name, Sensor Monitor (crumb). The key stays "sensors" so a saved view still opens.
     { key: "sensors", label: "System", crumb: "Sensor Monitor", enabled: true },
     { key: "wialon",  label: "Wialon", enabled: can("sensor:read") },
+    // Battery disconnections, out of Wialon's list into their own (operator, 25 Dec 2026).
+    { key: "battery", label: "Battery Disconnection", enabled: can("sensor:read") },
     /* Fuel Audit, folded in from its own sidebar page (operator, 11 Dec 2026:
      * "fold it into maintenance", while decluttering the menu).
      *
@@ -105,7 +107,7 @@ export default function MaintenanceScreen() {
   const crumbView = VIEWS.find((v) => v.key === activeTab);
   const crumbLabel = crumbView?.crumb ?? crumbView?.label ?? "Maintenance";
 
-  // The breadcrumb and the view chips. On System and Wialon they sit on the left of the page's
+  // The breadcrumb and the view chips. On System, Wialon and Battery Disconnection they sit on the left of the page's
   // header row, beside the KPIs, instead of on a row of their own (operator, 2026-11-27: "reduce
   // the height of the section").
   const crumbs = (inline) => (
@@ -173,7 +175,11 @@ export default function MaintenanceScreen() {
       )}
 
       {activeTab === "wialon" && (
-        <WialonFaultsPanel headerStart={crumbs(true)} />
+        <WialonFaultsPanel key="wialon" view="wialon" headerStart={crumbs(true)} />
+      )}
+
+      {activeTab === "battery" && (
+        <WialonFaultsPanel key="battery" view="battery" headerStart={crumbs(true)} />
       )}
 
       {activeTab === "audit" && (
