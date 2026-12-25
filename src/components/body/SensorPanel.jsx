@@ -1684,7 +1684,31 @@ function SensorDetail({
  * also stay on System's Malfunction tab for now. The same list as Malfunction,
  * asking the server for these kinds only; System's tabs never see the rest.
  */
-export const WIALON_VIEW_KINDS = "fuel_probe_status,fuel_probe_battery,gnss_fault,fuel_probe_fault,power_cut";
+export const WIALON_VIEW_KINDS = "fuel_probe_status,fuel_probe_battery,gnss_fault,fuel_probe_fault";
+/** Battery disconnections (power_cut) have a tab of their own (operator, 25 Dec 2026), out of Wialon's. */
+export const BATTERY_VIEW_KINDS = "power_cut";
+
+/** What each tab built on this panel asks for, and how it words itself. */
+export const FAULT_VIEWS = {
+  wialon: {
+    kinds: WIALON_VIEW_KINDS,
+    caption: "Faults reported by the trackers",
+    slug: "wialon-faults",
+    reportTitle: "Maintenance: Wialon",
+    panelTitle: "Tracker faults",
+    loadingLabel: "Loading tracker faults…",
+    emptyLabel: "No faults reported by the trackers for these filters.",
+  },
+  battery: {
+    kinds: BATTERY_VIEW_KINDS,
+    caption: "Battery disconnections",
+    slug: "battery-disconnection",
+    reportTitle: "Maintenance: Battery Disconnection",
+    panelTitle: "Battery disconnections",
+    loadingLabel: "Loading battery disconnections…",
+    emptyLabel: "No battery disconnections for these filters.",
+  },
+};
 const WIALON_WINDOWS = [
   { key: "1",  label: "Today",   days: 1 },
   { key: "7",  label: "7 days",  days: 7 },
@@ -1755,7 +1779,8 @@ export function wialonColumns(fleetList) {
   return [...WIALON_SUMMARY_COLUMNS.slice(0, at + 1), column, ...WIALON_SUMMARY_COLUMNS.slice(at + 1)];
 }
 
-export function WialonFaultsPanel({ headerStart = null } = {}) {
+export function WialonFaultsPanel({ headerStart = null, view = "wialon" } = {}) {
+  const v = FAULT_VIEWS[view] ?? FAULT_VIEWS.wialon;
   const { orgId } = useFleetLiveShared();
   /* The organisation's fleet list, for the Operational status column. The
      uploaded Excel wins; without one, only Menengai has a list built in. */
@@ -1802,15 +1827,15 @@ export function WialonFaultsPanel({ headerStart = null } = {}) {
   useEffect(() => {
     if (!orgId) return undefined;
     let cancelled = false;
-    getFaultDetails({ orgId, ...range, kind: WIALON_VIEW_KINDS, state: filters.state, minHours: filters.minHours, maxHours: filters.maxHours })
+    getFaultDetails({ orgId, ...range, kind: v.kinds, state: filters.state, minHours: filters.minHours, maxHours: filters.maxHours })
       .then((rows) => { if (!cancelled) setTypes(rows); })
       .catch(() => { if (!cancelled) setTypes([]); });
     return () => { cancelled = true; };
-  }, [orgId, range, filters.state, filters.minHours, filters.maxHours]);
+  }, [orgId, range, v.kinds, filters.state, filters.minHours, filters.maxHours]);
   const totalUnits = useMemo(() => types.reduce((n, t) => n + t.units, 0), [types]);
 
-  const fetchSummary = useCallback((args) => getFaultSummary({ ...args, kind: WIALON_VIEW_KINDS, ...filters }), [filters]);
-  const fetchDetail = useCallback((args) => getFaultEpisodes({ ...args, kind: WIALON_VIEW_KINDS, ...filters }), [filters]);
+  const fetchSummary = useCallback((args) => getFaultSummary({ ...args, kind: v.kinds, ...filters }), [v.kinds, filters]);
+  const fetchDetail = useCallback((args) => getFaultEpisodes({ ...args, kind: v.kinds, ...filters }), [v.kinds, filters]);
   // A unit's tracker readings now, every sensor set up in Wialon, before its cases (operator, 2026-11-27).
   const fetchReadings = useCallback((vehicleId) => getFaultReadings({ orgId, vehicleId }), [orgId]);
 
@@ -1819,12 +1844,12 @@ export function WialonFaultsPanel({ headerStart = null } = {}) {
   const lastedWords = filters.minHours != null && filters.maxHours != null ? `faulty ${filters.minHours}-${filters.maxHours} h`
     : filters.minHours != null ? `faulty over ${filters.minHours} h`
     : filters.maxHours != null ? `faulty up to ${filters.maxHours} h` : null;
-  const caption = ["Faults reported by the trackers, " + periodWords,
+  const caption = [`${v.caption}, ${periodWords}`,
     state ? (state === "open" ? "open" : "resolved") : null,
     lastedWords,
     errorType ? `error: ${errorType}` : "all errors",
   ].filter(Boolean).join(", ");
-  const slug = ["wialon-faults", windowKey, state, faultyFor === "custom" ? `${customHours.min || 0}-${customHours.max || "x"}h` : faultyFor && `${faultyFor}h`,
+  const slug = [v.slug, windowKey, state, faultyFor === "custom" ? `${customHours.min || 0}-${customHours.max || "x"}h` : faultyFor && `${faultyFor}h`,
     errorType && errorType.replace(/[^a-z0-9]+/gi, "-").toLowerCase()].filter(Boolean).join("-");
 
   /* Flag for repair, as System › Probes does it (operator, 22 Dec 2026: "flag
@@ -1983,20 +2008,20 @@ export function WialonFaultsPanel({ headerStart = null } = {}) {
           orgId={orgId}
           range={range}
           sort="recent"
-          filterKey={filterKey}
+          filterKey={`${view}|${filterKey}`}
           summaryColumns={summaryColumns}
           detailColumns={FAULT_DETAIL_COLUMNS}
           fetchSummary={fetchSummary}
           fetchDetail={fetchDetail}
           fetchUnitReadings={fetchReadings}
           caption={caption}
-          loadingLabel="Loading tracker faults…"
-          reportTitle="Maintenance: Wialon"
-          panelTitle="Tracker faults"
+          loadingLabel={v.loadingLabel}
+          reportTitle={v.reportTitle}
+          panelTitle={v.panelTitle}
           timeline
           exportSlug={slug}
           search={search}
-          emptyLabel="No faults reported by the trackers for these filters."
+          emptyLabel={v.emptyLabel}
           tick={tick}
           selectionBar={selectionBar}
           unitActions={unitActions}
