@@ -1,6 +1,6 @@
 /**
  * The Operations performance report as a document (Reports › Operations performance, Mufindi): A4
- * portrait pages of HTML with plain SVG charts, from lib/opsReport's figures. It was built outside
+ * portrait (or landscape) pages of HTML with plain SVG charts, from lib/opsReport's figures. It was built outside
  * the app for November 2026 first and approved (operator, 2 Dec 2026: "we can proceed to build").
  * The screen shows it in a frame and the PDF is drawn from the same HTML (api/letterheadPdf), so the
  * preview and the download cannot differ.
@@ -21,7 +21,7 @@ import { reportNumber } from './reportLetterhead';
 import { isTestAccount, unitRef, deptName, IDLE_ENGINE_H } from './opsReport';
 import { workPlanMap, ISSUED } from './opsReportMap';
 import {
-  CSS, esc, n0, n1, pct, kL, dm, drange, andList, proper, card, table, fitWidths, legend, toFixedEven, footed,
+  CSS, LANDSCAPE_CSS, FULL_W, FULL_W_LANDSCAPE, esc, n0, n1, pct, kL, dm, drange, andList, proper, card, table, fitWidths, legend, toFixedEven, footed, pctNum,
   groupedBars, hbars, dumbbell, linesChart, runPct, runBand, runKey,
   INK, NAVY, GOLD, STEEL, TINT, LIGHT,
 } from './opsReportParts';
@@ -31,9 +31,11 @@ const SECTIONS = {
   s4: [4, 'Work-plan delivery'], s5: [5, 'Supervision'], s6: [6, 'Driver behaviour'], s7: [7, 'Actions'], app: [null, 'Appendix'],
 };
 
-/** The cover map's height (px). The line of figures that was under it was taken off (user, 18 Dec 2026); the
+/** The map's height (px), on page 2 since 28 Dec 2026 (it was on the cover). The line of figures that was under it was taken off (user, 18 Dec 2026); the
  * same words now close the Litres issued by location chart. */
 const MAP_H = 304;
+/** In landscape: the map across the page body's 271 mm, as tall as page 2 leaves under the cards. */
+const MAP_H_LANDSCAPE = 420;
 
 // ── Words ───────────────────────────────────────────────────────────────────
 
@@ -51,7 +53,6 @@ const plural = (g) => PLURAL[g] ?? String(g).toLowerCase();
 const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 /** A machine type as the kind of machine a supervisor runs: the tractor types read as one, other equipment as none. */
 const kindOf = (g) => (/tractors$/i.test(g) ? 'tractors' : g === 'Other equipment' ? null : plural(g));
-const orList = (xs) => (xs.length <= 1 ? (xs[0] ?? '') : `${xs.slice(0, -1).join(', ')} or ${xs[xs.length - 1]}`);
 
 /**
  * What supervisors' field records show (user, 3 Dec 2026, on November's "7 field sightings"): the sightings, when,
@@ -120,7 +121,8 @@ const NORMAL_BAND = 0.05;
 const ratioX = (r) => (r == null ? '–' : `${toFixedEven(r, 2)}×`);
 // ── Blocks ──────────────────────────────────────────────────────────────────
 
-function makeBlocks() {
+/** W: the page body's width in CSS px, for fitted tables. */
+function makeBlocks(W = FULL_W) {
   const blocks = [];
   const blk = (sec, html, { kwn = false, brk = false } = {}) => blocks.push({ sec, kind: 'html', html, kwn, brk });
   /** A block set at the foot of its page, kept on the page of the block before it. */
@@ -135,7 +137,7 @@ function makeBlocks() {
    */
   const tblk = (sec, title, pre, head, rows, { total = null, align = null, widths = null, post = '', over = null } = {}) => {
     if (!rows.length) return;
-    const w = head.length >= 10 ? fitWidths(head, rows, total) : widths;
+    const w = head.length >= 10 ? fitWidths(head, rows, total, W) : widths;
     blocks.push({ sec, kind: 'table', title, html: `<div class="pre">${pre}</div>${table(head, rows, { total, align, widths: w, split: true, over })}<div class="post">${post}</div>`, kwn: false, brk: false });
   };
   return { blocks, blk, pin, intro, tblk };
@@ -337,7 +339,9 @@ export function packOps(doc) {
  * @param {object|null} [o.drawing]  the estate drawing (public/estate-plan.geojson), for the cover map
  * @returns {{ html: string, filename: string, reportNo: string }}
  */
-export function opsReportHtml(rep, { companyName, orgCode, logos, now = Date.now(), drawing = null }) {
+export function opsReportHtml(rep, { companyName, orgCode, logos, now = Date.now(), drawing = null, landscape = false }) {
+  /** The body's width in CSS px: charts and fitted tables are drawn to it, so their type stays true to size. */
+  const W = landscape ? FULL_W_LANDSCAPE : FULL_W;
   // The company and its site, as the approved November report names them: "Mufindi Paper Mills Ltd · Kasulu"
   const company = String(companyName ?? orgCode ?? 'Fleet');
   const site = orgCode ? String(orgCode).charAt(0).toUpperCase() + String(orgCode).slice(1).toLowerCase() : '';
@@ -351,7 +355,7 @@ export function opsReportHtml(rep, { companyName, orgCode, logos, now = Date.now
       : `${dayNo(rep.period.firstDay)}–${dayNo(rep.period.lastDay)} ${MONTH}`;
   const FOOT = `${ORG} · Operations Performance Report · ${MONTH}${rep.period.complete ? '' : ' (to date)'}`;
   const kasulu = String(orgCode ?? '').toUpperCase() === 'KASULU';
-  const { blocks, blk, pin, intro, tblk } = makeBlocks();
+  const { blocks, blk, pin, intro, tblk } = makeBlocks(W);
 
   const { fuel, standard: std, points: pts, plans, work, breaches: br, operators: ops, groups, fleet } = rep;
   const req = fuel.requested;
@@ -442,13 +446,13 @@ export function opsReportHtml(rep, { companyName, orgCode, logos, now = Date.now
   const noPlace = fuel.noLocation ?? { litres: 0, fills: 0 };
   const drawMap = (h) => workPlanMap(issuedAt, {
     places: rep.places, roads: rep.roads, drawing, measure: ISSUED, apart: { value: noPlace.litres, name: 'Not recorded' },
-    whole: wholeL(issued), h,
+    whole: wholeL(issued), h, w: W,
   });
   // The map's figures tally (user, 3 Dec 2026: "the fuel consumed should match and tally correct"): its heading
   // gives the total, the summary's litres issued, and the line under it every location by its own name with its
   // litres, largest first, as FactorySuite lists them (user, 4 Dec 2026: "don't use the text smaller places or
   // other places use the exact names"), rounded together so they add up
-  const map = drawMap(MAP_H);
+  const map = drawMap(landscape ? MAP_H_LANDSCAPE : MAP_H);
   const tl = map.facts.tally;
   const tallyWords = (f) => (tl.total > 0 && tl.rows.length > 1 ? `Of the ${n0(tl.total)} L: ${andList(tl.rows.map((r) => `${f(r.name)} ${n0(r.printed)} L`))}.` : '');
   const mapHead = tl.total > 0
@@ -480,12 +484,7 @@ export function opsReportHtml(rep, { companyName, orgCode, logos, now = Date.now
 <div class="per">Reporting period: ${esc(PERIOD)}${rep.period.complete ? '' : ' (to date)'}</div>
 <div class="gen">Generated ${generated}</div></div>
 <div class="cover-rule"></div>
-<div class="cover-body">
-<div class="cards">${coverCards}</div>
-<div class="cover-map"><div class="cm-h"><b>Fuel mapped by location</b><span>${mapHead}</span></div>
-${map.svg ?? '<p class="cm-empty">No location of this month’s plans or fills could be placed on the map.</p>'}</div>
-</div>
-<div class="foot" style="margin-top:auto"><span>${esc(FOOT)}</span><span class="pn">Page 1</span></div>
+<div class="foot"><span>${esc(FOOT)}</span><span class="pn">Page 1</span></div>
 </section>`;
 
   // ── Executive summary ───────────────────────────────────────────────────────
@@ -502,30 +501,37 @@ ${map.svg ?? '<p class="cm-empty">No location of this month’s plans or fills c
   const unverShare = work.plannedH ? unverH / work.plannedH : null;
   // The headline in one line, in words, so the card under it keeps the figure: 46% twice in a two-part title read as
   // one figure (hours run and fuel not judged were both 46% in November 2026)
-  const runWords = runShare == null ? null : runShare < 0.5 ? 'under half' : runShare < 0.6 ? 'just over half' : `${pct(runShare)} of`;
-  const title = runWords ? `Tracked machines ran ${runWords} their planned hours` : `Operations in ${PERIOD}`;
+  // The heading says what the page covers (user, 28 Dec 2026)
+  const title = 'Fuel consumption against expected use, work plans and how they were carried out';
   // Where each record starts inside the period, earliest first (user, 4 Dec 2026: "1st November to 30th November"):
   // the plans, the pumps and the dashcams may start after its first day; the trackers cover all of it
-  const sources = [['approved work plans', work.from], ['pump records', fuel.from], ['dashcam alarms', br.cameras ? br.camFrom : null]]
+  // In plain words (user, 28 Dec 2026): "Tracker data covers the whole month. Work plan and fuel records start on 15 November."
+  const sources = [['work plan', work.from], ['fuel', fuel.from], ['dashcam', br.cameras ? br.camFrom : null]]
     .filter(([, d]) => d);
-  const wholePeriod = ['trackers', ...sources.filter(([, d]) => d <= rep.period.firstDay).map(([what]) => what)];
-  // those starting on the same day are said together: "approved work plans and pump records start on 15 Nov"
+  const fromStart = sources.filter(([, d]) => d <= rep.period.firstDay).map(([what]) => `${what} records`);
+  // those starting on the same day are said together: "Work plan and fuel records start on 15 November"
   const startsLate = [...new Set(sources.filter(([, d]) => d > rep.period.firstDay).map(([, d]) => d))].sort()
     .map((d) => [andList(sources.filter(([, x]) => x === d).map(([what]) => what)), d]);
-  const periodDays = `${dayNo(rep.period.firstDay)}–${dayNo(rep.period.lastDay)} ${monthName}`;
+  const wholeWords = rep.period.complete ? 'the whole month' : 'the month to date';
   // The fuel issued, split by whether its machine can be judged against a standard: litres rounded together so they
   // add up to the litres issued, and the machines to those fuelled
   const [judgeableL, unjudgeableL] = footed([std.judgedUnitsL ?? 0, notJudged], wholeL(issued));
-  const fuelledAddUp = (std.judgedFuelled ?? 0) + (std.notJudgedFuelled ?? 0) === fuel.machines;
-  const lede = [
-    `${cap(andList(wholePeriod))} cover all of ${periodDays}`
-      + (startsLate.length ? `; ${andList(startsLate.map(([what, d], i) => `${what} ${i === 0 ? 'start ' : ''}on ${dm(d)}`))}.` : '.'),
-    // Only when the review's litres are the litres issued, so the two parts add up to them; the machines are counted
-    // when they add up to the machines fuelled, as the card under it gives them
-    issued > 0 && std.judgedFuelled != null && std.notJudgedFuelled != null && Math.abs((std.litres ?? 0) - issued) < 1
-      ? `Of the fuel issued, ${n0(judgeableL)} L went to ${fuelledAddUp ? `${n0(std.judgedFuelled)} machine${s_(std.judgedFuelled)}` : 'machines'} that can be checked against their register rate and ${n0(unjudgeableL)} L to ${fuelledAddUp ? n0(std.notJudgedFuelled) : 'machines'} that cannot.`
-      : null,
-  ].filter(Boolean).join(' ');
+  // Where each record starts, now a note at the foot of the page by the Scope line (user, 28 Dec 2026)
+  const coverage = `${cap(andList(['tracker', ...fromStart.map((w) => w.replace(/ records$/, ''))]))} records cover ${wholeWords}`
+    + (startsLate.length ? `; ${andList(startsLate.map(([what, d], i) => `${what} records ${i === 0 ? 'start ' : ''}on ${dayNo(d)} ${monthName}`))}.` : '.');
+  // The opening in one flowing paragraph, in the user's words (28 Dec 2026): the shifts and hours, then the fuel
+  // issued split by whether its use can be measured, and the fuel above standard on the machines where it can.
+  // "only" while the hours worked are short of the report's 75% band (green)
+  const workWords = runShare == null ? null
+    : `${judgedShifts ? `Of the ${n0(judgedShifts)} planned shift${s_(judgedShifts)} that could be monitored through trackers, ${n0(st['not-run'])} did not start, and machines` : 'Machines'}`
+      + ` with trackers worked ${runShare < 0.75 ? 'only ' : ''}${pct(runShare)} of their planned hours.`;
+  // Only when the review's litres are the litres issued, so the two parts add up to them
+  const fuelWords = issued > 0 && Math.abs((std.litres ?? 0) - issued) < 1
+    ? `Of the ${n0(wholeL(issued))} L of fuel issued, ${n0(judgeableL)} L went to machines with a standard burn rate, against which their consumption can be checked; `
+      + `on these machines, ${excessL > 0 ? `${n0(whole(excessL))} L was used above standard` : 'no fuel was used above standard'}.`
+      + (unjudgeableL > 0 ? ` The remaining ${n0(unjudgeableL)} L went to machines without a standard burn rate, so their consumption cannot yet be checked against standard.` : '')
+    : null;
+  const lede = [workWords, fuelWords].filter(Boolean).join(' ');
   // One short line under each figure, as the template's cards put it (user, 2 Dec 2026): what the figure is out of
   // The share above standard is out of the litres judged against register rates, not the litres the pumps issued to the
   // machines that can be judged, which the opening gives (user, 4 Dec 2026: "of the fuel issued 47,818L went to 76
@@ -535,23 +541,17 @@ ${map.svg ?? '<p class="cm-empty">No location of this month’s plans or fills c
   // 35,323 L"; the card naming both parts "looks vague and hard to intepreate")
   const judgedWholeL = whole(judgedL);
   const shiftPartL = whole(std.consumedL ?? 0);
-  const refillPartL = Math.max(judgedWholeL - shiftPartL, 0);
-  const rf = std.refills ?? null;
-  const rfGroup = rf?.groups?.length === 1 && rf.groups[0] !== 'Other equipment' ? rf.groups[0] : null;
-  const refilledInto = rf?.units ? `${n0(rf.units)} ${rfGroup ? (rf.units === 1 ? singular(rfGroup) : plural(rfGroup)) : `machine${s_(rf.units)}`}`
-    : 'machines checked on their refills';
+  // Fuel on the first row, work on the second, titles and lines in the opening's words (user, 28 Dec 2026)
   const cards8 = [
-    // The fills are under Fills flagged on litres and in the Scope line: this card gives the machines the litres went to
-    card('Fuel issued', kL(wholeL(issued)), fuel.fills ? `${n0(fuel.machines)} machine${s_(fuel.machines)}, ${span(fuel.from, fuel.to)}` : 'no fills', 'pump'),
-    card('Fuel above standard', kL(excessL), judgedL > 0 ? `${pct(std.excessShare, { dp: 1 })} of ${n0(judgedWholeL)} L checked against register rates` : 'no fuel could be checked', 'drop'),
-    card('Planned hours run', pct(runShare), work.trackedH ? `${n0(work.runH)} of ${n0(work.trackedH)} tracked h` : 'no tracked hours', 'gauge'),
-    card('Shifts not started', n0(st['not-run']), `of ${n0(judgedShifts)} tracked shift${s_(judgedShifts)}`, 'warning'),
-    card('Planned hours unverifiable', pct(unverShare), work.plannedH ? `${n0(unverH)} of ${n0(work.plannedH)} h · ${n0(work.untrackedH)} h with no tracker` : 'no planned hours', 'nosignal'),
-    card('Plans sent on time', pct(ontime), plans.cells ? `${n0(plans.onTimeTotal)} of ${n0(plans.cells)} department-days by 16:00 the day before` : 'no plans this month', 'clock'),
-    // What the flags say, not a count beside them (user, 4 Dec 2026: "change the wording for fuel exceptions"; over
-    // tank room is in Section 2)
-    card('Fills flagged on litres', n0(qty), fuel.fills ? `of ${n0(fuel.fills)} fill${s_(fuel.fills)} · probe, meter or plan disagreed` : 'no fills', 'bell'),
-    card('Policy breaches', n0(br.total), `${n0(high)} high-severity · ${br.units} unit${s_(br.units)}`, 'shield'),
+    card('Fuel issued', kL(wholeL(issued)), fuel.fills ? `${n0(fuel.fills)} fill${s_(fuel.fills)} · ${n0(fuel.machines)} machine${s_(fuel.machines)}, ${span(fuel.from, fuel.to)}` : 'no fills', 'pump'),
+    card('Fuel above standard', kL(excessL), judgedL > 0 ? `${pct(std.excessShare, { dp: 1 })} of the ${n0(judgedWholeL)} L checked against standard burn rates` : 'no fuel could be checked', 'drop'),
+    // What the flags say, not a count beside them (user, 4 Dec 2026); over tank room is in Section 2
+    card('Fills with quantity discrepancies', n0(qty), fuel.fills ? `of ${n0(fuel.fills)} fill${s_(fuel.fills)} · the tank sensor, pump meter or plan did not agree with the litres issued` : 'no fills', 'bell'),
+    card('Policy breaches', n0(br.total), `${n0(high)} high-severity · ${br.units === 1 ? '1 vehicle or machine' : `${n0(br.units)} vehicles and machines`}`, 'shield'),
+    card('Planned hours worked', pct(runShare), work.trackedH ? `${n0(work.runH)} of ${n0(work.trackedH)} hours on machines with trackers` : 'no tracked hours', 'gauge'),
+    card('Shifts not started', n0(st['not-run']), `of ${n0(judgedShifts)} shift${s_(judgedShifts)} monitored through trackers`, 'warning'),
+    card('Planned hours not monitored', pct(unverShare), work.plannedH ? `${n0(unverH)} of ${n0(work.plannedH)} planned hours · ${n0(work.untrackedH)} on machines without trackers` : 'no planned hours', 'nosignal'),
+    card('Plans submitted on time', pct(ontime), plans.cells ? `${n0(plans.onTimeTotal)} of ${n0(plans.cells)} daily department plans submitted by 16:00 the day before` : 'no plans this month', 'clock'),
   ].join('');
   const says = [];
   // The machine types none of whose machines could be judged, in whole litres that add up (user, 2 Dec 2026: only
@@ -559,37 +559,49 @@ ${map.svg ?? '<p class="cm-empty">No location of this month’s plans or fills c
   if (notJudgedShare != null && notJudgedShare >= 0.1 && noneJudged.length) {
     const noneTotal = whole(noneJudged.reduce((t, g) => t + g.litres, 0));
     const noneL = footed(noneJudged.map((g) => g.litres), noneTotal);
-    says.push(`<b>No ${orList(noneJudged.map((g) => singular(g.group)))} could be checked against a standard.</b> `
-      + (noneJudged.length === 1 ? `${cap(plural(noneJudged[0].group))} drew ${n0(noneL[0])} L.`
-        : `Together they drew ${n0(noneTotal)} L: ${andList(noneJudged.map((g, i) => `${plural(g.group)} ${n0(noneL[i])} L`))}.`));
+    // Named by the type they are classified under, the reason given as the user chose it (user, 28 Dec 2026: "they
+    // could not be assessed because they have no standard burn rate on record")
+    const classed = noneJudged.length === 1 && noneJudged[0].group === 'Challenger tractors' ? 'tractors classified as Challenger'
+      : `machines classified as ${andList(noneJudged.map((g) => plural(g.group)))}`;
+    // The reason only where the register bears it out: a type none of whose machines has a standard rate (user,
+    // 28 Dec 2026: option B). A type with rates that still went unassessed gets no reason.
+    const noRate = noneJudged.filter((g) => g.withRate === 0);
+    const allNoRate = noRate.length === noneJudged.length;
+    says.push(`<b>Fuel use by ${classed} could not be assessed${allNoRate ? ', as they have no standard burn rate on record' : ''}.</b> `
+      + (noneJudged.length === 1 ? `They were issued ${n0(noneL[0])} L in the period.`
+        : `Together they were issued ${n0(noneTotal)} L in the period: ${andList(noneJudged.map((g, i) => `${plural(g.group)} ${n0(noneL[i])} L`))}.`)
+      + (!allNoRate && noRate.length ? ` ${cap(andList(noRate.map((g) => plural(g.group))))} have no standard burn rate on record.` : ''));
   }
   if (shiftRatio != null && (std.shifts?.judged ?? 0) >= 20) {
     // The fleet's figures only: a type's rate here, its ratings averaged over its machines' hours, read as one
     // machine's burn (user, 4 Dec 2026: "where did you get the burn rate of 43L/H?", "WHICH CASE TRACTOR IS THAT?",
     // "WE CAN JUST REMOVE THAT FROM REPORT")
-    says.push(`<b>Checked shifts burned ${pct(shiftRatio)} of the register standard.</b> On ${n0(std.shifts.judged)} probe-measured shifts, machines burned ${n0(shiftPartL)} L against ${n0(std.shiftStandardL)} L at register rates.`
-      + (refillPartL > 0 && (rf == null || rf.units > 0) ? ` Together with the ${n0(refillPartL)} L refilled into ${refilledInto}, ${n0(judgedWholeL)} L was checked.` : ''));
+    // Tank readings only: the refill-assessed litres are on the Fuel above standard card (user, 28 Dec 2026: "keep
+    // only the tank readings")
+    says.push(`<b>Machines used ${pct(shiftRatio)} of the fuel expected on monitored shifts.</b> Over ${n0(std.shifts.judged)} shifts they used ${n0(shiftPartL)} L, against ${n0(std.shiftStandardL)} L expected.`);
   }
   if (top && excessL > 0 && top.excessL >= 0.15 * excessL) {
-    const unit = topHours ? 'L/h' : 'km/L';
-    const meterU = topHours ? 'hours' : 'km';
     const actual = topHours ? (top.work > 0 ? top.judgedL / top.work : null) : (top.judgedL > 0 ? top.work / top.judgedL : null);
-    const who = top.dept && top.dept !== deptName('') ? `The ${esc(top.dept)} ${singular(top.group)}` : `The ${singular(top.group)}`;
+
     // On refills: all its fills first, as FactorySuite lists them, then those its meter measures. Each fill after the
     // first replaces what the machine burned since the fill before; the first has no fill before it to measure from
     // (user, 4 Dec 2026: "dg-21 has 8 refills, why do you have 7?")
+    // Plain words (user, 28 Dec 2026): "hours of work", not "metered" (on refills the hours are the pump meter's where
+    // it has a reading, the tracker's otherwise); "measured refuels", the fills that could be measured, not all its fills
+    const workWords = topHours ? `${n0(top.work)} hours of work` : `${n0(top.work)} km`;
     const how = top.judgedOn === 'refills'
-      ? (top.fills > top.refills
-        ? `took ${n0(top.litres)} L on ${n0(top.fills)} fills; the ${n0(top.refills)} ${top.fills - top.refills === 1 ? 'after the first' : 'its meter could measure'} replaced ${n0(top.judgedL)} L burned over ${n0(top.work)} metered ${meterU}`
-        : `drew ${n0(top.judgedL)} L on ${n0(top.refills)} fill${s_(top.refills)} over ${n0(top.work)} metered ${meterU}`)
-      : `drew ${n0(top.judgedL)} L over ${n0(top.work)} tracker ${meterU} on ${n0(top.shifts)} shift${s_(top.shifts)}`;
-    says.push(`<b>${esc(top.ref)} accounts for ${pct(top.excessL / excessL)} of the fuel above standard.</b> ${who} ${how}`
-      + `${actual == null ? '' : `, ${n1(actual)} ${unit} against a ${rateWords(top.rate)} ${unit} rating`}: ${n0(top.excessL)} L above standard.`);
+      ? `It received ${n0(top.judgedL)} L over ${n0(top.refills)} measured refuel${s_(top.refills)} covering ${workWords}`
+      : `It used ${n0(top.judgedL)} L over ${n0(top.shifts)} shift${s_(top.shifts)} covering ${workWords}`;
+    const rateU = topHours ? 'L an hour' : 'km per litre';
+    says.push(`<b>${esc(top.ref)} used the most fuel above standard, ${pct(top.excessL / excessL)} of the fleet’s total.</b> ${how}`
+      + `${actual == null ? '' : `, an average of ${n1(actual)} ${rateU} against its standard of ${rateWords(top.rate)} ${rateU}`}.`);
   }
   if (weakDept) {
     const lowest = depts.filter((d) => d.trackedH > 0).every((d) => d === weakDept || d.share >= weakDept.share);
-    says.push(`<b>${esc(weakDept.name)} ran ${pct(weakDept.share)} of its tracked planned hours${lowest ? ', the lowest of any department' : ''}.</b>`
-      + (weakest.length ? ` Of the machine types, ${andList(weakest.map((g) => `${plural(g.group)} (${pct(g.runShare)})`))} ran least.` : ''));
+    // Plain words (user, 28 Dec 2026): a share of planned hours, not the fewest hours; the tracker limit said last
+    says.push(`<b>${esc(weakDept.name)} machines worked ${pct(weakDept.share)} of their planned hours${lowest ? ', the lowest of any department' : ''}.</b>`
+      + (weakest.length ? ` By machine type, ${andList(weakest.map((g) => `${plural(g.group)} (${pct(g.runShare)})`))} worked the smallest share of their planned hours.` : '')
+      + ' These figures cover machines with trackers only.');
   }
   if (testClauses.length) says.push(`<b>Test accounts are signing live records.</b> ${cap(andList(testClauses))}.`);
   if (high > 0) {
@@ -598,15 +610,16 @@ ${map.svg ?? '<p class="cm-empty">No location of this month’s plans or fills c
     // longer a breach: user, 4 Dec 2026)
     const kinds = [['no seatbelt', 'No seat belt'], ['phone use', 'Phone use']]
       .map(([w, k]) => [w, bytype[k] ?? 0]).filter(([, n]) => n > 0);
-    says.push(`<b>${onGroup ? `${cap(plural(onGroup.label))} account for ${pct(onGroup.high / high)} of high-severity alarms (${n0(onGroup.high)}).` : 'High-severity alarms are spread across the fleet.'}</b> `
-      + `Across the fleet: ${andList(kinds.map(([w, n]) => `${w} ${n0(n)}`))}`
-      + (beltTop.length === 2 ? `; ${esc(unitRef(beltTop[0].plate))} and ${esc(unitRef(beltTop[1].plate))} lead with ${n0(beltTop[0].alerts)} and ${n0(beltTop[1].alerts)} no-seatbelt alerts` : '') + '.');
+    // Full sentences, "alarms" throughout (user, 28 Dec 2026)
+    says.push(`<b>${onGroup ? `${cap(plural(onGroup.label))} raised ${pct(onGroup.high / high)} of all high-severity alarms (${n0(onGroup.high)}).` : 'High-severity alarms were spread across the fleet.'}</b>`
+      + (kinds.length ? ` Across the fleet there were ${andList(kinds.map(([w, n]) => `${n0(n)} ${w.replace(' ', '-')} alarm${s_(n)}`))}.` : '')
+      + (beltTop.length === 2 ? ` ${esc(unitRef(beltTop[0].plate))} and ${esc(unitRef(beltTop[1].plate))} recorded the most no-seatbelt alarms, with ${n0(beltTop[0].alerts)} and ${n0(beltTop[1].alerts)}.` : ''));
   }
   const lateDepts = [...plans.onTime].sort((a, b) => a.onTime - b.onTime).slice(0, 3);
   const fitTypes = fitGroups.slice(0, 2);
   // One line each where the figures allow: the action, where to start, and the count that says why
   const decisions = [
-    loose && farBelow.length ? `Review the register’s standard rates for ${andList(farBelow.map((g) => plural(g.group)))}${top && xStdOf(top) > 2 ? `, and ${esc(top.ref)}’s rating` : ''}.` : null,
+    loose && farBelow.length ? `Review the standard burn rates for ${andList(farBelow.map((g) => plural(g.group)))}${top && xStdOf(top) > 2 ? `, and ${esc(top.ref)}’s rating` : ''}.` : null,
     untrackedShare != null && untrackedShare >= 0.1 && fitTypes.length
       ? `Fit trackers to the ${n0(work.machines - work.machinesTracked)} untracked planned machines: ${andList(fitTypes.map((g) => `${plural(g.group)} (${n0(fU[untrackedGroups.indexOf(g)])} h)`))} first.` : null,
     ontime != null && ontime < 0.8 && lateDepts.length
@@ -618,6 +631,10 @@ ${map.svg ?? '<p class="cm-empty">No location of this month’s plans or fills c
   // the chart opens the page after it and the summary follows. Its figures are the map's tally, rounded together,
   // so they add up to the map's total.
   const locChart = tl.total > 0 && tl.rows.length > 1;
+  // The cover is the title alone; its cards and map open page 2 (user, 28 Dec 2026: "cover on its own page, both orientations")
+  blk('loc', `<div class="cards">${coverCards}</div>
+<div class="cover-map"><div class="cm-h"><b>Fuel mapped by location</b><span>${mapHead}</span></div>
+${map.svg ?? '<p class="cm-empty">No location of this month’s plans or fills could be placed on the map.</p>'}</div>`, { brk: true });
   if (locChart) {
     // a share under 1% keeps a decimal, so the smallest places do not all read 0%
     const share = (x) => (x > 0 && x < 0.0005 ? '<0.1%' : x > 0 && x < 0.01 ? pct(x, { dp: 1 }) : pct(x));
@@ -626,22 +643,22 @@ ${map.svg ?? '<p class="cm-empty">No location of this month’s plans or fills c
       const n = fillsOf(r);
       return { label: r.name, value: r.value, fill: r.apart ? STEEL : NAVY,
         note: `${n0(r.printed)} L · ${share(r.printed / tl.total)}${n ? ` · ${n0(n)} fill${s_(n)}` : ''}` };
-    }), { row: 30, labelW: 150, right: 190, unit: ' L', fmt: (v) => (v ? `${String(Number((v / 1000).toPrecision(12)))}K L` : '0') });
+    }), { w: W, row: 30, labelW: 150, right: 190, unit: ' L', fmt: (v) => (v ? `${String(Number((v / 1000).toPrecision(12)))}K L` : '0') });
     blk('loc', `<h2>Litres issued by location</h2>
 <div class="sub">${n0(tl.total)} L issued at the pumps, as each fill records its location: the cover map’s figures, largest first.</div>
 ${tl.rows.some((r) => r.apart) ? legend([['Location', NAVY], ['Not recorded on the fill', STEEL]]) : ''}
 ${lchart}
-<p class="note mid">${tallyWords(esc)}</p>`, { brk: true });
+<p class="note mid">${tallyWords(esc)}</p>`);
   }
   // With the chart above it the summary runs on under it, on page 2, rather than leaving that page half empty
   intro('sum', null, esc(title), lede, !locChart);
   blk('sum', `<div class="cards">${cards8}</div>`);
-  if (says.length) blk('sum', `<h2>What the data says</h2><ul class="says">${says.map((s) => `<li>${s}</li>`).join('')}</ul>`);
+  if (says.length) blk('sum', `<h2>Key findings</h2><ul class="says">${says.map((s) => `<li>${s}</li>`).join('')}</ul>`);
   // Not yet put to management (user, 2 Dec 2026): named for what the figures show, not as a request
-  if (decisions.length) blk('sum', `<div class="box alert"><b class="h">What this month’s figures call for</b><ol class="dec">${decisions.map((d) => `<li>${d}</li>`).join('')}</ol></div>`);
+  if (decisions.length) blk('sum', `<div class="box alert"><b class="h">Recommended actions</b><ol class="dec">${decisions.map((d) => `<li>${d}</li>`).join('')}</ol></div>`);
   // The template's "Scope:" line closes the executive summary, at the foot of its page (user, 3 Dec 2026: moved
   // there from under the cover map)
-  pin('sum', `<p class="scope-line">Scope: ${esc(scope)}</p>`);
+  pin('sum', `<p class="scope-line">Scope: ${esc(scope)}</p><p class="note">${coverage}</p>`);
 
   // ── Section 1: fuel control ──────────────────────────────────────────────────
   const deps = fuel.byDept.filter((d) => d.litres >= 1000);
@@ -675,12 +692,11 @@ ${lchart}
   // Three bars (user, 2 Dec 2026, the template's): Actual burn, Requested, Issued. Actual burn, what the probes
   // measured on the planned shifts, replaced Expected burn, the planned hours at register rates (user, 4 Dec 2026:
   // "remove the Expected burn and add the actual burn computed")
-  const burn = fuel.burned ?? { litres: 0, shifts: 0, unmeasured: 0, from: fuel.from };
   const chart1 = groupedBars(deps.map((d) => d.label), [
-    { name: 'Actual burn', values: deps.map((d) => d.burnedL ?? 0), fill: TINT },
+    { name: 'Fuel used', values: deps.map((d) => d.burnedL ?? 0), fill: TINT },
     { name: 'Requested', values: deps.map((d) => d.reqL), fill: STEEL },
     { name: 'Issued', values: deps.map((d) => d.litres), fill: NAVY },
-  ], { h: 250, labels: deps.map((_, i) => (vs[i] != null ? vsCell(vs[i]) : '')) });
+  ], { w: W, h: 250, labels: deps.map((_, i) => (vs[i] != null ? vsCell(vs[i]) : '')) });
   const rows1 = deps.map((d, i) => {
     const s = sd[d.label] ?? {};
     return [`<b>${esc(d.label)}</b>`, n0(d.machines), n0(d.fills), n0(fIssued[i]), d.reqL ? n0(fReq[i]) : '–', d.reqL ? n0(fOnReq[i]) : '–',
@@ -692,63 +708,75 @@ ${lchart}
       fJudged[o] ? n0(fJudged[o]) : '–', fExcess[o] ? n0(fExcess[o]) : '–']);
   }
   const tot1 = ['Total', n0(fuel.machines), n0(fuel.fills), n0(wholeL(issued)), n0(req.reqL), n0(onReqL), vsCell(vsTot), n0(judgedL), n0(excessL)];
-  // What was requested, in parts that add up to it (user, 2 Dec 2026: "the numbers here are not adding up"):
-  // litres named and full tanks at the tank's size. The litres issued split the same way: on those requests, on full
-  // tanks of unknown size, and with no request (user, 18 Dec 2026)
-  const namedFills = req.reqFills - req.tankFills;
-  const [namedL, tankL] = footed([req.reqL - req.tankL, req.tankL], whole(req.reqL));
-  const askParts = [
-    namedFills ? `${n0(namedL)} L named on ${n0(namedFills)} request${s_(namedFills)}` : null,
-    req.tankFills ? `${n0(tankL)} L for ${n0(req.tankFills)} full tank${s_(req.tankFills)} at the tank’s size` : null,
-  ].filter(Boolean);
+  // The fills in two groups, with a request and without (user, 28 Dec 2026: "just two categories for simplicity"); the
+  // litres issued on requests of known quantity against that quantity, and the full tanks of unknown size apart
   const noReqFills = fuel.fills - req.reqFills - req.fullTankFills;
-  const leftOut = [
-    req.fullTankFills ? `${n0(unsizedL)} L on ${n0(req.fullTankFills)} full-tank request${s_(req.fullTankFills)} with no tank size on record` : null,
-    noReqFills ? `${n0(noReqL)} L on ${n0(noReqFills)} fill${s_(noReqFills)} with no request` : null,
+  const withReqFills = req.reqFills + req.fullTankFills;
+  const withReqL = onReqL + unsizedL;
+  const namedFills = req.reqFills - req.tankFills;
+  const knownKinds = [
+    namedFills ? 'requests stating the litres required' : null,
+    req.tankFills ? 'full-tank requests for machines with a recorded tank capacity' : null,
   ].filter(Boolean);
   // The note under the department table, in the user's words (user, 18 Dec 2026), its figures from the month
   const noteLeft = [
     req.fullTankFills ? `${n0(unsizedL)} L from ${count(req.fullTankFills)} request${s_(req.fullTankFills)} with no recorded tank size` : null,
-    noReqFills ? `${n0(noReqL)} L from ${count(noReqFills)} filling${s_(noReqFills)} without a request` : null,
+    noReqFills ? `${n0(noReqL)} L from ${count(noReqFills)} fill${s_(noReqFills)} without a request` : null,
   ].filter(Boolean);
-  const deptNote = 'Fuel Issued vs. Fuel Requested compares the amount of fuel given to the amount requested.'
+  const deptNote = 'Issued vs requested compares the amount of fuel given to the amount requested.'
     + (noteLeft.length ? ` It excludes ${andList(noteLeft)}.` : '')
-    + ' Fuel Used vs. Expected Fuel compares actual fuel use with the expected amount for each machine, based on tracker readings or fuel records between refills.'
-    + ' Excess Fuel shows the total amount used above the expected level, based on hours worked or distance travelled.'
-    + ' Fuel saved by some machines does not cancel out the extra fuel used by others.';
-  const askWords = `Requests came to ${n0(req.reqL)} L${req.tankFills ? `: ${andList(askParts)}` : ` on ${n0(req.reqFills)} request${s_(req.reqFills)}`}.`;
-  let ca = 0; let cb = 0;
-  const cumC = []; const cumS = [];
-  for (const d of std.shiftDays) { ca += d.consumedL; cb += d.standardL; cumC.push(ca); cumS.push(cb); }
+    + ' Fuel checked against standard compares actual fuel use with the expected amount for each machine, based on tank sensor readings on monitored shifts, or on fuel records between refills.'
+    + ' Fuel above standard shows the total amount used above the expected level, based on hours worked or distance travelled.'
+    + ' Fuel saved by some machines does not cancel out the extra fuel used by others.'
+    + ' A machine fuelled for more than one department is counted under each.';
+  // One form for issued against requested, the gap as the chart and the table print it (user, 28 Dec 2026: "71%" in
+  // the text against "−29%" under the chart read as two figures)
+  const reqGap = reqRatio != null ? Math.abs(1 - reqRatio) : null;
+  const gapWords = reqGap == null ? '' : pctNum(reqGap) === 0 ? 'matching the quantity requested' : `${pct(reqGap)} ${reqRatio < 1 ? 'below' : 'above'} the quantity requested`;
+  const fillsN = (n) => `${n0(n)} fill${s_(n)}`;
+  let ca = 0; let cb = 0; let ci = 0;
+  const cumC = []; const cumS = []; const cumI = [];
+  for (const d of std.shiftDays) { ca += d.consumedL; cb += d.standardL; ci += d.issuedL ?? 0; cumC.push(ca); cumS.push(cb); cumI.push(ci); }
   const under = cumS.length ? cumS[cumS.length - 1] - cumC[cumC.length - 1] : 0;
   intro('s1', 'Section 1', 'Fuel control: requested, issued and checked against standard',
-    `The pumps issued ${n0(wholeL(issued))} L on ${n0(fuel.fills)} fill${s_(fuel.fills)} from ${dm(fuel.from)}${fuel.from && fuel.from > rep.period.firstDay ? ', the first day of pump records in the month' : ''}.`
-    + (reqRatio != null ? ` ${askWords}`
-      + ` ${reqRatio < 1 ? 'Departments asked for more than they drew' : 'Departments drew more than they asked for'}: ${n0(onReqL)} L issued on those requests against ${n0(req.reqL)} L requested (${pct(reqRatio)}).`
-      + (leftOut.length ? ` Not compared: ${andList(leftOut)}.` : '') : ''), true);
-  tblk('s1', 'Fuel by department', `<h2>Fuel by department: actual burn, requested and issued</h2>
-<div class="sub">Actual burn: what the tank probes measured on the approved planned shifts${burn.from ? ` from ${dm(burn.from)}` : ''}, fuel at the start − fuel at the end + litres issued during the shift (${n0(burn.shifts)} shift${s_(burn.shifts)}${burn.unmeasured ? `; the ${n0(burn.unmeasured)} with no probe reading ${burn.unmeasured === 1 ? 'adds' : 'add'} nothing` : ''}). Requested: what departments asked for, a full tank at the tank’s size. Issued: what the pumps gave out. The % compares the litres issued on the requests with what they asked for.</div>
-${legend([['Actual burn', TINT], ['Requested', STEEL], ['Issued', NAVY]])}
+    // The user's wording, 28 Dec 2026
+    `${fuel.from && fuel.from > rep.period.firstDay ? `From ${dm(fuel.from)}, the first day of pump records in the month` : `In ${monthName}`}, ${n0(wholeL(issued))} L of fuel was issued across ${fillsN(fuel.fills)}.`
+    + (withReqFills && noReqFills ? ` Of this, ${n0(withReqL)} L (${fillsN(withReqFills)}) was issued against fuel requests, and ${n0(noReqL)} L (${fillsN(noReqFills)}) was issued without a request.`
+      : noReqFills ? ' None of it was issued against a fuel request.' : '')
+    + (reqRatio != null ? ` Where the quantity requested is known (${knownKinds.join(', and ')}), ${n0(onReqL)} L was issued against ${n0(req.reqL)} L requested, ${gapWords}.` : '')
+    + (reqRatio != null && req.fullTankFills ? ` The remaining ${n0(unsizedL)} L (${fillsN(req.fullTankFills)}) was issued against full-tank requests where the machine’s tank capacity is not recorded, and is not included in this comparison.` : ''), true);
+  tblk('s1', 'Fuel by department', `<h2>Fuel by department: used, requested and issued</h2>
+<div class="sub">Fuel used is the fuel measured by tank sensors during planned shifts. Not every shift has a sensor reading, so it covers only part of each department’s work. Requested is the fuel departments asked for; issued is the fuel dispensed at the pumps. The percentage compares the fuel issued against requests with the quantity requested.</div>
+${legend([['Fuel used', TINT], ['Requested', STEEL], ['Issued', NAVY]])}
 ${chart1}<div style="height:3mm"></div>`,
-  ['Department', 'Machines', 'Fills', 'Issued (L)', 'Requested (L)', 'Issued against<br>requests (L)', 'Fuel Issued vs.<br>Fuel Requested', 'Fuel Used vs.<br>Expected Fuel (L)', 'Excess Fuel (L)'], rows1,
+  ['Department', 'Machines', 'Fills', 'Issued (L)', 'Requested (L)', 'Issued on<br>requests (L)', 'Issued vs<br>requested', 'Fuel checked<br>against standard (L)', 'Fuel above<br>standard (L)'], rows1,
   // what each column means, in a note (user, 18 Dec 2026: "Checked" was vague for an executive report)
   { total: tot1, post: `<div class="note"><b>Note:</b> ${deptNote}</div>` });
-  if ((std.shifts?.judged ?? 0) > 0 && std.shiftDays.length > 1) {
+  // Only when its shifts are the summary's, so the two cannot disagree (user, 28 Dec 2026: "this page says this and
+  // the other says another thing, i dont wnat such issues")
+  if ((std.shifts?.judged ?? 0) > 0 && std.shiftDays.length > 1 && std.shiftDaysMatch !== false) {
     const lc = linesChart(std.shiftDays.map((d) => dm(d.day)), [
-      { name: 'Standard', values: cumS, dash: '7 4', width: 2.2, stroke: GOLD },
-      { name: 'Burned', values: cumC, width: 2.8, stroke: NAVY },
-    ], { h: 205, fillBetween: [0, 1], endLabel: [`${n0(Math.abs(under))} L ${under >= 0 ? 'under' : 'over'} standard`, cumS[cumS.length - 1]], xticksEvery: 3 });
-    blk('s1', `<h2>Checked shifts: fuel burned against standard, cumulative</h2>
-<div class="sub">${n0(std.shifts.judged)} planned shifts with a probe reading at both ends: litres burned (start − end + issued) against tracker engine hours × the register’s L/h.</div>
-${legend([['Burned', NAVY, 'line'], ['Standard', GOLD, 'dash'], [`Gap: burned ${under >= 0 ? 'under' : 'over'} standard`, TINT]])}
-${lc}`);
+      // Three lines, no shading (user, 28 Dec 2026: burned fuel, expected consumption and issued fuel)
+      { name: 'Expected', values: cumS, dash: '7 4', width: 2.2, stroke: GOLD },
+      { name: 'Fuel issued', values: cumI, width: 2.2, stroke: STEEL },
+      { name: 'Fuel used', values: cumC, width: 2.8, stroke: NAVY },
+    ], { w: W, h: 205, endLabel: [`${n0(Math.abs(under))} L ${under >= 0 ? 'less' : 'more'} than expected`, cumS[cumS.length - 1]], xticksEvery: 3 });
+    // The user's own wording, 28 Dec 2026; the key under the chart, a line each with what it means
+    blk('s1', `<h2>Fuel consumption against expectation on monitored shifts (cumulative)</h2>
+<div class="sub">${std.measuredShifts ? `Tank levels were measured at the start and end of ${n0(std.measuredShifts)} shift${s_(std.measuredShifts)}. Of these, ` : ''}${n0(std.shifts.judged)} ${std.shifts.judged === 1 ? 'was' : 'were'} on machines that worked during the shift and have an approved standard burn rate to calculate expected consumption, and ${std.shifts.judged === 1 ? 'is' : 'are'} shown here.</div>
+${lc}
+${legend([
+    ['Fuel used is the fuel the machines consumed.', NAVY, 'line'],
+    ['Expected is the fuel they should have consumed as per the standard burn rates for the hours worked.', GOLD, 'dash'],
+    ['Fuel issued is the fuel dispensed to them during those shifts.', STEEL, 'line'],
+  ], { stack: true })}`);
   }
   const topRows = std.top.slice(0, 12).map((t) => {
     const standard = stdOf(t);
     return [`<b>${esc(t.ref)}</b>`, esc(t.group), esc(t.dept), t.judgedOn === 'refills' ? 'refills' : `${t.shifts} shift${s_(t.shifts)}`,
       kmBased(t) ? `${n0(t.work)} km` : `${n1(t.work)} h`, n0(t.judgedL), n0(standard), `<b>${n0(t.excessL)}</b>`, ratioX(xStdOf(t))];
   });
-  tblk('s1', 'Machines with the most fuel above standard', `<h2>Machines with the most fuel above standard: start the reconciliation here</h2>
+  tblk('s1', 'Machines using the most fuel above standard', `<h2>Machines using the most fuel above standard</h2>
 <div class="sub">Above standard: on each checked shift (or usable refill), the litres over the standard, added up. × std: litres checked over the standard for them.</div>`,
   ['Machine', 'Type', 'Department', 'Checked on', 'Work', 'Measured (L)', 'Standard (L)', 'Above std (L)', '× std'], topRows,
   { align: ['l', 'l', 'l', 'l', 'r', 'r', 'r', 'r', 'r'], widths: ['11%', '17%', '12%', '10%', '9%', '10%', '11%', '11%', '9%'] });
@@ -814,7 +842,7 @@ Confirm ${esc(top.ref)}’s rating with a dip test${loose ? ', and re-rate the c
   const isPump = (r) => r.label.toLowerCase().includes('pump');
   const pumps = pts.rows.filter(isPump);
   const pchart = hbars(pts.rows.map((r, i) => ({ label: r.label, value: r.litres, note: `${n0(ptL[i])} L · ${n0(r.fills)} fill${s_(r.fills)} · ${n0(r.machines)} machine${s_(r.machines)}`, fill: isPump(r) ? STEEL : NAVY })),
-    { row: 24, labelW: 130, right: 215, unit: ' L', fmt: (v) => (v ? `${String(Number((v / 1000).toPrecision(12)))}K L` : '0') });
+    { w: W, row: 24, labelW: 130, right: 215, unit: ' L', fmt: (v) => (v ? `${String(Number((v / 1000).toPrecision(12)))}K L` : '0') });
   const bowserShare = issued ? pts.bowserL / issued : 0;
   const pumpWords = `${count(pumps.length)} ${pumps.length && pumps.every((r) => r.label.startsWith('Logistics')) ? 'Logistics ' : ''}pump${s_(pumps.length)}`;
   intro('s2', 'Section 2', 'Fuel pumps, bowsers and the pump’s own checks',
@@ -895,7 +923,7 @@ ${table(['Check', 'Fills'], [['Matched the litres issued', n0(sens.MATCH ?? 0)],
   // Bars in the run bands, as every planned-hours-run figure is coloured
   const runChart = hbars(planned.filter((g) => g.trackedH).sort((a, b) => b.runShare - a.runShare)
     .map((g) => ({ label: g.group, value: (g.runShare ?? 0) * 100, note: `${pct(g.runShare)} · ${n0(g.runH)} of ${n0(g.trackedH)} h`, fill: runBand(g.runShare ?? 0)[1] })),
-  { row: 26, labelW: 150, right: 170, mx: 100, fmt: (v) => `${v}%`, ref: runShare != null ? runShare * 100 : null, refLabel: runShare != null ? `all types ${pct(runShare)}` : null });
+  { w: W, row: 26, labelW: 150, right: 170, mx: 100, fmt: (v) => `${v}%`, ref: runShare != null ? runShare * 100 : null, refLabel: runShare != null ? `all types ${pct(runShare)}` : null });
   const judgedTypes = groups.filter((g) => g.vsStd != null);
   const allBelow = judgedTypes.length > 0 && judgedTypes.every((g) => g.vsStd < 0);
   intro('s3', 'Section 3', 'Fleet utilisation and burn rates by machine type',
@@ -1012,7 +1040,7 @@ ${runChart}`);
     blk('s4', `<h2>Shifts started and planned hours run, by department</h2>
 <div class="sub">Of the ${n0(judgedShifts)} machine-shifts the trackers could check: the share that started and the share of their planned hours run.</div>
 ${legend([['Shifts started', STEEL, 'dot'], ...runKey('Hours run'), ['Started, ran short', LIGHT, 'bar'], [`All departments (${pct(runShare)})`, INK, 'dash']])}
-${dumbbell(dd, { row: 21, ref: runShare })}`);
+${dumbbell(dd, { w: W, row: 21, ref: runShare })}`);
   }
   tblk('s4', 'Planned machine-shifts by department', `<h2>Planned machine-shifts against the trackers, by department</h2>
 <div class="sub">Ran: the tracker logged 15 minutes or more inside the planned window, or the machine moved 1&nbsp;km or more in it (not generators, pumps, drills or mixers, which work standing still). Two operations sharing one window count once in the hours. Run&nbsp;% is coloured as in the chart.</div>`,
@@ -1036,7 +1064,7 @@ ${gap4}</div></div>
   // ── Section 5: supervisors and planning discipline ──────────────────────────────────
   const ot = plans.onTime;
   const otChart = hbars(ot.map((r) => ({ label: r.label, value: r.onTime, note: `${r.onTime}/${r.days}`, alt: r.days ? r.onTime / r.days < 0.5 : false })),
-    { row: 23, labelW: 160, right: 70, mx: plans.days || 1, fmt: (v) => String(v) });
+    { w: W, row: 23, labelW: 160, right: 70, mx: plans.days || 1, fmt: (v) => String(v) });
   const sup = Object.entries(work.bySupervisor).map(([name, s]) => [name, s, s.ran + s.notRun]).filter(([, , j]) => j >= 10)
     .sort((a, b) => (a[1].trackedH ? a[1].runH / a[1].trackedH : 0) - (b[1].trackedH ? b[1].runH / b[1].trackedH : 0));
   const supRows = sup.slice(0, 16).map(([name, s, j]) => [`<b>${esc(proper(name) || 'No supervisor')}</b>`, esc(work.supervisorDept[name] ?? ''), n0(s.lines), n0(s.plannedH), n0(j), n0(s.ran), n0(s.notRun),
@@ -1053,7 +1081,7 @@ ${gap4}</div></div>
 
   // ── Section 6: driver and operator behaviour ──────────────────────────────────────
   const HIGHSET = new Set(['No seat belt', 'Phone use']);
-  const typeChart = hbars(br.byType.map(([t, n]) => ({ label: t, value: n, note: n0(n), alt: HIGHSET.has(t) })), { row: 23, labelW: 160, right: 70, fmt: (v) => String(v) });
+  const typeChart = hbars(br.byType.map(([t, n]) => ({ label: t, value: n, note: n0(n), alt: HIGHSET.has(t) })), { w: W, row: 23, labelW: 160, right: 70, fmt: (v) => String(v) });
   const highUnits = br.top.filter((r) => r.high > 0).slice(0, 6).map((r) => [`<b>${esc(unitRef(r.plate))}</b>`, esc(r.group), esc(r.dept), n0(r.engineH), n0(r.belt), n0(r.phone), n0(r.speed), n0(r.harsh), `<b>${n0(r.total)}</b>`]);
   const opName = (o) => esc(proper(String(o.name).split(' - ')[0]));
   const worstOps = ops.worst.map((o, i) => [String(i + 1), `<b>${opName(o)}</b>`, esc(o.machine), esc(o.dept), n0(o.hours), n0(o.harsh), n0(o.belt + o.phone), n0(o.total), toFixedEven(o.per100h, 0)]);
@@ -1113,10 +1141,10 @@ ${table(['Cadence', 'What to review', 'Audience'], [
     ['Fuel issued', `Every pump fill (SIV), by the department on the fill.${fuel.from && fuel.from > rep.period.firstDay ? ` Pump records start ${dm(fuel.from)}.` : ''}`],
     ['Requested', 'The litres on the fuel request each fill answered. A full-tank request with no litres counts as the machine’s tank size, from the machine register or else the tracker; with neither known it carries none.'],
     ['Measured vs standard, above standard', 'The platform’s Fuel › Performance review: a planned machine is checked on its shifts (probe-measured burn against tracker engine hours × the register’s L/h), otherwise on its refills: each fill after the first is set against the hours or km its meter ran since the fill before, at the register’s rate, and the machine is checked on 5 or more such refills (3 for CASE tractors). Readings above 5× or below 0.1× standard are left out. Above standard adds only the litres over it.'],
-    ['Planned hours run', 'Approved plan lines only. Hours the tracker logged inside each planned window, capped at the window, over the windows’ planned hours. Ran: 15 minutes or more on the tracker’s engine-hour counter, or 1 km or more moved by a machine that travels to work.'],
-    ['Plans sent on time', 'A department-day whose plans were all sent (or approved) by 16:00 the day before, as the planning board counts it. A plan left undecided past its day still counts as sent; a plan added after the cut-off makes the day late.'],
-    ['Planned hours unverifiable', 'Planned hours outside the tracked shift windows: machines with no monitored tracker, trackers that sent no engine hours, shifts with no window, and plan lines that share a window with another. With the tracked hours they make up the planned hours.'],
-    ['Fill flagged on litres', 'A fill whose SIV carries a quantity flag: the probe disagreed with the litres (a sensor mismatch), the bowser meter had a gap, went back or disagreed, or the fill was more than the planned litres. Fills over the tank’s room are in Section 2, not here: a fill larger than the probe’s free room before it by more than 5% and 5 L.'],
+    ['Planned hours worked', 'Approved plan lines only. Hours the tracker logged inside each planned window, capped at the window, over the windows’ planned hours. Ran: 15 minutes or more on the tracker’s engine-hour counter, or 1 km or more moved by a machine that travels to work.'],
+    ['Plans submitted on time', 'A department-day whose plans were all sent (or approved) by 16:00 the day before, as the planning board counts it. A plan left undecided past its day still counts as sent; a plan added after the cut-off makes the day late.'],
+    ['Planned hours not monitored', 'Planned hours outside the tracked shift windows: machines with no monitored tracker, trackers that sent no engine hours, shifts with no window, and plan lines that share a window with another. With the tracked hours they make up the planned hours.'],
+    ['Fill with a quantity discrepancy', 'A fill whose SIV carries a quantity flag: the probe disagreed with the litres (a sensor mismatch), the bowser meter had a gap, went back or disagreed, or the fill was more than the planned litres. Fills over the tank’s room are in Section 2, not here: a fill larger than the probe’s free room before it by more than 5% and 5 L.'],
     ['Policy breach', 'Overspeed (Speed report), harsh acceleration or braking (trackers), and the dashcams’ no-seatbelt, phone, smoking and camera-covered alarms. Eyes-closing (fatigue) alarms are not counted. High severity: seatbelt, phone.'],
   ];
   intro('app', 'Appendix', 'Definitions', null, true);
@@ -1129,7 +1157,7 @@ ${table(['Cadence', 'What to review', 'Audience'], [
   return {
     reportNo,
     filename: `Operations-Performance-Report-${String(orgCode ?? 'fleet').toUpperCase()}-${rep.period.key}.pdf`,
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Operations Performance Report — ${esc(ORG)} — ${esc(MONTH)}</title><style>${CSS}</style></head>`
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Operations Performance Report — ${esc(ORG)} — ${esc(MONTH)}</title><style>${CSS}${landscape ? LANDSCAPE_CSS : ''}</style></head>`
       + `<body>${cover}${tpl}${flow}<script>(${packOps.toString()})(document);</script></body></html>`,
   };
 }

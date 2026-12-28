@@ -8,3 +8,29 @@
   min-width: 840px;
   height: max(640px, calc(100vh - 250px));
 }
+/* Landscape pages are 297 mm (1123 px) wide */
+.mr-frame.opr-frame.opr-frame--landscape { min-width: 1170px; }
+
+/* Portrait | Landscape, beside the PDF button */
+.opr-orient {
+  display: inline-flex;
+  border: 1px solid var(--sp4-line-hi);
+  border-radius: 5px;
+  overflow: hidden;
+}
+.opr-orient__btn {
+  padding: 3px 9px;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: var(--sp4-label);
+  font-weight: 600;
+  color: var(--sp4-text-3);
+  white-space: nowrap;
+}
+.opr-orient__btn + .opr-orient__btn { border-left: 1px solid var(--sp4-line-hi); }
+.opr-orient__btn:hover { color: var(--sp4-text-1); }
+.opr-orient__btn:focus-visible { outline: 2px solid var(--sp4-accent); outline-offset: -2px; }
+.opr-orient__btn[aria-pressed="true"] { background: color-mix(in srgb, var(--sp4-accent) 14%, transparent); color: var(--sp4-accent); }
+.opr-orient__btn:disabled { cursor: default; opacity: .6; }

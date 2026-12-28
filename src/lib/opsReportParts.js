@@ -36,6 +36,8 @@ export const FONT = 'Carlito, Calibri, Arial, sans-serif';
 export const FULL_W = 695;
 /** One of two columns 7 mm apart. */
 export const HALF_W = 334;
+/** The landscape page body: 271 mm wide (297 − 2 × 13), 1024 CSS px. */
+export const FULL_W_LANDSCAPE = 1024;
 
 /**
  * Planned hours run is coloured the same way wherever it appears, on the value as printed: under
@@ -204,21 +206,23 @@ ul.says li:before { content: ''; position: absolute; left: .4mm; top: 1.75mm; wi
 ol.dec { padding-left: 5mm } ol.dec li { margin-bottom: 1.1mm } ol.dec li:last-child { margin-bottom: 0 }
 .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 7mm }
 .legend { display: flex; flex-wrap: wrap; gap: 1mm 5mm; font-size: 9pt; color: #333; margin: 0 0 1.6mm }
+.legend.stack { flex-direction: column; gap: 1.2mm; margin: 2.4mm 0 0 }
 .legend i { display: inline-block; width: 3.2mm; height: 3.2mm; margin-right: 1.4mm; vertical-align: -.45mm; border-radius: .4mm }
 .legend i.line { height: 0; border-top: .7mm solid; border-radius: 0; vertical-align: .8mm; width: 5mm }
 .legend i.dash { height: 0; border-top: .7mm dashed; border-radius: 0; vertical-align: .8mm; width: 5mm; background: none !important }
 .legend i.dot { border-radius: 50% }
 .legend i.bar { width: 6mm; height: 2mm; border-radius: 1mm; vertical-align: .1mm }
-.cover-top { background: #212121; color: #fff; height: 132mm; padding: 16mm 16mm 0; position: relative; flex: none }
+.cover-top { background: #212121; color: #fff; flex: 1; padding: 16mm 16mm 0; position: relative }
 .cover-top .rai { height: 21mm; position: absolute; right: 16mm; top: 14mm }
 .cover-top .k { font-size: 9.2pt; letter-spacing: .14em; text-transform: uppercase; color: #bdbdbd; font-weight: 700 }
-.cover-top h1 { font-size: 32pt; color: #fff; margin: 28mm 0 4.5mm; line-height: 1.12 }
+.cover-top h1 { font-size: 32pt; color: #fff; margin: 70mm 0 4.5mm; line-height: 1.12 }
 .cover-top .org { font-family: Lora, Georgia, serif; font-size: 16pt; color: #e6e6e6 }
 .cover-top .per { font-size: 12pt; margin-top: 4mm; color: #fff; font-weight: 700 }
 .cover-top .gen { font-size: 9.2pt; margin-top: 1.2mm; color: #bdbdbd }
-.cover-rule { height: 1.2mm; width: 60mm; background: #b5b5b5; margin: 0 16mm; flex: none }
-.cover-body { padding: 9mm 16mm 0; flex: 1; min-height: 0 }
-.cover-body .cards { margin-top: 1mm }
+.cover-rule { height: 1.2mm; width: 60mm; background: #b5b5b5; margin: 0 16mm 6mm; flex: none }
+/* the cover is dark to every edge, its footer too (user, 28 Dec 2026) */
+.page.cover { background: #212121 }
+.page.cover .foot { color: #bdbdbd; border-top-color: rgba(255,255,255,.22) }
 .cover-map { margin-top: 6.5mm }
 .cm-h { display: flex; justify-content: space-between; align-items: baseline; gap: 4mm; margin-bottom: 1.8mm }
 .cm-h b { letter-spacing: .1em; text-transform: uppercase; font-size: 8.6pt; color: ${NAVY} }
@@ -230,6 +234,20 @@ ol.dec { padding-left: 5mm } ol.dec li { margin-bottom: 1.1mm } ol.dec li:last-c
 .cm-empty { font-size: 10pt; color: ${MUT}; margin: 1mm 0 0 }
 .muted { color: ${MUT} }
 .none { color: ${MUT}; font-style: italic }
+`;
+
+/**
+ * A4 landscape (operator, 28 Dec 2026: an option to have the report in landscape): the same blocks on
+ * pages 297 × 210 mm, drawn to the wider body; the cover is the title alone, as in portrait. Laid
+ * over CSS.
+ */
+export const LANDSCAPE_CSS = `
+@page { size: A4 landscape; margin: 0 }
+.page { width: 297mm; height: 210mm }
+#flow, #flow .src { width: 271mm }
+.cover-top { padding-top: 12mm }
+.cover-top .rai { top: 11mm; height: 18mm }
+.cover-top h1 { margin: 52mm 0 4mm }
 `;
 
 // ── Cards and tables ──────────────────────────────────────────────────────────
@@ -306,8 +324,8 @@ export function table(head, rows, { total = null, align = null, widths = null, s
 }
 
 /** items: [name, colour] or [name, colour, 'line' | 'dash' | 'dot' | 'bar']. */
-export function legend(items) {
-  return `<div class="legend">${items.map(([name, colour, kind]) => (kind === 'line' || kind === 'dash'
+export function legend(items, { stack = false } = {}) {
+  return `<div class="legend${stack ? ' stack' : ''}">${items.map(([name, colour, kind]) => (kind === 'line' || kind === 'dash'
     ? `<span><i class="${kind}" style="border-color:${colour}"></i>${esc(name)}</span>`
     : `<span><i${kind === 'dot' || kind === 'bar' ? ` class="${kind}"` : ''} style="background:${colour}"></i>${esc(name)}</span>`)).join('')}</div>`;
 }
