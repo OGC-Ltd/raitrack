@@ -351,7 +351,18 @@ const svg = (w, h, inner) => `<svg viewBox="0 0 ${w} ${h}" width="100%" xmlns="h
 
 /** cats: names; series: [{ name, values, fill }]; labels: text over each group. */
 export function groupedBars(cats, series, { w = FULL_W, h = 250, unit = ' L', labels = null } = {}) {
-  const left = 58; const right = 6; const top = 22; const bottom = 34;
+  // A name wider than its group goes on two lines, split at the space nearest its middle (user, 28 Dec 2026: in
+  // portrait "Roads" and "No department" ran into each other); 12.5 px text, about 6.9 px a character
+  const gw0 = (w - 58 - 6) / Math.max(1, cats.length);
+  const lines = cats.map((c) => {
+    const t = String(c);
+    if (t.length * 6.9 <= gw0 - 6 || !t.includes(' ')) return [t];
+    const sp = [...t.matchAll(/ /g)].map((m) => m.index);
+    const at = sp.reduce((b, i) => (Math.abs(i - t.length / 2) < Math.abs(b - t.length / 2) ? i : b), sp[0]);
+    return [t.slice(0, at), t.slice(at + 1)];
+  });
+  const wrapped = lines.some((l) => l.length > 1);
+  const left = 58; const right = 6; const top = 22; const bottom = wrapped ? 48 : 34;
   const pw = w - left - right; const ph = h - top - bottom;
   const mx = Math.max(0, ...series.flatMap((s) => s.values.map((v) => v || 0)));
   const [topv, ticks] = nice(mx);
@@ -376,7 +387,7 @@ export function groupedBars(cats, series, { w = FULL_W, h = 250, unit = ' L', la
       const v = Math.max(...series.map((s) => s.values[i] || 0));
       out.push(`<text x="${f1(gx + (bw * k - 1.6) / 2)}" y="${f1(top + ph - (ph * v) / topv - 6)}" text-anchor="middle" font-weight="700" fill="${INK}" font-size="12">${esc(labels[i])}</text>`);
     }
-    out.push(`<text x="${f1(left + gw * i + gw / 2)}" y="${h - bottom + 19}" text-anchor="middle" fill="${INK}" font-size="12.5">${esc(c)}</text>`);
+    lines[i].forEach((ln, j) => out.push(`<text x="${f1(left + gw * i + gw / 2)}" y="${h - bottom + 19 + 14 * j}" text-anchor="middle" fill="${INK}" font-size="12.5">${esc(ln)}</text>`));
   });
   return svg(w, h, out.join(''));
 }

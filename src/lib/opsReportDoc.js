@@ -589,8 +589,10 @@ export function opsReportHtml(rep, { companyName, orgCode, logos, now = Date.now
     // Plain words (user, 28 Dec 2026): "hours of work", not "metered" (on refills the hours are the pump meter's where
     // it has a reading, the tracker's otherwise); "measured refuels", the fills that could be measured, not all its fills
     const workWords = topHours ? `${n0(top.work)} hours of work` : `${n0(top.work)} km`;
+    // On the month as one block (user, 28 Dec 2026): every fill against the work on its meter, end less start
+    const meterWord = top.blockFrom === 'tracker' ? 'tracker' : topHours ? 'hour meter' : 'odometer';
     const how = top.judgedOn === 'refills'
-      ? `It received ${n0(top.judgedL)} L over ${n0(top.refills)} measured refuel${s_(top.refills)} covering ${workWords}`
+      ? `It was issued ${n0(top.judgedL)} L over ${n0(top.refills)} fill${s_(top.refills)} while its ${meterWord} recorded ${workWords}`
       : `It used ${n0(top.judgedL)} L over ${n0(top.shifts)} shift${s_(top.shifts)} covering ${workWords}`;
     const rateU = topHours ? 'L an hour' : 'km per litre';
     says.push(`<b>${esc(top.ref)} used the most fuel above standard, ${pct(top.excessL / excessL)} of the fleet’s total.</b> ${how}`
@@ -727,7 +729,7 @@ ${lchart}
     + (noteLeft.length ? ` It excludes ${andList(noteLeft)}.` : '')
     + ' Fuel checked against standard compares actual fuel use with the expected amount for each machine, based on tank sensor readings on monitored shifts, or on fuel records between refills.'
     + ' Fuel above standard shows the total amount used above the expected level, based on hours worked or distance travelled.'
-    + ' Fuel saved by some machines does not cancel out the extra fuel used by others.'
+    + ' A machine’s shifts under standard offset its shifts above it; a machine under standard does not offset another above it.'
     + ' A machine fuelled for more than one department is counted under each.';
   // One form for issued against requested, the gap as the chart and the table print it (user, 28 Dec 2026: "71%" in
   // the text against "−29%" under the chart read as two figures)
@@ -769,22 +771,24 @@ ${legend([
     ['Fuel used is the fuel the machines consumed.', NAVY, 'line'],
     ['Expected is the fuel they should have consumed as per the standard burn rates for the hours worked.', GOLD, 'dash'],
     ['Fuel issued is the fuel dispensed to them during those shifts.', STEEL, 'line'],
-  ], { stack: true })}`);
+  ], { stack: true })}
+<div class="note"><b>Note:</b> All three lines cover the same ${n0(std.shifts.judged)} shift${s_(std.shifts.judged)}; fuel issued to machines or on shifts that could not be measured is not included in any of them. Expected is each machine’s standard burn rate multiplied by the engine hours its tracker logged, which include idling and light work, so fuel used is normally below expected. Fuel issued at the pumps for the same shifts is also below expected, which confirms the tank readings.</div>`);
   }
   const topRows = std.top.slice(0, 12).map((t) => {
     const standard = stdOf(t);
-    return [`<b>${esc(t.ref)}</b>`, esc(t.group), esc(t.dept), t.judgedOn === 'refills' ? 'refills' : `${t.shifts} shift${s_(t.shifts)}`,
+    return [`<b>${esc(t.ref)}</b>`, esc(t.group), esc(t.dept), t.judgedOn === 'refills' ? `${n0(t.refills)} fill${s_(t.refills)}` : `${t.shifts} shift${s_(t.shifts)}`,
       kmBased(t) ? `${n0(t.work)} km` : `${n1(t.work)} h`, n0(t.judgedL), n0(standard), `<b>${n0(t.excessL)}</b>`, ratioX(xStdOf(t))];
   });
   tblk('s1', 'Machines using the most fuel above standard', `<h2>Machines using the most fuel above standard</h2>
-<div class="sub">Above standard: on each checked shift (or usable refill), the litres over the standard, added up. × std: litres checked over the standard for them.</div>`,
-  ['Machine', 'Type', 'Department', 'Checked on', 'Work', 'Measured (L)', 'Standard (L)', 'Above std (L)', '× std'], topRows,
+<div class="sub">Each machine is checked against its standard burn rate on its monitored shifts or, where shifts cannot be measured, on its meter readings and the fuel issued over the month. Above standard is the fuel used over the standard.</div>`,
+  ['Machine', 'Type', 'Department', 'Checked on', 'Work', 'Fuel checked (L)', 'Standard (L)', 'Above standard (L)', 'Against standard'], topRows,
   { align: ['l', 'l', 'l', 'l', 'r', 'r', 'r', 'r', 'r'], widths: ['11%', '17%', '12%', '10%', '9%', '10%', '11%', '11%', '9%'] });
   if (top) {
     const rateU = topHours ? 'L/h' : 'km/L';
     const allow = top.rate ? (topHours ? top.work * top.rate : top.work / top.rate) : null;
+    const boxMeter = top.blockFrom === 'tracker' ? 'tracker' : topHours ? 'hour meter' : 'odometer';
     const first = top.judgedOn === 'refills'
-      ? `${esc(top.ref)} (${esc(top.dept)})${top.tracked ? ' logged' : ` has no tracker; its own ${topHours ? 'hour meter' : 'odometer'} logged`} ${n0(top.work)} ${topHours ? 'h' : 'km'} between fills${top.tracked ? ` on its own ${topHours ? 'hour meter' : 'odometer'}` : ''}, for which its ${n0(top.rate)} ${rateU} rating allows ${n0(allow)} L. It drew ${n0(top.judgedL)} L on ${top.fills > top.refills && top.fills - top.refills === 1 ? `the ${n0(top.refills)} fills after its first (${n0(top.litres)} L on all ${n0(top.fills)})` : `its ${n0(top.refills)} usable refills`}: either the rating is wrong or fuel is leaving the tank.`
+      ? `${esc(top.ref)} (${esc(top.dept)})${top.tracked || top.blockFrom === 'tracker' ? '' : ' has no tracker;'} its ${boxMeter} recorded ${n0(top.work)} ${topHours ? 'h' : 'km'} in the month, for which its ${n0(top.rate)} ${rateU} rating allows ${n0(allow)} L. It was issued ${n0(top.judgedL)} L over ${n0(top.refills)} fill${s_(top.refills)}: either the rating is wrong or fuel is leaving the tank.`
       : `${esc(top.ref)} (${esc(top.dept)}) ran ${n0(top.work)} tracker ${topHours ? 'hours' : 'km'} on ${top.shifts} checked shift${s_(top.shifts)}, for which its ${n0(top.rate)} ${rateU} rating allows ${n0(top.standardL ?? allow)} L. It burned ${n0(top.judgedL)} L: either the rating is wrong or fuel is leaving the tank.`;
     blk('s1', `<div class="box alert"><b class="h">Finding: ${loose ? `standards and one ${singular(top.group)}` : `one ${singular(top.group)}`}</b>
 ${first}${loose ? ` Elsewhere machines burned well under their standard: ${pct(shiftRatio)} of it across ${n0(std.shifts.judged)} checked shifts, so a loss of ${lossWords(1 - shiftRatio)} would still read as “within standard”.` : ''}
@@ -799,15 +803,19 @@ Confirm ${esc(top.ref)}’s rating with a dip test${loose ? ', and re-rate the c
     const d = Number(toFixedEven(Math.abs(diff), 1));
     return diff > 0 ? `<b>+${toFixedEven(d, 1)} L/h above</b>` : `−${toFixedEven(d, 1)} L/h below`;
   };
-  const hoursCell = (w, p) => `${n0(w)} of ${n0(p)}`;
-  const mRows = mf.rows.map((r) => [esc(r.machine), n0(r.shifts), hoursCell(r.workedH, r.plannedH), n0(r.issuedL),
+  // On its hour meter where the tracker logged under a quarter of the planned hours (user, 28 Dec 2026: DG-12)
+  const hoursCell = (r) => (r.hoursFrom === 'meter' ? `${n0(r.meterH)}* of ${n0(r.plannedH)}` : `${n0(r.workedH)} of ${n0(r.plannedH)}`);
+  const mRows = mf.rows.map((r) => [esc(r.machine), n0(r.shifts), hoursCell(r), n0(r.issuedL),
     r.workL != null ? n0(r.workL) : '–', r.idleL != null ? n0(r.idleL) : '–', lphOf(r.lph), lphOf(r.std), vsCellLh(r.diff, r.std)]);
   const worked = mf.rows.filter((r) => r.lph != null);
-  const wH = worked.reduce((t, r) => t + r.workedH, 0);
-  const totLph = wH > 0 ? worked.reduce((t, r) => t + r.issuedL, 0) / wH : null;
-  const totStd = wH > 0 ? worked.reduce((t, r) => t + r.std * r.workedH, 0) / wH : null;
+  const hOf = (r) => r.lphH ?? r.workedH;
+  const wH = worked.reduce((t, r) => t + hOf(r), 0);
+  const totLph = wH > 0 ? worked.reduce((t, r) => t + (r.lphL ?? r.issuedL), 0) / wH : null;
+  const totStd = wH > 0 ? worked.reduce((t, r) => t + r.std * hOf(r), 0) / wH : null;
+  const onMeter = mf.rows.filter((r) => r.hoursFrom === 'meter');
+  const noHours = mf.rows.filter((r) => r.hoursFrom === 'none');
   const add = (f) => mf.rows.reduce((t, r) => t + (f(r) ?? 0), 0);
-  const noSplit = mf.rows.filter((r) => r.idleL == null);
+  const noSplit = mf.rows.filter((r) => r.idleL == null && r.hoursFrom !== 'meter' && r.hoursFrom !== 'none');
   const left = [
     mf.kmRated ? `${n0(mf.kmRated)} with kilometre-based rates` : null,
     mf.unrated ? `${n0(mf.unrated)} without registered rates` : null,
@@ -821,7 +829,9 @@ Confirm ${esc(top.ref)}’s rating with a dip test${loose ? ', and re-rate the c
   ].filter(Boolean);
   const machineNote = `Normal consumption is within ${pct(NORMAL_BAND)} of the register rate, with the overall standard weighted by hours worked.`
     + (excluded.length ? ` Analysis excludes ${andList(excluded)}.` : '')
-    + (noSplit.length ? ` Consequently, on-plan and off-plan figures cover ${n0(add((r) => (r.idleL == null ? 0 : r.issuedL)))} L rather than total fuel issued.` : '');
+    + (noSplit.length ? ` Consequently, on-plan and off-plan figures cover ${n0(add((r) => (r.idleL == null ? 0 : r.issuedL)))} L rather than total fuel issued.` : '')
+    + (onMeter.length ? ` * ${andList(onMeter.map((r) => esc(r.machine)))}: the tracker logged under a quarter of the planned hours, so the hours and L/h are from the machine’s hour meter over the month.` : '')
+    + (noHours.length ? ` ${andList(noHours.map((r) => esc(r.machine)))}: the tracker logged under a quarter of the planned hours and there are too few hour meter readings, so no L/h is given.` : '');
   tblk('s1', 'Fuel by machine', `<h2>Fuel by machine: issued, burned on and off the work plan, against standard</h2>
 <div class="sub">Each machine on the plans rated in litres an hour. Work h: hours worked of those planned on its shifts. L/h: fuel issued ÷ hours worked. Off plan: the share of the fuel issued for the engine hours its tracker logged outside its planned shifts, which may be work elsewhere, standby or idling.</div>`,
   ['Machine', 'Shifts', 'Work h', 'Issued (L)', 'On plan (L)', 'Off plan (L)', 'L/h', 'Std (L/h)', 'Against std'], mRows,
@@ -1140,7 +1150,7 @@ ${table(['Cadence', 'What to review', 'Audience'], [
   const defs = [
     ['Fuel issued', `Every pump fill (SIV), by the department on the fill.${fuel.from && fuel.from > rep.period.firstDay ? ` Pump records start ${dm(fuel.from)}.` : ''}`],
     ['Requested', 'The litres on the fuel request each fill answered. A full-tank request with no litres counts as the machine’s tank size, from the machine register or else the tracker; with neither known it carries none.'],
-    ['Measured vs standard, above standard', 'The platform’s Fuel › Performance review: a planned machine is checked on its shifts (probe-measured burn against tracker engine hours × the register’s L/h), otherwise on its refills: each fill after the first is set against the hours or km its meter ran since the fill before, at the register’s rate, and the machine is checked on 5 or more such refills (3 for CASE tractors). Readings above 5× or below 0.1× standard are left out. Above standard adds only the litres over it.'],
+    ['Checked against standard, above standard', 'A planned machine is checked on its shifts: the fuel the tank sensors measured against the tracker’s engine hours, never more than the shift window, × the standard L/h. Any other machine is checked on the month as one block: the hours or km its meter recorded, from the reading at the fill before the 1st to the latest, against all the fuel issued in between, at the standard rate; at least 5 fills (3 for CASE tractors); without meter readings, the tracker’s hours or km. A shift or a month above 5× or below 0.1× standard is a reading error and is left out. Above standard is net: a machine’s shifts under standard offset its shifts above it.'],
     ['Planned hours worked', 'Approved plan lines only. Hours the tracker logged inside each planned window, capped at the window, over the windows’ planned hours. Ran: 15 minutes or more on the tracker’s engine-hour counter, or 1 km or more moved by a machine that travels to work.'],
     ['Plans submitted on time', 'A department-day whose plans were all sent (or approved) by 16:00 the day before, as the planning board counts it. A plan left undecided past its day still counts as sent; a plan added after the cut-off makes the day late.'],
     ['Planned hours not monitored', 'Planned hours outside the tracked shift windows: machines with no monitored tracker, trackers that sent no engine hours, shifts with no window, and plan lines that share a window with another. With the tracked hours they make up the planned hours.'],

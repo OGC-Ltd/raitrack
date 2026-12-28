@@ -292,7 +292,7 @@ function standardFigures(review, fills, kept, days, trackedRefs) {
   for (const f of fills) counterOf(litBy, normRef(f.machine)).add(dkey(f.department), f.litres);
   const unitDept = new Map(U.map((u) => [u.id, litBy.get(normRef(u.ref))?.top() ?? '']));
   out.top = sortBy(U.filter((u) => (u.excessL ?? 0) > 0), (u) => [-(u.excessL ?? 0)]).map((u) => ({
-    ref: u.ref, group: u.group, dept: deptName(unitDept.get(u.id)), judgedOn: u.judgedOn, rate: u.rate, basis: u.basis ?? null,
+    ref: u.ref, group: u.group, dept: deptName(unitDept.get(u.id)), judgedOn: u.judgedOn, blockFrom: u.blockFrom ?? null, rate: u.rate, basis: u.basis ?? null,
     work: r1(u.work ?? 0), judgedL: r1(u.judgedL ?? 0), standardL: u.judgedOn === 'shifts' ? r1(u.shiftStandardL ?? 0) : null,
     // refills: the fills after the first that its meter can measure; fills: all its fills, as FactorySuite lists them
     // (user, 4 Dec 2026: "dg-21 has 8 refills, why do you have 7?")
@@ -337,7 +337,10 @@ function standardFigures(review, fills, kept, days, trackedRefs) {
     if (seen.has(key)) continue;
     seen.add(key);
     if (k.consumedL == null || !(k.hours > 0)) continue;
-    const s = u.rate * k.hours;
+    // never more hours than the window, as the review counts them (29 Dec 2026 shifts read more engine hours than it)
+    const windowH = k.windowEnd ? (Date.parse(k.windowEnd) - Date.parse(k.windowStart)) / 3_600_000 : null;
+    const hours = windowH > 0 && k.hours > windowH ? windowH : k.hours;
+    const s = u.rate * hours;
     const r = k.consumedL / s;
     if (r > 5 || r < 0.1) continue;
     const d = perDay.get(k.day);
@@ -927,6 +930,19 @@ function trackerFigures({ period, units, vehicles, usage, overspeeds, harsh, cam
     if (!rec) return null;
     return sum(entries(rec.days).filter(([d]) => d >= monthFrom && d <= monthTo), ([, d]) => d.engineOnMin ?? 0) / 60;
   };
+  // A machine whose tracker logged under a quarter of its planned hours has its L/h off its own hour meter, the
+  // month end less start, against the fills after the first (user, 28 Dec 2026: DG-12 read 6 of 254 h, 1,619 L/h;
+  // its meter gives 117 h); with fewer than 5 readings, no L/h
+  const fillsBy = new Map();
+  for (const f of fills ?? []) { const k = normRef(f.machine); if (!fillsBy.has(k)) fillsBy.set(k, []); fillsBy.get(k).push(f); }
+  const meterOf = (k) => {
+    const fs = sortBy((fillsBy.get(k) ?? []), (f) => [f.startedAt ?? f.day]);
+    const read = fs.map((f, i) => [i, f.meter == null ? NaN : Number(f.meter)]).filter(([, v]) => Number.isFinite(v));
+    if (read.length < 5) return null;
+    const [i0, v0] = read[0]; const [i1, v1] = read[read.length - 1];
+    const h = v1 - v0;
+    return h > 0 ? { h, litres: sum(fs.slice(i0 + 1, i1 + 1), (f) => f.litres ?? 0) } : null;
+  };
   const machinesFuel = { rows: [], kmRated: 0, unrated: 0, untracked: 0 };
   for (const [k, m] of perMach) {
     if (m.km) { machinesFuel.kmRated += 1; continue; }
@@ -936,12 +952,15 @@ function trackerFigures({ period, units, vehicles, usage, overspeeds, harsh, cam
     const engineH = engineHOf(k);
     const share = engineH > 0 ? Math.min(Math.max(1 - m.workedH / engineH, 0), 1) : null;
     const idleL = share != null ? Math.round(issuedL * share) : null;
+    const silent = m.plannedH > 0 && m.workedH < 0.25 * m.plannedH && issuedL > 0;
+    const meter = silent ? meterOf(k) : null;
     // no fuel issued in the month: no L/h to set against the rate, and none in the total (user, 18 Dec 2026)
-    const lph = m.workedH > 0 && issuedL > 0 ? issuedL / m.workedH : null;
+    const [lphL, lphH] = meter ? [meter.litres, meter.h] : silent ? [0, 0] : [issuedL, m.workedH];
+    const lph = lphH > 0 && lphL > 0 ? lphL / lphH : null;
     machinesFuel.rows.push({
       machine: m.machine, group: m.group, shifts: m.shifts.size, plannedH: r1(m.plannedH), workedH: r1(m.workedH),
-      issuedL, workL: idleL != null ? issuedL - idleL : null, idleL, engineH: engineH != null ? r1(engineH) : null, lph, std: m.rate,
-      diff: lph != null ? lph - m.rate : null,
+      issuedL, workL: idleL != null && !silent ? issuedL - idleL : null, idleL: silent ? null : idleL, engineH: engineH != null ? r1(engineH) : null, lph, std: m.rate,
+      diff: lph != null ? lph - m.rate : null, hoursFrom: meter ? 'meter' : silent ? 'none' : 'tracker', meterH: meter ? r1(meter.h) : null, lphL, lphH,
     });
   }
   machinesFuel.rows = sortBy(machinesFuel.rows, (r) => [-r.issuedL, r.machine]);

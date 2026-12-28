@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { buildOpsReport, pumpDays, monthDays, fuelPoint, equipmentGroup, unitRef, isTestAccount, deptName, outputUnit, outputChecks, refreshedUse } from './opsReport';
 import { opsReportHtml } from './opsReportDoc';
 import { workPlanMap } from './opsReportMap';
-import { toFixedEven, pct, runBand, n1 } from './opsReportParts';
+import { toFixedEven, pct, runBand, n1, groupedBars } from './opsReportParts';
 import { monthUnits } from './monthlyReport';
 import { REPORT_NODES, reportKeysFor, hasOpsReport } from './reportNav';
 
@@ -111,6 +111,18 @@ describe('names as the report prints them', () => {
   });
 });
 
+describe('the department chart’s names', () => {
+  it('puts a name wider than its group on two lines, and leaves short names on one (user, 28 Dec 2026)', () => {
+    const cats = ['Irrigation', 'FES', 'Factory', 'Electrical', 'Transport', 'Land Dev', 'Agriculture', 'Roads', 'No department', 'Civil', 'Workshop', 'Fuel Operations', 'Security'];
+    const narrow = groupedBars(cats, [{ name: 'a', values: cats.map(() => 1) }], { w: 680 });
+    expect(narrow).toContain('>No</text>');
+    expect(narrow).toContain('>department</text>');
+    expect(narrow).toContain('>Roads</text>');
+    const wide = groupedBars(['Roads', 'No department'], [{ name: 'a', values: [1, 1] }], { w: 1000 });
+    expect(wide).toContain('>No department</text>');
+  });
+});
+
 describe('the report’s figures', () => {
   it('gives each hour-rated planned machine its shifts, hours worked, fuel on and off the work plan, and L/h against its rate', () => {
     // user, 18 Dec 2026, sketch: Machine · Shifts · Work hrs · Issued · Consumed (Work, Idle) · L/h · Std · Above std; no L/km
@@ -125,6 +137,18 @@ describe('the report’s figures', () => {
     expect(html).toContain('<td class="">EX-18</td><td class="r">1</td><td class="r">6 of 8</td><td class="r">200</td><td class="r">180</td><td class="r">20</td><td class="r">33.3</td><td class="r">20.0</td><td class="r"><b>+13.3 L/h above</b></td>');
     expect(html).toContain('<b>Note:</b> Normal consumption is within 5% of the register rate, with the overall standard weighted by hours worked. Analysis excludes 1 of the 2 planned machines: 1 with kilometre-based rates.</div>');
     expect(html).not.toContain('Fuel by machine type');
+  });
+  it('takes the L/h off the hour meter where the tracker logged under a quarter of the planned hours (DG-12, 28 Dec 2026)', () => {
+    const meterFills = [15, 16, 17, 18, 19, 20].map((d, i) => fill({ id: `m${i}`, machine: 'EX-18', day: `2026-11-${d}`, litres: 100, meter: 1000 + 10 * i, startedAt: `2026-11-${d}T08:00:00` }));
+    const silent = report({ ops: { ...OPS, fills: meterFills }, fuel: { ...FUEL, lines: FUEL.lines.map((l) => ({ ...l, plannedHours: 100 })) } });
+    // 6 of 100 h on the tracker; the meter 1,000 → 1,050 h, against the 500 L after the first fill: 10 L/h
+    expect(silent.machinesFuel.rows[0]).toEqual(expect.objectContaining({ workedH: 6, hoursFrom: 'meter', meterH: 50, lph: 10, workL: null, idleL: null }));
+    const html = opsReportHtml(silent, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html;
+    expect(html).toContain('<td class="r">50* of 100</td>');
+    expect(html).toContain('* EX-18: the tracker logged under a quarter of the planned hours, so the hours and L/h are from the machine’s hour meter over the month.');
+    // too few readings: no L/h
+    const few = report({ ops: { ...OPS, fills: meterFills.slice(0, 4) }, fuel: { ...FUEL, lines: FUEL.lines.map((l) => ({ ...l, plannedHours: 100 })) } });
+    expect(few.machinesFuel.rows[0]).toEqual(expect.objectContaining({ hoursFrom: 'none', lph: null }));
   });
   it('shows no L/h for a machine issued no fuel, and leaves it out of the total L/h (user, 18 Dec 2026)', () => {
     const rep = report({ ops: { ...OPS, fills: [] } });
@@ -539,11 +563,12 @@ describe('the document', () => {
     // the summary point gives all its fills, then the 7 its meter measures; the first has no fill before it to measure
     // from (user, 4 Dec 2026: "dg-21 has 8 refills, why do you have 7?")
     // in plain words (user, 28 Dec 2026): "measured refuels", "hours of work", "L an hour"
-    expect(html).toContain('<b>DG-21 used the most fuel above standard, 30% of the fleet’s total.</b> It received 2,030 L over 7 measured refuels covering 95 hours of work, an average of 21.4 L an hour against its standard of 5 L an hour.');
+    expect(html).toContain('<b>DG-21 used the most fuel above standard, 30% of the fleet’s total.</b> It was issued 2,030 L over 7 fills while its hour meter recorded 95 hours of work, an average of 21.4 L an hour against its standard of 5 L an hour.');
     // and so do Section 1's finding and the action plan
-    expect(html).toContain('It drew 2,030 L on the 7 fills after its first (2,133 L on all 8): either the rating is wrong or fuel is leaving the tank.');
+    expect(html).toContain('has no tracker; its hour meter recorded 95 h in the month, for which its 5 L/h rating allows 475 L. It was issued 2,030 L over 7 fills: either the rating is wrong or fuel is leaving the tank.');
     expect(html).toContain('reconcile its 8 fills to its hour meter');
-    expect(html).not.toMatch(/7 refills/);
+    // the table gives the fills it was checked on, as the finding does (user, 28 Dec 2026)
+    expect(html).toContain('<td class="">7 fills</td>');
   });
   it('sets a km/L machine’s standard at km ÷ its km/L, as the review names that basis DISTANCE (user, 18 Dec 2026)', () => {
     const base = report();
@@ -555,7 +580,7 @@ describe('the document', () => {
     const at = html.indexOf('<h2>Machines using the most fuel above standard');
     const t = html.slice(html.indexOf('<table', at), html.indexOf('</table>', at));
     expect(t).toContain('<td class="r">600 km</td><td class="r">300</td><td class="r">150</td><td class="r"><b>150</b></td><td class="r">2.00×</td>');
-    expect(html).toContain('<b>KDA 100A used the most fuel above standard, 100% of the fleet’s total.</b> It received 300 L over 5 measured refuels covering 600 km, an average of 2.0 km per litre against its standard of 4 km per litre.');
+    expect(html).toContain('<b>KDA 100A used the most fuel above standard, 100% of the fleet’s total.</b> It was issued 300 L over 5 fills while its odometer recorded 600 km, an average of 2.0 km per litre against its standard of 4 km per litre.');
   });
   it('names the machine types none of which was assessed, and no partly assessed type', () => {
     // November's point: the "18 of 37 other tractors were not" tail did not make sense (user, 2 Dec 2026)
@@ -726,7 +751,7 @@ describe('Section 1’s opening', () => {
       ['Total', '2', '3', '1,600', '1,000', '800', '−20%'],
     ]);
     // the note in the user's words (user, 18 Dec 2026), its figures from the month
-    expect(html).toContain('<b>Note:</b> Issued vs requested compares the amount of fuel given to the amount requested. It excludes 700 L from one request with no recorded tank size and 100 L from one fill without a request. Fuel checked against standard compares actual fuel use with the expected amount for each machine, based on tank sensor readings on monitored shifts, or on fuel records between refills. Fuel above standard shows the total amount used above the expected level, based on hours worked or distance travelled. Fuel saved by some machines does not cancel out the extra fuel used by others. A machine fuelled for more than one department is counted under each.</div>');
+    expect(html).toContain('<b>Note:</b> Issued vs requested compares the amount of fuel given to the amount requested. It excludes 700 L from one request with no recorded tank size and 100 L from one fill without a request. Fuel checked against standard compares actual fuel use with the expected amount for each machine, based on tank sensor readings on monitored shifts, or on fuel records between refills. Fuel above standard shows the total amount used above the expected level, based on hours worked or distance travelled. A machine’s shifts under standard offset its shifts above it; a machine under standard does not offset another above it. A machine fuelled for more than one department is counted under each.</div>');
     expect(/From 15 Nov[^<]*/.exec(html)?.[0]).toBe('From 15 Nov, the first day of pump records in the month, 1,600 L of fuel was issued across 3 fills. Of this, 1,500 L (2 fills) was issued against fuel requests, and 100 L (1 fill) was issued without a request. Where the quantity requested is known (requests stating the litres required), 800 L was issued against 1,000 L requested, 20% below the quantity requested. The remaining 700 L (1 fill) was issued against full-tank requests where the machine’s tank capacity is not recorded, and is not included in this comparison.');
   });
 });

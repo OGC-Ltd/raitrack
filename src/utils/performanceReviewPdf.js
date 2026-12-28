@@ -336,7 +336,7 @@ export function buildPerformanceReviewPdf({ review, read, orgName }) {
   if (y + 220 > H - 40) { doc.addPage(); y = 44; } else { y += 18; }
   text(doc, "EXHIBIT: HOW EACH UNIT COMPARES WITH ITS STANDARD", M, y, { size: 13, bold: true, color: C.greenDeep });
   y += 13;
-  y = para(doc, "Each bar shows a unit's typical refill as a percentage of its standard rate. 100% = on standard; higher is worse. The worst unit sits at the top of each chart. Machines on the work plan are judged on the litres the probe saw them burn in their planned shifts against hours × L/h; other units on at least 5 usable refills (3 for CASE tractors). * = largest fuel user in its group.",
+  y = para(doc, "Each bar shows a unit's fuel over the month as a percentage of its standard rate. 100% = on standard; higher is worse. The worst unit sits at the top of each chart. Machines on the work plan are judged on the litres the probe saw them burn in their planned shifts against hours × L/h; other units on the month as one block, the meter at the latest fill less the meter before the first against every fill between, on at least 5 fills (3 for CASE tractors). * = largest fuel user in its group.",
            M, y, W - 2 * M, { size: 7.8, color: C.sub });
   // legend
   let lx = M;

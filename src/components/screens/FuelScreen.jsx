@@ -885,14 +885,14 @@ function Refills({ m, from, to }) {
               </td>
             </tr>
             <tr>
-              <th scope="row">Odometer before refill</th>
+              <th scope="row">{meterLabel(m)} before refill</th>
               <td className="r" title={r.odometerBefore ? `${beforeSource(r.odometerBefore, r.tracked)}${meterNote(r)}`
                 : waiting ? undefined : trackerWhy(r, "The tracker sent no reading just before the fuelling")}>
                 {r.odometerBefore ? meterText(r.odometerBefore.value, r.odometerBefore.unit) : waiting ? ELLIPSIS : "-"}
               </td>
             </tr>
             <tr>
-              <th scope="row">Odometer after refill</th>
+              <th scope="row">{meterLabel(m)} after refill</th>
               <OdometerAfterCell r={r} />
             </tr>
             <tr>
@@ -996,6 +996,9 @@ function OdometerAfterCell({ r }) {
     </td>
   );
 }
+
+/** An hour-rated machine reads an hour meter, a km-rated one an odometer (user, 28 Dec 2026: DG-21 read "Odometer"). */
+const meterLabel = (m) => (m.basis === "HOUR" ? "Hour meter" : "Odometer");
 
 /** The register's standard burn rate, in its own unit: litres an hour, or km a litre. */
 const rateText = (m) => (m.rate == null ? null : m.basis === "KM_PER_LITRE" ? `${fmt(m.rate, 1)} km/L` : m.basis === "HOUR" ? `${fmt(m.rate, 1)} L/h` : null);
