@@ -775,7 +775,9 @@ ${lchart}
   let ca = 0; let cb = 0; let ci = 0;
   const cumC = []; const cumS = []; const cumI = [];
   for (const d of std.shiftDays) { ca += d.consumedL; cb += d.standardL; ci += d.issuedL ?? 0; cumC.push(ca); cumS.push(cb); cumI.push(ci); }
-  const under = cumS.length ? cumS[cumS.length - 1] - cumC[cumC.length - 1] : 0;
+  // the gap between the whole litres, so it is the difference of the two totals Key findings prints (user, 29 Dec
+  // 2026: 94,655 − 60,514 = 34,141, not the 34,140 the unrounded totals gave)
+  const under = cumS.length ? whole(cumS[cumS.length - 1]) - whole(cumC[cumC.length - 1]) : 0;
   intro('s1', 'Section 1', 'Fuel control: requested, issued and checked against standard',
     // The user's wording, 28 Dec 2026
     `${fuel.from && fuel.from > rep.period.firstDay ? `From ${dm(fuel.from)}, the first day of pump records in the month` : `In ${monthName}`}, ${n0(wholeL(issued))} L of fuel was issued across ${fillsN(fuel.fills)}.`

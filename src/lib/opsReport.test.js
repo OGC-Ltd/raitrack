@@ -1209,6 +1209,20 @@ describe('the checked shifts’ cumulative chart (user, 28 Dec 2026: burned fuel
     expect(doc(false)).not.toContain('Fuel consumption against expectation on monitored shifts (cumulative)');
   });
 
+  it('gives the chart’s gap as the difference of the whole totals Key findings prints', () => {
+    // December: 94,654.6 expected and 60,514.4 used print as 94,655 and 60,514, so the gap is 34,141, not 34,140
+    // (user, 29 Dec 2026: figures that appear twice must match)
+    const base = report();
+    const shiftDays = [
+      { day: '2026-11-15', consumedL: 30000.2, standardL: 47000.3, issuedL: 40000, shifts: 2 },
+      { day: '2026-11-16', consumedL: 30514.2, standardL: 47654.3, issuedL: 40000, shifts: 1 },
+    ];
+    const rep = { ...base, standard: { ...base.standard, shifts: { ...base.standard.shifts, judged: 3 }, measuredShifts: 5, shiftDays } };
+    const html = opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html;
+    expect(html).toContain('34,141 L less than expected');
+    expect(html).not.toContain('34,140 L less than expected');
+  });
+
   it('draws three lines with no shading, as the legend names them', () => {
     const base = report();
     const shiftDays = [
