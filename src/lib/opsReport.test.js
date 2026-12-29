@@ -805,8 +805,11 @@ describe('Section 1’s opening', () => {
       ['Irrigation', '1', '1', '–', '1,001', '1,201', '1,001', '−17%'],
       ['Roads', '1', '1', '–', '1,000', '1,200', '1,000', '−17%'],
       ['Civil', '1', '1', '–', '1,000', '1,200', '1,000', '−17%'],
-      ['Total', '1', '3', '0', '3,001', '3,601', '3,001', '−17%'],
+      ['Total', '3', '3', '0', '3,001', '3,601', '3,001', '−17%'],
     ]);
+    // Machines adds up its rows (one machine fuelled for three departments), and the note says how many in all
+    expect(html).toContain('In Machines, a machine fuelled for more than one department is counted under each, so the column adds to 3; 1 machine was fuelled in all.</div>');
+    expect(html).not.toContain('Fuel checked<br>against standard');
   });
 
   it('leaves a full tank of unknown size and a fill with no request out of the %, worked from the printed columns (user, 3 Dec 2026: "the % does not add up"; 18 Dec 2026)', () => {
@@ -827,7 +830,7 @@ describe('Section 1’s opening', () => {
       ['Total', '2', '3', '0', '1,600', '1,000', '800', '−20%'],
     ]);
     // the note in the user's words (user, 18 Dec 2026), its figures from the month
-    expect(html).toContain('<b>Note:</b> Issued vs requested compares the amount of fuel given to the amount requested. It excludes 700 L from one request with no recorded tank size and 100 L from one fill without a request. Fuel checked against standard compares actual fuel use with the expected amount for each machine, based on tank sensor readings on monitored shifts, or on fuel records between refills. Fuel above standard shows the total amount used above the expected level, based on hours worked or distance travelled. A machine’s shifts under standard offset its shifts above it; a machine under standard does not offset another above it. A machine fuelled for more than one department is counted under each.</div>');
+    expect(html).toContain('<b>Note:</b> Issued vs requested compares the amount of fuel given to the amount requested. It excludes 700 L from one full-tank fill with no recorded tank size and 100 L from one fill without a request. Fuel above standard shows the total amount used above the expected level, based on hours worked or distance travelled. A machine’s shifts under standard offset its shifts above it; a machine under standard does not offset another above it. Each machine’s fuel above standard is shown under the department that drew most of its fuel.</div>');
     expect(s1(html).cards).toEqual([
       'Requested against issued, where the quantity is known Requested 1,000 L Issued 800 L Issued 20% below the quantity requested.',
       'Issued against fuel requests 1,500 L Quantity known 800 L Full tank, size not recorded 700 L',

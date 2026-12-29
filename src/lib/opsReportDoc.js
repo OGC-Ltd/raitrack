@@ -729,7 +729,9 @@ ${lchart}
     const rest = Math.max(0, total - shown.reduce((t, v) => t + v, 0));
     return footed([...shown, ...(small.length ? [rest] : [])], whole(total));
   };
-  const fJudged = stdCol('judgedL', judgedL); const fExcess = stdCol('excessL', excessL);
+  // Fuel checked against standard is left out of the table (user, 29 Dec 2026: it read larger than fuel used, as it
+  // also counts machines judged on their refills); fuel above standard stays
+  const fExcess = stdCol('excessL', excessL);
   const vsCell = (v) => (v != null ? pct(v, { signed: true }) : '–');
   // Fuel used as the tank sensors measured it, the department table's Fuel used column, footed to its total
   const fUsed = footed(rowsL.map((d) => d.burnedL ?? 0), whole(rowsL.reduce((t, d) => t + (d.burnedL ?? 0), 0)));
@@ -746,29 +748,34 @@ ${lchart}
   const rows1 = deps.map((d, i) => {
     const s = sd[d.label] ?? {};
     return [`<b>${esc(d.label)}</b>`, n0(d.machines), n0(d.fills), fUsed[i] ? n0(fUsed[i]) : '–', n0(fIssued[i]), d.reqL ? n0(fReq[i]) : '–', d.reqL ? n0(fOnReq[i]) : '–',
-      vsCell(vs[i]), s.judgedL ? n0(fJudged[i]) : '–', s.excessL ? n0(fExcess[i]) : '–'];
+      vsCell(vs[i]), s.excessL ? n0(fExcess[i]) : '–'];
   });
   if (small.length) {
     const o = deps.length;
     rows1.push([`Others (${small.length} departments)`, n0(sm('machines')), n0(sm('fills')), fUsed[o] ? n0(fUsed[o]) : '–', n0(fIssued[o]), fReq[o] ? n0(fReq[o]) : '–', fReq[o] ? n0(fOnReq[o]) : '–', vsCell(vs[o]),
-      fJudged[o] ? n0(fJudged[o]) : '–', fExcess[o] ? n0(fExcess[o]) : '–']);
+      fExcess[o] ? n0(fExcess[o]) : '–']);
   }
-  const tot1 = ['Total', n0(fuel.machines), n0(fuel.fills), n0(fUsed.reduce((t, v) => t + v, 0)), n0(wholeL(issued)), n0(req.reqL), n0(onReqL), vsCell(vsTot), n0(judgedL), n0(excessL)];
+  // Machines total is the column's sum (user, 29 Dec 2026: show 287, not 249): a machine fuelled for several departments
+  // counts in each, and the note gives the machines fuelled in all
+  const machRows = deps.reduce((t, d) => t + (d.machines ?? 0), 0) + (small.length ? sm('machines') : 0);
+  const tot1 = ['Total', n0(machRows), n0(fuel.fills), n0(fUsed.reduce((t, v) => t + v, 0)), n0(wholeL(issued)), n0(req.reqL), n0(onReqL), vsCell(vsTot), n0(excessL)];
   // The fills in two groups, with a request and without (user, 28 Dec 2026: "just two categories for simplicity"); the
   // litres issued on requests of known quantity against that quantity, and the full tanks of unknown size apart
   const noReqFills = fuel.fills - req.reqFills - req.fullTankFills;
   const withReqL = onReqL + unsizedL;
   // The note under the department table, in the user's words (user, 18 Dec 2026), its figures from the month
   const noteLeft = [
-    req.fullTankFills ? `${n0(unsizedL)} L from ${count(req.fullTankFills)} request${s_(req.fullTankFills)} with no recorded tank size` : null,
+    req.fullTankFills ? `${n0(unsizedL)} L from ${count(req.fullTankFills)} full-tank fill${s_(req.fullTankFills)} with no recorded tank size` : null,
     noReqFills ? `${n0(noReqL)} L from ${count(noReqFills)} fill${s_(noReqFills)} without a request` : null,
   ].filter(Boolean);
   const deptNote = 'Issued vs requested compares the amount of fuel given to the amount requested.'
     + (noteLeft.length ? ` It excludes ${andList(noteLeft)}.` : '')
-    + ' Fuel checked against standard compares actual fuel use with the expected amount for each machine, based on tank sensor readings on monitored shifts, or on fuel records between refills.'
     + ' Fuel above standard shows the total amount used above the expected level, based on hours worked or distance travelled.'
     + ' A machine’s shifts under standard offset its shifts above it; a machine under standard does not offset another above it.'
-    + ' A machine fuelled for more than one department is counted under each.';
+    + ' Each machine’s fuel above standard is shown under the department that drew most of its fuel.'
+    + (machRows !== fuel.machines
+      ? ` In Machines, a machine fuelled for more than one department is counted under each, so the column adds to ${n0(machRows)}; ${n0(fuel.machines)} machine${s_(fuel.machines)} ${fuel.machines === 1 ? 'was' : 'were'} fuelled in all.`
+      : '');
   // One form for issued against requested, the gap as the chart and the table print it (user, 28 Dec 2026: "71%" in
   // the text against "−29%" under the chart read as two figures)
   const reqGap = reqRatio != null ? Math.abs(1 - reqRatio) : null;
@@ -820,7 +827,7 @@ ${legend([['Fuel used (tank sensors)', TINT], ['Requested', STEEL], ['Issued on 
 <div class="s1-grid"><div>${chart1}</div>${s1Notes.length ? `<div class="notes"><b class="h">Notes</b>${s1Notes.map((t) => `<p>${t}</p>`).join('')}</div>` : '<div></div>'}</div>`);
   // The table on a page of its own (user, 29 Dec 2026: "the table will go to the next page")
   tblk('s1', 'Fuel by department', '<h2>Fuel by department</h2>',
-  ['Department', 'Machines', 'Fills', 'Fuel used (L)', 'Issued (L)', 'Requested (L)', 'Issued on<br>requests (L)', 'Issued vs<br>requested', 'Fuel checked<br>against standard (L)', 'Fuel above<br>standard (L)'], rows1,
+  ['Department', 'Machines', 'Fills', 'Fuel used (L)', 'Issued (L)', 'Requested (L)', 'Issued on<br>requests (L)', 'Issued vs<br>requested', 'Fuel above<br>standard (L)'], rows1,
   // what each column means, in a note (user, 18 Dec 2026: "Checked" was vague for an executive report)
   { total: tot1, post: `<div class="note"><b>Note:</b> ${deptNote}</div>`, brk: true });
   // Only when its shifts are the summary's, so the two cannot disagree (user, 28 Dec 2026: "this page says this and
