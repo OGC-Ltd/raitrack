@@ -226,6 +226,10 @@ export function packOps(doc) {
             // December "Fuel by machine" went on to page 8 whole, 16 mm past its foot, the total
             // row under the page's footer, as the overrun cost less than carrying rows over.
             if (first && !out.length) out.push([[j + 1, 0], h, 0]);
+            // A block kept with the next that cannot share its page: the page ends after it all the same, rather than
+            // no layout at all (29 Dec 2026: Section 1's opening kept with a block taller than the room under it left
+            // the report with the cover only)
+            else if (!out.length) out.push([[j, rr], used, 0]);
             return out;
           }
           used += gap + h;

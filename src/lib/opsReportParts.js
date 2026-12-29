@@ -194,7 +194,7 @@ h3 { font-size: 10.5pt; font-weight: 700; margin: 0 0 1.4mm }
 .card-mini div { height: 100% }
 .card-key { display: flex; flex-wrap: wrap; gap: 1mm 4.5mm; font-size: 8.6pt; margin-bottom: 1.4mm }
 .card-key i { display: inline-block; width: 2.6mm; height: 2.6mm; margin-right: 1.3mm; vertical-align: -.25mm }
-.card-cmp { display: grid; grid-template-columns: auto 1fr; gap: 1.6mm 3.5mm; align-items: center; font-size: 9pt; margin: 2.4mm 0 2mm }
+.card-cmp { display: grid; grid-template-columns: auto 1fr; gap: 1.2mm 3.5mm; align-items: center; font-size: 9pt; margin: 1.8mm 0 1.6mm }
 .card-cmp div { height: 4.2mm; border-radius: .6mm }
 .s1-grid { display: grid; grid-template-columns: 1.55fr 1fr; gap: 6mm; align-items: start }
 .notes { background: ${SOFT}; border-left: 1.3mm solid ${GOLD}; padding: 3.2mm 4.2mm; font-size: 9.6pt; line-height: 1.45 }
@@ -464,27 +464,26 @@ export function groupedBars(cats, series, { w = FULL_W, h = 250, unit = ' L', la
 /** Section 1's chart column, 1.55 of 2.55 of the body less the 6 mm gap: drawn to it, its type stays true to size. */
 export const s1ChartW = (w) => Math.round(((w - 6 * (96 / 25.4)) * 1.55) / 2.55);
 
-export function groupedHbars(cats, series, { w = FULL_W, labelW = 110, right = 52, bar = 7, labels = null } = {}) {
+export function groupedHbars(cats, series, { w = FULL_W, labelW = 110, right = 52, bar = 5, labels = null } = {}) {
   const k = series.length;
-  const row = bar * k + 2 * (k - 1) + 12;
+  // 25 px a row of three: twelve departments in 300 px, so the chart and the cards share the section's first page,
+  // landscape too
+  const row = bar * k + 1.5 * (k - 1) + 7;
   const top = 2; const bodyH = row * cats.length;
-  const h = top + bodyH + 22;
+  // no axis under it, as the approved design (user, 29 Dec 2026): the table on the next page gives every figure, and
+  // the page keeps room for the cards and the chart together
+  const h = top + bodyH + 4;
   const pw = w - labelW - right;
-  const [topv, ticks] = nice(Math.max(0, ...series.flatMap((s) => s.values.map((v) => v || 0))) || 1);
-  const out = [];
-  for (const t of ticks) {
-    const x = labelW + (pw * t) / topv;
-    out.push(`<line x1="${f1(x)}" x2="${f1(x)}" y1="${top}" y2="${top + bodyH}" stroke="${t ? GRID : MUT}" stroke-width="${t ? 0.8 : 1}"/>`);
-    out.push(`<text x="${f1(x)}" y="${top + bodyH + 15}" text-anchor="middle" fill="${MUT}" font-size="11">${tickLabel(t, ' L')}</text>`);
-  }
+  const topv = Math.max(0, ...series.flatMap((s) => s.values.map((v) => v || 0))) || 1;
+  const out = [`<line x1="${labelW}" x2="${labelW}" y1="${top}" y2="${top + bodyH}" stroke="${MUT}" stroke-width="1"/>`];
   cats.forEach((c, i) => {
-    const y = top + row * i + 6;
-    out.push(`<text x="${labelW - 8}" y="${f1(y + (row - 12) / 2 + 4.5)}" text-anchor="end" fill="${INK}" font-size="12.5">${esc(c)}</text>`);
+    const y = top + row * i + 3.5;
+    out.push(`<text x="${labelW - 8}" y="${f1(y + (row - 7) / 2 + 4.5)}" text-anchor="end" fill="${INK}" font-size="12.5">${esc(c)}</text>`);
     series.forEach((s, j) => {
       const v = s.values[i] || 0;
-      if (v > 0) out.push(`<rect x="${labelW}" y="${f1(y + j * (bar + 2))}" width="${f1(Math.max((pw * v) / topv, 1))}" height="${bar}" fill="${s.fill}"/>`);
+      if (v > 0) out.push(`<rect x="${labelW}" y="${f1(y + j * (bar + 1.5))}" width="${f1(Math.max((pw * v) / topv, 1))}" height="${bar}" fill="${s.fill}"/>`);
     });
-    if (labels?.[i]) out.push(`<text x="${w - 4}" y="${f1(y + (row - 12) / 2 + 4.5)}" text-anchor="end" font-weight="700" fill="${INK}" font-size="12">${esc(labels[i])}</text>`);
+    if (labels?.[i]) out.push(`<text x="${w - 4}" y="${f1(y + (row - 7) / 2 + 4.5)}" text-anchor="end" font-weight="700" fill="${INK}" font-size="12">${esc(labels[i])}</text>`);
   });
   return svg(w, h, out.join(''));
 }
