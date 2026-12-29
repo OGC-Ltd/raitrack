@@ -778,11 +778,12 @@ ${lchart}
     ? `, none of them with a department`
     : noReqBy.length ? ` (${named(noReqBy)})` : '';
   const noteLeft = [
-    req.fullTankFills ? `${n0(unsizedL)} L from ${count(req.fullTankFills)} full-tank fill${s_(req.fullTankFills)} with no recorded tank size${unsizedBy.length ? ` (${named(unsizedBy)})` : ''}` : null,
+    req.fullTankFills ? `${n0(unsizedL)} L issued on full-tank requests where the tank capacity is unknown${unsizedBy.length ? ` (${named(unsizedBy)})` : ''}` : null,
     noReqFills ? `${n0(noReqL)} L from ${count(noReqFills)} fill${s_(noReqFills)} without a request${noReqWhere}` : null,
   ].filter(Boolean);
   const deptNote = 'Issued vs requested compares the amount of fuel given to the amount requested.'
-    + (noteLeft.length ? ` It excludes ${andList(noteLeft)}.` : '')
+    // the two parts joined with ", and" (user, 29 Dec 2026: option B), the first carrying its own list of departments
+    + (noteLeft.length ? ` It excludes ${noteLeft.join(', and ')}.` : '')
     + ' Fuel above standard shows the total amount used above the expected level, based on hours worked or distance travelled.'
     + (machRows !== fuel.machines
       ? ` In Machines, a machine fuelled for more than one department is counted under each, so the column adds to ${n0(machRows)}; ${n0(fuel.machines)} machine${s_(fuel.machines)} ${fuel.machines === 1 ? 'was' : 'were'} fuelled in all.`
