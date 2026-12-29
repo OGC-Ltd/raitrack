@@ -21,7 +21,7 @@ import { reportNumber } from './reportLetterhead';
 import { isTestAccount, unitRef, deptName, IDLE_ENGINE_H } from './opsReport';
 import { workPlanMap, ISSUED } from './opsReportMap';
 import {
-  CSS, LANDSCAPE_CSS, FULL_W, FULL_W_LANDSCAPE, esc, n0, n1, pct, kL, dm, drange, andList, proper, card, barCard, table, fitWidths, legend, toFixedEven, footed, pctNum,
+  CSS, LANDSCAPE_CSS, FULL_W, FULL_W_LANDSCAPE, esc, n0, n1, pct, kL, dm, drange, andList, proper, card, barCard, splitCard, table, fitWidths, legend, toFixedEven, footed, pctNum,
   groupedBars, hbars, dumbbell, linesChart, runPct, runBand, runKey,
   INK, NAVY, GOLD, STEEL, TINT, LIGHT, SLATE, CORAL,
 } from './opsReportParts';
@@ -357,7 +357,7 @@ export function opsReportHtml(rep, { companyName, orgCode, logos, now = Date.now
   const kasulu = String(orgCode ?? '').toUpperCase() === 'KASULU';
   const { blocks, blk, pin, intro, tblk } = makeBlocks(W);
 
-  const { fuel, standard: std, points: pts, plans, work, breaches: br, operators: ops, groups, fleet } = rep;
+  const { fuel, standard: std, points: pts, plans, work, breaches: br, operators: ops, groups } = rep;
   const req = fuel.requested;
   const issued = fuel.litres;
   /** A figure as the whole number the page prints. */
@@ -461,9 +461,14 @@ export function opsReportHtml(rep, { companyName, orgCode, logos, now = Date.now
   const nDepts = Object.keys(deptWork).length;
   // The units list is the fleet monitored now: say how many planned machines are in it and how many not (user, 2 Dec 2026)
   const coverCards = [
-    card('Planning departments', n0(nDepts), `with approved work plans, ${drange(work.from, work.to)}`, 'sitemap'),
-    card('Machines on approved plans', n0(work.machines), `${n0(work.machinesTracked)} of the ${n0(fleet.units)} monitored unit${s_(fleet.units)} · ${n0(work.machines - work.machinesTracked)} not monitored`, 'tractor'),
-    card('Pump fills', n0(fuel.fills), `at ${pts.rows.length} fuel points, ${drange(fuel.from, fuel.to)}`, 'pump'),
+    // No dates on the cards: the cover gives the period (user, 29 Dec 2026)
+    card('Planning departments', n0(nDepts), 'with approved work plans', 'sitemap'),
+    // Split by a thin bar into those with trackers and those without (user, 29 Dec 2026, option A); the site's tracked
+    // units not on the plans are not part of the 219, so that total left the card
+    splitCard('Machines on approved plans', n0(work.machines), [
+      [`${n0(work.machinesTracked)} with trackers`, work.machinesTracked, TINT], [`${n0(work.machines - work.machinesTracked)} without`, work.machines - work.machinesTracked, GOLD],
+    ], 'tractor'),
+    card('Pump fills', n0(fuel.fills), `Across ${pts.rows.length} fuel point${s_(pts.rows.length)}`, 'pump'),
     card('Operators on the plans', n0(work.operators), `and ${n0(work.supervisors)} supervisors`, 'users'),
   ].join('');
   // The template's "Scope:" line with this month's figures, the cards' own counts (user, 2 Dec 2026). It was under

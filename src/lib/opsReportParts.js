@@ -188,6 +188,8 @@ h3 { font-size: 10.5pt; font-weight: 700; margin: 0 0 1.4mm }
 .card-w { grid-column: span 2 }
 .card-bar { display: flex; height: 6mm; border-radius: .8mm; overflow: hidden; margin: 3.2mm 0 1.6mm; background: rgba(255,255,255,.14) }
 .card-bar div { height: 100% }
+.card-mini { display: flex; height: 2.2mm; border-radius: 1.1mm; overflow: hidden; margin: 1.4mm 0 1.6mm; background: rgba(255,255,255,.14) }
+.card-mini div { height: 100% }
 .card-key { display: flex; flex-wrap: wrap; gap: 1mm 4.5mm; font-size: 8.6pt; margin-bottom: 1.4mm }
 .card-key i { display: inline-block; width: 2.6mm; height: 2.6mm; margin-right: 1.3mm; vertical-align: -.25mm }
 table.t { width: 100%; border-collapse: collapse; font-size: 9.4pt; line-height: 1.3 }
@@ -276,6 +278,19 @@ export const barCard = (label, parts, sub, ic = null) => {
   const key = parts.map(([n, , t, c]) => `<span><i style="background:${c}"></i>${esc(n)} ${t}</span>`).join('');
   return `<div class="card card-w">${ic ? `<div class="card-ic">${icon(ic, 17, '#fff')}</div>` : ''}<div class="card-l">${esc(label)}</div>`
     + `<div class="card-bar">${segs}</div><div class="card-key">${key}</div>${sub ? `<div class="card-s">${sub}</div>` : ''}</div>`;
+};
+
+/**
+ * A card of the usual size whose figure is split by a thin bar under it, each part named in the key (user, 29 Dec
+ * 2026: the machines on approved plans as 122 with trackers and 97 without, not "122 of the 188 monitored units").
+ * `parts`: [text, value, colour].
+ */
+export const splitCard = (label, value, parts, ic = null) => {
+  const total = parts.reduce((t, [, v]) => t + Math.max(v, 0), 0);
+  const segs = total > 0 ? parts.filter(([, v]) => v > 0).map(([, v, c]) => `<div style="width:${((v / total) * 100).toFixed(2)}%;background:${c}"></div>`).join('') : '';
+  const key = parts.map(([t, , c]) => `<span><i style="background:${c}"></i>${t}</span>`).join('');
+  return `<div class="card">${ic ? `<div class="card-ic">${icon(ic, 17, '#fff')}</div>` : ''}<div class="card-l">${esc(label)}</div><div class="card-v">${value}</div>`
+    + `<div class="card-mini">${segs}</div><div class="card-key">${key}</div></div>`;
 };
 
 const plain = (c) => String(c ?? '').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");

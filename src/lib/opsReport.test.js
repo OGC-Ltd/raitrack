@@ -238,11 +238,15 @@ describe('the report’s figures', () => {
     // EX-18's register link points at a vehicle that is not among the month's units: a stale link
     const stale = report({ fuel: { ...FUEL, machines: [{ reference: 'EX-18', vehicleId: 'gone' }] } });
     expect([stale.work.machinesTracked, stale.work.states.untracked, stale.work.untrackedH, stale.work.trackedH]).toEqual([0, 1, 8, 0]);
-    // the cover says how many planned machines are among the monitored units, and how many are not
-    const machinesCard = (rep) => [...opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html
-      .matchAll(/<div class="card-s">([^<]*)<\/div>/g)].map((m) => m[1])[1];
-    expect(machinesCard(live)).toBe('1 of the 2 monitored units · 0 not monitored');
-    expect(machinesCard(stale)).toBe('0 of the 2 monitored units · 1 not monitored');
+    // page 2 splits the planned machines by a thin bar into those with trackers and those without (user, 29 Dec 2026)
+    const machinesCard = (rep) => {
+      const html = opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html;
+      const at = html.slice(html.indexOf('<div class="card-l">Machines on approved plans</div>'));
+      const key = /<div class="card-key">(.*?)<\/div><\/div>/.exec(at)[1];
+      return [...key.matchAll(/<\/i>([^<]*)<\/span>/g)].map((m) => m[1]);
+    };
+    expect(machinesCard(live)).toEqual(['1 with trackers', '0 without']);
+    expect(machinesCard(stale)).toEqual(['0 with trackers', '1 without']);
   });
 });
 
@@ -378,7 +382,8 @@ describe('the document', () => {
     expect(printed(doc.html)).not.toMatch(/undefined|NaN|Infinity/);
     // the summary cards: one figure on each line (user, 29 Dec 2026, Sample 2), the planned hours on one card whose bar
     // splits them into parts that add up to them
-    const lines = [...doc.html.matchAll(/<div class="card-s">([^<]*)<\/div>/g)].map((m) => m[1]).slice(4);
+    // page 2's machines card has a bar, no line, so three of its four cards have one
+    const lines = [...doc.html.matchAll(/<div class="card-s">([^<]*)<\/div>/g)].map((m) => m[1]).slice(3);
     expect(lines).toEqual([
       'no fuel could be checked', '50% of all fills',
       'Machines with trackers worked 75% of their planned hours.', 'of 1 shift on machines with trackers', '0 high-severity',
@@ -388,7 +393,7 @@ describe('the document', () => {
     expect(doc.html).toMatch(/<div class="card-l">Fuel issued: [\d,]+ L · across 2 fills<\/div>/);
     expect(doc.html).toContain('<div class="card-l">Planned hours: 8</div>');
     expect(doc.html).not.toContain('<div class="card-l">Plans submitted on time</div>');
-    expect([...doc.html.matchAll(/<span><i style="background:[^"]+"><\/i>([^<]*)<\/span>/g)].map((m) => m[1]).slice(0, 6))
+    expect([...doc.html.matchAll(/<span><i style="background:[^"]+"><\/i>([^<]*)<\/span>/g)].map((m) => m[1]).slice(2, 8))
       .toEqual(['Against requests 200 L', 'Full tank, size not recorded 300 L', 'No request 0 L', 'Worked 6 h', 'Not worked 2 h', 'Not monitored 0 h']);
     // the opening: the shifts and hours, then the fuel (user, 28 Dec 2026); where each record starts is a note at the
     // foot of the page by the Scope line, those starting the same day together
