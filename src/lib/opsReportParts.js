@@ -288,8 +288,7 @@ export const barCard = (label, parts, sub, ic = null) => {
 export const splitCard = (label, value, parts, ic = null) => {
   const total = parts.reduce((t, [, v]) => t + Math.max(v, 0), 0);
   const segs = total > 0 ? parts.filter(([, v]) => v > 0).map(([, v, c]) => `<div style="width:${((v / total) * 100).toFixed(2)}%;background:${c}"></div>`).join('') : '';
-  // A part with no text is drawn in the bar but left out of the key
-  const key = parts.filter(([t]) => t).map(([t, , c]) => `<span><i style="background:${c}"></i>${t}</span>`).join('');
+  const key = parts.map(([t, , c]) => `<span><i style="background:${c}"></i>${t}</span>`).join('');
   return `<div class="card">${ic ? `<div class="card-ic">${icon(ic, 17, '#fff')}</div>` : ''}<div class="card-l">${esc(label)}</div><div class="card-v">${value}</div>`
     + `<div class="card-mini">${segs}</div><div class="card-key">${key}</div></div>`;
 };

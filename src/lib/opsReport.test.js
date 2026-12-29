@@ -456,7 +456,8 @@ describe('the document', () => {
     // tank readings only: the refills' litres stay on the Fuel above standard card (user, 28 Dec 2026: "keep only the tank readings")
     expect(loose).toContain('<li><b>Machines used 64% of the fuel expected on monitored shifts.</b> Over 655 shifts they used 35,323 L, against 54,837 L expected.</li>');
     expect(printed(loose)).not.toMatch(/refilled into|measured in total/);
-    expect(loose).toContain('12% of 44,271 L checked');
+    // the overuse card: how many units went over and the one with the most (user, 29 Dec 2026)
+    expect(loose).toContain('<div class="card-s">by 1 unit · highest DG-21 (30%)</div>');
     // the finding and the fleet note give the figures too
     expect(loose).toContain('Elsewhere machines burned well under their standard: 64% of it across 655 checked shifts, so a loss of a third would still read as “within standard”.');
     expect(loose).toContain('Checked shifts burned 64% of the register standard: confirm the rates with dip tests before using them to measure losses.');
@@ -499,9 +500,10 @@ describe('the document', () => {
     // machines, and says so in one short line (user, 4 Dec 2026: the line naming both parts "looks vague and hard to
     // intepreate"). November: 5,185.4 of 44,271.15 L
     // titled for individual units, so it isn't read as a fleet-wide figure (user, 29 Dec 2026)
-    const card2 = /<div class="card-l">Overuse by individual units<\/div><div class="card-v">[^<]*<\/div><div class="card-mini">.*?<\/div><div class="card-key"><span><i[^>]*><\/i>([^<]*)<\/span>/
-      .exec(opening({ ...rep, standard: { ...rep.standard, judgedL: 44271.15, excessL: 5185.4, excessShare: 5185.4 / 44271.15, consumedL: 35323.15 } }).html)?.[1];
-    expect(card2).toBe('12% of 44,271 L checked');
+    const card2 = /<div class="card-l">Overuse by individual units<\/div><div class="card-v">[^<]*<\/div><div class="card-s">([^<]*)<\/div>/
+      .exec(opening({ ...rep, standard: { ...rep.standard, judgedL: 44271.15, excessL: 5185.4, excessShare: 5185.4 / 44271.15, consumedL: 35323.15,
+        top: [{ ref: 'DG-21', excessL: 1555 }, { ref: 'EX-18', excessL: 336.6 }] } }).html)?.[1];
+    expect(card2).toBe('by 2 units · highest DG-21 (30%)');
     // the fuel above standard is on the machines whose use can be measured, as on the card
     expect(opening({ ...rep, standard: { ...rep.standard, excessL: 5185.4 } }).lede).toContain('; on these machines, 5,185 L was used above standard.');
     // the review's litres not the litres issued: no split

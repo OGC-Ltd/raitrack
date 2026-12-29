@@ -563,13 +563,11 @@ export function opsReportHtml(rep, { companyName, orgCode, logos, now = Date.now
     : card('Fuel issued', '0 L', 'no fills', 'pump');
   const cards8 = [
     fuelCard,
-    // "Individual units" so it isn't read as a fleet-wide figure: a unit under standard doesn't offset another above it
-    // (user, 29 Dec 2026). The bar is all the fuel checked; the gold part is the overuse.
-    judgedL > 0
-      ? splitCard('Overuse by individual units', kL(excessL), [
-        ['', Math.max(judgedL - excessL, 0), TINT], [`${pct(excessL / judgedL)} of ${n0(whole(judgedL))} L checked`, excessL, GOLD],
-      ], 'drop')
-      : card('Overuse by individual units', kL(excessL), 'no fuel could be checked', 'drop'),
+    // "Individual units" so it isn't read as a fleet-wide figure: a unit under standard doesn't offset another above it.
+    // The line gives how many units went over and the one with the most, as its share of the total (user, 29 Dec 2026)
+    card('Overuse by individual units', kL(excessL), excessL > 0 && top
+      ? `by ${n0(std.top.length)} unit${s_(std.top.length)} · highest ${esc(top.ref)} (${pct(top.excessL / excessL)})`
+      : (judgedL > 0 ? 'no unit used fuel above standard' : 'no fuel could be checked'), 'drop'),
     // What the flags say is in Section 2 and the Definitions (user, 4 Dec 2026); the card gives the share
     card('Fills with quantity discrepancies', n0(qty), fuel.fills ? `${pct(qty / fuel.fills)} of all fills` : 'no fills', 'bell'),
     hoursCard,
