@@ -194,6 +194,13 @@ h3 { font-size: 10.5pt; font-weight: 700; margin: 0 0 1.4mm }
 .card-mini div { height: 100% }
 .card-key { display: flex; flex-wrap: wrap; gap: 1mm 4.5mm; font-size: 8.6pt; margin-bottom: 1.4mm }
 .card-key i { display: inline-block; width: 2.6mm; height: 2.6mm; margin-right: 1.3mm; vertical-align: -.25mm }
+.card-cmp { display: grid; grid-template-columns: auto 1fr; gap: 1.6mm 3.5mm; align-items: center; font-size: 9pt; margin: 2.4mm 0 2mm }
+.card-cmp div { height: 4.2mm; border-radius: .6mm }
+.s1-grid { display: grid; grid-template-columns: 1.55fr 1fr; gap: 6mm; align-items: start }
+.notes { background: ${SOFT}; border-left: 1.3mm solid ${GOLD}; padding: 3.2mm 4.2mm; font-size: 9.6pt; line-height: 1.45 }
+.notes b.h { display: block; font-size: 9pt; letter-spacing: .1em; text-transform: uppercase; color: ${NAVY}; margin-bottom: 2mm }
+.notes p { margin: 0 0 2.4mm }
+.notes p:last-child { margin-bottom: 0 }
 table.t { width: 100%; border-collapse: collapse; font-size: 9.4pt; line-height: 1.3 }
 table.t th { text-align: left; font-weight: 700; font-size: 8.6pt; color: ${MUT}; border-bottom: .8pt solid ${INK}; padding: 1mm 1.2mm 1mm 0; vertical-align: bottom; line-height: 1.22;
   white-space: nowrap }
@@ -289,6 +296,16 @@ export const barCard = (label, parts, sub, ic = null, zones = []) => {
   const key = parts.map(([n, , t, c]) => `<span><i style="background:${c}"></i>${esc(n)} ${t}</span>`).join('');
   return `<div class="card card-w">${ic ? `<div class="card-ic">${icon(ic, 17, '#fff')}</div>` : ''}<div class="card-l">${esc(label)}</div>`
     + `<div class="card-bar">${segs}</div><div class="card-key">${key}</div>${sub ? `<div class="card-s">${sub}</div>` : ''}</div>`;
+};
+
+/**
+ * A wide card comparing amounts on one scale, a bar each with its words to its left (user, 29 Dec 2026: Section 1's
+ * requested against issued). `rows`: [text, value, colour].
+ */
+export const compareCard = (label, rows, sub) => {
+  const mx = Math.max(0, ...rows.map(([, v]) => v || 0));
+  const bars = rows.map(([t, v, c]) => `<span>${t}</span><div style="width:${mx > 0 ? ((Math.max(v, 0) / mx) * 100).toFixed(2) : 0}%;background:${c}"></div>`).join('');
+  return `<div class="card card-w"><div class="card-l">${esc(label)}</div><div class="card-cmp">${bars}</div>${sub ? `<div class="card-s">${sub}</div>` : ''}</div>`;
 };
 
 /**
@@ -436,6 +453,38 @@ export function groupedBars(cats, series, { w = FULL_W, h = 250, unit = ' L', la
       out.push(`<text x="${f1(gx + (bw * k - 1.6) / 2)}" y="${f1(top + ph - (ph * v) / topv - 6)}" text-anchor="middle" font-weight="700" fill="${INK}" font-size="12">${esc(labels[i])}</text>`);
     }
     lines[i].forEach((ln, j) => out.push(`<text x="${f1(left + gw * i + gw / 2)}" y="${h - bottom + 19 + 14 * j}" text-anchor="middle" fill="${INK}" font-size="12.5">${esc(ln)}</text>`));
+  });
+  return svg(w, h, out.join(''));
+}
+
+/**
+ * Grouped bars lying down: a row a category, a thin bar a series, its label in a column at the right (user, 29 Dec
+ * 2026: Section 1's used, requested and issued on requests by department). series: [{ name, values, fill }].
+ */
+/** Section 1's chart column, 1.55 of 2.55 of the body less the 6 mm gap: drawn to it, its type stays true to size. */
+export const s1ChartW = (w) => Math.round(((w - 6 * (96 / 25.4)) * 1.55) / 2.55);
+
+export function groupedHbars(cats, series, { w = FULL_W, labelW = 110, right = 52, bar = 7, labels = null } = {}) {
+  const k = series.length;
+  const row = bar * k + 2 * (k - 1) + 12;
+  const top = 2; const bodyH = row * cats.length;
+  const h = top + bodyH + 22;
+  const pw = w - labelW - right;
+  const [topv, ticks] = nice(Math.max(0, ...series.flatMap((s) => s.values.map((v) => v || 0))) || 1);
+  const out = [];
+  for (const t of ticks) {
+    const x = labelW + (pw * t) / topv;
+    out.push(`<line x1="${f1(x)}" x2="${f1(x)}" y1="${top}" y2="${top + bodyH}" stroke="${t ? GRID : MUT}" stroke-width="${t ? 0.8 : 1}"/>`);
+    out.push(`<text x="${f1(x)}" y="${top + bodyH + 15}" text-anchor="middle" fill="${MUT}" font-size="11">${tickLabel(t, ' L')}</text>`);
+  }
+  cats.forEach((c, i) => {
+    const y = top + row * i + 6;
+    out.push(`<text x="${labelW - 8}" y="${f1(y + (row - 12) / 2 + 4.5)}" text-anchor="end" fill="${INK}" font-size="12.5">${esc(c)}</text>`);
+    series.forEach((s, j) => {
+      const v = s.values[i] || 0;
+      if (v > 0) out.push(`<rect x="${labelW}" y="${f1(y + j * (bar + 2))}" width="${f1(Math.max((pw * v) / topv, 1))}" height="${bar}" fill="${s.fill}"/>`);
+    });
+    if (labels?.[i]) out.push(`<text x="${w - 4}" y="${f1(y + (row - 12) / 2 + 4.5)}" text-anchor="end" font-weight="700" fill="${INK}" font-size="12">${esc(labels[i])}</text>`);
   });
   return svg(w, h, out.join(''));
 }

@@ -388,6 +388,8 @@ describe('the document', () => {
       // the discrepancies card names the fuel point with the most, by count (user, 29 Dec 2026)
       'no fuel could be checked', 'Most cases recorded at Logistics 1 pump: 1',
       'Machines with trackers worked 75% of their planned hours.', 'no cases recorded', '0 high-severity',
+      // Section 1's cards (user, 29 Dec 2026)
+      'Issued 20% below the quantity requested.', '0 fills',
     ]);
     // the fuel issued and the planned hours each one card whose bar adds up to its total; no plans-on-time card
     // (user, 29 Dec 2026)
@@ -495,7 +497,6 @@ describe('the document', () => {
     // 47,817 + 40,771 = 88,588 whole litres issued; 76 + 116 = 192, the machines on the Fuel issued card
     expect(lede).toContain('Of the 88,588 L of fuel issued, 47,817 L went to machines with a standard burn rate, against which their consumption can be checked; on these machines, no fuel was used above standard. The remaining 40,771 L went to machines without a standard burn rate, so their consumption cannot yet be checked against standard.');
     expect(html).toContain('88,588 L issued at the pumps on');
-    expect(html).toContain('88,588 L of fuel was issued across');
     expect(html).toContain('<div class="card-l">Fuel issued: 88,588 L · across 2 fills</div>');
     // the share above standard is out of the litres judged against register rates, not the litres issued to those
     // machines, and says so in one short line (user, 4 Dec 2026: the line naming both parts "looks vague and hard to
@@ -672,11 +673,13 @@ describe('Section 1’s department chart', () => {
     expect(rep.fuel.byDept.some((d) => 'expectedL' in d)).toBe(false);
     const html = printed(opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html);
     expect(html).toContain('Fuel by department: used, requested and issued');
-    for (const t of ['Fuel used', 'Requested', 'Issued']) expect(html).toMatch(new RegExp(`>${t}</`));
+    // the bars lying down: what the tank sensors measured, the requested, and the issued on requests, so they compare
+    // what the % compares (user, 29 Dec 2026)
+    for (const t of ['Fuel used \\(tank sensors\\)', 'Requested', 'Issued on requests']) expect(html).toMatch(new RegExp(`>${t}</`));
     expect(html).not.toMatch(/Expected burn|rated consumption/);
     expect(html).not.toMatch(/Issued, all fills|Issued against those requests|litres on the request\)/);
     // the note in plain words (user, 3 Dec 2026: the first one was "very confusing")
-    expect(html).toContain('<div class="sub">Fuel used is the fuel measured by tank sensors during planned shifts. Not every shift has a sensor reading, so it covers only part of each department’s work. Requested is the fuel departments asked for; issued is the fuel dispensed at the pumps. The percentage compares the fuel issued against requests with the quantity requested.</div>');
+    expect(html).toContain('<div class="sub">Fuel used is the fuel the tank sensors measured on planned shifts. Requested and issued are requests with a known quantity only; the percentage compares the fuel issued on them with the quantity requested.</div>');
     // and no note under the table (user, 3 Dec 2026: the Others list and the judged source taken out)
     expect(html).not.toMatch(/Others: |Checked and above standard:/);
   });
@@ -730,9 +733,21 @@ describe('a shift’s fuel used with its fills as the pumps record them now', ()
 describe('Section 1’s opening', () => {
   /** The department table's cells, header and total row included, as printed. */
   const deptRows = (html) => {
-    const at = html.indexOf('<h2>Fuel by department: actual burn');
+    const at = html.indexOf('<h2>Fuel by department</h2>');
     const t = html.slice(html.indexOf('<table', at), html.indexOf('</table>', at));
     return [...t.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)].map((m) => [...m[1].matchAll(/<t[hd][^>]*>([\s\S]*?)<\/t[hd]>/g)].map((c) => c[1].replace(/<br>/g, ' ').replace(/<[^>]+>/g, '').trim()));
+  };
+
+  /** Section 1's cards as printed: each card's words, the opening line, the notes (user, 29 Dec 2026). */
+  const s1 = (html) => {
+    const at = html.indexOf('<h1>Fuel control: requested, issued and checked against standard</h1>');
+    const part = html.slice(at, html.indexOf('<h2>Fuel by department</h2>', at));
+    const cards = part.slice(part.indexOf('<div class="cards">'), part.indexOf('<h2>'));
+    return {
+      lede: /<p class="lede">([^<]*)<\/p>/.exec(part)?.[1] ?? null,
+      cards: cards.split(/<div class="card(?: card-w)?">/).slice(1).map((c) => c.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()),
+      notes: [...part.matchAll(/<div class="notes">([\s\S]*?)<\/div>/g)].flatMap((m) => [...m[1].matchAll(/<p>([\s\S]*?)<\/p>/g)].map((p) => p[1].replace(/<[^>]+>/g, ''))),
+    };
   };
 
   it('says what the requests came to, in parts that add up (user, 2 Dec 2026: "the numbers here are not adding up")', () => {
@@ -744,21 +759,53 @@ describe('Section 1’s opening', () => {
     ];
     const rep = report({ ops: { ...OPS, fills } });
     const html = printed(opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html);
-    const intro = /From 15 Nov[^<]*/.exec(html)?.[0];
-    // the gap in the chart's form, "less than requested" (user, 28 Dec 2026)
-    expect(intro).toBe('From 15 Nov, the first day of pump records in the month, 651 L of fuel was issued across 4 fills. Of this, 601 L (3 fills) was issued against fuel requests, and 50 L (1 fill) was issued without a request. Where the quantity requested is known (requests stating the litres required), 301 L was issued against 400 L requested, 25% below the quantity requested. The remaining 300 L (1 fill) was issued against full-tank requests where the machine’s tank capacity is not recorded, and is not included in this comparison.');
+    // the opening as three cards (user, 29 Dec 2026): 301 + 300 = 601 against requests, and 50 without; 651 in all
+    expect(s1(html)).toEqual({
+      lede: 'Pump records in the month start on 15 Nov.',
+      cards: [
+        'Requested against issued, where the quantity is known Requested 400 L Issued 301 L Issued 25% below the quantity requested.',
+        'Issued against fuel requests 601 L Quantity known 301 L Full tank, size not recorded 300 L',
+        'Issued without a request 50 L 1 fill',
+      ],
+      notes: [
+        'Every department drew less than it requested. Across the site, 25% less fuel was issued than requested.',
+        // a department under 1,000 L issued is not charted, so no department's gap is named; the coverage and
+        // full-tank notes are hidden for now (user, 29 Dec 2026)
+      ],
+    });
+  });
+
+  it('names the largest gap and the department whose fuel cannot be compared, the bars lying down beside the notes', () => {
+    const fills = [
+      fill({ id: 'i1', department: 'IRRIGATION', litres: 1500, request: { litres: 3000, fullTank: false } }),
+      fill({ id: 'f1', department: 'FES', machine: 'FES 731', litres: 2000, request: { litres: null, fullTank: true } }),
+      fill({ id: 'f2', department: 'FES', litres: 500, request: { litres: 600, fullTank: false } }),
+    ];
+    const html = printed(opsReportHtml(report({ ops: { ...OPS, fills } }), { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html);
+    // 2,000 of 3,600 requested issued: 44% less; Irrigation 1,500 of 3,000 (−50%); FES 500 of its 2,500 compared
+    expect(s1(html).notes).toEqual([
+      'Every department drew less than it requested. Across the site, 44% less fuel was issued than requested.',
+      'Irrigation has the largest gap. It requested 3,000 L and was issued 1,500 L (−50%). Its requests are set well above what it draws.',
+      'Most of FES’s fuel cannot be compared. Of the 2,500 L it was issued, only 500 L was on requests with a known quantity; the rest was on full-tank requests for machines with no recorded tank size.',
+    ]);
+    // the chart's rows, largest request first, each with its %
+    const chart = html.slice(html.indexOf('<div class="s1-grid">'), html.indexOf('<div class="notes">'));
+    expect([...chart.matchAll(/font-size="12.5">([^<]*)<\/text>/g)].map((m) => m[1])).toEqual(['Irrigation', 'FES']);
+    expect([...chart.matchAll(/font-weight="700"[^>]*>([^<]*)<\/text>/g)].map((m) => m[1])).toEqual(['−50%', '−17%']);
+    // the table on a page of its own
+    expect(html).toMatch(/<div class="src" data-sec="s1" data-kind="table" data-kwn="0" data-brk="1"[^>]*><div class="pre"><h2>Fuel by department<\/h2>/);
   });
 
   it('rounds the department rows together, so each litre column adds up to its total (user, 3 Dec 2026: "not adding up to 88589")', () => {
     const fills = ['IRRIGATION', 'ROADS', 'CIVIL'].map((department, i) => fill({ id: `f${i}`, department, litres: 1000.4, request: { litres: 1200.4, fullTank: false } }));
     const html = printed(opsReportHtml(report({ ops: { ...OPS, fills } }), { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html);
     // 1,000.4 L each rounds to 1,000, three of them to 3,000, but the total is 3,001: the largest remainder takes the litre
-    expect(deptRows(html).map((r) => r.slice(0, 7))).toEqual([
-      ['Department', 'Machines', 'Fills', 'Issued (L)', 'Requested (L)', 'Issued on requests (L)', 'Issued vs requested'],
-      ['Irrigation', '1', '1', '1,001', '1,201', '1,001', '−17%'],
-      ['Roads', '1', '1', '1,000', '1,200', '1,000', '−17%'],
-      ['Civil', '1', '1', '1,000', '1,200', '1,000', '−17%'],
-      ['Total', '1', '3', '3,001', '3,601', '3,001', '−17%'],
+    expect(deptRows(html).map((r) => r.slice(0, 8))).toEqual([
+      ['Department', 'Machines', 'Fills', 'Fuel used (L)', 'Issued (L)', 'Requested (L)', 'Issued on requests (L)', 'Issued vs requested'],
+      ['Irrigation', '1', '1', '–', '1,001', '1,201', '1,001', '−17%'],
+      ['Roads', '1', '1', '–', '1,000', '1,200', '1,000', '−17%'],
+      ['Civil', '1', '1', '–', '1,000', '1,200', '1,000', '−17%'],
+      ['Total', '1', '3', '0', '3,001', '3,601', '3,001', '−17%'],
     ]);
   });
 
@@ -775,15 +822,26 @@ describe('Section 1’s opening', () => {
     expect(rows[0]).not.toContain('Issued on them (L)');
     expect(rows[0]).not.toContain('No litres asked (L)');
     // 800 ÷ 1,000 − 1 = −20%: Issued against requests over Requested as printed, the opening's 80%
-    expect(rows.slice(1).map((r) => r.slice(0, 7))).toEqual([
-      ['Roads', '2', '3', '1,600', '1,000', '800', '−20%'],
-      ['Total', '2', '3', '1,600', '1,000', '800', '−20%'],
+    expect(rows.slice(1).map((r) => r.slice(0, 8))).toEqual([
+      ['Roads', '2', '3', '–', '1,600', '1,000', '800', '−20%'],
+      ['Total', '2', '3', '0', '1,600', '1,000', '800', '−20%'],
     ]);
     // the note in the user's words (user, 18 Dec 2026), its figures from the month
     expect(html).toContain('<b>Note:</b> Issued vs requested compares the amount of fuel given to the amount requested. It excludes 700 L from one request with no recorded tank size and 100 L from one fill without a request. Fuel checked against standard compares actual fuel use with the expected amount for each machine, based on tank sensor readings on monitored shifts, or on fuel records between refills. Fuel above standard shows the total amount used above the expected level, based on hours worked or distance travelled. A machine’s shifts under standard offset its shifts above it; a machine under standard does not offset another above it. A machine fuelled for more than one department is counted under each.</div>');
-    expect(/From 15 Nov[^<]*/.exec(html)?.[0]).toBe('From 15 Nov, the first day of pump records in the month, 1,600 L of fuel was issued across 3 fills. Of this, 1,500 L (2 fills) was issued against fuel requests, and 100 L (1 fill) was issued without a request. Where the quantity requested is known (requests stating the litres required), 800 L was issued against 1,000 L requested, 20% below the quantity requested. The remaining 700 L (1 fill) was issued against full-tank requests where the machine’s tank capacity is not recorded, and is not included in this comparison.');
+    expect(s1(html).cards).toEqual([
+      'Requested against issued, where the quantity is known Requested 1,000 L Issued 800 L Issued 20% below the quantity requested.',
+      'Issued against fuel requests 1,500 L Quantity known 800 L Full tank, size not recorded 700 L',
+      'Issued without a request 100 L 1 fill',
+    ]);
   });
 });
+
+/** Section 1's cards' words as printed (user, 29 Dec 2026: the opening as cards). */
+const s1Cards = (html) => {
+  const at = html.indexOf('<h1>Fuel control: requested, issued and checked against standard</h1>');
+  const cards = html.slice(html.indexOf('<div class="cards">', at), html.indexOf('<h2>', at));
+  return cards.split(/<div class="card(?: card-w)?">/).slice(1).map((c) => c.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim());
+};
 
 describe('full-tank requests at the tank’s size (user, 3 Dec 2026: "we can pick the tank capacity from wialon")', () => {
   const fills = [
@@ -804,7 +862,12 @@ describe('full-tank requests at the tank’s size (user, 3 Dec 2026: "we can pic
 
   it('says which requests were taken at the tank’s size, and which full tanks were not compared', () => {
     const html = printed(opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html);
-    expect(/From 15 Nov[^<]*/.exec(html)?.[0]).toBe('From 15 Nov, the first day of pump records in the month, 1,250 L of fuel was issued across 4 fills. Where the quantity requested is known (requests stating the litres required, and full-tank requests for machines with a recorded tank capacity), 850 L was issued against 1,200 L requested, 29% below the quantity requested. The remaining 400 L (1 fill) was issued against full-tank requests where the machine’s tank capacity is not recorded, and is not included in this comparison.');
+    // 850 L on requests of known quantity, the full tanks at the tank's size among them; FES's 400 L apart
+    expect(s1Cards(html)).toEqual([
+      'Requested against issued, where the quantity is known Requested 1,200 L Issued 850 L Issued 29% below the quantity requested.',
+      'Issued against fuel requests 1,250 L Quantity known 850 L Full tank, size not recorded 400 L',
+      'Issued without a request 0 L 0 fills',
+    ]);
     expect(html).not.toContain('Full tank, size unknown (L)');
   });
 
@@ -815,7 +878,7 @@ describe('full-tank requests at the tank’s size (user, 3 Dec 2026: "we can pic
     ] } });
     expect(own.fuel.requested).toMatchObject({ reqL: 570, reqIssuedL: 260, reqFills: 2, tankL: 320, tankFills: 1, fullTankFills: 0 });
     const html = printed(opsReportHtml(own, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html);
-    expect(/From 15 Nov[^<]*/.exec(html)?.[0]).toBe('From 15 Nov, the first day of pump records in the month, 260 L of fuel was issued across 2 fills. Where the quantity requested is known (requests stating the litres required, and full-tank requests for machines with a recorded tank capacity), 260 L was issued against 570 L requested, 54% below the quantity requested.');
+    expect(s1Cards(html)[0]).toBe('Requested against issued, where the quantity is known Requested 570 L Issued 260 L Issued 54% below the quantity requested.');
   });
 });
 
@@ -1153,14 +1216,16 @@ describe('landscape pages (operator, 28 Dec 2026: an option to have the report i
   it('draws every chart and the map to the landscape body, so the type stays true to size', () => {
     const w = widths(make(true).html);
     expect(w.length).toBeGreaterThan(2);
-    expect(w.every((x) => x === 1024)).toBe(true);
+    // Section 1's chart to its column beside the notes (user, 29 Dec 2026), the rest to the body
+    expect(w.every((x) => x === 1024 || x === 609)).toBe(true);
+    expect(w).toContain(609);
   });
 
   it('leaves portrait without the landscape rules, charts and the map at 695', () => {
     const { html, filename } = make(false);
     expect(html).not.toContain('A4 landscape');
     const w = widths(html);
-    expect(w.every((x) => x === 695)).toBe(true);
+    expect(w.every((x) => x === 695 || x === 409)).toBe(true);
     expect(filename).toBe(make(true).filename);
     expect(printed(make(true).html)).not.toMatch(/undefined|NaN|Infinity/);
   });

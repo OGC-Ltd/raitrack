@@ -21,8 +21,8 @@ import { reportNumber } from './reportLetterhead';
 import { isTestAccount, unitRef, deptName, IDLE_ENGINE_H } from './opsReport';
 import { workPlanMap, ISSUED } from './opsReportMap';
 import {
-  CSS, LANDSCAPE_CSS, FULL_W, FULL_W_LANDSCAPE, esc, n0, n1, pct, kL, dm, drange, andList, proper, card, barCard, splitCard, table, fitWidths, legend, toFixedEven, footed, pctNum,
-  groupedBars, hbars, dumbbell, linesChart, runPct, runBand, runKey,
+  CSS, LANDSCAPE_CSS, FULL_W, FULL_W_LANDSCAPE, esc, n0, n1, pct, kL, dm, drange, andList, proper, card, barCard, splitCard, compareCard, s1ChartW, table, fitWidths, legend, toFixedEven, footed, pctNum,
+  groupedHbars, hbars, dumbbell, linesChart, runPct, runBand, runKey,
   INK, NAVY, GOLD, STEEL, TINT, LIGHT, SLATE, CORAL,
 } from './opsReportParts';
 
@@ -135,10 +135,10 @@ function makeBlocks(W = FULL_W) {
    * continued". A table of 10 or more columns gets widths fitted to its contents (fitWidths), so no
    * column title wraps.
    */
-  const tblk = (sec, title, pre, head, rows, { total = null, align = null, widths = null, post = '', over = null } = {}) => {
+  const tblk = (sec, title, pre, head, rows, { total = null, align = null, widths = null, post = '', over = null, brk = false } = {}) => {
     if (!rows.length) return;
     const w = head.length >= 10 ? fitWidths(head, rows, total, W) : widths;
-    blocks.push({ sec, kind: 'table', title, html: `<div class="pre">${pre}</div>${table(head, rows, { total, align, widths: w, split: true, over })}<div class="post">${post}</div>`, kwn: false, brk: false });
+    blocks.push({ sec, kind: 'table', title, html: `<div class="pre">${pre}</div>${table(head, rows, { total, align, widths: w, split: true, over })}<div class="post">${post}</div>`, kwn: false, brk });
   };
   return { blocks, blk, pin, intro, tblk };
 }
@@ -704,7 +704,7 @@ ${lchart}
   const sd = std.byDept;
   // The litre columns add up to the total row: fractional litres are dropped, then the rows are rounded together.
   const sm = (k) => small.reduce((t, d) => t + (d[k] ?? 0), 0);
-  const rowsL = [...deps, ...(small.length ? [{ litres: sm('litres'), reqL: sm('reqL'), reqIssuedL: sm('reqIssuedL') }] : [])];
+  const rowsL = [...deps, ...(small.length ? [{ litres: sm('litres'), reqL: sm('reqL'), reqIssuedL: sm('reqIssuedL'), burnedL: sm('burnedL') }] : [])];
   const foot = (k, total) => footed(rowsL.map((d) => d[k] ?? 0), whole(total));
   const fIssued = footed(rowsL.map((d) => d.litres ?? 0), wholeL(issued));
   const fReq = foot('reqL', req.reqL);
@@ -727,35 +727,33 @@ ${lchart}
   };
   const fJudged = stdCol('judgedL', judgedL); const fExcess = stdCol('excessL', excessL);
   const vsCell = (v) => (v != null ? pct(v, { signed: true }) : '–');
-  // Three bars (user, 2 Dec 2026, the template's): Actual burn, Requested, Issued. Actual burn, what the probes
-  // measured on the planned shifts, replaced Expected burn, the planned hours at register rates (user, 4 Dec 2026:
-  // "remove the Expected burn and add the actual burn computed")
-  const chart1 = groupedBars(deps.map((d) => d.label), [
-    { name: 'Fuel used', values: deps.map((d) => d.burnedL ?? 0), fill: TINT },
-    { name: 'Requested', values: deps.map((d) => d.reqL), fill: STEEL },
-    { name: 'Issued', values: deps.map((d) => d.litres), fill: NAVY },
-  ], { w: W, h: 250, labels: deps.map((_, i) => (vs[i] != null ? vsCell(vs[i]) : '')) });
+  // Fuel used as the tank sensors measured it, the department table's Fuel used column, footed to its total
+  const fUsed = footed(rowsL.map((d) => d.burnedL ?? 0), whole(rowsL.reduce((t, d) => t + (d.burnedL ?? 0), 0)));
+  // Three bars lying down, a department a row, largest request first (user, 29 Dec 2026): fuel used (tank sensors),
+  // requested, and issued on requests, so the bars compare what the % compares; all fuel issued stays in the table.
+  // A department with none of the three (fuel issued with no department, no request) has no row
+  const chartRows = deps.map((d, i) => ({ d, i })).filter(({ i }) => fUsed[i] > 0 || fReq[i] > 0 || fOnReq[i] > 0)
+    .sort((a, b) => fReq[b.i] - fReq[a.i] || fOnReq[b.i] - fOnReq[a.i]);
+  const chart1 = groupedHbars(chartRows.map(({ d }) => d.label), [
+    { name: 'Fuel used (tank sensors)', values: chartRows.map(({ i }) => fUsed[i]), fill: TINT },
+    { name: 'Requested', values: chartRows.map(({ i }) => fReq[i]), fill: STEEL },
+    { name: 'Issued on requests', values: chartRows.map(({ i }) => fOnReq[i]), fill: NAVY },
+  ], { w: s1ChartW(W), labels: chartRows.map(({ i }) => (vs[i] != null ? vsCell(vs[i]) : '')) });
   const rows1 = deps.map((d, i) => {
     const s = sd[d.label] ?? {};
-    return [`<b>${esc(d.label)}</b>`, n0(d.machines), n0(d.fills), n0(fIssued[i]), d.reqL ? n0(fReq[i]) : '–', d.reqL ? n0(fOnReq[i]) : '–',
+    return [`<b>${esc(d.label)}</b>`, n0(d.machines), n0(d.fills), fUsed[i] ? n0(fUsed[i]) : '–', n0(fIssued[i]), d.reqL ? n0(fReq[i]) : '–', d.reqL ? n0(fOnReq[i]) : '–',
       vsCell(vs[i]), s.judgedL ? n0(fJudged[i]) : '–', s.excessL ? n0(fExcess[i]) : '–'];
   });
   if (small.length) {
     const o = deps.length;
-    rows1.push([`Others (${small.length} departments)`, n0(sm('machines')), n0(sm('fills')), n0(fIssued[o]), fReq[o] ? n0(fReq[o]) : '–', fReq[o] ? n0(fOnReq[o]) : '–', vsCell(vs[o]),
+    rows1.push([`Others (${small.length} departments)`, n0(sm('machines')), n0(sm('fills')), fUsed[o] ? n0(fUsed[o]) : '–', n0(fIssued[o]), fReq[o] ? n0(fReq[o]) : '–', fReq[o] ? n0(fOnReq[o]) : '–', vsCell(vs[o]),
       fJudged[o] ? n0(fJudged[o]) : '–', fExcess[o] ? n0(fExcess[o]) : '–']);
   }
-  const tot1 = ['Total', n0(fuel.machines), n0(fuel.fills), n0(wholeL(issued)), n0(req.reqL), n0(onReqL), vsCell(vsTot), n0(judgedL), n0(excessL)];
+  const tot1 = ['Total', n0(fuel.machines), n0(fuel.fills), n0(fUsed.reduce((t, v) => t + v, 0)), n0(wholeL(issued)), n0(req.reqL), n0(onReqL), vsCell(vsTot), n0(judgedL), n0(excessL)];
   // The fills in two groups, with a request and without (user, 28 Dec 2026: "just two categories for simplicity"); the
   // litres issued on requests of known quantity against that quantity, and the full tanks of unknown size apart
   const noReqFills = fuel.fills - req.reqFills - req.fullTankFills;
-  const withReqFills = req.reqFills + req.fullTankFills;
   const withReqL = onReqL + unsizedL;
-  const namedFills = req.reqFills - req.tankFills;
-  const knownKinds = [
-    namedFills ? 'requests stating the litres required' : null,
-    req.tankFills ? 'full-tank requests for machines with a recorded tank capacity' : null,
-  ].filter(Boolean);
   // The note under the department table, in the user's words (user, 18 Dec 2026), its figures from the month
   const noteLeft = [
     req.fullTankFills ? `${n0(unsizedL)} L from ${count(req.fullTankFills)} request${s_(req.fullTankFills)} with no recorded tank size` : null,
@@ -778,20 +776,49 @@ ${lchart}
   // the gap between the whole litres, so it is the difference of the two totals Key findings prints (user, 29 Dec
   // 2026: 94,655 − 60,514 = 34,141, not the 34,140 the unrounded totals gave)
   const under = cumS.length ? whole(cumS[cumS.length - 1]) - whole(cumC[cumC.length - 1]) : 0;
+  // Section 1's first page in the summary's graphics (user, 29 Dec 2026): three cards for the opening paragraph, the
+  // department chart lying down with notes beside it, and the table on the next page
+  const s1Cards = [
+    compareCard('Requested against issued, where the quantity is known', [
+      [`Requested ${n0(req.reqL)} L`, req.reqL, STEEL], [`Issued ${n0(onReqL)} L`, onReqL, '#fff'],
+    ], reqRatio != null ? `Issued ${gapWords}.` : 'No request stated a quantity.'),
+    splitCard('Issued against fuel requests', `${n0(withReqL)} L`, [
+      [`Quantity known ${n0(onReqL)} L`, onReqL, TINT], [`Full tank, size not recorded ${n0(unsizedL)} L`, unsizedL, GOLD],
+    ]),
+    card('Issued without a request', `${n0(noReqL)} L`, fillsN(noReqFills)),
+  ].join('');
+  // The notes, in the user's approved wording (29 Dec 2026), each only when the month has it
+  const cmpRows = chartRows.filter(({ i }) => fReq[i] > 0);
+  const overReq = cmpRows.filter(({ i }) => vs[i] > 0);
+  const siteWords = reqGap == null ? '' : pctNum(reqGap) === 0 ? 'Across the site, the fuel issued matched the quantity requested.'
+    : `Across the site, ${pct(reqGap)} ${reqRatio < 1 ? 'less' : 'more'} fuel was issued than requested.`;
+  const bigGap = [...cmpRows].sort((a, b) => (fReq[b.i] - fOnReq[b.i]) - (fReq[a.i] - fOnReq[a.i]))[0] ?? null;
+  const uncmp = deps.map((d, i) => ({ d, i })).filter(({ d, i }) => (d.fullTankL ?? 0) > fIssued[i] / 2)
+    .sort((a, b) => (b.d.fullTankL ?? 0) - (a.d.fullTankL ?? 0))[0] ?? null;
+  const s1Notes = [
+    reqGap == null ? null : overReq.length
+      ? `<b>${esc(andList(overReq.map(({ d }) => d.label)))} ${overReq.length > 1 ? 'were' : 'was'} issued more than requested.</b> ${siteWords}`
+      : `<b>Every department drew less than it requested.</b> ${siteWords}`,
+    bigGap && vs[bigGap.i] != null && vs[bigGap.i] <= -0.2
+      ? `<b>${esc(bigGap.d.label)} has the largest gap.</b> It requested ${n0(fReq[bigGap.i])} L and was issued ${n0(fOnReq[bigGap.i])} L (${vsCell(vs[bigGap.i])}). Its requests are set well above what it draws.` : null,
+    uncmp ? `<b>Most of ${esc(uncmp.d.label)}’s fuel cannot be compared.</b> Of the ${n0(fIssued[uncmp.i])} L it was issued, `
+      + `${fOnReq[uncmp.i] > 0 ? `only ${n0(fOnReq[uncmp.i])} L was` : 'none was'} on requests with a known quantity; `
+      + `${(uncmp.d.noReqL ?? 0) < 1 ? 'the rest' : `${n0(whole(uncmp.d.fullTankL))} L`} was on full-tank requests for machines with no recorded tank size.` : null,
+    // Hidden for now (user, 29 Dec 2026: "hide these two points for a moment"; in WORKLOG.md): the fuel used's coverage,
+    // and the full tanks of no recorded size left out of the comparison
+  ].filter(Boolean);
   intro('s1', 'Section 1', 'Fuel control: requested, issued and checked against standard',
-    // The user's wording, 28 Dec 2026
-    `${fuel.from && fuel.from > rep.period.firstDay ? `From ${dm(fuel.from)}, the first day of pump records in the month` : `In ${monthName}`}, ${n0(wholeL(issued))} L of fuel was issued across ${fillsN(fuel.fills)}.`
-    + (withReqFills && noReqFills ? ` Of this, ${n0(withReqL)} L (${fillsN(withReqFills)}) was issued against fuel requests, and ${n0(noReqL)} L (${fillsN(noReqFills)}) was issued without a request.`
-      : noReqFills ? ' None of it was issued against a fuel request.' : '')
-    + (reqRatio != null ? ` Where the quantity requested is known (${knownKinds.join(', and ')}), ${n0(onReqL)} L was issued against ${n0(req.reqL)} L requested, ${gapWords}.` : '')
-    + (reqRatio != null && req.fullTankFills ? ` The remaining ${n0(unsizedL)} L (${fillsN(req.fullTankFills)}) was issued against full-tank requests where the machine’s tank capacity is not recorded, and is not included in this comparison.` : ''), true);
-  tblk('s1', 'Fuel by department', `<h2>Fuel by department: used, requested and issued</h2>
-<div class="sub">Fuel used is the fuel measured by tank sensors during planned shifts. Not every shift has a sensor reading, so it covers only part of each department’s work. Requested is the fuel departments asked for; issued is the fuel dispensed at the pumps. The percentage compares the fuel issued against requests with the quantity requested.</div>
-${legend([['Fuel used', TINT], ['Requested', STEEL], ['Issued', NAVY]])}
-${chart1}<div style="height:3mm"></div>`,
-  ['Department', 'Machines', 'Fills', 'Issued (L)', 'Requested (L)', 'Issued on<br>requests (L)', 'Issued vs<br>requested', 'Fuel checked<br>against standard (L)', 'Fuel above<br>standard (L)'], rows1,
+    fuel.from && fuel.from > rep.period.firstDay ? `Pump records in the month start on ${dm(fuel.from)}.` : null, true);
+  blk('s1', `<div class="cards">${s1Cards}</div>
+<h2>Fuel by department: used, requested and issued</h2>
+<div class="sub">Fuel used is the fuel the tank sensors measured on planned shifts. Requested and issued are requests with a known quantity only; the percentage compares the fuel issued on them with the quantity requested.</div>
+${legend([['Fuel used (tank sensors)', TINT], ['Requested', STEEL], ['Issued on requests', NAVY]])}
+<div class="s1-grid"><div>${chart1}</div>${s1Notes.length ? `<div class="notes"><b class="h">Notes</b>${s1Notes.map((t) => `<p>${t}</p>`).join('')}</div>` : '<div></div>'}</div>`);
+  // The table on a page of its own (user, 29 Dec 2026: "the table will go to the next page")
+  tblk('s1', 'Fuel by department', '<h2>Fuel by department</h2>',
+  ['Department', 'Machines', 'Fills', 'Fuel used (L)', 'Issued (L)', 'Requested (L)', 'Issued on<br>requests (L)', 'Issued vs<br>requested', 'Fuel checked<br>against standard (L)', 'Fuel above<br>standard (L)'], rows1,
   // what each column means, in a note (user, 18 Dec 2026: "Checked" was vague for an executive report)
-  { total: tot1, post: `<div class="note"><b>Note:</b> ${deptNote}</div>` });
+  { total: tot1, post: `<div class="note"><b>Note:</b> ${deptNote}</div>`, brk: true });
   // Only when its shifts are the summary's, so the two cannot disagree (user, 28 Dec 2026: "this page says this and
   // the other says another thing, i dont wnat such issues")
   if ((std.shifts?.judged ?? 0) > 0 && std.shiftDays.length > 1 && std.shiftDaysMatch !== false) {
