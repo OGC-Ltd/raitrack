@@ -201,6 +201,21 @@ h3 { font-size: 10.5pt; font-weight: 700; margin: 0 0 1.4mm }
 .notes b.h { display: block; font-size: 9pt; letter-spacing: .1em; text-transform: uppercase; color: ${NAVY}; margin-bottom: 2mm }
 .notes p { margin: 0 0 2.4mm }
 .notes p:last-child { margin-bottom: 0 }
+.bd-total { font-size: 10.5pt; margin: 1mm 0 1.6mm }
+.bd-total b { font-size: 14pt }
+.bd-bar { display: flex; height: 8.5mm; border-radius: .8mm; overflow: hidden }
+.bd-bar span { display: flex; align-items: center; justify-content: center; color: #fff; font-size: 8pt; font-weight: 700; white-space: nowrap; overflow: hidden }
+.bd-brace { display: flex; gap: 1mm; font-size: 8.4pt; color: ${MUT}; margin: 1.2mm 0 3.5mm }
+.bd-brace div { border-top: .6mm solid ${NAVY}; padding-top: .8mm; text-align: center }
+.bd-brace div.n { border-color: ${LIGHT} }
+table.bd { width: 100%; border-collapse: collapse; font-size: 9.6pt; margin-bottom: 3.5mm }
+table.bd th { text-align: left; font-size: 8.6pt; color: ${MUT}; border-bottom: .8pt solid ${INK}; padding: 1mm 1.2mm }
+table.bd td { padding: 1.3mm 1.2mm; border-bottom: .3pt solid ${LIGHT} }
+table.bd .r { text-align: right }
+table.bd tr.g td { font-weight: 700; background: ${SOFT} }
+table.bd tr.all td { font-weight: 700; border-top: .8pt solid ${INK}; border-bottom: none }
+table.bd td.i { padding-left: 6mm }
+table.bd td.i i { display: inline-block; width: 2.6mm; height: 2.6mm; border-radius: .4mm; margin-right: 1.8mm; vertical-align: -.3mm }
 table.t { width: 100%; border-collapse: collapse; font-size: 9.4pt; line-height: 1.3 }
 table.t th { text-align: left; font-weight: 700; font-size: 8.6pt; color: ${MUT}; border-bottom: .8pt solid ${INK}; padding: 1mm 1.2mm 1mm 0; vertical-align: bottom; line-height: 1.22;
   white-space: nowrap }

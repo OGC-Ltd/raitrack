@@ -842,6 +842,58 @@ ${legend([['Fuel used (tank sensors)', TINT], ['Requested', STEEL], ['Issued on 
   ['Department', 'Machines', 'Fills', 'Fuel used (L)', 'Issued (L)', 'Requested (L)', 'Issued on<br>requests (L)', 'Issued vs<br>requested', 'Fuel above<br>standard (L)'], rows1,
   // what each column means, in a note (user, 18 Dec 2026: "Checked" was vague for an executive report)
   { total: tot1, post: `<div class="note"><b>Note:</b> ${deptNote}</div>`, brk: true });
+  // Where the fuel issued went, before the two charts (user, 29 Dec 2026: "these two charts here now im sure will bring
+  // too many questions"): every litre, in the charts or not, the lines adding up to the litres issued. Only with the
+  // litres per hour chart, and only when its lines add up (breakdownFigures `ok`)
+  const bd = std.breakdown;
+  const lhShown = (std.shifts?.judged ?? 0) > 0 && std.shiftDays.length > 1 && std.shiftDaysMatch !== false;
+  const kmShown = (std.kmShifts ?? 0) > 0 && (std.kmShiftDays ?? []).length > 1;
+  if (bd?.ok && lhShown && issued > 0) {
+    const tot = wholeL(issued);
+    const inL = whole(cumI[cumI.length - 1]);
+    const inK = kmShown ? whole((std.kmShiftDays ?? []).reduce((t, d) => t + (d.issuedL ?? 0), 0)) : 0;
+    // the three lines not in the charts, rounded together to what is left
+    const [bNoPlan, bNotMeasured, bNoStd] = footed([bd.noPlan, Math.max(0, bd.notMeasured + (kmShown ? 0 : bd.charted - inL - inK)), bd.noStd], Math.max(0, tot - inL - inK));
+    const parts = [
+      ['Issued for the shifts in the litres per hour chart', inL, NAVY, `L/h chart ${n0(inL)} L`],
+      ...(kmShown ? [['Issued for the shifts in the km per litre chart', inK, SLATE, `km/L ${n0(inK)}`]] : []),
+      ['Fuelled with no plan that day', bNoPlan, GOLD, `No plan ${n0(bNoPlan)}`],
+      ['Issued for planned shifts that could not be measured', bNotMeasured, STEEL, `Shifts not measured ${n0(bNotMeasured)}`],
+      ['Machines with no standard rate, or too few fills to check', bNoStd, LIGHT, `No standard, too few fills ${n0(bNoStd)}`],
+    ];
+    const inN = kmShown ? 2 : 1;
+    const shares = footed(parts.map(([, l]) => (l / tot) * 100), 100);
+    const inSum = inL + inK; const outSum = tot - inSum;
+    const inPct = shares.slice(0, inN).reduce((t, v) => t + v, 0);
+    const bar = parts.map(([, l, c, lab]) => {
+      const w = (l / tot) * 100;
+      return w > 0 ? `<span style="width:${w.toFixed(2)}%;background:${c}${c === LIGHT ? `;color:${INK}` : ''}">${w >= 9 ? esc(lab) : ''}</span>` : '';
+    }).join('');
+    const row = ([label, l, c], i) => `<tr><td class="i"><i style="background:${c}"></i>${label}</td><td class="r">${n0(l)}</td><td class="r">${shares[i]}%</td></tr>`;
+    const lhPctUsed = cumS.length && cumS[cumS.length - 1] > 0 ? cumC[cumC.length - 1] / cumS[cumS.length - 1] : null;
+    const kmTotS = (std.kmShiftDays ?? []).reduce((t, d) => t + d.standardL, 0);
+    const kmPctUsed = kmShown && kmTotS > 0 ? (std.kmShiftDays ?? []).reduce((t, d) => t + d.consumedL, 0) / kmTotS : null;
+    const notes = [
+      'Fuel is counted to the shift it was issued for: during the shift, or before or after it the same day.',
+      'Fuel not in the charts is not all unchecked: machines with enough fills are still checked against standard on the month, in the overuse figures and the table of machines using the most fuel above standard.',
+      bd.noPlanAll >= 1 ? `In all, ${n0(whole(bd.noPlanAll))} L was fuelled with no plan that day.${bd.noPlanMonth >= 1 ? ` ${n0(whole(bd.noPlanMonth))} L of it went to machines with no plan in the month.` : ''}` : null,
+      lhPctUsed != null ? `Machines rated in litres per hour used ${pct(lhPctUsed)} of the fuel expected on their shifts.${kmPctUsed != null ? ` Machines rated in km per litre used ${pct(kmPctUsed)}.` : ''}` : null,
+      'Fuel issued for a shift is more than the fuel used in it, because part of what is put in stays in the tank at the end.',
+    ].filter(Boolean);
+    blk('s1', `<h2>Where the fuel issued went</h2>
+<div class="sub">Every litre issued in the month, and whether it appears in the ${kmShown ? 'two charts' : 'chart'} that follow${kmShown ? '' : 's'}.</div>
+<div class="bd-total">Fuel issued: <b>${n0(tot)} L</b> · across ${n0(fuel.fills)} fills</div>
+<div class="bd-bar">${bar}</div>
+<div class="bd-brace"><div style="width:${((inSum / tot) * 100).toFixed(2)}%">In the charts ${n0(inSum)} L (${inPct}%)</div><div class="n" style="width:${((outSum / tot) * 100).toFixed(2)}%">Not in the charts ${n0(outSum)} L (${100 - inPct}%)</div></div>
+<table class="bd"><thead><tr><th>Fuel issued</th><th class="r">Litres</th><th class="r">Share</th></tr></thead><tbody>
+<tr class="g"><td>In the charts: checked shift by shift</td><td class="r">${n0(inSum)}</td><td class="r">${inPct}%</td></tr>
+${parts.slice(0, inN).map((p, i) => row(p, i)).join('')}
+<tr class="g"><td>Not in the charts</td><td class="r">${n0(outSum)}</td><td class="r">${100 - inPct}%</td></tr>
+${parts.slice(inN).map((p, i) => row(p, i + inN)).join('')}
+<tr class="all"><td>Total</td><td class="r">${n0(tot)}</td><td class="r">100%</td></tr>
+</tbody></table>
+<div class="notes"><b class="h">Notes</b>${notes.map((t) => `<p>${t}</p>`).join('')}</div>`, { brk: true });
+  }
   // Only when its shifts are the summary's, so the two cannot disagree (user, 28 Dec 2026: "this page says this and
   // the other says another thing, i dont wnat such issues")
   if ((std.shifts?.judged ?? 0) > 0 && std.shiftDays.length > 1 && std.shiftDaysMatch !== false) {

@@ -265,6 +265,52 @@ function fuelFigures(fills, lastDay, tanks = new Map()) {
 
 // ── Against standard (Fuel › Performance review) ────────────────────────────────
 
+/**
+ * Where the fuel issued went (user, 29 Dec 2026): every litre, in the two cumulative charts or not. In the charts: the
+ * litres the server put on the shifts each chart shows. Not in the charts, machine by machine, the rest of its fills:
+ *  - a machine with no standard rate, or one the review could not check (too few fills, no meter readings): all of it
+ *    in "no standard rate, or too few fills";
+ *  - any other machine: its fills on a day it had no approved plan line in "no plan that day", the rest in "planned
+ *    shifts that could not be measured".
+ * The last is what is left, so the lines add up to the litres issued; `ok` is false if it would go below nothing (a
+ * chart's shifts drew more than the machine's fills), and the page is then left out rather than printed wrong.
+ * Also the no-plan litres over every machine, and those on machines with no plan line in the month.
+ */
+export function breakdownFigures(fills, lines, review, chartedBy) {
+  const U = new Map((review?.units ?? []).map((u) => [normRef(u.ref), u]));
+  const planDays = new Map();
+  for (const l of lines) {
+    const k = normRef(l.machine);
+    if (!k) continue;
+    if (!planDays.has(k)) planDays.set(k, new Set());
+    planDays.get(k).add(String(l.day).slice(0, 10));
+  }
+  const byM = new Map();
+  for (const f of fills) {
+    const k = normRef(f.machine);
+    let x = byM.get(k);
+    if (!x) byM.set(k, x = { litres: 0, noPlanL: 0 });
+    x.litres += f.litres ?? 0;
+    if (!planDays.get(k)?.has(String(f.day).slice(0, 10))) x.noPlanL += f.litres ?? 0;
+  }
+  let total = 0; let charted = 0; let noStd = 0; let noPlan = 0; let noPlanAll = 0; let noPlanMonth = 0; let over = 0;
+  for (const [k, x] of byM) {
+    total += x.litres;
+    noPlanAll += x.noPlanL;
+    if (!planDays.has(k)) noPlanMonth += x.noPlanL;
+    const c = chartedBy?.get(k) ?? 0;
+    charted += c;
+    const rest = x.litres - c;
+    if (rest < -0.5) over += -rest;
+    const u = U.get(k);
+    if (!u || !u.rate || !u.judgedOn) { noStd += Math.max(0, rest); continue; }
+    noPlan += Math.min(Math.max(0, rest), x.noPlanL);
+  }
+  const notMeasured = total - charted - noStd - noPlan;
+  return { total: r1(total), charted: r1(charted), noStd: r1(noStd), noPlan: r1(noPlan), notMeasured: r1(notMeasured),
+    noPlanAll: r1(noPlanAll), noPlanMonth: r1(noPlanMonth), ok: over < 1 && notMeasured > -1 };
+}
+
 function standardFigures(review, fills, kept, days, trackedRefs) {
   const U = review?.units ?? [];
   const t = review?.totals ?? {};
@@ -315,6 +361,8 @@ function standardFigures(review, fills, kept, days, trackedRefs) {
   // shift, once per machine and window, its burn within 0.1–5× its standard
   const byRef = new Map(U.map((u) => [normRef(u.ref), u]));
   const seen = new Set();
+  // the litres issued for the shifts the two charts show, machine by machine: the fuel breakdown's first lines
+  const charted = new Map();
   const perDay = new Map(days.map((d) => [d, [0, 0, 0, 0]]));
   let n = 0; let cons = 0; let std = 0;
   // The shifts with a tank reading at both ends, on any machine, once per machine and window (a line with no window
@@ -347,6 +395,7 @@ function standardFigures(review, fills, kept, days, trackedRefs) {
     // issued: the litres the pumps put into the machine during the shift, the burn's own "+ issued" (user, 28 Dec 2026)
     d[0] += k.consumedL; d[1] += s; d[2] += 1; d[3] += k.issuedL ?? 0;
     cons += k.consumedL; std += s; n += 1;
+    charted.set(normRef(k.machine), (charted.get(normRef(k.machine)) ?? 0) + (k.issuedL ?? 0));
   }
   out.shiftDays = days.map((d) => ({ day: d, consumedL: r1(perDay.get(d)[0]), standardL: r1(perDay.get(d)[1]), shifts: perDay.get(d)[2], issuedL: r1(perDay.get(d)[3]) }));
   // The same, for machines rated in km per litre (user, 29 Dec 2026: "lets draw a second chart for km/l"): each
@@ -370,10 +419,12 @@ function standardFigures(review, fills, kept, days, trackedRefs) {
     const d = kmDay.get(k.day);
     d[0] += k.consumedL; d[1] += s; d[2] += 1; d[3] += k.issuedL ?? 0;
     kmN += 1; kmKm += k.km;
+    charted.set(normRef(k.machine), (charted.get(normRef(k.machine)) ?? 0) + (k.issuedL ?? 0));
   }
   out.kmShiftDays = days.map((d) => ({ day: d, consumedL: r1(kmDay.get(d)[0]), standardL: r1(kmDay.get(d)[1]), shifts: kmDay.get(d)[2], issuedL: r1(kmDay.get(d)[3]) }));
   out.kmShifts = kmN;
   out.kmShiftKm = r1(kmKm);
+  out.chartedBy = charted;
   // The same shifts as the review judged: if not, the cumulative chart is not the review's
   out.shiftDaysMatch = n === (out.shifts.judged ?? 0) && Math.abs(cons - (t.consumedL ?? 0)) < 1 && Math.abs(std - (t.shiftStandardL ?? 0)) < 1;
   return out;
@@ -1224,6 +1275,10 @@ export function buildOpsReport(o) {
   fuel.burned = burned;
   const trackedRefs = trackedRefsOf(o.fuel, o.units);
   const standard = standardFigures(o.review, fills, kept, fuel.days, trackedRefs);
+  // every approved plan line of the month, the control room's too: a machine on its own department's plan has a plan
+  const allPlanLines = (o.fuel?.lines ?? []).filter((l) => l.day >= firstDay && l.day <= lastDay && String(l.planStatus ?? '').toUpperCase() === 'APPROVED');
+  standard.breakdown = breakdownFigures(fills, allPlanLines, o.review, standard.chartedBy);
+  delete standard.chartedBy;
   const points = pointFigures(fills);
   const plans = planFigures(o.ops, firstDay, lastDay);
   const standing = standingRefsOf(lines, o.ops?.register);
