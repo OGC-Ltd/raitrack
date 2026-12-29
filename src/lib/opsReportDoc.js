@@ -847,9 +847,10 @@ ${legend([['Fuel used (tank sensors)', TINT], ['Requested', STEEL], ['Issued on 
   if ((std.shifts?.judged ?? 0) > 0 && std.shiftDays.length > 1 && std.shiftDaysMatch !== false) {
     const lc = linesChart(std.shiftDays.map((d) => dm(d.day)), [
       // Three lines, no shading (user, 28 Dec 2026: burned fuel, expected consumption and issued fuel)
-      { name: 'Expected', values: cumS, dash: '7 4', width: 2.2, stroke: GOLD },
-      { name: 'Fuel issued', values: cumI, width: 2.2, stroke: STEEL },
-      { name: 'Fuel used', values: cumC, width: 2.8, stroke: NAVY },
+      // each line ends with its total, the same whole litres Key findings and the gap use (user, 29 Dec 2026)
+      { name: 'Expected', values: cumS, dash: '7 4', width: 2.2, stroke: GOLD, end: `Expected ${n0(whole(cumS[cumS.length - 1]))} L` },
+      { name: 'Fuel issued', values: cumI, width: 2.2, stroke: STEEL, endFill: SLATE, end: `Issued ${n0(whole(cumI[cumI.length - 1]))} L` },
+      { name: 'Fuel used', values: cumC, width: 2.8, stroke: NAVY, end: `Used ${n0(whole(cumC[cumC.length - 1]))} L` },
     ], { w: W, h: 205, endLabel: [`${n0(Math.abs(under))} L ${under >= 0 ? 'less' : 'more'} than expected`, cumS[cumS.length - 1]], xticksEvery: 3 });
     // The user's own wording, 28 Dec 2026; the key under the chart, a line each with what it means
     blk('s1', `<h2>Fuel consumption against expectation on monitored shifts (cumulative)</h2>
@@ -860,7 +861,7 @@ ${legend([
     ['Expected is the fuel they should have consumed as per the standard burn rates for the hours worked.', GOLD, 'dash'],
     ['Fuel issued is the fuel dispensed to them during those shifts.', STEEL, 'line'],
   ], { stack: true })}
-<div class="note"><b>Note:</b> All three lines cover the same ${n0(std.shifts.judged)} shift${s_(std.shifts.judged)}; fuel issued to machines or on shifts that could not be measured is not included in any of them. Expected is each machine’s standard burn rate multiplied by the engine hours its tracker logged, which include idling and light work, so fuel used is normally below expected. Fuel issued at the pumps for the same shifts is also below expected, which confirms the tank readings.</div>`);
+<div class="note"><b>Note:</b> All three lines cover the same ${n0(std.shifts.judged)} shift${s_(std.shifts.judged)}; fuel issued to machines or on shifts that could not be measured is not included in any of them. Expected is each machine’s standard burn rate multiplied by the engine hours its tracker logged, which include idling and light work, so fuel used is normally below expected. Fuel issued at the pumps for the same shifts is also below expected, in line with the tank readings.</div>`);
   }
   const topRows = std.top.slice(0, 12).map((t) => {
     const standard = stdOf(t);

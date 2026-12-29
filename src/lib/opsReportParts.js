@@ -565,9 +565,15 @@ export function dumbbell(items, { w = FULL_W, row = 26, labelW = 96, right = 84,
   return svg(w, h, out.join(''));
 }
 
-/** series: [{ name, values, dash, width, stroke }]; fillBetween [i, j] shades between two series. */
+/**
+ * series: [{ name, values, dash, width, stroke, end }]; fillBetween [i, j] shades between two series. A series' `end`
+ * is printed beside its last point, in its colour (user, 29 Dec 2026: each line ends with its total), the labels
+ * kept apart so none sits on another.
+ */
 export function linesChart(xlabels, series, { w = FULL_W, h = 210, unit = ' L', fillBetween = null, endLabel = null, xticksEvery = 7 } = {}) {
-  const left = 62; const right = 30; const top = 22; const bottom = 28;
+  const ends = series.filter((s) => s.end);
+  const left = 62; const top = 22; const bottom = 28;
+  const right = ends.length ? Math.ceil(Math.max(...ends.map((s) => textWidth(s.end, 12, true)))) + 16 : 30;
   const pw = w - left - right; const ph = h - top - bottom;
   const mx = Math.max(0, ...series.flatMap((s) => s.values.filter((v) => v != null)));
   const [topv, ticks] = nice(mx);
@@ -589,12 +595,28 @@ export function linesChart(xlabels, series, { w = FULL_W, h = 210, unit = ' L', 
     const pts = s.values.map((v, i) => (v == null ? null : `${f1(X(i))},${f1(Y(v))}`)).filter(Boolean).join(' ');
     out.push(`<polyline points="${pts}" fill="none" stroke="${s.stroke ?? NAVY}" stroke-width="${s.width ?? 2.4}" stroke-linejoin="round"${s.dash ? ` stroke-dasharray="${s.dash}"` : ''}/>`);
   }
+  // A date label too close to the last one is left out, so the two never run together ("28 Dec29 Dec")
+  const lastW = n ? textWidth(String(xlabels[n - 1]), 12) : 0;
+  const clear = (i) => i === n - 1 || X(n - 1) - X(i) >= (textWidth(String(xlabels[i]), 12) + lastW) / 2 + 8;
   xlabels.forEach((lab, i) => {
-    if (i % xticksEvery === 0 || i === n - 1) {
+    if ((i % xticksEvery === 0 || i === n - 1) && clear(i)) {
       out.push(`<line x1="${f1(X(i))}" x2="${f1(X(i))}" y1="${top + ph}" y2="${top + ph + 4}" stroke="${MUT}"/>`);
       out.push(`<text x="${f1(X(i))}" y="${top + ph + 18}" text-anchor="middle" fill="${INK}" font-size="12">${esc(lab)}</text>`);
     }
   });
+  if (ends.length) {
+    const at = ends.map((s) => {
+      const vals = s.values.filter((v) => v != null);
+      return { s, y: Y(vals.length ? vals[vals.length - 1] : 0) };
+    }).sort((a, b) => a.y - b.y);
+    // 14 px apart at least, top down, then pulled back up if the last went below the plot
+    for (let i = 1; i < at.length; i++) at[i].y = Math.max(at[i].y, at[i - 1].y + 14);
+    const over = at.length ? at[at.length - 1].y - (top + ph) : 0;
+    if (over > 0) for (const a of at) a.y -= over;
+    for (const { s, y } of at) {
+      out.push(`<text x="${f1(X(n - 1) + 8)}" y="${f1(y + 4)}" fill="${s.endFill ?? s.stroke ?? NAVY}" font-size="12" font-weight="700">${esc(s.end)}</text>`);
+    }
+  }
   if (endLabel) {
     const [txt, v] = endLabel;
     out.push(`<text x="${f1(X(n - 1) - 4)}" y="${f1(Y(v) - 8)}" text-anchor="end" font-weight="700" fill="${INK}" font-size="12.5">${esc(txt)}</text>`);

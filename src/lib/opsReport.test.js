@@ -1302,6 +1302,29 @@ describe('the checked shifts’ cumulative chart (user, 28 Dec 2026: burned fuel
     expect(html).not.toContain('34,140 L less than expected');
   });
 
+  it('ends each line with its total, the note says the pumps are in line with the tank readings, and no date runs into the last (user, 29 Dec 2026)', async () => {
+    const { linesChart } = await import('./opsReportParts');
+    const base = report();
+    const shiftDays = [
+      { day: '2026-11-15', consumedL: 30000.2, standardL: 47000.3, issuedL: 40000.4, shifts: 2 },
+      { day: '2026-11-16', consumedL: 30514.2, standardL: 47654.3, issuedL: 39200.2, shifts: 1 },
+    ];
+    const rep = { ...base, standard: { ...base.standard, shifts: { ...base.standard.shifts, judged: 3 }, measuredShifts: 5, shiftDays } };
+    const html = opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html;
+    expect(html).toContain('>Expected 94,655 L</text>');
+    expect(html).toContain('>Issued 79,201 L</text>');
+    expect(html).toContain('>Used 60,514 L</text>');
+    expect(html).toContain('is also below expected, in line with the tank readings.</div>');
+    expect(html).not.toContain('confirms the tank readings');
+    // 29 days ticked every 3: 28 Dec is left out beside 29 Dec, 25 Dec stays
+    const days = Array.from({ length: 29 }, (_, i) => `${i + 1} Dec`);
+    const svg = linesChart(days, [{ name: 'a', values: days.map((_, i) => i), end: 'A 28 L' }], { w: 1024, xticksEvery: 3 });
+    const labels = [...svg.matchAll(/font-size="12">(\d+ Dec)<\/text>/g)].map((m) => m[1]);
+    expect(labels).toContain('25 Dec');
+    expect(labels).toContain('29 Dec');
+    expect(labels).not.toContain('28 Dec');
+  });
+
   it('draws three lines with no shading, as the legend names them', () => {
     const base = report();
     const shiftDays = [
