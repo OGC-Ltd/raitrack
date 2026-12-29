@@ -88,7 +88,7 @@ describe("readReview", () => {
 describe("planned shifts and month to date", () => {
   it("says what a unit was judged on", () => {
     expect(judgedWords({ judgedOn: "shifts", judgedShifts: 2, shiftHours: 17.5, consumedL: 210 })).toBe("2 planned shifts, 17.5 h, 210 L burned");
-    expect(judgedWords({ judgedOn: "refills", usableRefills: 1 })).toBe("1 usable refill");
+    expect(judgedWords({ judgedOn: "refills", usableRefills: 1 })).toBe("1 fill over the month");
   });
   it("says why a unit is not judged", () => {
     expect(notAssessedWhy({ rate: null }).short).toBe("no standard");

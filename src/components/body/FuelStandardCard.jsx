@@ -28,7 +28,7 @@ export function reviewWindow(days, to) {
 
 function Row({ u }) {
   return (
-    <li className="fsc-row" title={`${u.name}: median refill ${pct(u.ratio)} of standard over ${u.usableRefills} refills`}>
+    <li className="fsc-row" title={`${u.name}: ${pct(u.ratio)} of standard over ${u.usableRefills} fills in the month`}>
       <span className="fsc-row__ref">{u.ref}</span>
       <span className="fsc-row__track">
         <span className="fsc-row__std" aria-hidden="true" />

@@ -114,7 +114,7 @@ function behindWords(u) {
     return `${litres(u.consumedL)} burned against ${litres(u.shiftStandardL)} allowed for ${hrs(u.shiftHours)}${u.rate ? ` at ${u.rate} L/h` : ""}`;
   }
   if (u.judgedOn === "refills") {
-    return `Median of ${u.usableRefills} refill${u.usableRefills === 1 ? "" : "s"}, ${litres(u.judgedL)} put in`;
+    return `${u.usableRefills} fill${u.usableRefills === 1 ? "" : "s"} over the month, ${litres(u.judgedL)} put in for ${u.basis === "DISTANCE" ? `${Math.round(u.work)} km` : hrs(u.work)} on its ${u.blockFrom === "tracker" ? "tracker" : "meter"}`;
   }
   return "";
 }

@@ -136,7 +136,7 @@ export function judgedWords(u) {
     const n = u.judgedShifts;
     return `${n} planned shift${n === 1 ? "" : "s"}, ${Math.round(u.shiftHours * 10) / 10} h, ${litres(u.consumedL)} burned`;
   }
-  return `${u.usableRefills} usable refill${u.usableRefills === 1 ? "" : "s"}`;
+  return `${u.usableRefills} fill${u.usableRefills === 1 ? "" : "s"} over the month`;
 }
 
 /** Why a unit is not judged, short (the "Not assessed" line) and in full (its tooltip). */
@@ -146,8 +146,8 @@ export function notAssessedWhy(u) {
     if (u.noProbeShifts === u.shifts) return { short: "no probe reading", long: `On the plan for ${u.shifts} shift${u.shifts === 1 ? "" : "s"}, but the fuel probe gave no usable start and end reading` };
     return { short: "no engine hours", long: `On the plan for ${u.shifts} shift${u.shifts === 1 ? "" : "s"}, but none has both engine hours and a probe reading` };
   }
-  if (u.basis === "HOURS") return { short: "not on the plan", long: `Not on a work plan in this period, and ${u.usableRefills} usable refill${u.usableRefills === 1 ? "" : "s"} (5 needed)` };
-  return { short: "", long: `${u.usableRefills} usable refill${u.usableRefills === 1 ? "" : "s"}, at least 5 needed` };
+  if (u.basis === "HOURS") return { short: "not on the plan", long: `Not on a work plan in this period, and ${u.refills} fill${u.refills === 1 ? "" : "s"} without a usable month on the meter (5 needed)` };
+  return { short: "", long: `${u.refills} fill${u.refills === 1 ? "" : "s"} without a usable month on the meter, at least 5 needed` };
 }
 
 const SHORT_MONTH = (key) => `${Number(key.slice(8, 10))} ${monthLabel(key)}`;

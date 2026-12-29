@@ -298,22 +298,24 @@ export default function OpsPerformanceReport({ orgId, orgCode, companyName, vehi
     }
   };
 
-  // The pages: the frame shows them and the PDF is drawn from the same HTML
+  // The pages: the frame shows them and the PDF is drawn from the same HTML. Portrait or landscape
+  // (operator, 28 Dec 2026): the frame turns with the switch, so the PDF is what is shown.
   const done = run.status === 'done';
+  const [landscape, setLandscape] = useState(false);
   const doc = useMemo(() => {
     if (!done) return null;
     try {
-      return opsReportHtml(run.report, { companyName: companyName ?? orgCode ?? 'Fleet', orgCode, logos: letterheadLogos(), now: run.made, drawing: run.drawing ?? null });
+      return opsReportHtml(run.report, { companyName: companyName ?? orgCode ?? 'Fleet', orgCode, logos: letterheadLogos(), now: run.made, drawing: run.drawing ?? null, landscape });
     } catch (err) {
       return { error: err?.message ?? String(err) };
     }
-  }, [done, run, companyName, orgCode]);
+  }, [done, run, companyName, orgCode, landscape]);
 
-  // The PDF: the pages as shown, A4 portrait, on the letterhead path the other reports use (api/letterheadPdf)
+  // The PDF: the pages as shown, A4 portrait or landscape, on the letterhead path the other reports use (api/letterheadPdf)
   const [pdf, setPdf] = useState({ busy: false, words: '', error: null });
   useEffect(() => { setPdf({ busy: false, words: '', error: null }); }, [run]);
   const makePdf = (keep) => saveLetterheadPdf(doc.html, {
-    filename: doc.filename, landscape: false, keep,
+    filename: doc.filename, landscape, keep,
     onProgress: (words) => setPdf((p) => (p.busy ? { ...p, words } : p)),
   });
   const downloadPdf = async () => {
@@ -489,7 +491,13 @@ export default function OpsPerformanceReport({ orgId, orgCode, companyName, vehi
                 <>
                   {pdf.busy ? <span className="rpt-sub" role="status">{pdf.words}…</span>
                     : pdf.error ? <span className="rpt-warn" role="status">{pdf.error}</span> : null}
-                  <button type="button" className="sp4-ghost-btn" onClick={downloadPdf} disabled={pdf.busy} title="The report as a PDF, A4 portrait">
+                  <div className="opr-orient" role="group" aria-label="Page orientation">
+                    {[[false, 'Portrait'], [true, 'Landscape']].map(([on, label]) => (
+                      <button key={label} type="button" className="opr-orient__btn" aria-pressed={landscape === on}
+                              onClick={() => setLandscape(on)} disabled={pdf.busy}>{label}</button>
+                    ))}
+                  </div>
+                  <button type="button" className="sp4-ghost-btn" onClick={downloadPdf} disabled={pdf.busy} title={`The report as a PDF, A4 ${landscape ? 'landscape' : 'portrait'}`}>
                     <i className="ti ti-file-type-pdf" aria-hidden="true" /> PDF
                   </button>
                   {filed.status !== 'unavailable' && (
@@ -525,7 +533,7 @@ export default function OpsPerformanceReport({ orgId, orgCode, companyName, vehi
               )}
               {done ? (
                 <div className="mr-frame-wrap opr-frame-wrap" tabIndex={0} role="region" aria-label="Report pages">
-                  <iframe className="mr-frame opr-frame" title={`Operations performance report, ${run.report.period.label}`} srcDoc={doc.html} />
+                  <iframe className={`mr-frame opr-frame${landscape ? ' opr-frame--landscape' : ''}`} title={`Operations performance report, ${run.report.period.label}`} srcDoc={doc.html} />
                 </div>
               ) : (
                 <table className="sp4-table rpt-table mr-steps">

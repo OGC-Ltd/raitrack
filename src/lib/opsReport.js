@@ -271,7 +271,10 @@ function standardFigures(review, fills, kept, days, trackedRefs) {
   const pick = ['litres', 'judgedL', 'excessL', 'excessShare', 'consumedL', 'shiftStandardL', 'units', 'unitsWithStandard', 'assessedUnits'];
   const out = Object.fromEntries(pick.map((k) => [k, t[k] ?? null]));
   out.shifts = t.shifts ?? { judged: 0 };
-  out.groups = review?.groups ?? [];
+  // each type's machines with a standard rate on record (the review's unitsWithStandard rule), so the report gives
+  // "no standard burn rate on record" only where it is so (user, 28 Dec 2026: option B)
+  out.groups = (review?.groups ?? []).map((g) => (U.length
+    ? { ...g, withRate: U.filter((u) => u.group === g.group && u.rate != null && u.basis != null).length } : g));
   const judgedUnitsL = sum(U.filter((u) => u.judgedOn), (u) => u.litres);
   out.notJudgedL = r1((t.litres ?? 0) - judgedUnitsL);
   out.judgedUnitsL = r1(judgedUnitsL);
@@ -289,7 +292,7 @@ function standardFigures(review, fills, kept, days, trackedRefs) {
   for (const f of fills) counterOf(litBy, normRef(f.machine)).add(dkey(f.department), f.litres);
   const unitDept = new Map(U.map((u) => [u.id, litBy.get(normRef(u.ref))?.top() ?? '']));
   out.top = sortBy(U.filter((u) => (u.excessL ?? 0) > 0), (u) => [-(u.excessL ?? 0)]).map((u) => ({
-    ref: u.ref, group: u.group, dept: deptName(unitDept.get(u.id)), judgedOn: u.judgedOn, rate: u.rate, basis: u.basis ?? null,
+    ref: u.ref, group: u.group, dept: deptName(unitDept.get(u.id)), judgedOn: u.judgedOn, blockFrom: u.blockFrom ?? null, rate: u.rate, basis: u.basis ?? null,
     work: r1(u.work ?? 0), judgedL: r1(u.judgedL ?? 0), standardL: u.judgedOn === 'shifts' ? r1(u.shiftStandardL ?? 0) : null,
     // refills: the fills after the first that its meter can measure; fills: all its fills, as FactorySuite lists them
     // (user, 4 Dec 2026: "dg-21 has 8 refills, why do you have 7?")
@@ -312,24 +315,40 @@ function standardFigures(review, fills, kept, days, trackedRefs) {
   // shift, once per machine and window, its burn within 0.1–5× its standard
   const byRef = new Map(U.map((u) => [normRef(u.ref), u]));
   const seen = new Set();
-  const perDay = new Map(days.map((d) => [d, [0, 0, 0]]));
+  const perDay = new Map(days.map((d) => [d, [0, 0, 0, 0]]));
   let n = 0; let cons = 0; let std = 0;
+  // The shifts with a tank reading at both ends, on any machine, once per machine and window (a line with no window
+  // is its own shift): the chart's line gives its shifts out of these (user, 28 Dec 2026: "Tank levels were measured
+  // at the start and end of 1,738 shifts. Of these, 1,133 …")
+  const measuredSeen = new Set();
+  for (const k of kept) {
+    if (!perDay.has(k.day) || k.consumedL == null) continue;
+    measuredSeen.add(k.windowStart ? `${normRef(k.machine)}|${k.windowStart}|${k.windowEnd}` : `line|${k.lineId}`);
+  }
+  out.measuredShifts = measuredSeen.size;
   for (const k of kept) {
     if (!perDay.has(k.day)) continue;
     const u = byRef.get(normRef(k.machine));
-    if (!u || u.basis !== 'HOURS' || !u.rate) continue;
-    const key = `${normRef(k.machine)}|${k.windowStart}`;
+    if (!u || u.basis !== 'HOURS' || !u.rate || !k.windowStart) continue;
+    // One per machine and window, start AND end, as the review keeps them (fuel-performance-review.service
+    // plannedShifts): two windows that share a start are two shifts (MTR-12, 21 and 22 Dec 2026: the chart kept one,
+    // the review both, and the chart read 33,020 L under against the summary's 32,976 L)
+    const key = `${normRef(k.machine)}|${k.windowStart}|${k.windowEnd}`;
     if (seen.has(key)) continue;
     seen.add(key);
     if (k.consumedL == null || !(k.hours > 0)) continue;
-    const s = u.rate * k.hours;
+    // never more hours than the window, as the review counts them (29 Dec 2026 shifts read more engine hours than it)
+    const windowH = k.windowEnd ? (Date.parse(k.windowEnd) - Date.parse(k.windowStart)) / 3_600_000 : null;
+    const hours = windowH > 0 && k.hours > windowH ? windowH : k.hours;
+    const s = u.rate * hours;
     const r = k.consumedL / s;
     if (r > 5 || r < 0.1) continue;
     const d = perDay.get(k.day);
-    d[0] += k.consumedL; d[1] += s; d[2] += 1;
+    // issued: the litres the pumps put into the machine during the shift, the burn's own "+ issued" (user, 28 Dec 2026)
+    d[0] += k.consumedL; d[1] += s; d[2] += 1; d[3] += k.issuedL ?? 0;
     cons += k.consumedL; std += s; n += 1;
   }
-  out.shiftDays = days.map((d) => ({ day: d, consumedL: r1(perDay.get(d)[0]), standardL: r1(perDay.get(d)[1]), shifts: perDay.get(d)[2] }));
+  out.shiftDays = days.map((d) => ({ day: d, consumedL: r1(perDay.get(d)[0]), standardL: r1(perDay.get(d)[1]), shifts: perDay.get(d)[2], issuedL: r1(perDay.get(d)[3]) }));
   // The same shifts as the review judged: if not, the cumulative chart is not the review's
   out.shiftDaysMatch = n === (out.shifts.judged ?? 0) && Math.abs(cons - (t.consumedL ?? 0)) < 1 && Math.abs(std - (t.shiftStandardL ?? 0)) < 1;
   return out;
@@ -911,6 +930,19 @@ function trackerFigures({ period, units, vehicles, usage, overspeeds, harsh, cam
     if (!rec) return null;
     return sum(entries(rec.days).filter(([d]) => d >= monthFrom && d <= monthTo), ([, d]) => d.engineOnMin ?? 0) / 60;
   };
+  // A machine whose tracker logged under a quarter of its planned hours has its L/h off its own hour meter, the
+  // month end less start, against the fills after the first (user, 28 Dec 2026: DG-12 read 6 of 254 h, 1,619 L/h;
+  // its meter gives 117 h); with fewer than 5 readings, no L/h
+  const fillsBy = new Map();
+  for (const f of fills ?? []) { const k = normRef(f.machine); if (!fillsBy.has(k)) fillsBy.set(k, []); fillsBy.get(k).push(f); }
+  const meterOf = (k) => {
+    const fs = sortBy((fillsBy.get(k) ?? []), (f) => [f.startedAt ?? f.day]);
+    const read = fs.map((f, i) => [i, f.meter == null ? NaN : Number(f.meter)]).filter(([, v]) => Number.isFinite(v));
+    if (read.length < 5) return null;
+    const [i0, v0] = read[0]; const [i1, v1] = read[read.length - 1];
+    const h = v1 - v0;
+    return h > 0 ? { h, litres: sum(fs.slice(i0 + 1, i1 + 1), (f) => f.litres ?? 0) } : null;
+  };
   const machinesFuel = { rows: [], kmRated: 0, unrated: 0, untracked: 0 };
   for (const [k, m] of perMach) {
     if (m.km) { machinesFuel.kmRated += 1; continue; }
@@ -920,12 +952,15 @@ function trackerFigures({ period, units, vehicles, usage, overspeeds, harsh, cam
     const engineH = engineHOf(k);
     const share = engineH > 0 ? Math.min(Math.max(1 - m.workedH / engineH, 0), 1) : null;
     const idleL = share != null ? Math.round(issuedL * share) : null;
+    const silent = m.plannedH > 0 && m.workedH < 0.25 * m.plannedH && issuedL > 0;
+    const meter = silent ? meterOf(k) : null;
     // no fuel issued in the month: no L/h to set against the rate, and none in the total (user, 18 Dec 2026)
-    const lph = m.workedH > 0 && issuedL > 0 ? issuedL / m.workedH : null;
+    const [lphL, lphH] = meter ? [meter.litres, meter.h] : silent ? [0, 0] : [issuedL, m.workedH];
+    const lph = lphH > 0 && lphL > 0 ? lphL / lphH : null;
     machinesFuel.rows.push({
       machine: m.machine, group: m.group, shifts: m.shifts.size, plannedH: r1(m.plannedH), workedH: r1(m.workedH),
-      issuedL, workL: idleL != null ? issuedL - idleL : null, idleL, engineH: engineH != null ? r1(engineH) : null, lph, std: m.rate,
-      diff: lph != null ? lph - m.rate : null,
+      issuedL, workL: idleL != null && !silent ? issuedL - idleL : null, idleL: silent ? null : idleL, engineH: engineH != null ? r1(engineH) : null, lph, std: m.rate,
+      diff: lph != null ? lph - m.rate : null, hoursFrom: meter ? 'meter' : silent ? 'none' : 'tracker', meterH: meter ? r1(meter.h) : null, lphL, lphH,
     });
   }
   machinesFuel.rows = sortBy(machinesFuel.rows, (r) => [-r.issuedL, r.machine]);
@@ -1005,6 +1040,79 @@ function seatbeltTop(conduct) {
     .map((r) => ({ plate: r.unit?.plate ?? '', alerts: r.seatbelt }));
 }
 
+// ── Shift fills as the pumps record them now ────────────────────────────────
+
+const PUMP_OFFSET = '+03:00';
+const DAY_MS = 86_400_000;
+const eatDayOf = (t) => new Date(t + 3 * 3_600_000).toISOString().slice(0, 10);
+/** A pump time, FactorySuite's offsetless EAT wall clock, as ms; null when unreadable. */
+function pumpMs(s) {
+  if (!s) return null;
+  const v = String(s).trim().replace(' ', 'T');
+  const t = Date.parse(/[zZ]|[+-]\d{2}:?\d{2}$/.test(v) ? v : `${v}${PUMP_OFFSET}`);
+  return Number.isNaN(t) ? null : t;
+}
+/** fleet-server shift-fuel placeFuelling: the window running at `t`, else the day's next, else the day's last started. */
+function placeFill(spans, t) {
+  const day = eatDayOf(t);
+  let running = -1;
+  for (let i = 0; i < spans.length; i++) if (spans[i].from <= t && t < spans[i].to) running = i;
+  if (running >= 0) return running;
+  const next = spans.findIndex((s) => s.from > t && s.from - t < DAY_MS && eatDayOf(s.from) === day);
+  if (next >= 0) return next;
+  for (let i = spans.length - 1; i >= 0; i--) if (spans[i].from <= t && eatDayOf(spans[i].from) === day) return i;
+  return -1;
+}
+
+/**
+ * Each kept window's fuel used with its fills as the pumps record them now: window key → litres.
+ * A shift keeps the litres its fills read when it settled, and a fill FactorySuite corrects later
+ * stays wrong in it (28 Dec 2026: GR-04's 2 Dec fill kept as 10,010 L, corrected to 100 L, so the
+ * shift read 9,934 L used and Roads' Fuel used read above its issued). The fills are placed as the
+ * server places them; a window is left as kept when it overlaps another of the machine's (the
+ * placement is not certain there), when it runs outside `fills`' days, or when a fill on its days has
+ * no start time. Only windows whose litres change are in the map.
+ */
+export function refreshedUse(kept, fills, firstDay, lastDay) {
+  const out = new Map();
+  const from = pumpMs(`${firstDay}T00:00:00`);
+  const to = pumpMs(`${lastDay}T00:00:00`) + DAY_MS;
+  const byMachine = new Map();
+  for (const k of kept ?? []) {
+    if (!k.windowStart || !k.windowEnd) continue;
+    const m = normRef(k.machine);
+    const key = `${m}|${k.windowStart}|${k.windowEnd}`;
+    let w = byMachine.get(m);
+    if (!w) byMachine.set(m, w = new Map());
+    if (!w.has(key)) w.set(key, { key, from: Date.parse(k.windowStart), to: Date.parse(k.windowEnd), issuedL: k.issuedL, consumedL: k.consumedL, now: 0, open: [] });
+  }
+  const fillsOf = new Map();
+  for (const f of fills ?? []) {
+    const m = normRef(f.machine);
+    if (byMachine.has(m)) fillsOf.set(m, [...(fillsOf.get(m) ?? []), f]);
+  }
+  for (const [m, w] of byMachine) {
+    const spans = [...w.values()].sort((a, b) => a.from - b.from);
+    const days = new Set();
+    for (const f of fillsOf.get(m) ?? []) {
+      const t = pumpMs(f.startedAt);
+      if (t == null) { days.add(f.day); continue; }
+      const n = placeFill(spans, t);
+      if (n >= 0) spans[n].now += Number(f.litres) || 0;
+    }
+    spans.forEach((s, i) => {
+      if (s.consumedL == null || s.issuedL == null) return;
+      if (Math.abs(s.now - s.issuedL) < 0.5) return;
+      if (s.from < from || s.to > to) return;
+      if ((i > 0 && spans[i - 1].to > s.from) || (i < spans.length - 1 && spans[i + 1].from < s.to)) return;
+      if (days.has(eatDayOf(s.from)) || days.has(eatDayOf(s.to - 1))) return;
+      const used = s.consumedL - s.issuedL + s.now;
+      out.set(s.key, used < 0 ? null : r1(used));
+    });
+  }
+  return out;
+}
+
 // ── The report ──────────────────────────────────────────────────────────────
 
 /** The month's fleet days, first and last, as the report counts them: to date for the month running. */
@@ -1067,17 +1175,24 @@ export function buildOpsReport(o) {
   const burnAt = new Map();
   const burned = { litres: 0, shifts: 0, unmeasured: 0, from: fuel.from };
   const windowsSeen = new Set();
+  // Each shift's fills as the pumps record them now, so a fill corrected after its shift settled counts as corrected
+  const refreshed = refreshedUse(kept, o.ops?.fills, firstDay, lastDay);
+  burned.refreshed = [];
   for (const k of kept) {
     const l = lineById.get(k.lineId);
     if (!l || (fuel.from && l.day < fuel.from)) continue;
-    const win = `${normRef(k.machine)}|${k.windowStart}`;
+    // A window by machine, start and end, as the review keeps them; a line with no window is its own shift (28 Dec
+    // 2026: windowless lines folded into one per machine, under-counting the shifts without both readings)
+    const win = k.windowStart ? `${normRef(k.machine)}|${k.windowStart}|${k.windowEnd}` : `line|${k.lineId}`;
     if (windowsSeen.has(win)) continue;
     windowsSeen.add(win);
-    if (k.consumedL == null) { burned.unmeasured += 1; continue; }
+    const usedL = refreshed.has(win) ? refreshed.get(win) : k.consumedL;
+    if (refreshed.has(win)) burned.refreshed.push({ machine: k.machine, day: l.day, keptL: k.consumedL, usedL });
+    if (usedL == null) { burned.unmeasured += 1; continue; }
     burned.shifts += 1;
-    burned.litres += k.consumedL;
+    burned.litres += usedL;
     const dk = dkey(l.department);
-    burnAt.set(dk, (burnAt.get(dk) ?? 0) + k.consumedL);
+    burnAt.set(dk, (burnAt.get(dk) ?? 0) + usedL);
   }
   burned.litres = r1(burned.litres);
   for (const d of fuel.byDept) d.burnedL = r1(burnAt.get(d.key) ?? 0);
