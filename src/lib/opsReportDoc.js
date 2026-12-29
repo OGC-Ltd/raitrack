@@ -389,6 +389,8 @@ export function opsReportHtml(rep, { companyName, orgCode, logos, now = Date.now
   const untrackedShare = work.plannedH ? work.untrackedH / work.plannedH : null;
   const ontime = plans.cells ? plans.onTimeTotal / plans.cells : null;
   const qty = pts.total.qtyFlagged;
+  // ties go to the higher share of its own fills
+  const qtyTop = [...pts.rows].filter((r) => r.qtyFlagged > 0).sort((a, b) => b.qtyFlagged - a.qtyFlagged || b.qtyShare - a.qtyShare)[0] ?? null;
   const top = std.top[0] ?? null;
   const topHours = !kmBased(top);
   const bytype = Object.fromEntries(br.byType);
@@ -569,7 +571,10 @@ export function opsReportHtml(rep, { companyName, orgCode, logos, now = Date.now
       ? `${n0(std.top.length)} unit${s_(std.top.length)} consumed above standard · highest ${esc(top.ref)} (${n0(whole(top.excessL))} L, ${pct(top.excessL / excessL)})`
       : (judgedL > 0 ? 'no unit used fuel above standard' : 'no fuel could be checked'), 'drop'),
     // What the flags say is in Section 2 and the Definitions (user, 4 Dec 2026); the card gives the share
-    card('Fills with quantity discrepancies', n0(qty), fuel.fills ? `${pct(qty / fuel.fills)} of all fills` : 'no fills', 'bell'),
+    // and the fuel point with the most, by count, with its share of its own fills (user, 29 Dec 2026)
+    card('Fills with quantity discrepancies', n0(qty), fuel.fills
+      ? `${pct(qty / fuel.fills)} of all fills${qtyTop ? ` · highest ${esc(qtyTop.label)} (${n0(qtyTop.qtyFlagged)}, ${pct(qtyTop.qtyShare)})` : ''}`
+      : 'no fills', 'bell'),
     hoursCard,
     card('Shifts not started', n0(st['not-run']), `of ${n0(judgedShifts)} shift${s_(judgedShifts)} on machines with trackers`, 'warning'),
     card('Policy breaches', n0(br.total), `${n0(high)} high-severity`, 'shield'),
