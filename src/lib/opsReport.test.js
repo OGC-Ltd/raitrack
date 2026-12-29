@@ -523,7 +523,9 @@ describe('the document', () => {
       const at = html.slice(html.indexOf('data-sec="sum"'));
       const bar = /<div class="card card-w">(?:(?!card card-w).)*?<div class="card-l">(Planned hours[^<]*)<\/div><div class="card-bar">.*?<\/div><div class="card-key">(.*?)<\/div><div class="card-s">([^<]*)<\/div>/.exec(html);
       const parts = bar ? [...bar[2].matchAll(/<\/i>([^<]*)<\/span>/g)].map((m) => m[1]) : null;
-      return { title: /<h1>([^<]*)<\/h1>/.exec(at)?.[1], lede: /<p class="lede">([^<]*)<\/p>/.exec(at)?.[1], hours: bar && [bar[1], ...parts, bar[3]] };
+      const onBar = /<div class="card-l">Planned hours[^<]*<\/div><div class="card-bar">(.*?)<\/div><div class="card-key">/.exec(html)?.[1] ?? '';
+      const zones = [...onBar.matchAll(/<span[^>]*>([^<]*)<\/span>/g)].map((m) => m[1]);
+      return { title: /<h1>([^<]*)<\/h1>/.exec(at)?.[1], lede: /<p class="lede">([^<]*)<\/p>/.exec(at)?.[1], hours: bar && [bar[1], ...parts, bar[3]], zones };
     };
     const nov = sum({ plannedH: 20465.5, trackedH: 11671.5, runH: 5411.3, untrackedH: 7253 });
     // the heading says what the page covers; the opening gives the hours worked, "only" short of the 75% band (user, 28 Dec 2026)
@@ -531,6 +533,11 @@ describe('the document', () => {
     expect(nov.lede).toContain('machines with trackers worked only 46% of their planned hours.');
     // one bar card: 5,411 worked + 6,261 not worked (11,672 tracked) + 8,794 not monitored = 20,466 planned
     expect(nov.hours).toEqual(['Planned hours: 20,466', 'Worked 5,411 h', 'Not worked 6,261 h', 'Not monitored 8,794 h', 'Machines with trackers worked 46% of their planned hours.']);
+    // the shifts written on the bar, each over the parts it names (user, 29 Dec 2026, option B)
+    const states = { ran: 1808, 'not-run': 261, untracked: 900, open: 150, silent: 71, 'no-hours': 5 };
+    expect(sum({ plannedH: 20465.5, trackedH: 11671.5, runH: 5411.3, states }).zones).toEqual(['Monitored shifts (2,069)', 'Not monitored shifts (1,121)']);
+    // a zone under a fifth of the bar has no words
+    expect(sum({ plannedH: 20465.5, trackedH: 19000, runH: 5411.3, states }).zones).toEqual(['Monitored shifts (2,069)']);
     expect(sum({ trackedH: 100, runH: 72 }).lede).toContain('worked only 72% of their planned hours.');
     expect(sum({ trackedH: 100, runH: 80 }).lede).toContain('worked 80% of their planned hours.');
   });

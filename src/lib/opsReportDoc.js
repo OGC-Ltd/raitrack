@@ -386,6 +386,7 @@ export function opsReportHtml(rep, { companyName, orgCode, logos, now = Date.now
   const runShare = work.trackedH ? work.runH / work.trackedH : null;
   const st = work.states;
   const judgedShifts = st.ran + st['not-run'];
+  const unmonShifts = (st.untracked ?? 0) + (st.open ?? 0) + (st.silent ?? 0);
   const untrackedShare = work.plannedH ? work.untrackedH / work.plannedH : null;
   const ontime = plans.cells ? plans.onTimeTotal / plans.cells : null;
   const qty = pts.total.qtyFlagged;
@@ -553,7 +554,11 @@ export function opsReportHtml(rep, { companyName, orgCode, logos, now = Date.now
   const hoursCard = work.plannedH
     ? barCard(`Planned hours: ${n0(workedH + notWorkedH + unverH)}`, [
       ['Worked', workedH, `${n0(workedH)} h`, GOLD], ['Not worked', notWorkedH, `${n0(notWorkedH)} h`, STEEL], ['Not monitored', unverH, `${n0(unverH)} h`, SLATE],
-    ], runShare != null ? `Machines with trackers worked ${pct(runShare)} of their planned hours.` : 'No planned hours on machines with trackers.', 'gauge')
+    ], runShare != null ? `Machines with trackers worked ${pct(runShare)} of their planned hours.` : 'No planned hours on machines with trackers.', 'gauge', [
+      // the shifts on the bar (user, 29 Dec 2026, option B): monitored, the ones the trackers judged; not monitored,
+      // no tracker, a silent one or no window kept
+      [`Monitored shifts (${n0(judgedShifts)})`, 0, 1, NAVY], [`Not monitored shifts (${n0(unmonShifts)})`, 2, 2, '#fff'],
+    ])
     : card('Planned hours', '0', 'no planned hours', 'gauge');
   // The fuel issued as one card too, its bar split by request: against requests, full tanks of no recorded size, and
   // none, the litres Section 1's opening gives (user, 29 Dec 2026: "FUEL ISSUED: 231,871 L - Across 1,714 fills", no
