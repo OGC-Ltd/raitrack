@@ -564,9 +564,9 @@ export function opsReportHtml(rep, { companyName, orgCode, logos, now = Date.now
   const cards8 = [
     fuelCard,
     // "Individual units" so it isn't read as a fleet-wide figure: a unit under standard doesn't offset another above it.
-    // The line gives how many units went over and the one with the most, as its share of the total (user, 29 Dec 2026)
+    // The line gives how many units went over and the one with the most, in litres and as its share of the total (user, 29 Dec 2026)
     card('Overuse by individual units', kL(excessL), excessL > 0 && top
-      ? `by ${n0(std.top.length)} unit${s_(std.top.length)} · highest ${esc(top.ref)} (${pct(top.excessL / excessL)})`
+      ? `${n0(std.top.length)} unit${s_(std.top.length)} consumed above standard · highest ${esc(top.ref)} (${n0(whole(top.excessL))} L, ${pct(top.excessL / excessL)})`
       : (judgedL > 0 ? 'no unit used fuel above standard' : 'no fuel could be checked'), 'drop'),
     // What the flags say is in Section 2 and the Definitions (user, 4 Dec 2026); the card gives the share
     card('Fills with quantity discrepancies', n0(qty), fuel.fills ? `${pct(qty / fuel.fills)} of all fills` : 'no fills', 'bell'),
