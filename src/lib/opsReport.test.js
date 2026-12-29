@@ -1257,6 +1257,41 @@ describe('the checked shifts’ cumulative chart (user, 28 Dec 2026: burned fuel
     expect(days.map((d) => [d.day, d.consumedL, d.standardL, d.issuedL])).toEqual([['2026-11-15', 110, 120, 80], ['2026-11-20', 90, 100, 0]]);
   });
 
+  it('draws a second chart for machines rated in km per litre: burn against km ÷ km/L, same rules (user, 29 Dec 2026)', () => {
+    const review = { totals: { shifts: { judged: 0 } }, units: [
+      { id: 't1', ref: 'TR-05', basis: 'DISTANCE', rate: 2.5, judgedOn: 'refills', group: 'Trucks', litres: 400 },
+      { id: 'e1', ref: 'EX-18', basis: 'HOURS', rate: 20, judgedOn: 'shifts', group: 'Excavators', litres: 200 },
+    ] };
+    const kept = { shifts: [
+      // 100 km at 2.5 km/L: 40 L expected, 36 L used
+      { lineId: 'a', machine: 'TR-05', day: '2026-11-15', windowStart: '2026-11-15T05:00:00Z', windowEnd: '2026-11-15T13:00:00Z', km: 100, consumedL: 36, issuedL: 50 },
+      // the same window again: once
+      { lineId: 'b', machine: 'TR 05', day: '2026-11-15', windowStart: '2026-11-15T05:00:00Z', windowEnd: '2026-11-15T13:00:00Z', km: 100, consumedL: 36 },
+      // 50 km: 20 L expected, 30 L used
+      { lineId: 'c', machine: 'TR-05', day: '2026-11-16', windowStart: '2026-11-16T05:00:00Z', windowEnd: '2026-11-16T13:00:00Z', km: 50, consumedL: 30, issuedL: 0 },
+      // did not move, a reading 10x standard, no tank reading: left out
+      { lineId: 'd', machine: 'TR-05', day: '2026-11-17', windowStart: '2026-11-17T05:00:00Z', windowEnd: '2026-11-17T13:00:00Z', km: 0, consumedL: 10 },
+      { lineId: 'e', machine: 'TR-05', day: '2026-11-18', windowStart: '2026-11-18T05:00:00Z', windowEnd: '2026-11-18T13:00:00Z', km: 10, consumedL: 40 },
+      { lineId: 'f', machine: 'TR-05', day: '2026-11-19', windowStart: '2026-11-19T05:00:00Z', windowEnd: '2026-11-19T13:00:00Z', km: 30, consumedL: null },
+      // an hour-rated machine stays out of it
+      { lineId: 'g', machine: 'EX-18', day: '2026-11-15', windowStart: '2026-11-15T05:00:00Z', hours: 6, km: 3, consumedL: 110 },
+    ] };
+    const rep = report({ review, kept });
+    expect(rep.standard.kmShifts).toBe(2);
+    expect(rep.standard.kmShiftKm).toBe(150);
+    expect(rep.standard.kmShiftDays.filter((d) => d.shifts).map((d) => [d.day, d.consumedL, d.standardL, d.issuedL])).toEqual([['2026-11-15', 36, 40, 50], ['2026-11-16', 30, 20, 0]]);
+    const html = opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html;
+    expect(html).toContain('<h2>Fuel consumption against expectation on monitored shifts, machines rated in km per litre (cumulative)</h2>');
+    expect(html).toContain('2 shifts were on machines rated in km per litre that travelled during the shift, 150 km in all, with tank levels measured at the start and end.');
+    // 60 L expected against 66 L used
+    expect(html).toContain('6 L more than expected');
+    expect(html).toContain('>Used 66 L</text>');
+    expect(html).toContain('this chart’s figures are not part of the fuel above standard on the other pages.');
+    // none: no chart
+    const none = opsReportHtml(report({ review, kept: { shifts: [] } }), { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html;
+    expect(none).not.toContain('machines rated in km per litre (cumulative)');
+  });
+
   it('counts two windows that share a start as two shifts, as the review does (MTR-12, 21 and 22 Dec 2026)', () => {
     // December: the 22 Dec window began at the 21 Dec window's start; the chart kept one, the review both, and the
     // chart read 33,020 L under against the summary's 32,976 L
@@ -1284,8 +1319,8 @@ describe('the checked shifts’ cumulative chart (user, 28 Dec 2026: burned fuel
     ];
     const doc = (match) => opsReportHtml({ ...base, standard: { ...base.standard, shifts: { ...base.standard.shifts, judged: 3 }, shiftDays, shiftDaysMatch: match } },
       { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html;
-    expect(doc(true)).toContain('Fuel consumption against expectation on monitored shifts (cumulative)');
-    expect(doc(false)).not.toContain('Fuel consumption against expectation on monitored shifts (cumulative)');
+    expect(doc(true)).toContain('Fuel consumption against expectation on monitored shifts, machines rated in litres per hour (cumulative)');
+    expect(doc(false)).not.toContain('Fuel consumption against expectation on monitored shifts, machines rated in litres per hour (cumulative)');
   });
 
   it('gives the chart’s gap as the difference of the whole totals Key findings prints', () => {
@@ -1333,10 +1368,10 @@ describe('the checked shifts’ cumulative chart (user, 28 Dec 2026: burned fuel
     ];
     const rep = { ...base, standard: { ...base.standard, shifts: { ...base.standard.shifts, judged: 3 }, measuredShifts: 5, shiftDays } };
     const html = opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html;
-    const at = html.indexOf('<h2>Fuel consumption against expectation on monitored shifts (cumulative)</h2>');
+    const at = html.indexOf('<h2>Fuel consumption against expectation on monitored shifts, machines rated in litres per hour (cumulative)</h2>');
     expect(at).toBeGreaterThan(-1);
     const block = html.slice(at, html.indexOf('</div>', html.indexOf('<div class="legend stack">', at)));
-    expect(block).toContain('<div class="sub">Tank levels were measured at the start and end of 5 shifts. Of these, 3 were on machines that worked during the shift and have an approved standard burn rate to calculate expected consumption, and are shown here.</div>');
+    expect(block).toContain('<div class="sub">Tank levels were measured at the start and end of 5 shifts. Of these, 3 were on machines rated in litres per hour that worked during the shift and have an approved standard burn rate to calculate expected consumption, and are shown here.</div>');
     // the key under the chart, one line each (user, 28 Dec 2026)
     const key = block.slice(block.indexOf('<div class="legend stack">'));
     expect(block.indexOf('</svg>')).toBeLessThan(block.indexOf('<div class="legend stack">'));

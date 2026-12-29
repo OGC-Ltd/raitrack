@@ -349,6 +349,31 @@ function standardFigures(review, fills, kept, days, trackedRefs) {
     cons += k.consumedL; std += s; n += 1;
   }
   out.shiftDays = days.map((d) => ({ day: d, consumedL: r1(perDay.get(d)[0]), standardL: r1(perDay.get(d)[1]), shifts: perDay.get(d)[2], issuedL: r1(perDay.get(d)[3]) }));
+  // The same, for machines rated in km per litre (user, 29 Dec 2026: "lets draw a second chart for km/l"): each
+  // planned shift once per machine and window, its tank-sensor burn against the tracker's km ÷ the km/L rate, within
+  // 0.1–5× as the hour-rated shifts. The review checks these machines on the month, not by shift, so this chart's
+  // figures are its own: no card or table adds them up
+  const kmDay = new Map(days.map((d) => [d, [0, 0, 0, 0]]));
+  const kmSeen = new Set();
+  let kmN = 0; let kmKm = 0;
+  for (const k of kept) {
+    if (!kmDay.has(k.day)) continue;
+    const u = byRef.get(normRef(k.machine));
+    if (!u || u.basis !== 'DISTANCE' || !(u.rate > 0) || !k.windowStart) continue;
+    const key = `${normRef(k.machine)}|${k.windowStart}|${k.windowEnd}`;
+    if (kmSeen.has(key)) continue;
+    kmSeen.add(key);
+    if (k.consumedL == null || !(k.km > 0)) continue;
+    const s = k.km / u.rate;
+    const r = k.consumedL / s;
+    if (r > 5 || r < 0.1) continue;
+    const d = kmDay.get(k.day);
+    d[0] += k.consumedL; d[1] += s; d[2] += 1; d[3] += k.issuedL ?? 0;
+    kmN += 1; kmKm += k.km;
+  }
+  out.kmShiftDays = days.map((d) => ({ day: d, consumedL: r1(kmDay.get(d)[0]), standardL: r1(kmDay.get(d)[1]), shifts: kmDay.get(d)[2], issuedL: r1(kmDay.get(d)[3]) }));
+  out.kmShifts = kmN;
+  out.kmShiftKm = r1(kmKm);
   // The same shifts as the review judged: if not, the cumulative chart is not the review's
   out.shiftDaysMatch = n === (out.shifts.judged ?? 0) && Math.abs(cons - (t.consumedL ?? 0)) < 1 && Math.abs(std - (t.shiftStandardL ?? 0)) < 1;
   return out;

@@ -853,8 +853,9 @@ ${legend([['Fuel used (tank sensors)', TINT], ['Requested', STEEL], ['Issued on 
       { name: 'Fuel used', values: cumC, width: 2.8, stroke: NAVY, end: `Used ${n0(whole(cumC[cumC.length - 1]))} L` },
     ], { w: W, h: 205, endLabel: [`${n0(Math.abs(under))} L ${under >= 0 ? 'less' : 'more'} than expected`, cumS[cumS.length - 1]], xticksEvery: 3 });
     // The user's own wording, 28 Dec 2026; the key under the chart, a line each with what it means
-    blk('s1', `<h2>Fuel consumption against expectation on monitored shifts (cumulative)</h2>
-<div class="sub">${std.measuredShifts ? `Tank levels were measured at the start and end of ${n0(std.measuredShifts)} shift${s_(std.measuredShifts)}. Of these, ` : ''}${n0(std.shifts.judged)} ${std.shifts.judged === 1 ? 'was' : 'were'} on machines that worked during the shift and have an approved standard burn rate to calculate expected consumption, and ${std.shifts.judged === 1 ? 'is' : 'are'} shown here.</div>
+    // Named for the machines it covers (user, 29 Dec 2026: "so this chart as it is now, its for litres per hour")
+    blk('s1', `<h2>Fuel consumption against expectation on monitored shifts, machines rated in litres per hour (cumulative)</h2>
+<div class="sub">${std.measuredShifts ? `Tank levels were measured at the start and end of ${n0(std.measuredShifts)} shift${s_(std.measuredShifts)}. Of these, ` : ''}${n0(std.shifts.judged)} ${std.shifts.judged === 1 ? 'was' : 'were'} on machines rated in litres per hour that worked during the shift and have an approved standard burn rate to calculate expected consumption, and ${std.shifts.judged === 1 ? 'is' : 'are'} shown here.</div>
 ${lc}
 ${legend([
     ['Fuel used is the fuel the machines consumed.', NAVY, 'line'],
@@ -862,6 +863,30 @@ ${legend([
     ['Fuel issued is the fuel dispensed to them during those shifts.', STEEL, 'line'],
   ], { stack: true })}
 <div class="note"><b>Note:</b> All three lines cover the same ${n0(std.shifts.judged)} shift${s_(std.shifts.judged)}; fuel issued to machines or on shifts that could not be measured is not included in any of them. Expected is each machine’s standard burn rate multiplied by the engine hours its tracker logged, which include idling and light work, so fuel used is normally below expected. Fuel issued at the pumps for the same shifts is also below expected, in line with the tank readings.</div>`);
+  }
+  // The second chart, machines rated in km per litre (user, 29 Dec 2026): their shifts against km ÷ km/L. The review
+  // checks them on the month, so the chart says its figures are its own
+  const kmDays = std.kmShiftDays ?? [];
+  if ((std.kmShifts ?? 0) > 0 && kmDays.length > 1) {
+    let ka = 0; let kb = 0; let ki = 0;
+    const kC = []; const kS = []; const kI = [];
+    for (const d of kmDays) { ka += d.consumedL; kb += d.standardL; ki += d.issuedL ?? 0; kC.push(ka); kS.push(kb); kI.push(ki); }
+    const kUnder = whole(kS[kS.length - 1]) - whole(kC[kC.length - 1]);
+    const kn = std.kmShifts;
+    const klc = linesChart(kmDays.map((d) => dm(d.day)), [
+      { name: 'Expected', values: kS, dash: '7 4', width: 2.2, stroke: GOLD, end: `Expected ${n0(whole(kS[kS.length - 1]))} L` },
+      { name: 'Fuel issued', values: kI, width: 2.2, stroke: STEEL, endFill: SLATE, end: `Issued ${n0(whole(kI[kI.length - 1]))} L` },
+      { name: 'Fuel used', values: kC, width: 2.8, stroke: NAVY, end: `Used ${n0(whole(kC[kC.length - 1]))} L` },
+    ], { w: W, h: 205, endLabel: [`${n0(Math.abs(kUnder))} L ${kUnder >= 0 ? 'less' : 'more'} than expected`, Math.max(kS[kS.length - 1], kC[kC.length - 1], kI[kI.length - 1])], xticksEvery: 3 });
+    blk('s1', `<h2>Fuel consumption against expectation on monitored shifts, machines rated in km per litre (cumulative)</h2>
+<div class="sub">${n0(kn)} shift${s_(kn)} ${kn === 1 ? 'was' : 'were'} on machines rated in km per litre that travelled during the shift, ${n0(std.kmShiftKm)} km in all, with tank levels measured at the start and end.</div>
+${klc}
+${legend([
+    ['Fuel used is the fuel the machines consumed.', NAVY, 'line'],
+    ['Expected is the fuel they should have consumed as per the standard km per litre for the distance travelled.', GOLD, 'dash'],
+    ['Fuel issued is the fuel dispensed to them during those shifts.', STEEL, 'line'],
+  ], { stack: true })}
+<div class="note"><b>Note:</b> All three lines cover the same ${n0(kn)} shift${s_(kn)}. Expected is the km each machine’s tracker recorded divided by its standard km per litre. Elsewhere in this report these machines are checked on the month, from the km and the fuel issued between their fills, so this chart’s figures are not part of the fuel above standard on the other pages.</div>`);
   }
   const topRows = std.top.slice(0, 12).map((t) => {
     const standard = stdOf(t);
