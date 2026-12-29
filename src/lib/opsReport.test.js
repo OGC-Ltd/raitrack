@@ -387,7 +387,7 @@ describe('the document', () => {
     expect(lines).toEqual([
       // the discrepancies card names the fuel point with the most, by count (user, 29 Dec 2026)
       'no fuel could be checked', 'Most cases recorded at Logistics 1 pump: 1',
-      'Machines with trackers worked 75% of their planned hours.', 'of 1 shift on machines with trackers', '0 high-severity',
+      'Machines with trackers worked 75% of their planned hours.', 'no cases recorded', '0 high-severity',
     ]);
     // the fuel issued and the planned hours each one card whose bar adds up to its total; no plans-on-time card
     // (user, 29 Dec 2026)
@@ -505,6 +505,11 @@ describe('the document', () => {
       .exec(opening({ ...rep, standard: { ...rep.standard, judgedL: 44271.15, excessL: 5185.4, excessShare: 5185.4 / 44271.15, consumedL: 35323.15,
         top: [{ ref: 'DG-21', excessL: 1555 }, { ref: 'EX-18', excessL: 336.6 }] } }).html)?.[1];
     expect(card2).toBe('2 units consumed above standard · highest DG-21 (1,555 L, 30%)');
+    // shifts not started: the supervisor with the most, a line with no supervisor never named (user, 29 Dec 2026)
+    const sv = (o) => ({ lines: 0, plannedH: 0, ran: 0, notRun: 0, ...o });
+    const startLine = /<div class="card-l">Shifts not started<\/div><div class="card-v">[^<]*<\/div><div class="card-s">([^<]*)<\/div>/
+      .exec(opening({ ...rep, work: { ...rep.work, bySupervisor: { '': sv({ notRun: 50 }), 'JOHN MWITA': sv({ ran: 10, notRun: 7 }), 'ANNA LYIMO': sv({ ran: 30, notRun: 12 }) } } }).html)?.[1];
+    expect(startLine).toBe('Most cases recorded under Anna Lyimo: 12');
     // the fuel above standard is on the machines whose use can be measured, as on the card
     expect(opening({ ...rep, standard: { ...rep.standard, excessL: 5185.4 } }).lede).toContain('; on these machines, 5,185 L was used above standard.');
     // the review's litres not the litres issued: no split
