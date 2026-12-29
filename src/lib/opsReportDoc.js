@@ -764,15 +764,26 @@ ${lchart}
   const noReqFills = fuel.fills - req.reqFills - req.fullTankFills;
   const withReqL = onReqL + unsizedL;
   // The note under the department table, in the user's words (user, 18 Dec 2026), its figures from the month
+  // The litres left out, named by department, largest first, footed to the totals the note gives (user, 29 Dec
+  // 2026: "highlight those litres excluded to which departments they belong to")
+  const byDeptL = (k, total) => {
+    const all = fuel.byDept;
+    const f = footed(all.map((d) => d[k] ?? 0), total);
+    return all.map((d, i) => ({ d, l: f[i] })).filter((x) => x.l > 0).sort((a, b) => b.l - a.l);
+  };
+  const unsizedBy = byDeptL('fullTankL', unsizedL);
+  const noReqBy = byDeptL('noReqL', noReqL);
+  const named = (list) => list.map((x) => `${esc(x.d.label)} ${n0(x.l)} L`).join(', ');
+  const noReqWhere = noReqBy.length && noReqBy.every((x) => !x.d.key)
+    ? `, none of them with a department`
+    : noReqBy.length ? ` (${named(noReqBy)})` : '';
   const noteLeft = [
-    req.fullTankFills ? `${n0(unsizedL)} L from ${count(req.fullTankFills)} full-tank fill${s_(req.fullTankFills)} with no recorded tank size` : null,
-    noReqFills ? `${n0(noReqL)} L from ${count(noReqFills)} fill${s_(noReqFills)} without a request` : null,
+    req.fullTankFills ? `${n0(unsizedL)} L from ${count(req.fullTankFills)} full-tank fill${s_(req.fullTankFills)} with no recorded tank size${unsizedBy.length ? ` (${named(unsizedBy)})` : ''}` : null,
+    noReqFills ? `${n0(noReqL)} L from ${count(noReqFills)} fill${s_(noReqFills)} without a request${noReqWhere}` : null,
   ].filter(Boolean);
   const deptNote = 'Issued vs requested compares the amount of fuel given to the amount requested.'
     + (noteLeft.length ? ` It excludes ${andList(noteLeft)}.` : '')
     + ' Fuel above standard shows the total amount used above the expected level, based on hours worked or distance travelled.'
-    + ' A machine’s shifts under standard offset its shifts above it; a machine under standard does not offset another above it.'
-    + ' Each machine’s fuel above standard is shown under the department that drew most of its fuel.'
     + (machRows !== fuel.machines
       ? ` In Machines, a machine fuelled for more than one department is counted under each, so the column adds to ${n0(machRows)}; ${n0(fuel.machines)} machine${s_(fuel.machines)} ${fuel.machines === 1 ? 'was' : 'were'} fuelled in all.`
       : '');
