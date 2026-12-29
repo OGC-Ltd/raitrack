@@ -386,7 +386,7 @@ describe('the document', () => {
     const lines = [...doc.html.matchAll(/<div class="card-s">([^<]*)<\/div>/g)].map((m) => m[1]).slice(3);
     expect(lines).toEqual([
       // the discrepancies card names the fuel point with the most, by count (user, 29 Dec 2026)
-      'no fuel could be checked', 'Most cases recorded at Logistics 1 pump: 1 of its 1 refill',
+      'no fuel could be checked', 'Most cases recorded at Logistics 1 pump: 1',
       'Machines with trackers worked 75% of their planned hours.', 'of 1 shift on machines with trackers', '0 high-severity',
     ]);
     // the fuel issued and the planned hours each one card whose bar adds up to its total; no plans-on-time card

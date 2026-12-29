@@ -574,7 +574,7 @@ export function opsReportHtml(rep, { companyName, orgCode, logos, now = Date.now
     // the fuel point with the most, by count, out of its own refills (user, 29 Dec 2026)
     // no share of all fills: two percentages side by side read as one (user, 29 Dec 2026: "remove the 32")
     card('Fills with quantity discrepancies', n0(qty), qtyTop
-      ? `Most cases recorded at ${esc(qtyTop.label)}: ${n0(qtyTop.qtyFlagged)} of its ${n0(qtyTop.fills)} refill${s_(qtyTop.fills)}`
+      ? `Most cases recorded at ${esc(qtyTop.label)}: ${n0(qtyTop.qtyFlagged)}`
       : (fuel.fills ? 'no cases recorded' : 'no refills'), 'bell'),
     hoursCard,
     card('Shifts not started', n0(st['not-run']), `of ${n0(judgedShifts)} shift${s_(judgedShifts)} on machines with trackers`, 'warning'),
