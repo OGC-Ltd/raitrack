@@ -571,10 +571,11 @@ export function opsReportHtml(rep, { companyName, orgCode, logos, now = Date.now
       ? `${n0(std.top.length)} unit${s_(std.top.length)} consumed above standard · highest ${esc(top.ref)} (${n0(whole(top.excessL))} L, ${pct(top.excessL / excessL)})`
       : (judgedL > 0 ? 'no unit used fuel above standard' : 'no fuel could be checked'), 'drop'),
     // What the flags say is in Section 2 and the Definitions (user, 4 Dec 2026); the card gives the share
-    // and the fuel point with the most, by count, with its share of its own fills (user, 29 Dec 2026)
-    card('Fills with quantity discrepancies', n0(qty), fuel.fills
-      ? `${pct(qty / fuel.fills)} of all fills${qtyTop ? ` · highest ${esc(qtyTop.label)} (${n0(qtyTop.qtyFlagged)}, ${pct(qtyTop.qtyShare)})` : ''}`
-      : 'no fills', 'bell'),
+    // the fuel point with the most, by count, out of its own refills (user, 29 Dec 2026)
+    // no share of all fills: two percentages side by side read as one (user, 29 Dec 2026: "remove the 32")
+    card('Fills with quantity discrepancies', n0(qty), qtyTop
+      ? `Most cases recorded at ${esc(qtyTop.label)}: ${n0(qtyTop.qtyFlagged)} of its ${n0(qtyTop.fills)} refill${s_(qtyTop.fills)}`
+      : (fuel.fills ? 'no cases recorded' : 'no refills'), 'bell'),
     hoursCard,
     card('Shifts not started', n0(st['not-run']), `of ${n0(judgedShifts)} shift${s_(judgedShifts)} on machines with trackers`, 'warning'),
     card('Policy breaches', n0(br.total), `${n0(high)} high-severity`, 'shield'),
