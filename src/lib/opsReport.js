@@ -268,12 +268,13 @@ function fuelFigures(fills, lastDay, tanks = new Map()) {
 /**
  * Where the fuel issued went (user, 29 Dec 2026): every litre, in the two cumulative charts or not. In the charts: the
  * litres the server put on the shifts each chart shows. Not in the charts, machine by machine, the rest of its fills:
- *  - a machine with no standard rate, or one the review could not check (too few fills, no meter readings): all of it
- *    in "no standard rate, or too few fills";
- *  - any other machine: its fills on a day it had no approved plan line in "no plan that day", the rest in "planned
- *    shifts that could not be measured".
- * The last is what is left, so the lines add up to the litres issued; `ok` is false if it would go below nothing (a
- * chart's shifts drew more than the machine's fills), and the page is then left out rather than printed wrong.
+ *  - a machine with no standard rate on record: all of it in "machines with no standard rate";
+ *  - a machine with a rate (user, 29 Dec 2026: one reason a line, so one with too few fills is here too): its fills on
+ *    a day it had no approved plan line in "no planned shifts that day", the rest in "planned shifts with no usable
+ *    reading".
+ * The last is what is left, so the lines add up to the litres issued; `ok` is false only if it would go below nothing,
+ * and the page is then left out rather than printed wrong. `overL`: litres a machine's charted shifts drew past its
+ * own fills (the server's shift fuel and the pump fills read apart), taken up by the last line.
  * Also the no-plan litres over every machine, and those on machines with no plan line in the month.
  */
 export function breakdownFigures(fills, lines, review, chartedBy) {
@@ -303,12 +304,12 @@ export function breakdownFigures(fills, lines, review, chartedBy) {
     const rest = x.litres - c;
     if (rest < -0.5) over += -rest;
     const u = U.get(k);
-    if (!u || !u.rate || !u.judgedOn) { noStd += Math.max(0, rest); continue; }
+    if (!u || !u.rate) { noStd += Math.max(0, rest); continue; }
     noPlan += Math.min(Math.max(0, rest), x.noPlanL);
   }
   const notMeasured = total - charted - noStd - noPlan;
   return { total: r1(total), charted: r1(charted), noStd: r1(noStd), noPlan: r1(noPlan), notMeasured: r1(notMeasured),
-    noPlanAll: r1(noPlanAll), noPlanMonth: r1(noPlanMonth), ok: over < 1 && notMeasured > -1 };
+    noPlanAll: r1(noPlanAll), noPlanMonth: r1(noPlanMonth), ok: notMeasured > -1, overL: r1(over) };
 }
 
 function standardFigures(review, fills, kept, days, trackedRefs) {

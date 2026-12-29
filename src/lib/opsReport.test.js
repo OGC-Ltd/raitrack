@@ -1298,19 +1298,22 @@ describe('the checked shifts’ cumulative chart (user, 28 Dec 2026: burned fuel
       { machine: 'EX-18', day: '2026-11-15', litres: 100 }, { machine: 'EX-18', day: '2026-11-16', litres: 40 }, { machine: 'EX 18', day: '2026-11-17', litres: 30 },
       // CH-01, no rate: all its fuel in the last line, whatever its plans
       { machine: 'CH-01', day: '2026-11-15', litres: 50 }, { machine: 'CH-01', day: '2026-11-18', litres: 20 },
-      // TR-05, a rate but not checked (too few fills): the last line too
+      // TR-05, a rate but not checked (too few fills): with the machines that have a rate, on a planned day
       { machine: 'TR-05', day: '2026-11-15', litres: 60 },
     ];
     const lines = [{ machine: 'EX-18', day: '2026-11-15' }, { machine: 'EX-18', day: '2026-11-16' }, { machine: 'CH-01', day: '2026-11-15' }, { machine: 'TR-05', day: '2026-11-15' }];
     const review = { units: [{ ref: 'EX-18', rate: 20, basis: 'HOURS', judgedOn: 'shifts' }, { ref: 'CH-01', rate: null, judgedOn: null }, { ref: 'TR-05', rate: 2.5, basis: 'DISTANCE', judgedOn: null }] };
     const b = breakdownFigures(fills, lines, review, new Map([['EX18', 100]]));
-    expect(b).toMatchObject({ total: 300, charted: 100, noPlan: 30, notMeasured: 40, noStd: 130, noPlanAll: 50, noPlanMonth: 0, ok: true });
+    expect(b).toMatchObject({ total: 300, charted: 100, noPlan: 30, notMeasured: 100, noStd: 70, noPlanAll: 50, noPlanMonth: 0, ok: true });
     expect(b.charted + b.noPlan + b.notMeasured + b.noStd).toBe(b.total);
     // a machine with no plan line in the month: its no-plan litres counted as such
     expect(breakdownFigures([{ machine: 'GN-01', day: '2026-11-15', litres: 25 }], [], { units: [{ ref: 'GN-01', rate: 5, basis: 'HOURS', judgedOn: 'refills' }] }, new Map()))
       .toMatchObject({ noPlan: 25, noPlanAll: 25, noPlanMonth: 25, notMeasured: 0, ok: true });
-    // a chart's shifts drew more than the machine's fills: not ok, the page is left out
-    expect(breakdownFigures([{ machine: 'EX-18', day: '2026-11-15', litres: 50 }], lines, review, new Map([['EX18', 80]])).ok).toBe(false);
+    // a chart's shifts drew more than the machine's fills: the last line takes it up, still ok while it stays above nothing
+    expect(breakdownFigures([{ machine: 'EX-18', day: '2026-11-15', litres: 50 }, { machine: 'CH-01', day: '2026-11-15', litres: 10 }], lines, review, new Map([['EX18', 55]])))
+      .toMatchObject({ overL: 5, notMeasured: -5, ok: false });
+    expect(breakdownFigures([{ machine: 'EX-18', day: '2026-11-15', litres: 50 }, { machine: 'EX-18', day: '2026-11-16', litres: 40 }, { machine: 'GN-01', day: '2026-11-15', litres: 10 }], lines, review, new Map([['EX18', 55], ['GN01', 12]])))
+      .toMatchObject({ overL: 2, ok: true });
   });
 
   it('prints the breakdown before the charts, its lines adding up to the fuel issued', () => {
@@ -1332,12 +1335,12 @@ describe('the checked shifts’ cumulative chart (user, 28 Dec 2026: burned fuel
       ['In the charts: checked shift by shift', '160', '32'],
       ['Issued for the shifts in the litres per hour chart', '160', '32'],
       ['Not in the charts', '340', '68'],
-      ['Fuelled with no plan that day', '90', '18'],
-      ['Issued for planned shifts that could not be measured', '150', '30'],
-      ['Machines with no standard rate, or too few fills to check', '100', '20'],
+      ['Fuelled with no planned shifts that day', '90', '18'],
+      ['Planned shifts with no usable reading (no tank reading, or no hours or km)', '150', '30'],
+      ['Machines with no standard rate on record', '100', '20'],
       ['Total', '500', '100'],
     ]);
-    expect(html).toContain('In all, 120 L was fuelled with no plan that day. 30 L of it went to machines with no plan in the month.');
+    expect(html).toContain('In all, 120 L was fuelled with no planned shifts that day. 30 L of it went to machines with no plan in the month.');
     expect(html).toContain('Machines rated in litres per hour used 71% of the fuel expected on their shifts.');
     // not ok: no page
     const bad = opsReportHtml({ ...rep, standard: { ...rep.standard, breakdown: { ...breakdown, ok: false } } }, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html;

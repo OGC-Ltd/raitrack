@@ -21,7 +21,7 @@ import { reportNumber } from './reportLetterhead';
 import { isTestAccount, unitRef, deptName, IDLE_ENGINE_H } from './opsReport';
 import { workPlanMap, ISSUED } from './opsReportMap';
 import {
-  CSS, LANDSCAPE_CSS, FULL_W, FULL_W_LANDSCAPE, esc, n0, n1, pct, kL, dm, drange, andList, proper, card, barCard, splitCard, compareCard, s1ChartW, table, fitWidths, legend, toFixedEven, footed, pctNum,
+  CSS, LANDSCAPE_CSS, FULL_W, FULL_W_LANDSCAPE, esc, textWidth, n0, n1, pct, kL, dm, drange, andList, proper, card, barCard, splitCard, compareCard, s1ChartW, table, fitWidths, legend, toFixedEven, footed, pctNum,
   groupedHbars, hbars, dumbbell, linesChart, runPct, runBand, runKey,
   INK, NAVY, GOLD, STEEL, TINT, LIGHT, SLATE, CORAL,
 } from './opsReportParts';
@@ -857,17 +857,21 @@ ${legend([['Fuel used (tank sensors)', TINT], ['Requested', STEEL], ['Issued on 
     const parts = [
       ['Issued for the shifts in the litres per hour chart', inL, NAVY, `L/h chart ${n0(inL)} L`],
       ...(kmShown ? [['Issued for the shifts in the km per litre chart', inK, SLATE, `km/L ${n0(inK)}`]] : []),
-      ['Fuelled with no plan that day', bNoPlan, GOLD, `No plan ${n0(bNoPlan)}`],
-      ['Issued for planned shifts that could not be measured', bNotMeasured, STEEL, `Shifts not measured ${n0(bNotMeasured)}`],
-      ['Machines with no standard rate, or too few fills to check', bNoStd, LIGHT, `No standard, too few fills ${n0(bNoStd)}`],
+      ['Fuelled with no planned shifts that day', bNoPlan, GOLD, `No planned shifts ${n0(bNoPlan)}`],
+      ['Planned shifts with no usable reading (no tank reading, or no hours or km)', bNotMeasured, STEEL, `Shifts with no reading ${n0(bNotMeasured)}`],
+      ['Machines with no standard rate on record', bNoStd, LIGHT, `No standard rate ${n0(bNoStd)}`],
     ];
     const inN = kmShown ? 2 : 1;
     const shares = footed(parts.map(([, l]) => (l / tot) * 100), 100);
     const inSum = inL + inK; const outSum = tot - inSum;
     const inPct = shares.slice(0, inN).reduce((t, v) => t + v, 0);
+    // each part's words if they fit it, else its litres alone, else nothing (user, 29 Dec 2026: "why have we remove
+    // the figures in this bar?"): measured at 8pt bold against the part's width on the page
+    const fits = (txt, w) => textWidth(txt, (8 * 96) / 72, true) + 10 <= (W * w) / 100;
     const bar = parts.map(([, l, c, lab]) => {
       const w = (l / tot) * 100;
-      return w > 0 ? `<span style="width:${w.toFixed(2)}%;background:${c}${c === LIGHT ? `;color:${INK}` : ''}">${w >= 9 ? esc(lab) : ''}</span>` : '';
+      const txt = fits(lab, w) ? lab : fits(n0(l), w) ? n0(l) : '';
+      return w > 0 ? `<span style="width:${w.toFixed(2)}%;background:${c}${c === LIGHT ? `;color:${INK}` : ''}">${esc(txt)}</span>` : '';
     }).join('');
     const row = ([label, l, c], i) => `<tr><td class="i"><i style="background:${c}"></i>${label}</td><td class="r">${n0(l)}</td><td class="r">${shares[i]}%</td></tr>`;
     const lhPctUsed = cumS.length && cumS[cumS.length - 1] > 0 ? cumC[cumC.length - 1] / cumS[cumS.length - 1] : null;
@@ -876,7 +880,7 @@ ${legend([['Fuel used (tank sensors)', TINT], ['Requested', STEEL], ['Issued on 
     const notes = [
       'Fuel is counted to the shift it was issued for: during the shift, or before or after it the same day.',
       'Fuel not in the charts is not all unchecked: machines with enough fills are still checked against standard on the month, in the overuse figures and the table of machines using the most fuel above standard.',
-      bd.noPlanAll >= 1 ? `In all, ${n0(whole(bd.noPlanAll))} L was fuelled with no plan that day.${bd.noPlanMonth >= 1 ? ` ${n0(whole(bd.noPlanMonth))} L of it went to machines with no plan in the month.` : ''}` : null,
+      bd.noPlanAll >= 1 ? `In all, ${n0(whole(bd.noPlanAll))} L was fuelled with no planned shifts that day.${bd.noPlanMonth >= 1 ? ` ${n0(whole(bd.noPlanMonth))} L of it went to machines with no plan in the month.` : ''}` : null,
       lhPctUsed != null ? `Machines rated in litres per hour used ${pct(lhPctUsed)} of the fuel expected on their shifts.${kmPctUsed != null ? ` Machines rated in km per litre used ${pct(kmPctUsed)}.` : ''}` : null,
       'Fuel issued for a shift is more than the fuel used in it, because part of what is put in stays in the tank at the end.',
     ].filter(Boolean);
