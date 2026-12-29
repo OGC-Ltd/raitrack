@@ -21,9 +21,9 @@ import { reportNumber } from './reportLetterhead';
 import { isTestAccount, unitRef, deptName, IDLE_ENGINE_H } from './opsReport';
 import { workPlanMap, ISSUED } from './opsReportMap';
 import {
-  CSS, LANDSCAPE_CSS, FULL_W, FULL_W_LANDSCAPE, esc, n0, n1, pct, kL, dm, drange, andList, proper, card, table, fitWidths, legend, toFixedEven, footed, pctNum,
+  CSS, LANDSCAPE_CSS, FULL_W, FULL_W_LANDSCAPE, esc, n0, n1, pct, kL, dm, drange, andList, proper, card, barCard, table, fitWidths, legend, toFixedEven, footed, pctNum,
   groupedBars, hbars, dumbbell, linesChart, runPct, runBand, runKey,
-  INK, NAVY, GOLD, STEEL, TINT, LIGHT,
+  INK, NAVY, GOLD, STEEL, TINT, LIGHT, SLATE,
 } from './opsReportParts';
 
 const SECTIONS = {
@@ -498,7 +498,6 @@ export function opsReportHtml(rep, { companyName, orgCode, logos, now = Date.now
   // Planned hours no tracker could check: no tracker, a silent one, no window kept. With the hours run's base they make
   // up the planned hours, as the two cards print them
   const unverH = Math.max(whole(work.plannedH) - whole(work.trackedH), 0);
-  const unverShare = work.plannedH ? unverH / work.plannedH : null;
   // The headline in one line, in words, so the card under it keeps the figure: 46% twice in a two-part title read as
   // one figure (hours run and fuel not judged were both 46% in November 2026)
   // The heading says what the page covers (user, 28 Dec 2026)
@@ -539,19 +538,26 @@ export function opsReportHtml(rep, { companyName, orgCode, logos, now = Date.now
   // says so in one short line, and the judged-shifts point adds the refills' litres to the shifts' burn, in whole litres
   // that add up to the card's (user, 4 Dec 2026: "the burn 44.3kl wont match the Judged shifts burned … machines burned
   // 35,323 L"; the card naming both parts "looks vague and hard to intepreate")
-  const judgedWholeL = whole(judgedL);
   const shiftPartL = whole(std.consumedL ?? 0);
-  // Fuel on the first row, work on the second, titles and lines in the opening's words (user, 28 Dec 2026)
+  // Fuel on the first row, work on the second, one figure on each line (user, 29 Dec 2026, Sample 2). The planned hours
+  // are one card whose bar splits them into worked, not worked and not monitored, in whole hours that add up to them:
+  // the hours worked and their base on two cards read as figures that contradicted each other
+  const workedH = whole(work.runH);
+  const notWorkedH = Math.max(whole(work.trackedH) - workedH, 0);
+  const hoursCard = work.plannedH
+    ? barCard(`Planned hours: ${n0(workedH + notWorkedH + unverH)}`, [
+      ['Worked', workedH, `${n0(workedH)} h`, GOLD], ['Not worked', notWorkedH, `${n0(notWorkedH)} h`, STEEL], ['Not monitored', unverH, `${n0(unverH)} h`, SLATE],
+    ], runShare != null ? `Machines with trackers worked ${pct(runShare)} of their planned hours.` : 'No planned hours on machines with trackers.', 'gauge')
+    : card('Planned hours', '0', 'no planned hours', 'gauge');
   const cards8 = [
-    card('Fuel issued', kL(wholeL(issued)), fuel.fills ? `${n0(fuel.fills)} fill${s_(fuel.fills)} · ${n0(fuel.machines)} machine${s_(fuel.machines)}, ${span(fuel.from, fuel.to)}` : 'no fills', 'pump'),
-    card('Fuel above standard', kL(excessL), judgedL > 0 ? `${pct(std.excessShare, { dp: 1 })} of the ${n0(judgedWholeL)} L checked against standard burn rates` : 'no fuel could be checked', 'drop'),
-    // What the flags say, not a count beside them (user, 4 Dec 2026); over tank room is in Section 2
-    card('Fills with quantity discrepancies', n0(qty), fuel.fills ? `of ${n0(fuel.fills)} fill${s_(fuel.fills)} · the tank sensor, pump meter or plan did not agree with the litres issued` : 'no fills', 'bell'),
-    card('Policy breaches', n0(br.total), `${n0(high)} high-severity · ${br.units === 1 ? '1 vehicle or machine' : `${n0(br.units)} vehicles and machines`}`, 'shield'),
-    card('Planned hours worked', pct(runShare), work.trackedH ? `${n0(work.runH)} of ${n0(work.trackedH)} hours on machines with trackers` : 'no tracked hours', 'gauge'),
-    card('Shifts not started', n0(st['not-run']), `of ${n0(judgedShifts)} shift${s_(judgedShifts)} monitored through trackers`, 'warning'),
-    card('Planned hours not monitored', pct(unverShare), work.plannedH ? `${n0(unverH)} of ${n0(work.plannedH)} planned hours · ${n0(work.untrackedH)} on machines without trackers` : 'no planned hours', 'nosignal'),
-    card('Plans submitted on time', pct(ontime), plans.cells ? `${n0(plans.onTimeTotal)} of ${n0(plans.cells)} daily department plans submitted by 16:00 the day before` : 'no plans this month', 'clock'),
+    card('Fuel issued', kL(wholeL(issued)), fuel.fills ? `${n0(fuel.fills)} fill${s_(fuel.fills)}, ${span(fuel.from, fuel.to)}` : 'no fills', 'pump'),
+    card('Fuel above standard', kL(excessL), judgedL > 0 ? `${pct(excessL / judgedL)} of the fuel checked against standard` : 'no fuel could be checked', 'drop'),
+    // What the flags say is in Section 2 and the Definitions (user, 4 Dec 2026); the card gives the share
+    card('Fills with quantity discrepancies', n0(qty), fuel.fills ? `${pct(qty / fuel.fills)} of all fills` : 'no fills', 'bell'),
+    card('Policy breaches', n0(br.total), `${n0(high)} high-severity`, 'shield'),
+    hoursCard,
+    card('Shifts not started', n0(st['not-run']), `of ${n0(judgedShifts)} shift${s_(judgedShifts)} on machines with trackers`, 'warning'),
+    card('Plans submitted on time', pct(ontime), plans.cells ? 'of daily department plans' : 'no plans this month', 'clock'),
   ].join('');
   const says = [];
   // The machine types none of whose machines could be judged, in whole litres that add up (user, 2 Dec 2026: only
@@ -1151,9 +1157,9 @@ ${table(['Cadence', 'What to review', 'Audience'], [
     ['Fuel issued', `Every pump fill (SIV), by the department on the fill.${fuel.from && fuel.from > rep.period.firstDay ? ` Pump records start ${dm(fuel.from)}.` : ''}`],
     ['Requested', 'The litres on the fuel request each fill answered. A full-tank request with no litres counts as the machine’s tank size, from the machine register or else the tracker; with neither known it carries none.'],
     ['Checked against standard, above standard', 'A planned machine is checked on its shifts: the fuel the tank sensors measured against the tracker’s engine hours, never more than the shift window, × the standard L/h. Any other machine is checked on the month as one block: the hours or km its meter recorded, from the reading at the fill before the 1st to the latest, against all the fuel issued in between, at the standard rate; at least 5 fills (3 for CASE tractors); without meter readings, the tracker’s hours or km. A shift or a month above 5× or below 0.1× standard is a reading error and is left out. Above standard is net: a machine’s shifts under standard offset its shifts above it.'],
-    ['Planned hours worked', 'Approved plan lines only. Hours the tracker logged inside each planned window, capped at the window, over the windows’ planned hours. Ran: 15 minutes or more on the tracker’s engine-hour counter, or 1 km or more moved by a machine that travels to work.'],
+    ['Planned hours: worked and not worked', 'Approved plan lines only. Worked: hours the tracker logged inside each planned window, capped at the window; not worked: the rest of those windows’ planned hours. Ran: 15 minutes or more on the tracker’s engine-hour counter, or 1 km or more moved by a machine that travels to work.'],
     ['Plans submitted on time', 'A department-day whose plans were all sent (or approved) by 16:00 the day before, as the planning board counts it. A plan left undecided past its day still counts as sent; a plan added after the cut-off makes the day late.'],
-    ['Planned hours not monitored', 'Planned hours outside the tracked shift windows: machines with no monitored tracker, trackers that sent no engine hours, shifts with no window, and plan lines that share a window with another. With the tracked hours they make up the planned hours.'],
+    ['Planned hours: not monitored', 'Planned hours outside the tracked shift windows: machines with no monitored tracker, trackers that sent no engine hours, shifts with no window, and plan lines that share a window with another. With the tracked hours they make up the planned hours.'],
     ['Fill with a quantity discrepancy', 'A fill whose SIV carries a quantity flag: the probe disagreed with the litres (a sensor mismatch), the bowser meter had a gap, went back or disagreed, or the fill was more than the planned litres. Fills over the tank’s room are in Section 2, not here: a fill larger than the probe’s free room before it by more than 5% and 5 L.'],
     ['Policy breach', 'Overspeed (Speed report), harsh acceleration or braking (trackers), and the dashcams’ no-seatbelt, phone, smoking and camera-covered alarms. Eyes-closing (fatigue) alarms are not counted. High severity: seatbelt, phone.'],
   ];

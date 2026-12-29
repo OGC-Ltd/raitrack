@@ -25,6 +25,8 @@ export const GOLD = '#c8963e';
 export const STEEL = '#8fa9c2';
 export const LIGHT = '#d9dde1';
 export const TINT = '#c9d6e3';
+/** Between STEEL and NAVY: the third part of a card's bar, apart from both on the navy card. */
+export const SLATE = '#4d6680';
 export const FAV = '#1e6b3a';
 export const ADV = '#a33030';
 /** The gold darkened for text: 5.2:1 on white, 4.7:1 on a total row (#c8963e is 2.7:1). */
@@ -181,6 +183,11 @@ h3 { font-size: 10.5pt; font-weight: 700; margin: 0 0 1.4mm }
 .card-v { font-family: Lora, Georgia, serif; font-size: 22pt; line-height: 1.1; margin: 1.1mm 0 .9mm; white-space: nowrap }
 .card-v small { font-size: 11pt; opacity: .9 }
 .card-s { font-size: 9pt; opacity: .92; line-height: 1.27 }
+.card-w { grid-column: span 2 }
+.card-bar { display: flex; height: 6mm; border-radius: .8mm; overflow: hidden; margin: 1.6mm 0 1.6mm; background: rgba(255,255,255,.14) }
+.card-bar div { height: 100% }
+.card-key { display: flex; flex-wrap: wrap; gap: 1mm 4.5mm; font-size: 8.6pt; margin-bottom: 1.4mm }
+.card-key i { display: inline-block; width: 2.6mm; height: 2.6mm; margin-right: 1.3mm; vertical-align: -.25mm }
 table.t { width: 100%; border-collapse: collapse; font-size: 9.4pt; line-height: 1.3 }
 table.t th { text-align: left; font-weight: 700; font-size: 8.6pt; color: ${MUT}; border-bottom: .8pt solid ${INK}; padding: 1mm 1.2mm 1mm 0; vertical-align: bottom; line-height: 1.22;
   white-space: nowrap }
@@ -255,6 +262,19 @@ export const LANDSCAPE_CSS = `
 /** A card as in the monthly report: navy, white text, a line icon in a faint circle. */
 export const card = (label, value, sub, ic = null) =>
   `<div class="card">${ic ? `<div class="card-ic">${icon(ic, 17, '#fff')}</div>` : ''}<div class="card-l">${esc(label)}</div><div class="card-v">${value}</div><div class="card-s">${sub}</div></div>`;
+
+/**
+ * A card two columns wide whose bar splits a whole into parts that add up to it, each named with its figure under
+ * the bar (user, 29 Dec 2026, Sample 2: "really liked how sample 2 uses the graphics to display the information").
+ * `parts`: [name, value, its text, colour]; a part of 0 keeps its name but no width.
+ */
+export const barCard = (label, parts, sub, ic = null) => {
+  const total = parts.reduce((t, [, v]) => t + Math.max(v, 0), 0);
+  const segs = parts.filter(([, v]) => v > 0).map(([, v, , c]) => `<div style="width:${((v / total) * 100).toFixed(2)}%;background:${c}"></div>`).join('');
+  const key = parts.map(([n, , t, c]) => `<span><i style="background:${c}"></i>${esc(n)} ${t}</span>`).join('');
+  return `<div class="card card-w">${ic ? `<div class="card-ic">${icon(ic, 17, '#fff')}</div>` : ''}<div class="card-l">${esc(label)}</div>`
+    + `<div class="card-bar">${segs}</div><div class="card-key">${key}</div><div class="card-s">${sub}</div></div>`;
+};
 
 const plain = (c) => String(c ?? '').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
 const isBold = (s) => /<b[\s>]/.test(s) || s.includes('class="b');

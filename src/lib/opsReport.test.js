@@ -376,12 +376,15 @@ describe('the document', () => {
     expect(scope(doc.html)).toBe('Scope: 1 department · 1 asset (heavy machinery) · 2 fuel points · 2 fuel transactions · 1 operator or driver');
     expect(doc.html).not.toContain('<p class="cm-empty">');
     expect(printed(doc.html)).not.toMatch(/undefined|NaN|Infinity/);
-    // the summary cards: one short line under each figure, saying what it is out of (user, 4 Dec 2026: "no vague data")
+    // the summary cards: one figure on each line (user, 29 Dec 2026, Sample 2), the planned hours on one card whose bar
+    // splits them into parts that add up to them
     const lines = [...doc.html.matchAll(/<div class="card-s">([^<]*)<\/div>/g)].map((m) => m[1]).slice(4);
     expect(lines).toEqual([
-      '2 fills · 2 machines, 15–20 Nov', 'no fuel could be checked', 'of 2 fills · the tank sensor, pump meter or plan did not agree with the litres issued', '0 high-severity · 0 vehicles and machines',
-      '6 of 8 hours on machines with trackers', 'of 1 shift monitored through trackers', '0 of 8 planned hours · 0 on machines without trackers', '10 of 30 daily department plans submitted by 16:00 the day before',
+      '2 fills, 15–20 Nov', 'no fuel could be checked', '50% of all fills', '0 high-severity',
+      'Machines with trackers worked 75% of their planned hours.', 'of 1 shift on machines with trackers', 'of daily department plans',
     ]);
+    expect(doc.html).toContain('<div class="card-l">Planned hours: 8</div>');
+    expect([...doc.html.matchAll(/<span><i style="background:[^"]+"><\/i>([^<]*)<\/span>/g)].map((m) => m[1]).slice(0, 3)).toEqual(['Worked 6 h', 'Not worked 2 h', 'Not monitored 0 h']);
     // the opening: the shifts and hours, then the fuel (user, 28 Dec 2026); where each record starts is a note at the
     // foot of the page by the Scope line, those starting the same day together
     const sum = doc.html.slice(doc.html.indexOf('data-sec="sum"'));
@@ -392,7 +395,7 @@ describe('the document', () => {
     expect(doc.html).not.toContain('Not measurable yet');
     expect(doc.html).toContain('<b>Fuel issued</b>');
     // the definitions say what the summary's unverifiable hours and fuel exceptions count
-    expect(doc.html).toContain('<b>Planned hours not monitored</b>');
+    expect(doc.html).toContain('<b>Planned hours: not monitored</b>');
     // the fills card says what its flags are (user, 4 Dec 2026), and over tank room is Section 2's
     expect(doc.html).toContain('<div class="card-l">Fills with quantity discrepancies</div>');
     expect(doc.html).not.toContain('Fuel exceptions');
@@ -443,7 +446,7 @@ describe('the document', () => {
     // tank readings only: the refills' litres stay on the Fuel above standard card (user, 28 Dec 2026: "keep only the tank readings")
     expect(loose).toContain('<li><b>Machines used 64% of the fuel expected on monitored shifts.</b> Over 655 shifts they used 35,323 L, against 54,837 L expected.</li>');
     expect(printed(loose)).not.toMatch(/refilled into|measured in total/);
-    expect(loose).toContain('of the 44,271 L checked against standard burn rates');
+    expect(loose).toContain('12% of the fuel checked against standard');
     // the finding and the fleet note give the figures too
     expect(loose).toContain('Elsewhere machines burned well under their standard: 64% of it across 655 checked shifts, so a loss of a third would still read as “within standard”.');
     expect(loose).toContain('Checked shifts burned 64% of the register standard: confirm the rates with dip tests before using them to measure losses.');
@@ -481,13 +484,13 @@ describe('the document', () => {
     expect(lede).toContain('Of the 88,588 L of fuel issued, 47,817 L went to machines with a standard burn rate, against which their consumption can be checked; on these machines, no fuel was used above standard. The remaining 40,771 L went to machines without a standard burn rate, so their consumption cannot yet be checked against standard.');
     expect(html).toContain('88,588 L issued at the pumps on');
     expect(html).toContain('88,588 L of fuel was issued across');
-    expect(html).toContain('<div class="card-l">Fuel issued</div><div class="card-v">88.6K L</div><div class="card-s">2 fills · 192 machines, 15–20 Nov</div>');
+    expect(html).toContain('<div class="card-l">Fuel issued</div><div class="card-v">88.6K L</div><div class="card-s">2 fills, 15–20 Nov</div>');
     // the share above standard is out of the litres judged against register rates, not the litres issued to those
     // machines, and says so in one short line (user, 4 Dec 2026: the line naming both parts "looks vague and hard to
     // intepreate"). November: 5,185.4 of 44,271.15 L
     const card2 = /<div class="card-l">Fuel above standard<\/div><div class="card-v">[^<]*<\/div><div class="card-s">([^<]*)<\/div>/
       .exec(opening({ ...rep, standard: { ...rep.standard, judgedL: 44271.15, excessL: 5185.4, excessShare: 5185.4 / 44271.15, consumedL: 35323.15 } }).html)?.[1];
-    expect(card2).toBe('11.7% of the 44,271 L checked against standard burn rates');
+    expect(card2).toBe('12% of the fuel checked against standard');
     // the fuel above standard is on the machines whose use can be measured, as on the card
     expect(opening({ ...rep, standard: { ...rep.standard, excessL: 5185.4 } }).lede).toContain('; on these machines, 5,185 L was used above standard.');
     // the review's litres not the litres issued: no split
@@ -500,15 +503,16 @@ describe('the document', () => {
       const html = opsReportHtml({ ...base, work: { ...base.work, ...work } }, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html;
       const card = (l) => new RegExp(`<div class="card-l">${l}</div><div class="card-v">([^<]*)</div><div class="card-s">([^<]*)</div>`).exec(html)?.slice(1);
       const at = html.slice(html.indexOf('data-sec="sum"'));
-      return { title: /<h1>([^<]*)<\/h1>/.exec(at)?.[1], lede: /<p class="lede">([^<]*)<\/p>/.exec(at)?.[1], run: card('Planned hours worked'), unver: card('Planned hours not monitored') };
+      const bar = /<div class="card card-w">.*?<div class="card-l">([^<]*)<\/div><div class="card-bar">.*?<\/div><div class="card-key">(.*?)<\/div><div class="card-s">([^<]*)<\/div>/.exec(html);
+      const parts = bar ? [...bar[2].matchAll(/<\/i>([^<]*)<\/span>/g)].map((m) => m[1]) : null;
+      return { title: /<h1>([^<]*)<\/h1>/.exec(at)?.[1], lede: /<p class="lede">([^<]*)<\/p>/.exec(at)?.[1], hours: bar && [bar[1], ...parts, bar[3]] };
     };
     const nov = sum({ plannedH: 20465.5, trackedH: 11671.5, runH: 5411.3, untrackedH: 7253 });
     // the heading says what the page covers; the opening gives the hours worked, "only" short of the 75% band (user, 28 Dec 2026)
     expect(nov.title).toBe('Fuel consumption against expected use, work plans and how they were carried out');
     expect(nov.lede).toContain('machines with trackers worked only 46% of their planned hours.');
-    // 11,672 tracked + 8,794 unverifiable = 20,466 planned
-    expect(nov.run).toEqual(['46%', '5,411 of 11,672 hours on machines with trackers']);
-    expect(nov.unver).toEqual(['43%', '8,794 of 20,466 planned hours · 7,253 on machines without trackers']);
+    // one bar card: 5,411 worked + 6,261 not worked (11,672 tracked) + 8,794 not monitored = 20,466 planned
+    expect(nov.hours).toEqual(['Planned hours: 20,466', 'Worked 5,411 h', 'Not worked 6,261 h', 'Not monitored 8,794 h', 'Machines with trackers worked 46% of their planned hours.']);
     expect(sum({ trackedH: 100, runH: 72 }).lede).toContain('worked only 72% of their planned hours.');
     expect(sum({ trackedH: 100, runH: 80 }).lede).toContain('worked 80% of their planned hours.');
   });
