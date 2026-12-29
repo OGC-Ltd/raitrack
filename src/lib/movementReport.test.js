@@ -209,6 +209,21 @@ describe('Menengai by its fleet list', () => {
     expect(defaultTypes(vehicleTypes([out]))).toEqual(['Tankers']);
   });
 
+  it('lists light vehicles by when they last reported, newest first; other groups stay A-Z', () => {
+    const at = (h, m) => Date.UTC(2026, 11, 29, h, m, 20);
+    const lv = { name: 'Light Vehicles', units: [['KCH 123T', 'LV', 1], ['KCG 638N', 'LV', 1], ['KCX 740D', 'LV', 1], ['KCF 073Q', 'LV', 1], ['KBZ 043V', 'LV', 1]] };
+    const row = (plate, lastAt) => ({ ...r(plate, 'stopped', plate), lastAt });
+    const rep = { orgCode: 'MENENGAI', site: 'MORL', groups: [
+      { name: 'Other', rows: [row('KCF 073Q', null), row('KBZ 043V', at(11, 55)), row('KCX 740D', at(12, 5)), row('KCG 638N', at(12, 5) + 15_000), row('KCH 123T', at(12, 14))] },
+      { name: 'CPO - Menengai', rows: [{ ...r('KCK 345G'), lastAt: at(12, 0) }, { ...r('KCH 012A'), lastAt: at(9, 0) }] },
+    ] };
+    const out = byFleetList(rep, [...list, lv]);
+    const plates = (name) => out.groups.find((g) => g.name === name).rows.map((x) => x.plate);
+    // Same minute (12:05) A-Z; no position last
+    expect(plates('Light Vehicles')).toEqual(['KCH 123T', 'KCG 638N', 'KCX 740D', 'KBZ 043V', 'KCF 073Q']);
+    expect(plates('Tankers')).toEqual(['KCH 012A', 'KCK 345G']);
+  });
+
   it('reads directions against the site of the report', () => {
     expect(directionWords('Sukari')).toMatchObject({ to: 'To Sukari', at: 'At Sukari' });
     expect(pdfRequest({ ...report, groups: [] }, {}).site).toBe('MORL');

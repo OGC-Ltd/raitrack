@@ -381,6 +381,16 @@ export function defaultTypes(types) {
 export const NOT_ON_LIST = 'Not on the list';
 
 /**
+ * Groups whose units are listed by when they last reported, newest first
+ * (operator, 29 Dec 2026: light vehicles that sent coordinates recently on
+ * top). Units that reported in the same minute go A–Z by plate; a unit with
+ * no position goes last. Every other group stays A–Z.
+ */
+const LATEST_FIRST = new Set(['Light Vehicles']);
+const minuteOf = (r) => (r.lastAt != null ? Math.floor(r.lastAt / 60_000) : -Infinity);
+export const latestFirst = (a, b) => minuteOf(b) - minuteOf(a) || byPlate(a.plate, b.plate);
+
+/**
  * Menengai's report regrouped by the client's fleet list (data/fleetGroups,
  * MORL FLEET sheet: Tankers, Finished Goods, Van Sales, …; operator, 2 Nov:
  * "change the dropdown list items to the ones on the screenshot and use the
@@ -404,7 +414,7 @@ export function byFleetList(report, groups) {
   }
   const ordered = [...buckets.entries()].filter(([, list]) => list.length).map(([name, list]) => ({
     name,
-    rows: [...list].sort((a, b) => byPlate(a.plate, b.plate)),
+    rows: [...list].sort(LATEST_FIRST.has(name) ? latestFirst : (a, b) => byPlate(a.plate, b.plate)),
   }));
   return { ...report, groups: ordered, byList: true };
 }
