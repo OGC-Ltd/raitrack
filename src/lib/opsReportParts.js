@@ -189,7 +189,7 @@ h3 { font-size: 10.5pt; font-weight: 700; margin: 0 0 1.4mm }
 .card-bar { display: flex; height: 6mm; border-radius: .8mm; overflow: hidden; margin: 3.2mm 0 1.6mm; background: rgba(255,255,255,.14) }
 .card-bar div { height: 100% }
 .card-bar { position: relative }
-.card-bar span { position: absolute; top: 0; height: 100%; display: flex; align-items: center; padding-left: 1.8mm; font-size: 7.6pt; font-weight: 700; white-space: nowrap }
+.card-bar span { position: absolute; top: 0; height: 100%; display: flex; align-items: center; justify-content: center; font-size: 7.6pt; font-weight: 700; white-space: nowrap }
 .card-mini { display: flex; height: 2.2mm; border-radius: 1.1mm; overflow: hidden; margin: 1.4mm 0 1.6mm; background: rgba(255,255,255,.14) }
 .card-mini div { height: 100% }
 .card-key { display: flex; flex-wrap: wrap; gap: 1mm 4.5mm; font-size: 8.6pt; margin-bottom: 1.4mm }
@@ -274,7 +274,7 @@ export const card = (label, value, sub, ic = null) =>
  * the bar (user, 29 Dec 2026, Sample 2: "really liked how sample 2 uses the graphics to display the information").
  * `parts`: [name, value, its text, colour]; a part of 0 keeps its name but no width.
  */
-// `zones`: words written on the bar, [text, first part, last part, colour], each over the parts it names; a zone
+// `zones`: words written on the bar, [text, first part, last part, colour], each centred over the parts it names; a zone
 // under a fifth of the bar is too narrow for its words and has none (user, 29 Dec 2026: monitored and not monitored
 // shifts on the planned hours bar)
 export const barCard = (label, parts, sub, ic = null, zones = []) => {
@@ -283,7 +283,7 @@ export const barCard = (label, parts, sub, ic = null, zones = []) => {
   const words = zones.map(([t, a, b, c]) => {
     let from = 0; for (let i = 0; i < a; i += 1) from += share(i);
     let w = 0; for (let i = a; i <= b; i += 1) w += share(i);
-    return w >= 0.2 ? `<span style="left:${(from * 100).toFixed(2)}%;color:${c}">${t}</span>` : '';
+    return w >= 0.2 ? `<span style="left:${(from * 100).toFixed(2)}%;width:${(w * 100).toFixed(2)}%;color:${c}">${t}</span>` : '';
   }).join('');
   const segs = parts.filter(([, v]) => v > 0).map(([, v, , c]) => `<div style="width:${((v / total) * 100).toFixed(2)}%;background:${c}"></div>`).join('') + words;
   const key = parts.map(([n, , t, c]) => `<span><i style="background:${c}"></i>${esc(n)} ${t}</span>`).join('');
