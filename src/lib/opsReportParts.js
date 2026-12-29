@@ -27,6 +27,8 @@ export const LIGHT = '#d9dde1';
 export const TINT = '#c9d6e3';
 /** Between STEEL and NAVY: the third part of a card's bar, apart from both on the navy card. */
 export const SLATE = '#4d6680';
+/** A warm red for the small part of a card's bar that needs looking at (fuel with no request). */
+export const CORAL = '#e07a5f';
 export const FAV = '#1e6b3a';
 export const ADV = '#a33030';
 /** The gold darkened for text: 5.2:1 on white, 4.7:1 on a total row (#c8963e is 2.7:1). */
@@ -184,7 +186,7 @@ h3 { font-size: 10.5pt; font-weight: 700; margin: 0 0 1.4mm }
 .card-v small { font-size: 11pt; opacity: .9 }
 .card-s { font-size: 9pt; opacity: .92; line-height: 1.27 }
 .card-w { grid-column: span 2 }
-.card-bar { display: flex; height: 6mm; border-radius: .8mm; overflow: hidden; margin: 1.6mm 0 1.6mm; background: rgba(255,255,255,.14) }
+.card-bar { display: flex; height: 6mm; border-radius: .8mm; overflow: hidden; margin: 3.2mm 0 1.6mm; background: rgba(255,255,255,.14) }
 .card-bar div { height: 100% }
 .card-key { display: flex; flex-wrap: wrap; gap: 1mm 4.5mm; font-size: 8.6pt; margin-bottom: 1.4mm }
 .card-key i { display: inline-block; width: 2.6mm; height: 2.6mm; margin-right: 1.3mm; vertical-align: -.25mm }
@@ -273,7 +275,7 @@ export const barCard = (label, parts, sub, ic = null) => {
   const segs = parts.filter(([, v]) => v > 0).map(([, v, , c]) => `<div style="width:${((v / total) * 100).toFixed(2)}%;background:${c}"></div>`).join('');
   const key = parts.map(([n, , t, c]) => `<span><i style="background:${c}"></i>${esc(n)} ${t}</span>`).join('');
   return `<div class="card card-w">${ic ? `<div class="card-ic">${icon(ic, 17, '#fff')}</div>` : ''}<div class="card-l">${esc(label)}</div>`
-    + `<div class="card-bar">${segs}</div><div class="card-key">${key}</div><div class="card-s">${sub}</div></div>`;
+    + `<div class="card-bar">${segs}</div><div class="card-key">${key}</div>${sub ? `<div class="card-s">${sub}</div>` : ''}</div>`;
 };
 
 const plain = (c) => String(c ?? '').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");

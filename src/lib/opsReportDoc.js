@@ -23,7 +23,7 @@ import { workPlanMap, ISSUED } from './opsReportMap';
 import {
   CSS, LANDSCAPE_CSS, FULL_W, FULL_W_LANDSCAPE, esc, n0, n1, pct, kL, dm, drange, andList, proper, card, barCard, table, fitWidths, legend, toFixedEven, footed, pctNum,
   groupedBars, hbars, dumbbell, linesChart, runPct, runBand, runKey,
-  INK, NAVY, GOLD, STEEL, TINT, LIGHT, SLATE,
+  INK, NAVY, GOLD, STEEL, TINT, LIGHT, SLATE, CORAL,
 } from './opsReportParts';
 
 const SECTIONS = {
@@ -493,7 +493,6 @@ export function opsReportHtml(rep, { companyName, orgCode, logos, now = Date.now
   // carry the month's measures; the opening says what each record covers and how the fuel divides; the points say
   // where and why, in figures the cards do not give; the box says what to do. No verdict on the standards (user,
   // 2 Dec 2026), and "judged" as the sections and the Definitions use it.
-  const span = (a, b) => (!a ? '–' : a === b ? dm(a) : drange(a, b));
   const rateWords = (r) => (Math.abs(r - Math.round(r)) < 1e-9 ? n0(r) : n1(r));
   // Planned hours no tracker could check: no tracker, a silent one, no window kept. With the hours run's base they make
   // up the planned hours, as the two cards print them
@@ -549,15 +548,22 @@ export function opsReportHtml(rep, { companyName, orgCode, logos, now = Date.now
       ['Worked', workedH, `${n0(workedH)} h`, GOLD], ['Not worked', notWorkedH, `${n0(notWorkedH)} h`, STEEL], ['Not monitored', unverH, `${n0(unverH)} h`, SLATE],
     ], runShare != null ? `Machines with trackers worked ${pct(runShare)} of their planned hours.` : 'No planned hours on machines with trackers.', 'gauge')
     : card('Planned hours', '0', 'no planned hours', 'gauge');
+  // The fuel issued as one card too, its bar split by request: against requests, full tanks of no recorded size, and
+  // none, the litres Section 1's opening gives (user, 29 Dec 2026: "FUEL ISSUED: 231,871 L - Across 1,714 fills", no
+  // dates). Plans submitted on time left the cards, so the two rows stay even; Section 5 gives them (user, 29 Dec 2026)
+  const fuelCard = fuel.fills
+    ? barCard(`Fuel issued: ${n0(wholeL(issued))} L · across ${n0(fuel.fills)} fill${s_(fuel.fills)}`, [
+      ['Against requests', onReqL, `${n0(onReqL)} L`, TINT], ['Full tank, size not recorded', unsizedL, `${n0(unsizedL)} L`, GOLD], ['No request', noReqL, `${n0(noReqL)} L`, CORAL],
+    ], null, 'pump')
+    : card('Fuel issued', '0 L', 'no fills', 'pump');
   const cards8 = [
-    card('Fuel issued', kL(wholeL(issued)), fuel.fills ? `${n0(fuel.fills)} fill${s_(fuel.fills)}, ${span(fuel.from, fuel.to)}` : 'no fills', 'pump'),
+    fuelCard,
     card('Fuel above standard', kL(excessL), judgedL > 0 ? `${pct(excessL / judgedL)} of the fuel checked against standard` : 'no fuel could be checked', 'drop'),
     // What the flags say is in Section 2 and the Definitions (user, 4 Dec 2026); the card gives the share
     card('Fills with quantity discrepancies', n0(qty), fuel.fills ? `${pct(qty / fuel.fills)} of all fills` : 'no fills', 'bell'),
-    card('Policy breaches', n0(br.total), `${n0(high)} high-severity`, 'shield'),
     hoursCard,
     card('Shifts not started', n0(st['not-run']), `of ${n0(judgedShifts)} shift${s_(judgedShifts)} on machines with trackers`, 'warning'),
-    card('Plans submitted on time', pct(ontime), plans.cells ? 'of daily department plans' : 'no plans this month', 'clock'),
+    card('Policy breaches', n0(br.total), `${n0(high)} high-severity`, 'shield'),
   ].join('');
   const says = [];
   // The machine types none of whose machines could be judged, in whole litres that add up (user, 2 Dec 2026: only

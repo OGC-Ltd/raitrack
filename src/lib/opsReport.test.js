@@ -283,7 +283,7 @@ describe('fuel consumed by location (user, 4 Dec 2026, showing FactorySuite’s 
     const [total, ...parts] = [...tally.matchAll(/(\d[\d,]*) L/g)].map((m) => Number(m[1].replace(/,/g, '')));
     expect(parts.reduce((s, v) => s + v, 0)).toBe(total);
     // the same total as the summary's Fuel issued card
-    expect(html).toContain('<div class="card-l">Fuel issued</div><div class="card-v">166 L</div>');
+    expect(html).toContain('<div class="card-l">Fuel issued: 166 L · across');
     // the figure on the map is the one in the tally, under its own key
     expect(html).toContain('>101 L</text>');
     expect(html).toContain('>Litres issued</text>');
@@ -317,7 +317,7 @@ describe('fuel consumed by location (user, 4 Dec 2026, showing FactorySuite’s 
     // 50.9 L at Zone 4 and 50.9 L unrecorded: drop the total's fractional litre, then allocate one remainder.
     const rep = located([fill({ id: 'a', litres: 50.9 }), fill({ id: 'b', litres: 50.9 })], { a: 'Zone 4', b: '' });
     const html = cover(rep);
-    expect(html).toContain('<div class="card-l">Fuel issued</div><div class="card-v">101 L</div>');
+    expect(html).toContain('<div class="card-l">Fuel issued: 101 L · across');
     expect(heading(html)).toBe('101 L issued at the pumps on 2 fills, 15–15 Nov');
     const [total, ...parts] = [...tallyOf(html).matchAll(/(\d[\d,]*) L/g)].map((m) => Number(m[1].replace(/,/g, '')));
     expect([total, parts.length, parts.reduce((s, v) => s + v, 0)]).toEqual([101, 2, 101]);
@@ -380,11 +380,16 @@ describe('the document', () => {
     // splits them into parts that add up to them
     const lines = [...doc.html.matchAll(/<div class="card-s">([^<]*)<\/div>/g)].map((m) => m[1]).slice(4);
     expect(lines).toEqual([
-      '2 fills, 15–20 Nov', 'no fuel could be checked', '50% of all fills', '0 high-severity',
-      'Machines with trackers worked 75% of their planned hours.', 'of 1 shift on machines with trackers', 'of daily department plans',
+      'no fuel could be checked', '50% of all fills',
+      'Machines with trackers worked 75% of their planned hours.', 'of 1 shift on machines with trackers', '0 high-severity',
     ]);
+    // the fuel issued and the planned hours each one card whose bar adds up to its total; no plans-on-time card
+    // (user, 29 Dec 2026)
+    expect(doc.html).toMatch(/<div class="card-l">Fuel issued: [\d,]+ L · across 2 fills<\/div>/);
     expect(doc.html).toContain('<div class="card-l">Planned hours: 8</div>');
-    expect([...doc.html.matchAll(/<span><i style="background:[^"]+"><\/i>([^<]*)<\/span>/g)].map((m) => m[1]).slice(0, 3)).toEqual(['Worked 6 h', 'Not worked 2 h', 'Not monitored 0 h']);
+    expect(doc.html).not.toContain('<div class="card-l">Plans submitted on time</div>');
+    expect([...doc.html.matchAll(/<span><i style="background:[^"]+"><\/i>([^<]*)<\/span>/g)].map((m) => m[1]).slice(0, 6))
+      .toEqual(['Against requests 200 L', 'Full tank, size not recorded 300 L', 'No request 0 L', 'Worked 6 h', 'Not worked 2 h', 'Not monitored 0 h']);
     // the opening: the shifts and hours, then the fuel (user, 28 Dec 2026); where each record starts is a note at the
     // foot of the page by the Scope line, those starting the same day together
     const sum = doc.html.slice(doc.html.indexOf('data-sec="sum"'));
@@ -484,7 +489,7 @@ describe('the document', () => {
     expect(lede).toContain('Of the 88,588 L of fuel issued, 47,817 L went to machines with a standard burn rate, against which their consumption can be checked; on these machines, no fuel was used above standard. The remaining 40,771 L went to machines without a standard burn rate, so their consumption cannot yet be checked against standard.');
     expect(html).toContain('88,588 L issued at the pumps on');
     expect(html).toContain('88,588 L of fuel was issued across');
-    expect(html).toContain('<div class="card-l">Fuel issued</div><div class="card-v">88.6K L</div><div class="card-s">2 fills, 15–20 Nov</div>');
+    expect(html).toContain('<div class="card-l">Fuel issued: 88,588 L · across 2 fills</div>');
     // the share above standard is out of the litres judged against register rates, not the litres issued to those
     // machines, and says so in one short line (user, 4 Dec 2026: the line naming both parts "looks vague and hard to
     // intepreate"). November: 5,185.4 of 44,271.15 L
@@ -503,7 +508,7 @@ describe('the document', () => {
       const html = opsReportHtml({ ...base, work: { ...base.work, ...work } }, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html;
       const card = (l) => new RegExp(`<div class="card-l">${l}</div><div class="card-v">([^<]*)</div><div class="card-s">([^<]*)</div>`).exec(html)?.slice(1);
       const at = html.slice(html.indexOf('data-sec="sum"'));
-      const bar = /<div class="card card-w">.*?<div class="card-l">([^<]*)<\/div><div class="card-bar">.*?<\/div><div class="card-key">(.*?)<\/div><div class="card-s">([^<]*)<\/div>/.exec(html);
+      const bar = /<div class="card card-w">(?:(?!card card-w).)*?<div class="card-l">(Planned hours[^<]*)<\/div><div class="card-bar">.*?<\/div><div class="card-key">(.*?)<\/div><div class="card-s">([^<]*)<\/div>/.exec(html);
       const parts = bar ? [...bar[2].matchAll(/<\/i>([^<]*)<\/span>/g)].map((m) => m[1]) : null;
       return { title: /<h1>([^<]*)<\/h1>/.exec(at)?.[1], lede: /<p class="lede">([^<]*)<\/p>/.exec(at)?.[1], hours: bar && [bar[1], ...parts, bar[3]] };
     };
