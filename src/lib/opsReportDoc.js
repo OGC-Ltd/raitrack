@@ -389,9 +389,6 @@ export function opsReportHtml(rep, { companyName, orgCode, logos, now = Date.now
   const untrackedShare = work.plannedH ? work.untrackedH / work.plannedH : null;
   const ontime = plans.cells ? plans.onTimeTotal / plans.cells : null;
   const qty = pts.total.qtyFlagged;
-  // a line with no supervisor names no one, so it isn't named; ties go to the one with more tracked shifts
-  const startTop = Object.entries(work.bySupervisor ?? {}).filter(([k, v]) => k && v.notRun > 0)
-    .sort(([, a], [, b]) => b.notRun - a.notRun || (b.ran + b.notRun) - (a.ran + a.notRun))[0] ?? null;
   // ties go to the higher share of its own fills
   const qtyTop = [...pts.rows].filter((r) => r.qtyFlagged > 0).sort((a, b) => b.qtyFlagged - a.qtyFlagged || b.qtyShare - a.qtyShare)[0] ?? null;
   const top = std.top[0] ?? null;
@@ -580,9 +577,10 @@ export function opsReportHtml(rep, { companyName, orgCode, logos, now = Date.now
       ? `Most cases recorded at ${esc(qtyTop.label)}: ${n0(qtyTop.qtyFlagged)}`
       : (fuel.fills ? 'no cases recorded' : 'no refills'), 'bell'),
     hoursCard,
-    // the supervisor with the most, by count, in place of the shifts judged (user, 29 Dec 2026)
-    card('Shifts not started', n0(st['not-run']), startTop
-      ? `Most cases recorded under ${esc(proper(startTop[0]))}: ${n0(startTop[1].notRun)}`
+    // the department with the most, by count, in place of the shifts judged; a department, not a supervisor's
+    // name (user, 29 Dec 2026: "name is too sensitive")
+    card('Shifts not started', n0(st['not-run']), notStartedDept?.notRun > 0
+      ? `Most cases recorded in ${esc(notStartedDept.name)}: ${n0(notStartedDept.notRun)}`
       : (judgedShifts ? 'no cases recorded' : 'no shifts on machines with trackers'), 'warning'),
     card('Policy breaches', n0(br.total), `${n0(high)} high-severity`, 'shield'),
   ].join('');

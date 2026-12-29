@@ -505,11 +505,11 @@ describe('the document', () => {
       .exec(opening({ ...rep, standard: { ...rep.standard, judgedL: 44271.15, excessL: 5185.4, excessShare: 5185.4 / 44271.15, consumedL: 35323.15,
         top: [{ ref: 'DG-21', excessL: 1555 }, { ref: 'EX-18', excessL: 336.6 }] } }).html)?.[1];
     expect(card2).toBe('2 units consumed above standard · highest DG-21 (1,555 L, 30%)');
-    // shifts not started: the supervisor with the most, a line with no supervisor never named (user, 29 Dec 2026)
-    const sv = (o) => ({ lines: 0, plannedH: 0, ran: 0, notRun: 0, ...o });
+    // shifts not started: the department with the most, never a supervisor's name (user, 29 Dec 2026)
+    const dw = (o) => ({ lines: 0, plannedH: 0, ran: 0, notRun: 0, untracked: 0, untrackedH: 0, other: 0, trackedH: 0, runH: 0, ...o });
     const startLine = /<div class="card-l">Shifts not started<\/div><div class="card-v">[^<]*<\/div><div class="card-s">([^<]*)<\/div>/
-      .exec(opening({ ...rep, work: { ...rep.work, bySupervisor: { '': sv({ notRun: 50 }), 'JOHN MWITA': sv({ ran: 10, notRun: 7 }), 'ANNA LYIMO': sv({ ran: 30, notRun: 12 }) } } }).html)?.[1];
-    expect(startLine).toBe('Most cases recorded under Anna Lyimo: 12');
+      .exec(opening({ ...rep, work: { ...rep.work, byDept: { Factory: dw({ ran: 10, notRun: 7, trackedH: 10 }), 'Land Dev': dw({ ran: 30, notRun: 12, trackedH: 30 }) } } }).html)?.[1];
+    expect(startLine).toBe('Most cases recorded in Land Dev: 12');
     // the fuel above standard is on the machines whose use can be measured, as on the card
     expect(opening({ ...rep, standard: { ...rep.standard, excessL: 5185.4 } }).lede).toContain('; on these machines, 5,185 L was used above standard.');
     // the review's litres not the litres issued: no split
