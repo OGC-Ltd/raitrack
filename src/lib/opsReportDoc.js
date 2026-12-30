@@ -1059,14 +1059,20 @@ Confirm ${esc(top.ref)}’s rating with a dip test${loose ? ', and re-rate the c
     const byDept = new Map();
     for (const r of t.rows) {
       const d = r.dept || 'No department';
-      if (!byDept.has(d)) byDept.set(d, { dept: d, litres: 0, machines: 0 });
-      if (worse(r)) { const x = byDept.get(d); x.litres += r.consumedL - r.standardL; x.machines += 1; }
+      if (!byDept.has(d)) byDept.set(d, { dept: d, litres: 0, machines: 0, list: [] });
+      if (worse(r)) { const x = byDept.get(d); x.litres += r.consumedL - r.standardL; x.machines += 1; x.list.push(r); }
     }
     const overDepts = [...byDept.values()].filter((x) => x.machines > 0).sort((a, b) => b.litres - a.litres || a.dept.localeCompare(b.dept));
     // machines whose fills carry no department are not a department (user, 30 Dec 2026)
     const NO_DEPT = 'No department';
+    // under the litres, its machines above standard, most litres first, three at most then "and N others" (user, 30 Dec 2026)
+    const unitsOf = (x) => {
+      const xs = [...x.list].sort((a, b) => (b.consumedL - b.standardL) - (a.consumedL - a.standardL) || String(a.machine).localeCompare(String(b.machine)));
+      const shown = xs.slice(0, 3).map((r) => `${esc(r.machine)} ${n0(r.consumedL - r.standardL)} L`).join(' · ');
+      return `<br>${shown}${xs.length > 3 ? ` and ${n0(xs.length - 3)} other${s_(xs.length - 3)}` : ''}`;
+    };
     const deptCard = (label, x) => card(label, x ? (x.dept === NO_DEPT ? 'Fuel with no department' : esc(x.dept)) : 'None',
-      x ? `${n0(x.litres)} L on ${n0(x.machines)} machine${s_(x.machines)}` : (label === 'Second' ? 'No other department' : 'No machine above standard'));
+      x ? `${n0(x.litres)} L on ${n0(x.machines)} machine${s_(x.machines)}${unitsOf(x)}` : (label === 'Second' ? 'No other department' : 'No machine above standard'));
     // named A to Z; past five, "and N others"; machines with no department left out of the count and names (user, 30 Dec 2026)
     const realDepts = [...byDept.values()].filter((x) => x.dept !== NO_DEPT);
     const cleanNames = realDepts.filter((x) => !x.machines).map((x) => x.dept).sort((a, b) => a.localeCompare(b));
