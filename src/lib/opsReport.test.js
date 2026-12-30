@@ -380,7 +380,8 @@ describe('the document', () => {
     // the summary cards: one figure on each line (user, 29 Dec 2026, Sample 2), the planned hours on one card whose bar
     // splits them into parts that add up to them
     // page 2's machines card has a bar, no line, so three of its four cards have one
-    const lines = [...doc.html.matchAll(/<div class="card-s">([^<]*)<\/div>/g)].map((m) => m[1]).slice(3);
+    // up to Section 2, whose cards are checked with its pages
+    const lines = [...doc.html.slice(0, doc.html.indexOf('<div class="kick">Section 2')).matchAll(/<div class="card-s">([^<]*)<\/div>/g)].map((m) => m[1]).slice(3);
     expect(lines).toEqual([
       // the discrepancies card names the fuel point with the most, by count (user, 29 Dec 2026)
       'no fuel could be checked', 'Most cases recorded at Logistics 1 pump: 1',
@@ -922,11 +923,12 @@ describe('full-tank requests at the tank’s size (user, 3 Dec 2026: "we can pic
 describe('Section 2’s fuel point table', () => {
   const docOf = (fills) => printed(opsReportHtml(report({ ops: { ...OPS, fills } }), { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html);
   const pointRows = (html) => {
-    const at = html.indexOf('<h2>Fills, litres and the pump’s flags by fuel point');
+    const at = html.indexOf('<h2>Fills and flags by fuel point');
     const t = html.slice(html.indexOf('<table', at), html.indexOf('</table>', at));
     return [...t.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)].map((m) => [...m[1].matchAll(/<t[hd][^>]*>([\s\S]*?)<\/t[hd]>/g)].map((c) => c[1].replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').trim()));
   };
-  const says = (html) => /<div class="note pt-says">([^<]*)<\/div>/.exec(html)?.[1];
+  // what stands out under the table, a point each, read as one run of text
+  const says = (html) => { const at = html.indexOf('<h2>Fills and flags by fuel point'); const m = /<ul class="says">([\s\S]*?)<\/ul>/.exec(html.slice(at)); return m ? [...m[1].matchAll(/<li>([\s\S]*?)<\/li>/g)].map((x) => x[1].replace(/<[^>]+>/g, '')).join(' ') : undefined; };
   const pt = (id, dispenser, x = {}) => fill({ id, dispenser, machine: `M-${id}`, ...x });
   // DT-03 flags 9 fills of 10; DB-03 gives out the most and flags 1 of 13; two fills go past the tank's room, one with
   // no rise on its probe; EX-07 draws at two points, 9 hours apart
@@ -942,7 +944,7 @@ describe('Section 2’s fuel point table', () => {
   it('floors the total litres and allocates remainders so the rows and chart add up to All', () => {
     const html = docOf([pt('a', 'DB-02', { litres: 100.9 }), pt('b', 'DB-03', { litres: 200.9 })]);
     // The total is 301.8 L, floored to 301; the remainder goes to the first point with the largest fraction.
-    expect(pointRows(html).map((r) => [r[0], r[3]])).toEqual([['Fuel point', 'Litres'], ['DB-03', '201'], ['DB-02', '100'], ['All points', '301']]);
+    expect(pointRows(html).map((r) => [r[0], r[3]])).toEqual([['Fuel point', 'Litres'], ['DB-03', '201'], ['DB-02', '100'], ['All fuel points', '301']]);
     expect(html).toContain('100 L · 1 fill · 1 machine');
   });
 
@@ -955,15 +957,16 @@ describe('Section 2’s fuel point table', () => {
     // "EX-07" and "EX 07" are one machine: 3 hours apart is a refill within 6 hours
     const twice = [pt('q1', 'DB-03', { machine: 'EX-07', startedAt: '2026-11-17T07:00:00' }), pt('q2', 'DB-03', { machine: 'EX 07', startedAt: '2026-11-17T10:00:00' })];
     expect(report({ ops: { ...OPS, fills: twice } }).points.refills6h).toEqual([{ machine: 'EX 07', hours: 3 }]);
-    expect(says(docOf(twice))).toContain('1 fill came within 6 hours of the same machine’s last: EX 07 (3.0 h).');
+    expect(says(docOf(twice))).toContain('1 fill came within 6 hours of the same machine’s last fill: EX 07 (3.0 h).');
   });
 
   it('says what the table shows, then what its harder columns mean (user, 3 Dec 2026, of the old note: "it does not make sense or give insight")', () => {
     const html = docOf(month);
-    expect(says(html)).toBe('DT-03 had a quantity flag on 9 of its 10 fills (90%), all for a sensor mismatch; DB-03, which gave out the most fuel, had the lowest rate, 8%.'
-      + ' 2 fills put in more than the probe showed room for in the tank, 312 L past the room in all.'
+    // a short point each, its lead in bold (user, 30 Dec 2026: "natural and self explanatory")
+    expect(says(html)).toBe('DT-03 had the most flags: 9 of its 10 fills (90%), all because the probe disagreed. DB-03 had the fewest, 8%.'
+      + ' 2 fills were more than the tank could take, 312 L past the room the probe showed.'
       + ' One of them showed no rise on the probe: MTR-10 (300 L). Either that probe is faulty or the fuel went somewhere else.'
-      + ' 4 fills (15%) were made between 18:00 and 06:00, all from DB-03.'
+      + ' 4 fills (15%) were at night, all at DB-03.'
       + ' No machine was filled twice within 6 hours; the closest two fills of one machine were 9.0 hours apart (EX 07).');
     expect(html).not.toContain('Caution: fuel point data');
     expect(html).not.toContain('All counts each machine once.');
@@ -1253,7 +1256,8 @@ describe('landscape pages (operator, 28 Dec 2026: an option to have the report i
     const w = widths(make(true).html);
     expect(w.length).toBeGreaterThan(2);
     // Section 1's chart to its column beside the notes (user, 29 Dec 2026), the rest to the body
-    expect(w.every((x) => x === 1024 || x === 609)).toBe(true);
+    // and Section 2's charts to their half of the page (user, 30 Dec 2026)
+    expect(w.every((x) => x === 1024 || x === 609 || x === 499)).toBe(true);
     expect(w).toContain(609);
   });
 
@@ -1470,8 +1474,28 @@ describe('the checked shifts’ cumulative chart (user, 28 Dec 2026: burned fuel
     expect(rep.points.bowserL).toBe(110);
     const html = printed(opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html);
     // full litres and the share, no judgement; drums in the legend
-    expect(html).toContain('4 fills to 1 machine from 4 fuel points. The bowsers and the tanker (DB, DT) delivered 110 L, 22% of the fuel issued.');
+    expect(html).toContain('4 fills to 1 machine from 4 fuel points. The bowsers and the tanker gave out 110 L, 22% of all fuel issued.');
     expect(html).toContain('Bowsers, tanker and drums');
+  });
+
+  it('lays Section 2 out as approved: cards, plain headings, and in landscape the chart beside what stands out (user, 30 Dec 2026)', () => {
+    const rep = report();
+    const port = printed(opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html);
+    const land = printed(opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW, landscape: true }).html);
+    for (const h of [port, land]) {
+      expect(h).toContain('<h1>Fuel points: where fuel was issued and how each fill was checked</h1>');
+      expect(h).toContain('<div class="card-l">Fills with a quantity flag</div>');
+      expect(h).toContain('<h2>Flags raised on the fills</h2>');
+      expect(h).toContain('<h2>Who witnessed the fills</h2>');
+      expect(h).toContain('Night fills<br>(18:00–06:00)');
+      expect(h).not.toContain('Fuel pumps, bowsers and the pump’s own checks');
+      expect(h).not.toContain('Flags FactorySuite raised');
+    }
+    expect(port).toContain('<div class="card-l">Operator identified by face</div>');
+    expect(land).toMatch(/<div class="cols"><div><h2>Litres issued by fuel point<\/h2>[\s\S]*<h2>What stands out<\/h2>/);
+    // in landscape the table starts its own page
+    expect(land).toMatch(/data-brk="1"[^>]*data-title="Fills and flags by fuel point"/);
+    expect(port).toMatch(/data-brk="0"[^>]*data-title="Fills and flags by fuel point"/);
   });
 
   it('groups the fills with no probe rise by machine, and gives every probe check a row, a pending one too (user, 30 Dec 2026)', () => {

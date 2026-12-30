@@ -1126,81 +1126,127 @@ Confirm ${esc(top.ref)}’s rating with a dip test${loose ? ', and re-rate the c
     n0(r.sensorMismatch), n0(r.meterFlags), `<b>${pct(r.qtyShare)}</b>`]);
   const pointTotal = ['All points', n0(T.fills), n0(T.machines), n0(wholeL(T.litres)), n0(T.avg), n0(T.night), n0(T.noMeter), n0(T.overRoom), n0(T.sensorMismatch), n0(T.meterFlags), pct(T.qtyShare)];
   const isPump = (r) => r.label.toLowerCase().includes('pump');
+  // Section 2 redesigned (user, 30 Dec 2026: "something that looks appealing like what we have done in previous", "on
+  // landscape these are two different pages", "the wordings … natural and self explanatory"): cards, charts, plain
+  // headings; in landscape the chart sits beside what stands out, and the flags beside the checks
+  const HALF = Math.floor((W - 26) / 2);
   const pchart = hbars(pts.rows.map((r, i) => ({ label: r.label, value: r.litres, note: `${n0(ptL[i])} L · ${n0(r.fills)} fill${s_(r.fills)} · ${n0(r.machines)} machine${s_(r.machines)}`, fill: isPump(r) ? STEEL : NAVY })),
-    { w: W, row: 24, labelW: 130, right: 215, unit: ' L', fmt: (v) => (v ? `${String(Number((v / 1000).toPrecision(12)))}K L` : '0') });
+    { w: landscape ? HALF : W, row: 24, labelW: landscape ? 104 : 130, right: landscape ? 196 : 215, unit: ' L', fmt: (v) => (v ? `${String(Number((v / 1000).toPrecision(12)))}K L` : '0') });
   const bowserShare = issued ? pts.bowserL / issued : 0;
-  intro('s2', 'Section 2', 'Fuel pumps, bowsers and the pump’s own checks',
-    // full litres and the share, no judgement (user, 30 Dec 2026)
+  intro('s2', 'Section 2', 'Fuel points: where fuel was issued and how each fill was checked',
     `${n0(fuel.fills)} fill${s_(fuel.fills)} to ${n0(fuel.machines)} machine${s_(fuel.machines)} from ${pts.rows.length} fuel point${s_(pts.rows.length)}.`
-    + (pts.bowserL > 0 ? ` The bowsers and the tanker (DB, DT) delivered ${n0(wholeL(pts.bowserL))} L, ${pct(bowserShare)} of the fuel issued.` : ''), true); // on a new page (user, 30 Dec 2026)
-  blk('s2', `<h2>Litres dispensed by fuel point</h2>
-${legend([[pts.rows.some((r) => r.label === 'Fuel drums') ? 'Bowsers, tanker and drums' : 'Bowsers and tanker (DB, DT)', NAVY], [`Logistics pumps`, STEEL]])}
-${pchart}`);
-  // Under the table: first what it shows, then what its harder columns mean (user, 3 Dec 2026, of the old note: "it
-  // does not make sense or give insight")
+    + (pts.bowserL > 0 ? ` The bowsers and the tanker gave out ${n0(wholeL(pts.bowserL))} L, ${pct(bowserShare)} of all fuel issued.` : ''), true); // on a new page (user, 30 Dec 2026)
+  const sens = pts.sensor;
+  const withRead = (sens.MATCH ?? 0) + (sens.MISMATCH ?? 0);
+  const miniBar = (share, colour) => `<div class="card-mini"><div style="width:${(Math.max(0, Math.min(1, share)) * 100).toFixed(2)}%;background:${colour}"></div></div>`;
+  const s2Cards = [
+    card('Fuel issued', `${n0(wholeL(T.litres))} L`, `${n0(T.fills)} fill${s_(T.fills)} from ${pts.rows.length} fuel point${s_(pts.rows.length)}`),
+    ...(pts.bowserL > 0 ? [card('Bowsers and tanker', pct(bowserShare), `${miniBar(bowserShare, NAVY)}${n0(wholeL(pts.bowserL))} L of the fuel issued`)] : []),
+    card('Fills with a quantity flag', pct(T.qtyShare), `${miniBar(T.qtyShare, GOLD)}${n0(T.qtyFlagged)} of ${n0(T.fills)} fills`),
+    card('Probe disagreed', `${n0(sens.MISMATCH ?? 0)} fill${s_(sens.MISMATCH ?? 0)}`, `${miniBar(withRead ? (sens.MISMATCH ?? 0) / withRead : 0, GOLD)}of the ${n0(withRead)} fills the probe could read`),
+  ];
+  // What stands out, a short point each, its lead in bold
   const sized = pts.rows.filter((r) => r.fills >= 10);
   const worst = sized.reduce((a, b) => (!a || b.qtyShare > a.qtyShare ? b : a), null);
   const best = sized.reduce((a, b) => (!a || b.qtyShare < a.qtyShare ? b : a), null);
   const mostly = (n, of, what) => (n === of ? (of > 1 ? `, all ${what}` : `, ${what}`) : n >= 0.6 * of ? `, ${n0(n)} of them ${what}` : '');
-  const flagWhy = (r) => mostly(r.sensorMismatch, r.qtyFlagged, 'for a sensor mismatch') || mostly(r.meterFlags, r.qtyFlagged, 'on the bowser meter');
-  const flagWords = worst && best && worst !== best && worst.qtyShare > best.qtyShare
-    ? `${esc(worst.label)} had a quantity flag on ${n0(worst.qtyFlagged)} of its ${n0(worst.fills)} fills (${pct(worst.qtyShare)})${flagWhy(worst)}; ${esc(best.label)}${best === pts.rows[0] ? ', which gave out the most fuel,' : ''} had the lowest rate, ${pct(best.qtyShare)}.`
-    : '';
+  const flagWhy = (r) => mostly(r.sensorMismatch, r.qtyFlagged, 'because the probe disagreed') || mostly(r.meterFlags, r.qtyFlagged, 'on the bowser meter');
+  const s2Says = [];
+  if (worst && best && worst !== best && worst.qtyShare > best.qtyShare) {
+    s2Says.push(`<b>${esc(worst.label)} had the most flags:</b> ${n0(worst.qtyFlagged)} of its ${n0(worst.fills)} fills (${pct(worst.qtyShare)})${flagWhy(worst)}. ${esc(best.label)} had the fewest, ${pct(best.qtyShare)}.`);
+  }
   const ro = pts.overRoom;
   const nr = ro.noRise ?? [];
-  const noRiseWords = !nr.length ? ''
-    : nr.length === ro.fills ? (ro.fills === 1 ? ' Its probe did not rise: either the probe is faulty or the fuel went somewhere else.' : ' None of their probes rose: either those probes are faulty or the fuel went somewhere else.')
-      // grouped by machine, most litres first (user, 30 Dec 2026: WL-05 was named three times)
-      : (() => {
-        const byM = new Map();
-        for (const f of nr) { const x = byM.get(f.machine) ?? { machine: f.machine, fills: 0, litres: 0 }; x.fills += 1; x.litres += f.litres; byM.set(f.machine, x); }
-        const ms = [...byM.values()].sort((a, b) => b.litres - a.litres || String(a.machine).localeCompare(String(b.machine)));
-        const words = ms.map((x) => `${esc(x.machine)} (${x.fills > 1 ? `${n0(x.fills)} fills, ` : ''}${n0(x.litres)} L)`);
-        return ` ${nr.length === 1 ? 'One' : cap(count(nr.length))} of them showed no rise on the probe: ${andList(words)}. Either ${ms.length === 1 && nr.length === 1 ? 'that probe is' : 'those probes are'} faulty or the fuel went somewhere else.`;
-      })();
-  const roomWords = ro.fills
-    ? ` ${n0(ro.fills)} fill${s_(ro.fills)} put in more than the probe showed room for in the tank, ${n0(ro.excessL)} L past the room in all.${noRiseWords}`
-    : ro.of ? ' No fill put in more than the probe showed room for in the tank.' : '';
+  // the fills with no probe rise, grouped by machine, most litres first (user, 30 Dec 2026: WL-05 was named three times)
+  const noRiseWords = (() => {
+    if (!nr.length) return '';
+    if (nr.length === ro.fills) return ro.fills === 1 ? ' Its probe did not rise: either the probe is faulty or the fuel went somewhere else.' : ' None of their probes rose: either those probes are faulty or the fuel went somewhere else.';
+    const byM = new Map();
+    for (const f of nr) { const x = byM.get(f.machine) ?? { machine: f.machine, fills: 0, litres: 0 }; x.fills += 1; x.litres += f.litres; byM.set(f.machine, x); }
+    const ms = [...byM.values()].sort((a, b) => b.litres - a.litres || String(a.machine).localeCompare(String(b.machine)));
+    const words = ms.map((x) => `${esc(x.machine)} (${x.fills > 1 ? `${n0(x.fills)} fills, ` : ''}${n0(x.litres)} L)`);
+    return ` ${nr.length === 1 ? 'One' : cap(count(nr.length))} of them showed no rise on the probe: ${andList(words)}. Either ${nr.length === 1 ? 'that probe is' : 'those probes are'} faulty or the fuel went somewhere else.`;
+  })();
+  if (ro.fills) s2Says.push(`<b>${n0(ro.fills)} fill${s_(ro.fills)} ${ro.fills === 1 ? 'was' : 'were'} more than the tank could take</b>, ${n0(ro.excessL)} L past the room the probe showed.${noRiseWords}`);
+  else if (ro.of) s2Says.push('<b>No fill was more than the tank could take</b>, by the room the probe showed.');
   const topNight = pts.rows.reduce((a, b) => (!a || b.night > a.night ? b : a), null);
-  const nightWords = T.night ? ` ${n0(T.night)} fill${s_(T.night)} (${pct(T.night / T.fills)}) ${T.night === 1 ? 'was' : 'were'} made between 18:00 and 06:00${T.night > 1 && topNight ? (topNight.night === T.night ? `, all from ${esc(topNight.label)}` : topNight.night >= 0.3 * T.night ? `, ${n0(topNight.night)} of them from ${esc(topNight.label)}` : '') : ''}.` : '';
+  if (T.night) {
+    s2Says.push(`<b>${n0(T.night)} fill${s_(T.night)} (${pct(T.night / T.fills)}) ${T.night === 1 ? 'was' : 'were'} at night</b>${T.night > 1 && topNight ? (topNight.night === T.night ? `, all at ${esc(topNight.label)}` : topNight.night >= 0.3 * T.night ? `, ${n0(topNight.night)} of them at ${esc(topNight.label)}` : '') : ''}.`);
+  }
   const quick = (pts.refills6h ?? []).map((q) => `${esc(q.machine)} (${n1(q.hours)} h)`);
   const cr = pts.closestRefill;
-  const refillWords = quick.length
-    ? ` ${n0(quick.length)} fill${s_(quick.length)} came within 6 hours of the same machine’s last: ${quick.length > 3 ? `${quick.slice(0, 3).join(', ')} and ${quick.length - 3} more` : andList(quick)}.`
-    : ` No machine was filled twice within 6 hours${cr ? `; the closest two fills of one machine were ${n1(cr.hours)} hours apart (${esc(cr.machine)})` : ''}.`;
-  tblk('s2', 'Fills, litres and the pump’s flags by fuel point', '<h2>Fills, litres and the pump’s flags by fuel point</h2>',
-    ['Fuel point', 'Fills', 'Machines', 'Litres', 'Avg fill (L)', '18:00–06:00', 'No meter', 'Over tank room', 'Sensor mismatch', 'Bowser meter', 'Qty flag rate'], pointRows,
-    // the November caution box removed: the points are FactorySuite's tanks (user, 30 Dec 2026)
-    { total: pointTotal, post: `<div class="note pt-says">${`${flagWords}${roomWords}${nightWords}${refillWords}`.trim()}</div>` });
-  tblk('s2', 'The pump’s own checks', '<h2>The pump’s own checks (SIV flags)</h2>',
-    ['Flag', 'Fills', 'Share of fills', 'Litres'], pts.flags.map((f) => [esc(f.flag), n0(f.fills), pct(fuel.fills ? f.fills / fuel.fills : null), n0(f.litres)]),
-    { widths: ['52%', '16%', '16%', '16%'], post: `<div class="note">A fill can carry several flags. ${n0(pts.photos.meter)} of ${n0(fuel.fills)} fills have a photo of the machine’s meter and ${n0(pts.photos.bowserBoth)} the bowser meter before and after${fuel.fills && pts.photos.meter / fuel.fills >= 0.95 ? ', so meter photo capture is already in place' : ''}.</div>` });
-  const guardRows = pts.guards.map((g) => [isTestAccount(g.guard) ? `<b>${esc(g.guard)}</b>${accountTag(g.guard)}` : esc(proper(g.guard)),
-    n0(g.fills), n0(g.litres), n0(g.notPosted), g.fills ? pct(g.notPosted / g.fills) : '–']);
-  tblk('s2', 'Who signs for the fuel', `<h2>Who signs for the fuel</h2>
-<div class="sub">Each fill is witnessed by a guard and the machine’s operator is identified at the pump.</div>`,
-  ['Guard who witnessed the fill', 'Fills', 'Litres', 'Not posted at that point', 'Share'], guardRows, { widths: ['42%', '12%', '16%', '18%', '12%'] });
+  s2Says.push(quick.length
+    ? `<b>${n0(quick.length)} fill${s_(quick.length)} came within 6 hours</b> of the same machine’s last fill: ${quick.length > 3 ? `${quick.slice(0, 3).join(', ')} and ${quick.length - 3} more` : andList(quick)}.`
+    : `<b>No machine was filled twice within 6 hours</b>${cr ? `; the closest two fills of one machine were ${n1(cr.hours)} hours apart (${esc(cr.machine)})` : ''}.`);
+  const saysHtml = `<ul class="says">${s2Says.map((x) => `<li>${x}</li>`).join('')}</ul>`;
+  const chartHtml = `<h2>Litres issued by fuel point</h2>
+${legend([[pts.rows.some((r) => r.label === 'Fuel drums') ? 'Bowsers, tanker and drums' : 'Bowsers and tanker (DB, DT)', NAVY], [`Logistics pumps`, STEEL]])}
+${pchart}`;
+  blk('s2', `<div class="cards" style="--n:${s2Cards.length}">${s2Cards.join('')}</div>`, { kwn: true });
+  if (landscape) blk('s2', `<div class="cols">${`<div>${chartHtml}</div>`}<div><h2>What stands out</h2>${saysHtml}</div></div>`);
+  else blk('s2', chartHtml);
+  const pointHead = ['Fuel point', 'Fills', 'Machines', 'Litres', 'Average<br>fill (L)', 'Night fills<br>(18:00–06:00)', 'No meter<br>reading', 'More than the<br>tank could take', 'Probe<br>disagreed', 'Bowser<br>meter flag', 'Fills with a<br>quantity flag'];
+  tblk('s2', 'Fills and flags by fuel point', '<h2>Fills and flags by fuel point</h2>', pointHead, pointRows,
+    { total: ['All fuel points', ...pointTotal.slice(1)], post: landscape ? '' : saysHtml, brk: landscape });
+  // The flags as bars, the share of fills; gold on a fifth of fills or more
+  const flagChart = (w) => hbars(pts.flags.map((f) => {
+    const sh = fuel.fills ? f.fills / fuel.fills : 0;
+    return { label: f.flag, value: sh * 100, note: `${pct(sh)} · ${n0(f.fills)} fill${s_(f.fills)} · ${n0(f.litres)} L`, fill: sh >= 0.2 ? GOLD : STEEL };
+  }), { w, row: 20, labelW: 150, right: 190, mx: 100, fmt: (v) => `${v}%` });
+  const flagsHtml = (w) => `<h2>Flags raised on the fills</h2><div class="sub">A fill can carry several flags. Gold: on a fifth of fills or more.</div>${flagChart(w)}
+<div class="note">${n0(pts.photos.meter)} of ${n0(fuel.fills)} fills have a photo of the machine’s meter, and ${n0(pts.photos.bowserBoth)} a photo of the bowser meter before and after.</div>`;
+  // How each fill was checked: the operator's identification and the probe, each a bar of every fill
   const oc = pts.operatorConfirmed;
   const known = new Set(['face', 'face, enrolled', 'supervisor', 'collector_photo', 'None']);
   const otherIds = Object.entries(oc).filter(([k]) => !known.has(k)).reduce((t, [, v]) => t + v, 0);
-  const idRows = [['Face match', n0((oc.face ?? 0) + (oc['face, enrolled'] ?? 0))], ['Supervisor', n0(oc.supervisor ?? 0)], ['Collector photo', n0(oc.collector_photo ?? 0)],
-    ...(otherIds ? [['Other', n0(otherIds)]] : []), ['Not recorded', n0(oc.None ?? 0)]];
-  blk('s2', `<div><h3>Operator identified at the pump by</h3>${table(['Method', 'Fills'], idRows)}</div>`);
-  const sens = pts.sensor;
-  const withRead = (sens.MATCH ?? 0) + (sens.MISMATCH ?? 0);
-  blk('s2', `<h2>The probe’s check at the pump</h2>
-<div class="sub">At each fill the tank’s probe is read before and after, and the rise is compared with the litres issued.</div>
-${table(['Check', 'Fills'], [['Matched the litres issued', n0(sens.MATCH ?? 0)], ['Did not match', n0(sens.MISMATCH ?? 0)], ['No probe fitted', n0(sens.NO_SENSOR ?? 0)], ['Probe gave no reading', n0(sens.NO_READING ?? 0)], ['Not checked', n0(sens.NONE ?? 0)], ...(sens.PENDING ? [['Check pending', n0(sens.PENDING)]] : [])], { widths: ['70%', '30%'] })}`);
+  const faceN = (oc.face ?? 0) + (oc['face, enrolled'] ?? 0);
+  const idParts = [['Face match', faceN, NAVY], ['Supervisor', oc.supervisor ?? 0, STEEL], ['Collector photo', oc.collector_photo ?? 0, GOLD], ...(otherIds ? [['Other', otherIds, '#b9c3cc']] : []), ['Not recorded', oc.None ?? 0, '#d9dde1']];
+  const probeParts = [['Matched the litres', sens.MATCH ?? 0, NAVY], ['Did not match', sens.MISMATCH ?? 0, GOLD], ['No probe fitted', sens.NO_SENSOR ?? 0, STEEL], ['Probe gave no reading', sens.NO_READING ?? 0, '#b9c3cc'],
+    ['Not checked', sens.NONE ?? 0, '#d9dde1'], ...(sens.PENDING ? [['Check pending', sens.PENDING, '#eeeeee']] : [])];
+  const stackBar = (parts) => {
+    const tot = parts.reduce((t, [, v]) => t + v, 0) || 1;
+    return `<div style="display:flex;height:9mm;border-radius:.8mm;overflow:hidden;background:#eef0f2">${parts.filter(([, v]) => v > 0).map(([, v, c]) => `<div style="width:${((v / tot) * 100).toFixed(2)}%;background:${c}"></div>`).join('')}</div>
+${legend(parts.filter(([, v]) => v > 0).map(([l, v, c]) => [`${l} ${n0(v)} (${pct(v / tot)})`, c]))}`;
+  };
+  const checksHtml = `<h3>How the operator was identified at the pump</h3>${stackBar(idParts)}
+<div style="height:4mm"></div><h3>The tank probe’s check: rise in the tank against the litres issued</h3>${stackBar(probeParts)}`;
+  if (landscape) blk('s2', `<div class="cols"><div>${flagsHtml(HALF)}</div><div><h2>How each fill was checked</h2>${checksHtml}</div></div>`);
+  else blk('s2', flagsHtml(W));
+  // Who witnessed the fills
+  const noGuard = pts.guards.filter((g) => !g.guard || /^none recorded$/i.test(g.guard)).reduce((t, g) => t + g.fills, 0);
+  const notPosted = pts.guards.reduce((t, g) => t + (g.notPosted ?? 0), 0);
+  const testF = testGuards.reduce((t, g) => t + g.fills, 0);
+  const testL = testGuards.reduce((t, g) => t + g.litres, 0);
+  const guardCards = [
+    card('Witnessed by a guard', `${n0(fuel.fills - noGuard)} fills`, `of ${n0(fuel.fills)}${noGuard ? `; ${n0(noGuard)} with no guard recorded` : ''}`),
+    card('Guard not posted there', pct(fuel.fills ? notPosted / fuel.fills : 0), `${miniBar(fuel.fills ? notPosted / fuel.fills : 0, GOLD)}${n0(notPosted)} of ${n0(fuel.fills)} fills`),
+    card('Signed by the test account', `${n0(testF)} fill${s_(testF)}`, testF ? `${miniBar(fuel.fills ? testF / fuel.fills : 0, GOLD)}${n0(testL)} L under “${esc(testGuards[0].guard)}”` : 'None'),
+  ];
+  const guardRows = pts.guards.map((g) => [isTestAccount(g.guard) ? `<b>${esc(g.guard)}</b>${accountTag(g.guard)}` : (!g.guard || /^none recorded$/i.test(g.guard) ? 'No guard recorded' : esc(proper(g.guard))),
+    n0(g.fills), n0(g.litres), n0(g.notPosted), g.fills && g.guard && !/^none recorded$/i.test(g.guard) ? pct(g.notPosted / g.fills) : '–']);
+  tblk('s2', 'Who witnessed the fills', `<h2>Who witnessed the fills</h2><div class="cards" style="--n:3;margin-bottom:3mm">${guardCards.join('')}</div>`,
+    ['Guard who witnessed the fill', 'Fills', 'Litres', 'Not posted at<br>that fuel point', 'Share of<br>their fills'], guardRows,
+    { widths: ['42%', '12%', '16%', '18%', '12%'], total: ['All guards', n0(fuel.fills), n0(wholeL(T.litres)), n0(notPosted), pct(fuel.fills ? notPosted / fuel.fills : 0)] });
   const ctl = [
-    ...testGuards.map((g) => `“${esc(g.guard)}”, a test account, witnessed ${n0(g.fills)} fills (${n0(g.litres)} L)${g.notPosted ? ` and was “not posted here” on ${g.notPosted} of them` : ''}`),
+    ...testGuards.map((g) => `“${esc(g.guard)}”, a test account, witnessed ${n0(g.fills)} fills (${n0(g.litres)} L)${g.notPosted ? ` and was not posted at that fuel point on ${n0(g.notPosted)} of them` : ''}`),
     ...testApprovers.map(([n, c]) => `${n0(c)} of the month’s ${n0(approvedPlans)} approved plans were approved by “${esc(n)}”`),
   ];
   const ctlText = [
     ctl.length ? `${cap(ctl.length > 1 ? `${ctl.slice(0, -1).join('; ')}, and ${ctl[ctl.length - 1]}` : ctl[0])}. A record signed by a shared test account names no one.` : null,
-    withRead ? `Where the probe could read, ${sens.MISMATCH ?? 0} of ${withRead} fills did not match: ${n0(pts.mismatch.issuedL)} L issued against a ${n0(pts.mismatch.riseL)} L rise.` : null,
-    withRead && kasulu ? 'Kasulu’s tanks have no baffles, so a single reading can be off; read the mismatches by bowser and machine before acting on any one fill.' : null,
+    withRead ? `Where the probe could read, ${n0(sens.MISMATCH ?? 0)} of ${n0(withRead)} fills did not match: ${n0(pts.mismatch.issuedL)} L issued against a ${n0(pts.mismatch.riseL)} L rise.` : null,
+    withRead && kasulu ? 'Kasulu’s tanks have no baffles, so one reading can be off; look at the mismatches by bowser and by machine before acting on any single fill.' : null,
   ].filter(Boolean);
-  if (ctlText.length) blk('s2', `<div class="box alert"><b class="h">Finding: fuel point controls</b>\n${ctlText.join('\n')}</div>`);
+  const finding = ctlText.length ? `<div class="box alert"><b class="h">Finding: controls at the fuel points</b>\n${ctlText.join('<br><br>')}</div>` : '';
+  if (landscape) { if (finding) blk('s2', finding); }
+  else {
+    const checkCards = [
+      card('Operator identified by face', pct(fuel.fills ? faceN / fuel.fills : 0), `${miniBar(fuel.fills ? faceN / fuel.fills : 0, NAVY)}${n0(faceN)} of ${n0(fuel.fills)} fills`),
+      card('Probe matched the litres', withRead ? pct((sens.MATCH ?? 0) / withRead) : '–', `${miniBar(withRead ? (sens.MATCH ?? 0) / withRead : 0, NAVY)}${n0(sens.MATCH ?? 0)} of the ${n0(withRead)} fills it could read`),
+      card('No probe fitted', `${n0(sens.NO_SENSOR ?? 0)} fills`, `${miniBar(fuel.fills ? (sens.NO_SENSOR ?? 0) / fuel.fills : 0, STEEL)}${pct(fuel.fills ? (sens.NO_SENSOR ?? 0) / fuel.fills : 0)} of fills could not be checked by a probe`),
+    ];
+    blk('s2', `<h2>How each fill was checked</h2><div class="cards" style="--n:3;margin-bottom:4mm">${checkCards.join('')}</div>${checksHtml}`);
+    if (finding) blk('s2', finding);
+  }
 
   // ── Section 3: utilisation and burn rates by machine type ─────────────────────────
   // No standard or actual L/h per type (user, 4 Dec 2026: "Remove them too", after "WE CAN JUST REMOVE THAT FROM
