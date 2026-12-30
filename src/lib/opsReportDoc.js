@@ -881,6 +881,9 @@ ${legend([['Fuel used (tank sensors)', TINT], ['Requested', STEEL], ['Issued on 
   ['Department', 'Machines', 'Fills', 'Fuel requested (L)', 'Issued against<br>requested quantity (L)', 'Issued with no<br>requested quantity (L)', 'Total issued (L)', 'Used (L)', 'Issued vs<br>requested'], rows1.map(byOrder),
   // what each column means, in a note (user, 18 Dec 2026: "Checked" was vague for an executive report)
   { total: byOrder(tot1), post: `<div class="note"><b>Note:</b> ${deptNote}</div>`, brk: true });
+  // the charts' pages are moved after the machines above standard, just before the Fuel by machine tables they total
+  // (user, 30 Dec 2026: "move one page up and the other one down")
+  const chartsFrom = blocks.length;
   // Where the fuel issued went, before the two charts (user, 29 Dec 2026: "these two charts here now im sure will bring
   // too many questions"): every litre, in the charts or not, the lines adding up to the litres issued. Only with the
   // litres per hour chart, and only when its lines add up (breakdownFigures `ok`)
@@ -999,6 +1002,7 @@ ${legend([
   ], { stack: true })}
 <div class="note"><b>Note:</b> All three lines cover the same ${n0(kn)} shift${s_(kn)}. Expected is the km each machine’s tracker recorded divided by its standard km per litre. Elsewhere in this report these machines are checked on the month, from the km and the fuel issued between their fills, so this chart’s figures are not part of the fuel above standard on the other pages.</div>`);
   }
+  const chartBlocks = blocks.splice(chartsFrom, blocks.length - chartsFrom);
   // In the order the reader works it out (user, 30 Dec 2026, mock-up approved): how it was checked, the work, the rate
   // and the fuel that allows, the fuel it took, and how far over; the multiple kept ("stick to the x")
   const rateOf = (t) => (t.rate == null ? '–' : `${Number.isInteger(t.rate) ? n0(t.rate) : n1(t.rate)} ${kmBased(t) ? 'km/L' : 'L/h'}`);
@@ -1023,52 +1027,94 @@ ${legend([
 ${first}${loose ? ` Elsewhere machines burned well under their standard: ${pct(shiftRatio)} of it across ${n0(std.shifts.judged)} checked shifts, so a loss of ${lossWords(1 - shiftRatio)} would still read as “within standard”.` : ''}
 Confirm ${esc(top.ref)}’s rating with a dip test${loose ? ', and re-rate the classes that run far below their standard' : ''}.</div>`);
   }
-  // One row per hour-rated machine on the plans (user, 18 Dec 2026, sketch; "we do not include L/KM")
-  const mf = rep.machinesFuel ?? { rows: [], kmRated: 0, unrated: 0, untracked: 0 };
-  const lphOf = (x) => (x == null ? '–' : toFixedEven(x, 1));
-  const vsCellLh = (diff, stdLh) => {
-    if (diff == null || !(stdLh > 0)) return '–';
-    if (Math.abs(diff) <= NORMAL_BAND * stdLh) return 'normal';
-    const d = Number(toFixedEven(Math.abs(diff), 1));
-    return diff > 0 ? `<b>+${toFixedEven(d, 1)} L/h above</b>` : `−${toFixedEven(d, 1)} L/h below`;
+  // Fuel by machine on its monitored shifts, a table for each rating (user, 30 Dec 2026: "based on things that we could
+  // measure from the shifts, like what's in the charts"; mock-ups approved): the shifts measured of those planned, the
+  // tracker's hours or km, the rate and the fuel it allows, the tank sensors' burn, with three cards over each table
+  // that repeat its Total row
+  const ms = std.machineShifts ?? { lh: { rows: [] }, km: { rows: [] } };
+  const machineTable = (t, km) => {
+    if (!t.rows.length) return;
+    const unit = km ? 'km/L' : 'L/h';
+    const actOf = (r) => (km ? (r.consumedL > 0 ? r.work / r.consumedL : null) : (r.work > 0 ? r.consumedL / r.work : null));
+    // worse is more fuel: above an hour rate, below a km rate; normal within 5% of the rate
+    const offOf = (r) => { const a = actOf(r); return a == null || !(r.rate > 0) ? null : (a - r.rate) / r.rate; };
+    const worse = (r) => { const o = offOf(r); return o != null && (km ? o < -NORMAL_BAND : o > NORMAL_BAND); };
+    // the litres over (or under) expected, from the printed figures, so a card's litres are its row's (user, 30 Dec 2026)
+    const overL = (r) => whole(r.consumedL) - whole(r.standardL);
+    // in fuel terms on both tables: "below" on a km per litre machine read as good (user, 30 Dec 2026)
+    const against = (r) => {
+      const o = offOf(r);
+      if (o == null) return '–';
+      if (Math.abs(o) <= NORMAL_BAND) return 'normal';
+      const d = overL(r);
+      const words = `Consumed ${n0(Math.abs(d))} L ${d >= 0 ? 'more' : 'less'}`;
+      return worse(r) ? `<b>${words}</b>` : words;
+    };
+    const rows = t.rows.map((r) => [esc(r.machine), `${n0(r.shifts)} of ${n0(r.planned)}`, km ? n0(r.work) : n1(r.work), n1(r.rate),
+      n0(r.standardL), n0(r.consumedL), actOf(r) == null ? '–' : toFixedEven(actOf(r), 1), against(r)]);
+    const tot = (k) => t.rows.reduce((s, r) => s + (r[k] ?? 0), 0);
+    const [shiftsT, plannedT, workT] = [tot('shifts'), tot('planned'), tot('work')];
+    // the Total row's litres rounded as the cards give them, so the percentage is worked from the printed figures
+    const [usedT, expT] = [whole(tot('consumedL')), whole(tot('standardL'))];
+    const share = expT > 0 ? usedT / expT : null;
+    // Option H (user, 30 Dec 2026): the fuel above standard by department, the litres over expected of its machines
+    // above standard (beyond the normal band), and the departments with no machine above standard
+    const byDept = new Map();
+    for (const r of t.rows) {
+      const d = r.dept || 'No department';
+      if (!byDept.has(d)) byDept.set(d, { dept: d, litres: 0, machines: 0, list: [] });
+      if (worse(r)) { const x = byDept.get(d); x.litres += overL(r); x.machines += 1; x.list.push(r); }
+    }
+    const overDepts = [...byDept.values()].filter((x) => x.machines > 0).sort((a, b) => b.litres - a.litres || a.dept.localeCompare(b.dept));
+    // machines whose fills carry no department are not a department (user, 30 Dec 2026)
+    const NO_DEPT = 'No department';
+    // under the litres, its machines above standard, most litres first, three at most then "and N others" (user, 30 Dec 2026)
+    const unitsOf = (x) => {
+      const xs = [...x.list].sort((a, b) => overL(b) - overL(a) || String(a.machine).localeCompare(String(b.machine)));
+      // every one named, no "and N others" (user, 30 Dec 2026: "why and 1 other when we can just name it")
+      return `<br>${xs.map((r) => `${esc(r.machine)} ${n0(overL(r))} L`).join(' · ')}`;
+    };
+    const deptCard = (label, x) => card(label, x ? (x.dept === NO_DEPT ? 'Fuel with no department' : esc(x.dept)) : 'None',
+      x ? `${n0(x.litres)} L on ${n0(x.machines)} machine${s_(x.machines)}${unitsOf(x)}` : (label === 'Second' ? 'No other department' : 'No machine above standard'));
+    // named A to Z; past five, "and N others"; machines with no department left out of the count and names (user, 30 Dec 2026)
+    const realDepts = [...byDept.values()].filter((x) => x.dept !== NO_DEPT);
+    const cleanNames = realDepts.filter((x) => !x.machines).map((x) => x.dept).sort((a, b) => a.localeCompare(b));
+    const clean = cleanNames.length;
+    const named = cleanNames.length > 5 ? [...cleanNames.slice(0, 5).map(esc), `${n0(cleanNames.length - 5)} other${s_(cleanNames.length - 5)}`] : cleanNames.map(esc);
+    // km per litre (user, 30 Dec 2026, option 4 + A): the department, the machine with the most fuel above standard,
+    // and the distance the table covers
+    const top = t.rows.filter(worse).sort((a, b) => overL(b) - overL(a) || String(a.machine).localeCompare(String(b.machine)))[0];
+    const kmCards = [
+      deptCard('Department with the most fuel above standard', overDepts[0]),
+      card('Machine with the most fuel above standard', top ? esc(top.machine) : 'None', top
+        ? `${n0(overL(top))} L above standard · ${top.dept && top.dept !== NO_DEPT ? esc(top.dept) : 'no department'}<br>${toFixedEven(actOf(top), 1)} km/L against ${n1(top.rate)}`
+        : 'No machine above standard'),
+      card('Distance covered', `${n0(workT)} km`, `by ${n0(t.rows.length)} machine${s_(t.rows.length)}`),
+    ].join('');
+    const cards = km ? kmCards : [
+      deptCard('Most fuel above standard', overDepts[0]),
+      deptCard('Second', overDepts[1]),
+      card('Departments with no machine above standard', `${n0(clean)} of ${n0(realDepts.length)}`, andList(named)),
+    ].join('');
+    const note = km
+      ? `Normal is within ${pct(NORMAL_BAND)} of the standard rate. Shifts with no tank reading, no distance, or a reading above 5× or below 0.1× expected are not included. The totals are those of the km per litre chart.`
+      : `Normal is within ${pct(NORMAL_BAND)} of the standard rate. Shifts with no tank reading, no tracker hours, or a reading above 5× or below 0.1× standard are not included. The totals are those of the litres per hour chart. Machines without a standard rate or without tank sensors are not in this table.`;
+    const title = `Fuel used against standard, by machine (${km ? 'km per litre' : 'litres per hour'})`;
+    const sub = km
+      ? 'Machines rated in km per litre, on their planned shifts with tank readings at the start and end and distance travelled. Distance is the km the tracker recorded within each shift. Expected consumption is that distance ÷ the standard km per litre; actual consumption is the fuel the tank sensors measured.'
+      : 'Machines rated in litres an hour, on their planned shifts with tank readings at the start and end. Hours are the engine hours the tracker logged within each shift. Expected consumption is the standard rate × those hours; actual consumption is the fuel the tank sensors measured.';
+    tblk('s1', title, `<h2>${title}</h2><div class="sub">${sub}</div><div class="cards" style="--n:3;margin-bottom:3mm">${cards}</div>`,
+      ['Machine', 'Shifts measured<br>of planned', km ? 'Distance<br>(km)' : 'Hours', `Standard<br>rate (${unit})`, 'Expected<br>consumption (L)', 'Actual<br>consumption (L)', `Actual<br>${unit}`, 'Against expected'], rows,
+      { align: ['l', 'r', 'r', 'r', 'r', 'r', 'r', 'r'], widths: ['12%', '12%', '9%', '10%', '12%', '12%', '9%', '24%'],
+        over: [['', 2], ['What should have been used', 3], ['What was actually used', 3]],
+        total: ['Total', `${n0(shiftsT)} of ${n0(plannedT)}`, km ? n0(workT) : n0(workT), '–', n0(expT), n0(usedT), '–', share != null ? `${pct(share)} of expected` : '–'],
+        post: `<div class="note"><b>Note:</b> ${note}</div>`,
+        // the km per litre table on a page of its own (user, 30 Dec 2026: "this should start in a different page")
+        brk: km });
   };
-  // On its hour meter where the tracker logged under a quarter of the planned hours (user, 28 Dec 2026: DG-12)
-  const hoursCell = (r) => (r.hoursFrom === 'meter' ? `${n0(r.meterH)}* of ${n0(r.plannedH)}` : `${n0(r.workedH)} of ${n0(r.plannedH)}`);
-  const mRows = mf.rows.map((r) => [esc(r.machine), n0(r.shifts), hoursCell(r), n0(r.issuedL),
-    r.workL != null ? n0(r.workL) : '–', r.idleL != null ? n0(r.idleL) : '–', lphOf(r.lph), lphOf(r.std), vsCellLh(r.diff, r.std)]);
-  const worked = mf.rows.filter((r) => r.lph != null);
-  const hOf = (r) => r.lphH ?? r.workedH;
-  const wH = worked.reduce((t, r) => t + hOf(r), 0);
-  const totLph = wH > 0 ? worked.reduce((t, r) => t + (r.lphL ?? r.issuedL), 0) / wH : null;
-  const totStd = wH > 0 ? worked.reduce((t, r) => t + r.std * hOf(r), 0) / wH : null;
-  const onMeter = mf.rows.filter((r) => r.hoursFrom === 'meter');
-  const noHours = mf.rows.filter((r) => r.hoursFrom === 'none');
-  const add = (f) => mf.rows.reduce((t, r) => t + (f(r) ?? 0), 0);
-  const noSplit = mf.rows.filter((r) => r.idleL == null && r.hoursFrom !== 'meter' && r.hoursFrom !== 'none');
-  const left = [
-    mf.kmRated ? `${n0(mf.kmRated)} with kilometre-based rates` : null,
-    mf.unrated ? `${n0(mf.unrated)} without registered rates` : null,
-    mf.untracked ? `${n0(mf.untracked)} without trackers` : null,
-  ].filter(Boolean);
-  // The note as the user wrote it (18 Dec 2026), its parts dropped when they have nothing to say
-  const leftN = mf.kmRated + mf.unrated + mf.untracked;
-  const excluded = [
-    noSplit.length ? `${count(noSplit.length)} machine${s_(noSplit.length)} with no recorded engine hours (${n0(add((r) => (r.idleL == null ? r.issuedL : 0)))} L issued)` : null,
-    left.length ? `${n0(leftN)} of the ${n0(mf.rows.length + leftN)} planned machines: ${andList(left)}` : null,
-  ].filter(Boolean);
-  const machineNote = `Normal consumption is within ${pct(NORMAL_BAND)} of the register rate, with the overall standard weighted by hours worked.`
-    + (excluded.length ? ` Analysis excludes ${andList(excluded)}.` : '')
-    + (noSplit.length ? ` Consequently, on-plan and off-plan figures cover ${n0(add((r) => (r.idleL == null ? 0 : r.issuedL)))} L rather than total fuel issued.` : '')
-    + (onMeter.length ? ` * ${andList(onMeter.map((r) => esc(r.machine)))}: the tracker logged under a quarter of the planned hours, so the hours and L/h are from the machine’s hour meter over the month.` : '')
-    + (noHours.length ? ` ${andList(noHours.map((r) => esc(r.machine)))}: the tracker logged under a quarter of the planned hours and there are too few hour meter readings, so no L/h is given.` : '');
-  tblk('s1', 'Fuel by machine', `<h2>Fuel by machine: issued, burned on and off the work plan, against standard</h2>
-<div class="sub">Each machine on the plans rated in litres an hour. Work h: hours worked of those planned on its shifts. L/h: fuel issued ÷ hours worked. Off plan: the share of the fuel issued for the engine hours its tracker logged outside its planned shifts, which may be work elsewhere, standby or idling.</div>`,
-  ['Machine', 'Shifts', 'Work h', 'Issued (L)', 'On plan (L)', 'Off plan (L)', 'L/h', 'Std (L/h)', 'Against std'], mRows,
-  { over: [['', 4], ['Consumed', 2], ['', 3]],
-    total: ['Total', n0(add((r) => r.shifts)), hoursCell(add((r) => r.workedH), add((r) => r.plannedH)), n0(add((r) => r.issuedL)),
-      n0(add((r) => r.workL)), n0(add((r) => r.idleL)), lphOf(totLph), lphOf(totStd), totLph != null ? vsCellLh(totLph - totStd, totStd) : '–'],
-    widths: ['11%', '7%', '14%', '10%', '11%', '11%', '8%', '9%', '19%'],
-    post: `<div class="note"><b>Note:</b> ${machineNote}</div>` });
+  blocks.push(...chartBlocks);
+  machineTable(ms.lh, false);
+  machineTable(ms.km, true);
 
   // ── Section 2: fuel points ───────────────────────────────────────────────────
   const T = pts.total;
@@ -1086,7 +1132,7 @@ Confirm ${esc(top.ref)}’s rating with a dip test${loose ? ', and re-rate the c
   const pumpWords = `${count(pumps.length)} ${pumps.length && pumps.every((r) => r.label.startsWith('Logistics')) ? 'Logistics ' : ''}pump${s_(pumps.length)}`;
   intro('s2', 'Section 2', 'Fuel pumps, bowsers and the pump’s own checks',
     `${n0(fuel.fills)} fills to ${fuel.machines} machines from ${pts.rows.length} dispensing points.`
-    + (bowserShare > 0.5 ? ` The bowsers and the tanker (DB, DT) delivered ${kL(pts.bowserL)} (${pct(bowserShare)}), so field controls matter more than the ${pumpWords}.` : ''));
+    + (bowserShare > 0.5 ? ` The bowsers and the tanker (DB, DT) delivered ${kL(pts.bowserL)} (${pct(bowserShare)}), so field controls matter more than the ${pumpWords}.` : ''), true); // on a new page (user, 30 Dec 2026)
   blk('s2', `<h2>Litres dispensed by fuel point</h2>
 ${legend([['Bowsers and tanker (DB, DT)', NAVY], [`Logistics pumps`, STEEL]])}
 ${pchart}`);
