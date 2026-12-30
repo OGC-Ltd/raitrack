@@ -1231,7 +1231,8 @@ ${legend(parts.filter(([, v]) => v > 0).map(([l, v, c]) => [`${l} ${n0(v)} (${pc
   const guardRows = pts.guards.map((g) => [isTestAccount(g.guard) ? `<b>${esc(g.guard)}</b>${accountTag(g.guard)}` : (!g.guard || /^none recorded$/i.test(g.guard) ? 'No guard recorded' : esc(proper(g.guard))),
     n0(g.fills), n0(g.litres), n0(g.notPosted), g.fills && g.guard && !/^none recorded$/i.test(g.guard) ? pct(g.notPosted / g.fills) : '–']);
   tblk('s2', 'Who witnessed the fills', `<h2>Who witnessed the fills</h2><div class="cards" style="--n:${guardCards.length};margin-bottom:3mm">${guardCards.join('')}</div>`,
-    ['Guard who witnessed the fill', 'Fills', 'Litres', 'Not posted at<br>that fuel point', 'Share of<br>their fills'], guardRows,
+    // (user, 30 Dec 2026: "Guard assigned at fuel point"; "the percentage they were absent")
+    ['Guard assigned at fuel point', 'Fills', 'Litres', 'Not posted at<br>that fuel point', 'Percentage<br>absent'], guardRows,
     { widths: ['42%', '12%', '16%', '18%', '12%'], total: ['All guards', n0(fuel.fills), n0(wholeL(T.litres)), n0(notPosted), pct(fuel.fills ? notPosted / fuel.fills : 0)] });
   // No finding box under the checks (user, 30 Dec 2026: "remove this part")
   if (!landscape) {
