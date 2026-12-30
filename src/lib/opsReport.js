@@ -366,6 +366,16 @@ function standardFigures(review, fills, kept, days, trackedRefs) {
   const charted = new Map();
   const perDay = new Map(days.map((d) => [d, [0, 0, 0, 0]]));
   let n = 0; let cons = 0; let std = 0;
+  // The same shifts machine by machine, for the two Fuel by machine tables (user, 30 Dec 2026: "based on things that
+  // we could measure from the shifts, like what's in the charts"): its planned windows, those measured, their hours
+  // (or km), the tank-sensor burn and the standard
+  const machLh = new Map(); const machKm = new Map();
+  const machRow = (map, k, u) => {
+    const key = normRef(k.machine);
+    let x = map.get(key);
+    if (!x) map.set(key, x = { key, machine: String(u.ref ?? k.machine).trim(), group: u.group ?? null, rate: u.rate, planned: 0, shifts: 0, work: 0, consumedL: 0, standardL: 0 });
+    return x;
+  };
   // The shifts with a tank reading at both ends, on any machine, once per machine and window (a line with no window
   // is its own shift): the chart's line gives its shifts out of these (user, 28 Dec 2026: "Tank levels were measured
   // at the start and end of 1,738 shifts. Of these, 1,133 …")
@@ -385,6 +395,8 @@ function standardFigures(review, fills, kept, days, trackedRefs) {
     const key = `${normRef(k.machine)}|${k.windowStart}|${k.windowEnd}`;
     if (seen.has(key)) continue;
     seen.add(key);
+    const mx = machRow(machLh, k, u);
+    mx.planned += 1;
     if (k.consumedL == null || !(k.hours > 0)) continue;
     // never more hours than the window, as the review counts them (29 Dec 2026 shifts read more engine hours than it)
     const windowH = k.windowEnd ? (Date.parse(k.windowEnd) - Date.parse(k.windowStart)) / 3_600_000 : null;
@@ -396,6 +408,7 @@ function standardFigures(review, fills, kept, days, trackedRefs) {
     // issued: the litres the pumps put into the machine during the shift, the burn's own "+ issued" (user, 28 Dec 2026)
     d[0] += k.consumedL; d[1] += s; d[2] += 1; d[3] += k.issuedL ?? 0;
     cons += k.consumedL; std += s; n += 1;
+    mx.shifts += 1; mx.work += hours; mx.consumedL += k.consumedL; mx.standardL += s;
     charted.set(normRef(k.machine), (charted.get(normRef(k.machine)) ?? 0) + (k.issuedL ?? 0));
   }
   out.shiftDays = days.map((d) => ({ day: d, consumedL: r1(perDay.get(d)[0]), standardL: r1(perDay.get(d)[1]), shifts: perDay.get(d)[2], issuedL: r1(perDay.get(d)[3]) }));
@@ -413,6 +426,8 @@ function standardFigures(review, fills, kept, days, trackedRefs) {
     const key = `${normRef(k.machine)}|${k.windowStart}|${k.windowEnd}`;
     if (kmSeen.has(key)) continue;
     kmSeen.add(key);
+    const mk = machRow(machKm, k, u);
+    mk.planned += 1;
     if (k.consumedL == null || !(k.km > 0)) continue;
     const s = k.km / u.rate;
     const r = k.consumedL / s;
@@ -420,11 +435,27 @@ function standardFigures(review, fills, kept, days, trackedRefs) {
     const d = kmDay.get(k.day);
     d[0] += k.consumedL; d[1] += s; d[2] += 1; d[3] += k.issuedL ?? 0;
     kmN += 1; kmKm += k.km;
+    mk.shifts += 1; mk.work += k.km; mk.consumedL += k.consumedL; mk.standardL += s;
     charted.set(normRef(k.machine), (charted.get(normRef(k.machine)) ?? 0) + (k.issuedL ?? 0));
   }
   out.kmShiftDays = days.map((d) => ({ day: d, consumedL: r1(kmDay.get(d)[0]), standardL: r1(kmDay.get(d)[1]), shifts: kmDay.get(d)[2], issuedL: r1(kmDay.get(d)[3]) }));
   out.kmShifts = kmN;
   out.kmShiftKm = r1(kmKm);
+  // Machine by machine, most litres over the standard first. Left out, and named in the note (user, 30 Dec 2026):
+  // a machine whose tank sensors measured more on its shifts than the pumps issued it all month, a sensor fault
+  // (CTR-03, 1,436 L on 5 shifts against 1,200 L issued); and, rated in km per litre, one with under 3 measured shifts
+  const issuedBy = new Map();
+  for (const f of fills) issuedBy.set(normRef(f.machine), (issuedBy.get(normRef(f.machine)) ?? 0) + (f.litres ?? 0));
+  const machTable = (map, minShifts) => {
+    const all = [...map.values()].filter((x) => x.shifts > 0);
+    const faults = all.filter((x) => x.consumedL > (issuedBy.get(x.key) ?? 0));
+    const few = all.filter((x) => !faults.includes(x) && x.shifts < minShifts);
+    const rows = sortBy(all.filter((x) => !faults.includes(x) && !few.includes(x)), (x) => [-(x.consumedL - x.standardL), x.machine])
+      .map((x) => ({ machine: x.machine, group: x.group, rate: x.rate, planned: x.planned, shifts: x.shifts, work: r1(x.work), consumedL: r1(x.consumedL), standardL: r1(x.standardL) }));
+    const brief = (x) => ({ machine: x.machine, shifts: x.shifts, consumedL: r1(x.consumedL), issuedL: r1(issuedBy.get(x.key) ?? 0) });
+    return { rows, faults: faults.map(brief), few: few.map(brief) };
+  };
+  out.machineShifts = { lh: machTable(machLh, 1), km: machTable(machKm, 3) };
   out.chartedBy = charted;
   // The same shifts as the review judged: if not, the cumulative chart is not the review's
   out.shiftDaysMatch = n === (out.shifts.judged ?? 0) && Math.abs(cons - (t.consumedL ?? 0)) < 1 && Math.abs(std - (t.shiftStandardL ?? 0)) < 1;

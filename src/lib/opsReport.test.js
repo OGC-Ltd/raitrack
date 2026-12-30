@@ -135,9 +135,9 @@ describe('the report’s figures', () => {
     expect(rep.machinesFuel.rows[0].lph).toBeCloseTo(33.33, 2);
     expect(rep.machinesFuel.kmRated).toBe(1);
     const html = opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html;
-    expect(html).toContain('<th colspan="2" class="c"><span>Consumed</span></th>');
-    expect(html).toContain('<td class="">EX-18</td><td class="r">1</td><td class="r">6 of 8</td><td class="r">200</td><td class="r">180</td><td class="r">20</td><td class="r">33.3</td><td class="r">20.0</td><td class="r"><b>+13.3 L/h above</b></td>');
-    expect(html).toContain('<b>Note:</b> Normal consumption is within 5% of the register rate, with the overall standard weighted by hours worked. Analysis excludes 1 of the 2 planned machines: 1 with kilometre-based rates.</div>');
+    // the issued, on-plan and off-plan table is no longer printed (user, 30 Dec 2026): the figures stay
+    expect(html).not.toContain('<span>Consumed</span>');
+    expect(html).not.toContain('Fuel by machine: issued');
     expect(html).not.toContain('Fuel by machine type');
   });
   it('takes the L/h off the hour meter where the tracker logged under a quarter of the planned hours (DG-12, 28 Dec 2026)', () => {
@@ -145,9 +145,6 @@ describe('the report’s figures', () => {
     const silent = report({ ops: { ...OPS, fills: meterFills }, fuel: { ...FUEL, lines: FUEL.lines.map((l) => ({ ...l, plannedHours: 100 })) } });
     // 6 of 100 h on the tracker; the meter 1,000 → 1,050 h, against the 500 L after the first fill: 10 L/h
     expect(silent.machinesFuel.rows[0]).toEqual(expect.objectContaining({ workedH: 6, hoursFrom: 'meter', meterH: 50, lph: 10, workL: null, idleL: null }));
-    const html = opsReportHtml(silent, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html;
-    expect(html).toContain('<td class="r">50* of 100</td>');
-    expect(html).toContain('* EX-18: the tracker logged under a quarter of the planned hours, so the hours and L/h are from the machine’s hour meter over the month.');
     // too few readings: no L/h
     const few = report({ ops: { ...OPS, fills: meterFills.slice(0, 4) }, fuel: { ...FUEL, lines: FUEL.lines.map((l) => ({ ...l, plannedHours: 100 })) } });
     expect(few.machinesFuel.rows[0]).toEqual(expect.objectContaining({ hoursFrom: 'none', lph: null }));
@@ -155,9 +152,7 @@ describe('the report’s figures', () => {
   it('shows no L/h for a machine issued no fuel, and leaves it out of the total L/h (user, 18 Dec 2026)', () => {
     const rep = report({ ops: { ...OPS, fills: [] } });
     expect(rep.machinesFuel.rows).toEqual([expect.objectContaining({ machine: 'EX-18', workedH: 6, issuedL: 0, lph: null, diff: null })]);
-    const html = opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html;
-    expect(html).toContain('<td class="">EX-18</td><td class="r">1</td><td class="r">6 of 8</td><td class="r">0</td><td class="r">0</td><td class="r">0</td><td class="r">–</td><td class="r">20.0</td><td class="r">–</td>');
-    expect(html).not.toContain('L/h below');
+
   });
   it('keeps Control Room fuel totals while excluding its work-plan and manually logged behaviour data', () => {
     const ops = {
@@ -1381,6 +1376,44 @@ describe('the checked shifts’ cumulative chart (user, 28 Dec 2026: burned fuel
     const bad = opsReportHtml({ ...rep, standard: { ...rep.standard, breakdown: { ...breakdown, ok: false } } }, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html;
     expect(bad).not.toContain('Where the fuel issued went');
     expect(bad).toContain('machines rated in litres per hour (cumulative)</h2>');
+  });
+
+  it('gives Fuel by machine from the monitored shifts, a table for each rating with cards over it; a sensor fault and a km machine with under 3 shifts left out (user, 30 Dec 2026)', () => {
+    const review = { totals: { shifts: { judged: 4 } }, units: [
+      { id: 'a', ref: 'MTR 12', basis: 'HOURS', rate: 6 }, { id: 'b', ref: 'EX 18', basis: 'HOURS', rate: 20 }, { id: 'c', ref: 'CTR 03', basis: 'HOURS', rate: 60 },
+      { id: 'd', ref: 'FT 01', basis: 'DISTANCE', rate: 3 }, { id: 'e', ref: 'FT 09', basis: 'DISTANCE', rate: 3 },
+    ] };
+    const w = (machine, day, h0, extra) => ({ lineId: `${machine}${day}${h0}`, machine, day, windowStart: `${day}T0${h0}:00:00Z`, windowEnd: `${day}T${h0 + 10}:00:00Z`, ...extra });
+    const kept = { shifts: [
+      w('MTR-12', '2026-11-20', 6, { hours: 5, consumedL: 36 }), w('MTR-12', '2026-11-21', 6, { hours: 6, consumedL: 30 }),
+      // planned, no tank reading: counted in "of planned" only
+      w('MTR-12', '2026-11-22', 6, { hours: 6, consumedL: null }),
+      w('EX-18', '2026-11-20', 7, { hours: 4, consumedL: 120 }),
+      // 400 L on its shifts against 300 L issued all month: a sensor fault
+      w('CTR-03', '2026-11-20', 6, { hours: 5, consumedL: 400 }),
+      w('FT-01', '2026-11-20', 6, { km: 100, consumedL: 50 }), w('FT-01', '2026-11-21', 6, { km: 100, consumedL: 50 }), w('FT-01', '2026-11-22', 6, { km: 100, consumedL: 50 }),
+      w('FT-09', '2026-11-20', 6, { km: 90, consumedL: 30 }),
+    ] };
+    const fills = [['MTR-12', 100], ['EX-18', 200], ['CTR-03', 300], ['FT-01', 500], ['FT-09', 100]].map(([machine, litres], i) => fill({ id: `x${i}`, machine, litres }));
+    const rep = report({ review, kept, ops: { ...OPS, fills } });
+    const ms = rep.standard.machineShifts;
+    expect(ms.lh.rows.map((r) => [r.machine, r.planned, r.shifts, r.work, r.consumedL, r.standardL])).toEqual([['EX 18', 1, 1, 4, 120, 80], ['MTR 12', 3, 2, 11, 66, 66]]);
+    expect(ms.lh.faults).toEqual([{ machine: 'CTR 03', shifts: 1, consumedL: 400, issuedL: 300 }]);
+    expect(ms.km.rows.map((r) => [r.machine, r.shifts, r.work, r.consumedL, r.standardL])).toEqual([['FT 01', 3, 300, 150, 100]]);
+    expect(ms.km.few.map((x) => x.machine)).toEqual(['FT 09']);
+    const html = printed(opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html);
+    const part = (h) => html.slice(html.indexOf(`<h2>${h}`), html.indexOf('</table>', html.indexOf(`<h2>${h}`)) + 400);
+    const lh = part('Fuel by machine on monitored shifts, machines rated in litres per hour');
+    // the cards repeat the Total row: 3 of 4 planned shifts, 186 L used against 146 L expected
+    expect(lh.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')).toContain('Measured 2 machines 3 of 4 planned shifts Actual against expected 127% 186 L used · 146 L expected Above standard 1 machine Highest: EX 18, 30.0 L/h against 20.0');
+    expect(lh).toContain('<td class="">EX 18</td><td class="r">1 of 1</td><td class="r">4.0</td><td class="r">20.0</td><td class="r">80</td><td class="r">120</td><td class="r">30.0</td><td class="r"><b>+10.0 L/h above</b></td>');
+    expect(lh).toContain('<td class="r">normal</td>');
+    expect(lh).toContain('CTR 03: the tank sensors measured more on its shifts than was issued to it in the month (CTR 03 400 L against 300 L), a sensor fault, so it is left out here.');
+    const km = part('Fuel by machine on monitored shifts, machines rated in km per litre');
+    expect(km).toContain('<td class="">FT 01</td><td class="r">3 of 3</td><td class="r">300</td><td class="r">3.0</td><td class="r">100</td><td class="r">150</td><td class="r">2.0</td><td class="r"><b>−1.0 km/L below</b></td>');
+    expect(km.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')).toContain('Below standard 1 machine Lowest: FT 01, 2.0 km/L against 3.0');
+    expect(km).toContain('FT 09: under 3 measured shifts, so left out.');
+    expect(km).toContain('150% of expected');
   });
 
   it('counts two windows that share a start as two shifts, as the review does (MTR-12, 21 and 22 Dec 2026)', () => {
