@@ -1424,7 +1424,7 @@ describe('the checked shifts’ cumulative chart (user, 28 Dec 2026: burned fuel
     expect(lh).not.toContain('sensor fault');
     const km = part('Fuel used against standard, by machine (km per litre)');
     expect(km).toContain('<td class="">FT 01</td><td class="r">3 of 3</td><td class="r">300</td><td class="r">3.0</td><td class="r">100</td><td class="r">150</td><td class="r">2.0</td><td class="r"><b>−1.0 km/L below</b></td>');
-    expect(km.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')).toContain('Most fuel above standard FES 50 L on 1 machine FT 01 50 L Second None No other department Departments with no machine below standard 1 of 2 Land Dev');
+    expect(km.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')).toContain('Department with the most fuel above standard FES 50 L on 1 machine FT 01 50 L Machine with the most fuel above standard FT 01 50 L above standard · FES 2.0 km/L against 3.0 Distance covered 390 km by 2 machines on 4 measured shifts');
     expect(km).toContain('<td class="">FT 09</td><td class="r">1 of 1</td>');
     expect(km).toContain('138% of expected');
     // the km per litre table starts a page, the litres per hour table does not
@@ -1440,10 +1440,10 @@ describe('the checked shifts’ cumulative chart (user, 28 Dec 2026: burned fuel
     const html = printed(opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html);
     const text = html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
     // machines with no department on their fills are not a department: out of the count and the names
-    // past three machines above standard, "and N others", most litres first
+    // every machine above standard named, most litres first
     const rep3 = { ...base, standard: { ...base.standard, machineShifts: { lh: { rows: [row('P', 'Civil', 150), row('Q', 'Civil', 190), row('R', 'Civil', 120), row('S', 'Civil', 170), row('T', 'Civil', 130)] }, km: { rows: [] } } } };
     expect(printed(opsReportHtml(rep3, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '))
-      .toContain('Most fuel above standard Civil 260 L on 5 machines Q 90 L · S 70 L · P 50 L and 2 others');
+      .toContain('Most fuel above standard Civil 260 L on 5 machines Q 90 L · S 70 L · P 50 L · T 30 L · R 20 L');
     expect(text).toContain('Departments with no machine above standard 7 of 8 Admin/Finance, FES, Irrigation, Land Dev, Security and 2 others');
     // and when they used the most fuel above standard, the card says so rather than naming a department
     const rep2 = { ...base, standard: { ...base.standard, machineShifts: { lh: { rows: [row('B', 'No department', 300), row('A', 'Workshop', 200), row('C', 'FES', 100)] }, km: { rows: [] } } } };

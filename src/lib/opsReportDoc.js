@@ -1068,8 +1068,8 @@ Confirm ${esc(top.ref)}’s rating with a dip test${loose ? ', and re-rate the c
     // under the litres, its machines above standard, most litres first, three at most then "and N others" (user, 30 Dec 2026)
     const unitsOf = (x) => {
       const xs = [...x.list].sort((a, b) => (b.consumedL - b.standardL) - (a.consumedL - a.standardL) || String(a.machine).localeCompare(String(b.machine)));
-      const shown = xs.slice(0, 3).map((r) => `${esc(r.machine)} ${n0(r.consumedL - r.standardL)} L`).join(' · ');
-      return `<br>${shown}${xs.length > 3 ? ` and ${n0(xs.length - 3)} other${s_(xs.length - 3)}` : ''}`;
+      // every one named, no "and N others" (user, 30 Dec 2026: "why and 1 other when we can just name it")
+      return `<br>${xs.map((r) => `${esc(r.machine)} ${n0(r.consumedL - r.standardL)} L`).join(' · ')}`;
     };
     const deptCard = (label, x) => card(label, x ? (x.dept === NO_DEPT ? 'Fuel with no department' : esc(x.dept)) : 'None',
       x ? `${n0(x.litres)} L on ${n0(x.machines)} machine${s_(x.machines)}${unitsOf(x)}` : (label === 'Second' ? 'No other department' : 'No machine above standard'));
@@ -1078,11 +1078,20 @@ Confirm ${esc(top.ref)}’s rating with a dip test${loose ? ', and re-rate the c
     const cleanNames = realDepts.filter((x) => !x.machines).map((x) => x.dept).sort((a, b) => a.localeCompare(b));
     const clean = cleanNames.length;
     const named = cleanNames.length > 5 ? [...cleanNames.slice(0, 5).map(esc), `${n0(cleanNames.length - 5)} other${s_(cleanNames.length - 5)}`] : cleanNames.map(esc);
-    const cards = [
+    // km per litre (user, 30 Dec 2026, option 4 + A): the department, the machine with the most fuel above standard,
+    // and the distance the table covers
+    const top = t.rows.filter(worse).sort((a, b) => (b.consumedL - b.standardL) - (a.consumedL - a.standardL) || String(a.machine).localeCompare(String(b.machine)))[0];
+    const kmCards = [
+      deptCard('Department with the most fuel above standard', overDepts[0]),
+      card('Machine with the most fuel above standard', top ? esc(top.machine) : 'None', top
+        ? `${n0(top.consumedL - top.standardL)} L above standard · ${top.dept && top.dept !== NO_DEPT ? esc(top.dept) : 'no department'}<br>${toFixedEven(actOf(top), 1)} km/L against ${n1(top.rate)}`
+        : 'No machine above standard'),
+      card('Distance covered', `${n0(workT)} km`, `by ${n0(t.rows.length)} machine${s_(t.rows.length)} on ${n0(shiftsT)} measured shift${s_(shiftsT)}`),
+    ].join('');
+    const cards = km ? kmCards : [
       deptCard('Most fuel above standard', overDepts[0]),
       deptCard('Second', overDepts[1]),
-      // in the table's own terms: a km per litre machine is worse below its standard (user, 30 Dec 2026)
-      card(`Departments with no machine ${km ? 'below' : 'above'} standard`, `${n0(clean)} of ${n0(realDepts.length)}`, andList(named)),
+      card('Departments with no machine above standard', `${n0(clean)} of ${n0(realDepts.length)}`, andList(named)),
     ].join('');
     const note = km
       ? `Normal is within ${pct(NORMAL_BAND)} of the standard rate; below standard means fewer km per litre than the standard, so more fuel than expected. Shifts with no tank reading, no distance, or a reading above 5× or below 0.1× expected are not included. The totals are those of the km per litre chart.`
