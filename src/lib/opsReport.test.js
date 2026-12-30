@@ -1426,7 +1426,7 @@ describe('the checked shifts’ cumulative chart (user, 28 Dec 2026: burned fuel
     const km = part('Fuel used against standard, by machine (km per litre)');
     expect(km).toContain('<td class="">FT 01</td><td class="r">3 of 3</td><td class="r">300</td><td class="r">3.0</td><td class="r">100</td><td class="r">150</td><td class="r">2.0</td><td class="r"><b>Consumed 50 L more</b></td>');
     expect(km).not.toContain('km/L below');
-    expect(km.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')).toContain('Department with the most fuel above standard FES 50 L on 1 machine FT 01 50 L Machine with the most fuel above standard FT 01 50 L above standard · FES 2.0 km/L against 3.0 Distance covered 390 km by 2 machines on 4 measured shifts');
+    expect(km.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')).toContain('Department with the most fuel above standard FES 50 L on 1 machine FT 01 50 L Machine with the most fuel above standard FT 01 50 L above standard · FES 2.0 km/L against 3.0 Distance covered 390 km by 2 machines');
     expect(km).toContain('<td class="">FT 09</td><td class="r">1 of 1</td>');
     expect(km).toContain('138% of expected');
     // Section 2 starts a new page (user, 30 Dec 2026)

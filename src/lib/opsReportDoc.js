@@ -1089,7 +1089,7 @@ Confirm ${esc(top.ref)}’s rating with a dip test${loose ? ', and re-rate the c
       card('Machine with the most fuel above standard', top ? esc(top.machine) : 'None', top
         ? `${n0(overL(top))} L above standard · ${top.dept && top.dept !== NO_DEPT ? esc(top.dept) : 'no department'}<br>${toFixedEven(actOf(top), 1)} km/L against ${n1(top.rate)}`
         : 'No machine above standard'),
-      card('Distance covered', `${n0(workT)} km`, `by ${n0(t.rows.length)} machine${s_(t.rows.length)} on ${n0(shiftsT)} measured shift${s_(shiftsT)}`),
+      card('Distance covered', `${n0(workT)} km`, `by ${n0(t.rows.length)} machine${s_(t.rows.length)}`),
     ].join('');
     const cards = km ? kmCards : [
       deptCard('Most fuel above standard', overDepts[0]),
