@@ -1492,6 +1492,9 @@ ${harshAll && br.harshMTR / harshAll > 0.5 ? `${n0(br.harshMTR)} of the ${n0(har
     high && onGroup ? ['Safety', `Seatbelt and phone use on the ${plural(onGroup.label)}: brief drivers, then name drivers per shift so alarms reach a person.`, 'HSE Manager', by14, `${n0(high)} high-severity alarms`] : null,
     ['Data', 'Record actual output per plan line and a verification record, so delivery can be measured in output as well as hours.', 'Project Controls', byEnd, 'output unmeasured'],
   ].filter(Boolean);
+  // Section 7 and the Definitions appendix taken out (user, 30 Dec 2026: "remove the last two pages, recommendations
+  // and definitions"); the `actions` option, as for Recommended actions, brings them back
+  if (SHOW_ACTIONS) {
   intro('s7', 'Section 7', 'Recommendations and 30-day action plan');
   tblk('s7', '30-day action plan', '', ['#', 'Area', 'Action', 'By', 'Why'], acts.map(([a, b, c, , e], i) => [String(i + 1), `<b>${a}</b>`, b, c, e]),
     { align: ['l', 'l', 'l', 'l', 'l'], widths: ['4%', '10%', '48%', '22%', '16%'] });
@@ -1515,6 +1518,7 @@ ${table(['Cadence', 'What to review', 'Audience'], [
   ];
   intro('app', 'Appendix', 'Definitions', null, true);
   tblk('app', 'Definitions', '', ['Term', 'Meaning'], defs.map(([a, b]) => [`<b>${a}</b>`, b]), { align: ['l', 'l'], widths: ['22%', '78%'] });
+  }
 
   // ── The document ────────────────────────────────────────────────────────────
   const tpl = `<template id="tpl-page"><section class="page"><div class="lh"><img class="rai" src="${logos.rai}" alt="Rai Group"><div class="sec"></div><img class="ogc" src="${logos.ogc}" alt="OGC Monitoring"></div><div class="body"></div><div class="foot"><span>${esc(FOOT)}</span><span class="pn"></span></div></section></template>`;

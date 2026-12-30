@@ -140,6 +140,17 @@ describe('the report’s figures', () => {
     expect(html).not.toContain('Fuel by machine: issued');
     expect(html).not.toContain('Fuel by machine type');
   });
+  it('ends on Section 6: no Recommendations page and no Definitions appendix (user, 30 Dec 2026)', () => {
+    const rep = report();
+    const html = opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html;
+    expect(html).toContain('How breaches are counted');
+    expect(html).not.toContain('Recommendations and 30-day action plan');
+    expect(html).not.toContain('30-day action plan');
+    expect(html).not.toContain('>Definitions<');
+    // the held-back option still brings them back
+    const all = opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW, actions: true }).html;
+    expect(all).toContain('30-day action plan');
+  });
   it('takes the L/h off the hour meter where the tracker logged under a quarter of the planned hours (DG-12, 28 Dec 2026)', () => {
     const meterFills = [15, 16, 17, 18, 19, 20].map((d, i) => fill({ id: `m${i}`, machine: 'EX-18', day: `2026-11-${d}`, litres: 100, meter: 1000 + 10 * i, startedAt: `2026-11-${d}T08:00:00` }));
     const silent = report({ ops: { ...OPS, fills: meterFills }, fuel: { ...FUEL, lines: FUEL.lines.map((l) => ({ ...l, plannedHours: 100 })) } });
