@@ -343,7 +343,7 @@ export function packOps(doc) {
  * @param {object|null} [o.drawing]  the estate drawing (public/estate-plan.geojson), for the cover map
  * @returns {{ html: string, filename: string, reportNo: string }}
  */
-export function opsReportHtml(rep, { companyName, orgCode, logos, now = Date.now(), drawing = null, landscape = false, actions = false, oldFindings = false }) {
+export function opsReportHtml(rep, { companyName, orgCode, logos, now = Date.now(), drawing = null, landscape = false, actions = false, oldFindings = false, heldBack = false }) {
   /** The body's width in CSS px: charts and fitted tables are drawn to it, so their type stays true to size. */
   const W = landscape ? FULL_W_LANDSCAPE : FULL_W;
   // The company and its site, as the approved November report names them: "Mufindi Paper Mills Ltd · Kasulu"
@@ -416,8 +416,6 @@ export function opsReportHtml(rep, { companyName, orgCode, logos, now = Date.now
   // Machine types: the weakest run, the largest planned, those furthest below their standard
   const planned = groups.filter((g) => g.plannedH > 0);
   const weakest = planned.filter((g) => g.trackedH >= 100 && g.runShare != null).sort((a, b) => a.runShare - b.runShare).slice(0, 2);
-  // "Other equipment" is the register's leftovers, not a type: never the largest type nor the one to fit trackers on
-  const largest = planned.find((g) => g.group !== 'Other equipment') ?? null;
   const farBelow = groups.filter((g) => g.group !== 'Other equipment' && g.shiftHours >= 20 && g.vsStd != null && g.vsStd < 0).sort((a, b) => a.vsStd - b.vsStd).slice(0, 3);
   const untrackedGroups = [...planned].filter((g) => g.untrackedH > 0).sort((a, b) => b.untrackedH - a.untrackedH);
   // The untracked hours by type add up to the total: the summary's actions and Section 3 print these (user, 3 Dec 2026)
@@ -1271,16 +1269,13 @@ ${legend(parts.filter(([, v]) => v > 0).map(([l, v, c]) => [`${l} ${n0(v)} (${pc
   const runChart = hbars(planned.filter((g) => g.trackedH).sort((a, b) => b.runShare - a.runShare)
     .map((g) => ({ label: g.group, value: (g.runShare ?? 0) * 100, note: `${pct(g.runShare)} · ${n0(g.runH)} of ${n0(g.trackedH)} h`, fill: runBand(g.runShare ?? 0)[1] })),
   { w: W, row: 26, labelW: 150, right: 170, mx: 100, fmt: (v) => `${v}%`, ref: runShare != null ? runShare * 100 : null, refLabel: runShare != null ? `all types ${pct(runShare)}` : null });
-  const judgedTypes = groups.filter((g) => typeVs(g) != null);
-  const allBelow = judgedTypes.length > 0 && judgedTypes.every((g) => typeVs(g) < 0);
   intro('s3', 'Section 3', 'Fleet utilisation and burn rates by machine type',
-    `Tracked machines ran ${pct(runShare)} of their planned hours.`
-    + (weakest.length ? ` ${andList(weakest.map((g, i) => `${i === 0 ? cap(plural(g.group)) : plural(g.group)} ${i === 0 ? 'ran ' : ''}${pct(g.runShare)}`))}` : '')
-    + (largest && largest.trackedH && !weakest.includes(largest) ? `${weakest.length ? `; ${plural(largest.group)}` : ` ${cap(plural(largest.group))}`}, the largest planned type, ${weakest.length ? '' : 'ran '}${pct(largest.runShare)}.` : weakest.length ? '.' : '')
-    + (allBelow ? ' Where a shift could be checked, every type burned less than its register standard.' : ''));
-  blk('s3', `<h2>Planned hours run, by machine type</h2>
+    // Utilisation only, the 48% alone (user, 30 Dec 2026: the types' own percentages beside it confuse, and the
+    // fuel sentence read as if no machine was above standard)
+    `Tracked machines worked ${pct(runShare)} of their planned hours${weakest.length ? `, with ${andList(weakest.map((g) => plural(g.group)))} the lowest` : ''}.`);
+  blk('s3', `<h2>Planned hours worked, by machine type</h2>
 <div class="sub">Hours the tracker logged inside each planned shift window, over the window’s planned hours; only machines with a tracker.</div>
-${legend([...runKey('Hours run', null), ['All types (dashed line)', INK, 'dash']])}
+${legend([...runKey('Hours worked', null), ['All types (dashed line)', INK, 'dash']])}
 ${runChart}`);
   // Under the type table, the planned hours its columns do not place (user, 3 Dec 2026, validating Section 3: Planned h
   // was 1,541 h more than No tracker h and Tracked h together, and nothing said why)
@@ -1319,14 +1314,16 @@ ${runChart}`);
       idleTypes.length || dn.length ? 'Put unused machines to work, or take them off the plans, before adding more.' : '',
     ].filter(Boolean).join(' ');
   };
-  tblk('s3', 'Use and burn rate against standard', `<h2>Use and burn rate against standard</h2>
+  // The type table, its gap note and the fleet box held back (user, 30 Dec 2026: "brings confusion and most is
+  // repetition", "hide the box too, it repeats"); `heldBack` brings them back
+  if (heldBack) tblk('s3', 'Use and burn rate against standard', `<h2>Use and burn rate against standard</h2>
 <div class="sub">The vs std column compares litres burned on the checked shifts with the standard, each machine’s register rate × its engine hours; above std as in Section 1. Run&nbsp;% is coloured as in the chart above.</div>`,
   ['Machine type', 'Machines planned', 'Planned h', 'No tracker h', 'Tracked h', 'Run h', 'Run %', 'vs std', 'Above std (L)'], useRows,
   { total: useTotal });
   // Its own block, not the table's `post`: in November the table fills page 8 and three more lines under it split the
   // table, four rows and the total going over; as a block the note can lead the next page instead.
   const gap = gapNote(work);
-  if (gap) blk('s3', gap);
+  if (heldBack && gap) blk('s3', gap);
   const noTracker = untrackedGroups.filter((g) => g.untrackedH >= 500);
   // The untracked hours by type (fU, rounded to add up to the total): the large types by name, the rest together
   const uNamed = untrackedGroups.map((g, i) => [g, fU[i]]).filter(([g], i) => (noTracker.length ? g.untrackedH >= 500 : i === 0));
@@ -1339,7 +1336,7 @@ ${runChart}`);
     work.untrackedH ? `${n0(whole(work.untrackedH))} planned hours are on machines with no tracker (${uRestWords ? `${uNamedWords.join(', ')}, and ${uRestWords}` : andList(uNamedWords)}), so neither their hours nor their fuel can be checked.` : null,
     loose ? `Checked shifts burned ${pct(shiftRatio)} of the register standard: confirm the rates with dip tests before using them to measure losses.` : null,
   ].filter(Boolean);
-  if (fleetBox.length) blk('s3', `<div class="box"><b class="h">Reading the fleet picture</b>\n${fleetBox.join('\n')}</div>`);
+  if (heldBack && fleetBox.length) blk('s3', `<div class="box"><b class="h">Reading the fleet picture</b>\n${fleetBox.join('\n')}</div>`);
 
   // ── Section 4: work-plan delivery ───────────────────────────────────────────────
   const deptRows = [...depts].sort((a, b) => b.plannedH - a.plannedH).map((d) => [`<b>${esc(d.name)}</b>`, n0(d.machines), n0(d.lines), n0(d.plannedH), d.untrackedH ? n0(d.untrackedH) : '–',
@@ -1360,7 +1357,8 @@ ${runChart}`);
     return [`<b>${esc(name)}</b>`, items.map(([u, v]) => `${n0(v)}&nbsp;${esc(u)}`).join(' · '), '–', '–'];
   });
   // Beside each machine, what the register and the pumps record of it (user, 3 Dec 2026)
-  const records = (x) => (x.downSince ? `Down since ${dm(x.downSince)}` : x.litres > 0 ? `Drew ${n0(x.litres)} L` : x.litres === 0 ? 'No fuel drawn' : '–');
+  // a machine down that also drew fuel shows both (user, 30 Dec 2026: FT-12 drew 344 L on 4 Dec, down from 8 Dec)
+  const records = (x) => (x.downSince ? `${x.litres > 0 ? `Drew ${n0(x.litres)} L; down` : 'Down'} since ${dm(x.downSince)}` : x.litres > 0 ? `Drew ${n0(x.litres)} L` : x.litres === 0 ? 'No fuel drawn' : '–');
   const never = (work.neverRan ?? []).slice(0, 12).map((x) => [esc(x.machine), esc(x.dept), n0(x.shifts), records(x)]);
   const field = rep.field ?? {};
   const q = (s) => `“${esc(s)}”`;
@@ -1384,29 +1382,35 @@ ${runChart}`);
     `${n0(work.lines)} approved machine-shifts planned ${n0(work.plannedH)} h from ${dm(work.from)}. The trackers could check ${n0(judgedShifts)} of them: ${n0(st.ran)} ran and ${n0(st['not-run'])} never started. `
     + 'The plan lines hold planned output but no actual output yet, so delivery can be measured in machine hours only.');
   if (dd.length) {
-    blk('s4', `<h2>Shifts started and planned hours run, by department</h2>
-<div class="sub">Of the ${n0(judgedShifts)} machine-shifts the trackers could check: the share that started and the share of their planned hours run.</div>
-${legend([['Shifts started', STEEL, 'dot'], ...runKey('Hours run'), ['Started, ran short', LIGHT, 'bar'], [`All departments (${pct(runShare)})`, INK, 'dash']])}
+    blk('s4', `<h2>Shifts started and planned hours worked, by department</h2>
+<div class="sub">Of the ${n0(judgedShifts)} machine-shifts the trackers could check: the share that started and the share of their planned hours worked.</div>
+${legend([['Shifts started', STEEL, 'dot'], ...runKey('Hours worked'), ['Started, ran short', LIGHT, 'bar'], [`All departments (${pct(runShare)})`, INK, 'dash']])}
 ${dumbbell(dd, { w: W, row: 21, ref: runShare })}`);
   }
-  tblk('s4', 'Planned machine-shifts by department', `<h2>Planned machine-shifts against the trackers, by department</h2>
-<div class="sub">Ran: the tracker logged 15 minutes or more inside the planned window, or the machine moved 1&nbsp;km or more in it (not generators, pumps, drills or mixers, which work standing still). Two operations sharing one window count once in the hours. Run&nbsp;% is coloured as in the chart.</div>`,
-  ['Department', 'Machines', 'Shifts', 'Planned h', 'No tracker h', 'Tracked h', 'Run h', 'Run %', 'Ran', 'Not started'], deptRows,
+  tblk('s4', 'Planned machine-shifts by department', `<h2>Planned machine-shifts against the trackers, by department</h2>`,
+  ['Department', 'Machines', 'Shifts', 'Planned h', 'No tracker h', 'Tracked h', 'Worked h', 'Worked %', 'Ran', 'Not started'], deptRows,
   { total: deptTotal, post: `<div class="note">${st.silent} shifts are on machines whose tracker sent no engine hours in the window and ${st.open} have no window kept yet; they count in neither column.</div>` });
   tblk('s4', 'Planned output on the approved plans', `<h2>Planned output on the approved plans</h2>
 <div class="sub">The quantities the plan lines set out, by unit as entered. Reported and verified output are not recorded anywhere yet.</div>`,
   ['Department', 'Planned output (as entered)', 'Reported', 'Verified'], outRows, { align: ['l', 'l', 'c', 'c'], widths: ['16%', '64%', '10%', '10%'] });
   const gap4 = [
     'Delivery is best measured as verified output against plan. That needs actual output per line and a verification record'
-      + (field.audits != null && field.checks != null ? `; the field audits (${field.audits}) and field checks (${field.checks}) this month${field.auditsTest || field.checksTest ? ` were entered as “Test Data” (${field.auditsTest} and ${field.checksTest})` : ' are the only records of the kind'}` : '') + '.',
+      // none recorded is said plainly (user, 30 Dec 2026: "the field audits (0) and field checks (0) … are the only
+      // records of the kind" read as if there were some)
+      + (field.audits != null && field.checks != null
+        ? (!field.audits && !field.checks ? '; no field audits or field checks were recorded this month'
+          : `; the field audits (${field.audits}) and field checks (${field.checks}) this month${field.auditsTest || field.checksTest ? ` were entered as “Test Data” (${field.auditsTest} and ${field.checksTest})` : ' are the only records of the kind'}`)
+        : '') + '.',
     checkWords?.length ? `Some planned quantities need checking at plan entry: ${semis(checkWords)}.` : null,
     implausible.length ? `Some planned quantities are not credible as entered (${implausible.join('; ')}), so the units need checking at plan entry.` : null,
   ].filter(Boolean).join('\n');
-  blk('s4', `<h2>Planned and tracked, but never started</h2><div class="cols">
-<div>${never.length ? table(['Machine', 'Department', 'Tracked shifts', 'Register and pump'], never, { align: ['l', 'l', 'r', 'l'], widths: ['19%', '25%', '22%', '34%'] }) : '<p class="none">Every tracked machine started at least one planned shift.</p>'}</div>
+  const neverTable = never.length ? table(['Machine', 'Department', 'Tracked shifts', 'Register and pump'], never, { align: ['l', 'l', 'r', 'l'], widths: ['19%', '25%', '22%', '34%'] }) : '<p class="none">Every tracked machine started at least one planned shift.</p>';
+  // The "Data gap: output" box held back (user, 30 Dec 2026: "remove the whole box"); `heldBack` brings it back
+  blk('s4', heldBack ? `<h2>Planned and tracked, but never started</h2><div class="cols">
+<div>${neverTable}</div>
 <div><div class="box alert"><b class="h">Data gap: output</b>
 ${gap4}</div></div>
-</div>`);
+</div>` : `<h2>Planned and tracked, but never started</h2>${neverTable}`);
 
   // ── Section 5: supervisors and planning discipline ──────────────────────────────────
   const ot = plans.onTime;
@@ -1414,8 +1418,21 @@ ${gap4}</div></div>
     { w: W, row: 23, labelW: 160, right: 70, mx: plans.days || 1, fmt: (v) => String(v) });
   const sup = Object.entries(work.bySupervisor).map(([name, s]) => [name, s, s.ran + s.notRun]).filter(([, , j]) => j >= 10)
     .sort((a, b) => (a[1].trackedH ? a[1].runH / a[1].trackedH : 0) - (b[1].trackedH ? b[1].runH / b[1].trackedH : 0));
-  const supRows = sup.slice(0, 16).map(([name, s, j]) => [`<b>${esc(proper(name) || 'No supervisor')}</b>`, esc(work.supervisorDept[name] ?? ''), n0(s.lines), n0(s.plannedH), n0(j), n0(s.ran), n0(s.notRun),
+  // every supervisor who can be scored (user, 30 Dec 2026: "show all 20"; the 16-row limit cut the strongest)
+  const supRows = sup.map(([name, s, j]) => [`<b>${esc(proper(name) || 'No supervisor')}</b>`, esc(work.supervisorDept[name] ?? ''), n0(s.lines), n0(s.plannedH), n0(j), n0(s.ran), n0(s.notRun),
     s.trackedH ? runPct(s.runH / s.trackedH) : '–']);
+  // the supervisors the table cannot score, named in one line under it (user, 30 Dec 2026: "add the line")
+  const unscored = Object.entries(work.bySupervisor).map(([name, s]) => [name, s, s.ran + s.notRun]).filter(([, , j]) => j < 10)
+    .sort((a, b) => b[1].plannedH - a[1].plannedH || a[0].localeCompare(b[0]));
+  const unscoredNote = (() => {
+    if (!unscored.length) return '';
+    const shifts = unscored.reduce((t, [, s]) => t + s.lines, 0);
+    const hours = unscored.reduce((t, [, s]) => t + s.plannedH, 0);
+    const named = unscored.slice(0, 5).map(([name, s]) => `${esc(proper(name) || 'No supervisor')} (${work.supervisorDept[name] ? `${esc(work.supervisorDept[name])}, ` : ''}${n0(s.plannedH)} h)`);
+    const rest = unscored.length - named.length;
+    const who = unscored.length === 1 ? 'supervisor whose machines have' : 'supervisors whose machines have';
+    return `<div class="note">Not in the table: ${n0(unscored.length)} ${who} no tracker or fewer than 10 tracked shifts, with ${n0(shifts)} shift${s_(shifts)} and ${n0(hours)} planned hours: ${rest > 0 ? `${named.join(', ')} and ${n0(rest)} other${s_(rest)}` : andList(named)}.</div>`;
+  })();
   const lowest = [...ot].slice(1).sort((a, b) => a.onTime - b.onTime).slice(0, 3);
   intro('s5', 'Section 5', 'Planned Activities',
     ot.length ? `Plans were sent by 16:00 the day before on ${plans.onTimeTotal} of ${plans.cells} department-days (${pct(ontime)}). ${esc(ot[0].label)} was on time ${ot[0].onTime} days of ${ot[0].days}`
@@ -1423,8 +1440,8 @@ ${gap4}</div></div>
   blk('s5', `<h2>Plans sent by the 16:00 cut-off</h2><div class="sub">Days on time, ${dm(plans.from)}–${dm(plans.to)} (${plans.days} days). Gold: on time on fewer than half the days.</div>${ot.length ? otChart : '<p class="none">No plans.</p>'}`);
   tblk('s5', 'Supervisor scorecard', `<h2>Supervisor scorecard</h2>
 <div class="sub">The supervisor named on each approved plan line; shifts the trackers could check (10 or more), weakest first. Plans on time are counted per department, not per supervisor. Hours run: red under 50%, gold 50–74%, green 75% or more, as in Sections 3 and 4.</div>`,
-  ['Supervisor', 'Department', 'Shifts', 'Planned h', 'Tracked shifts', 'Ran', 'Not started', 'Hours run'], supRows,
-  { align: ['l', 'l', 'r', 'r', 'r', 'r', 'r', 'r'], widths: ['22%', '14%', '9%', '11%', '12%', '9%', '11%', '12%'] });
+  ['Supervisor', 'Department', 'Shifts', 'Planned h', 'Tracked shifts', 'Ran', 'Not started', 'Hours worked'], supRows,
+  { align: ['l', 'l', 'r', 'r', 'r', 'r', 'r', 'r'], widths: ['22%', '14%', '9%', '11%', '12%', '9%', '11%', '12%'], post: unscoredNote });
 
   // ── Section 6: driver and operator behaviour ──────────────────────────────────────
   const HIGHSET = new Set(['No seat belt', 'Phone use']);
@@ -1473,6 +1490,9 @@ ${harshAll && br.harshMTR / harshAll > 0.5 ? `${n0(br.harshMTR)} of the ${n0(har
     high && onGroup ? ['Safety', `Seatbelt and phone use on the ${plural(onGroup.label)}: brief drivers, then name drivers per shift so alarms reach a person.`, 'HSE Manager', by14, `${n0(high)} high-severity alarms`] : null,
     ['Data', 'Record actual output per plan line and a verification record, so delivery can be measured in output as well as hours.', 'Project Controls', byEnd, 'output unmeasured'],
   ].filter(Boolean);
+  // Section 7 and the Definitions appendix taken out (user, 30 Dec 2026: "remove the last two pages, recommendations
+  // and definitions"); the `actions` option, as for Recommended actions, brings them back
+  if (SHOW_ACTIONS) {
   intro('s7', 'Section 7', 'Recommendations and 30-day action plan');
   tblk('s7', '30-day action plan', '', ['#', 'Area', 'Action', 'By', 'Why'], acts.map(([a, b, c, , e], i) => [String(i + 1), `<b>${a}</b>`, b, c, e]),
     { align: ['l', 'l', 'l', 'l', 'l'], widths: ['4%', '10%', '48%', '22%', '16%'] });
@@ -1496,6 +1516,7 @@ ${table(['Cadence', 'What to review', 'Audience'], [
   ];
   intro('app', 'Appendix', 'Definitions', null, true);
   tblk('app', 'Definitions', '', ['Term', 'Meaning'], defs.map(([a, b]) => [`<b>${a}</b>`, b]), { align: ['l', 'l'], widths: ['22%', '78%'] });
+  }
 
   // ── The document ────────────────────────────────────────────────────────────
   const tpl = `<template id="tpl-page"><section class="page"><div class="lh"><img class="rai" src="${logos.rai}" alt="Rai Group"><div class="sec"></div><img class="ogc" src="${logos.ogc}" alt="OGC Monitoring"></div><div class="body"></div><div class="foot"><span>${esc(FOOT)}</span><span class="pn"></span></div></section></template>`;

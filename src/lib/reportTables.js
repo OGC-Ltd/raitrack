@@ -240,7 +240,7 @@ export const REPORTS = {
     /**
      * Harsh cornering is read off the movement events, which the server gives
      * for the last 31 days only, so a period must start within them. The
-     * dashcam alarms reach back 14 days (DASHCAM_DAYS): older days count what
+     * dashcam alarms reach back 30 days (DASHCAM_DAYS): older days count what
      * operators logged, and the report says so.
      */
     reachDays: 31,

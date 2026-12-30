@@ -4,7 +4,7 @@
 //   Driver conduct      GET /notifications?alertType=HARSH_ACCELERATION,HARSH_BRAKING&day=…
 //                       a fleet day at a time, paged; and the dashcam alarms,
 //                       GET /vss/alarms?org=…&since=…[&until=…] (no seatbelt,
-//                       on phone), which reach back DASHCAM_DAYS (14)
+//                       on phone), which reach back DASHCAM_DAYS (30)
 //   Overspeeding        GET /incidents/speeding/summary (which units), then
 //                       GET /incidents/speeding?vehicleId=… (their episodes,
 //                       each with its length and distance)
@@ -130,8 +130,8 @@ export async function loadDashcamAlarms({ orgId, from, to = Date.now(), stretche
 
 const DAY_MS = 86_400_000;
 
-/** How far back the server reads the dashcam alarms (fleet-server dashcam.service MAX_DAYS; VSS keeps about two weeks). */
-export const DASHCAM_DAYS = 14;
+/** How far back the server serves the dashcam alarms it has stored (fleet-server dashcam.service getAlarms, VSS_CACHE_DAYS 30). */
+export const DASHCAM_DAYS = 30;
 
 /** The code a built day's alarm of each kind stands for (lib/fleetReports PHONE_CODES, SEATBELT_CODES, COVER_CODES). */
 const KIND_CODE = { phone: 116, seatbelt: 125, covered: 123 };
