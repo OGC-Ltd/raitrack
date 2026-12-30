@@ -818,19 +818,19 @@ describe('Section 1’s opening', () => {
     const fills = ['IRRIGATION', 'ROADS', 'CIVIL'].map((department, i) => fill({ id: `f${i}`, department, litres: 1000.4, request: { litres: 1200.4, fullTank: false } }));
     const html = printed(opsReportHtml(report({ ops: { ...OPS, fills } }), { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html);
     // 1,000.4 L each rounds to 1,000, three of them to 3,000, but the total is 3,001: the largest remainder takes the litre
-    expect(deptRows(html).map((r) => r.slice(0, 10))).toEqual([
+    expect(deptRows(html).map((r) => r.slice(0, 9))).toEqual([
       // in the order the reader follows the fuel (feedback, 30 Dec 2026); issued with no requested quantity next to
       // issued against one, the two adding up to Total issued (user, 30 Dec 2026)
-      ['Department', 'Machines', 'Fills', 'Fuel requested (L)', 'Issued against requested quantity (L)', 'Issued with no requested quantity (L)', 'Total issued (L)', 'Used (L)', 'Expected (L)', 'Issued vs requested'],
-      ['Irrigation', '1', '1', '1,201', '1,001', '–', '1,001', '–', '–', '−17%'],
-      ['Roads', '1', '1', '1,200', '1,000', '–', '1,000', '–', '–', '−17%'],
-      ['Civil', '1', '1', '1,200', '1,000', '–', '1,000', '–', '–', '−17%'],
-      ['Total', '3', '3', '3,601', '3,001', '0', '3,001', '0', '0', '−17%'],
+      ['Department', 'Machines', 'Fills', 'Fuel requested (L)', 'Issued against requested quantity (L)', 'Issued with no requested quantity (L)', 'Total issued (L)', 'Used (L)', 'Issued vs requested'],
+      ['Irrigation', '1', '1', '1,201', '1,001', '–', '1,001', '–', '−17%'],
+      ['Roads', '1', '1', '1,200', '1,000', '–', '1,000', '–', '−17%'],
+      ['Civil', '1', '1', '1,200', '1,000', '–', '1,000', '–', '−17%'],
+      ['Total', '3', '3', '3,601', '3,001', '0', '3,001', '0', '−17%'],
     ]);
     // Machines adds up its rows (one machine fuelled for three departments), and the note says how many in all
     expect(html).toContain('In Machines, a machine fuelled for more than one department is counted under each, so the column adds to 3; 1 machine was fuelled in all.</div>');
     expect(html).not.toContain('Fuel checked<br>against standard');
-    expect(deptRows(html)[0].slice(8, 11)).toEqual(['Expected (L)', 'Issued vs requested', 'Variance (L)']);
+    expect(deptRows(html)[0][9]).toBe('Variance (L)');
   });
 
   it('names the departments the left-out litres belong to, largest first; fuel with no department and no request says so (user, 29 Dec 2026)', () => {
@@ -857,9 +857,9 @@ describe('Section 1’s opening', () => {
     expect(rows[0]).not.toContain('Issued on them (L)');
     expect(rows[0]).not.toContain('No litres asked (L)');
     // 800 ÷ 1,000 − 1 = −20%: Issued against requests over Requested as printed, the opening's 80%
-    expect(rows.slice(1).map((r) => r.slice(0, 10))).toEqual([
-      ['Roads', '2', '3', '1,000', '800', '800', '1,600', '–', '–', '−20%'],
-      ['Total', '2', '3', '1,000', '800', '800', '1,600', '0', '0', '−20%'],
+    expect(rows.slice(1).map((r) => r.slice(0, 9))).toEqual([
+      ['Roads', '2', '3', '1,000', '800', '800', '1,600', '–', '−20%'],
+      ['Total', '2', '3', '1,000', '800', '800', '1,600', '0', '−20%'],
     ]);
     // the note in the user's words (user, 18 Dec 2026), its figures from the month
     expect(html).toContain('<b>Note:</b> Issued vs requested compares the amount of fuel given to the amount requested. Issued with no requested quantity covers 700 L issued on full-tank requests where the tank capacity is unknown (Roads 700 L), and 100 L from one fill without a request (Roads 100 L). Variance shows the total amount used above the expected level, based on hours worked or distance travelled.</div>');
@@ -1374,21 +1374,6 @@ describe('the checked shifts’ cumulative chart (user, 28 Dec 2026: burned fuel
     const bad = opsReportHtml({ ...rep, standard: { ...rep.standard, breakdown: { ...breakdown, ok: false } } }, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html;
     expect(bad).not.toContain('Where the fuel issued went');
     expect(bad).toContain('machines rated in litres per hour (cumulative)</h2>');
-  });
-
-  it('gives each department the fuel its standard allows for the work behind Variance: shifts, hour meters and km (user, 30 Dec 2026)', () => {
-    const review = { totals: {}, units: [
-      { id: 'a', ref: 'MTR 12', basis: 'HOURS', rate: 6, judgedOn: 'shifts', shiftStandardL: 70.5, judgedL: 108.9, excessL: 38.4, work: 11.75 },
-      { id: 'b', ref: 'DG-21', basis: 'HOURS', rate: 5, judgedOn: 'refills', judgedL: 9204, excessL: 7103, work: 420.2 },
-      { id: 'c', ref: 'T532ERL', basis: 'DISTANCE', rate: 9, judgedOn: 'refills', judgedL: 2850, excessL: 2151, work: 6287 },
-      // not checked: no part of Expected
-      { id: 'd', ref: 'X 1', basis: 'HOURS', rate: 5, judgedOn: null, work: 100 },
-    ] };
-    const fills = [fill({ id: 'f1', machine: 'MTR-12', department: 'ROADS', litres: 100 }), fill({ id: 'f2', machine: 'DG-21', department: 'ROADS', litres: 100 }),
-      fill({ id: 'f3', machine: 'T532ERL', department: 'ROADS', litres: 100 }), fill({ id: 'f4', machine: 'X 1', department: 'ROADS', litres: 100 })];
-    const std = report({ review, ops: { ...OPS, fills } }).standard;
-    // 70.5 + 420.2 × 5 + 6,287 ÷ 9
-    expect(std.byDept.Roads.expectedL).toBe(Math.round((70.5 + 2101 + 6287 / 9) * 10) / 10);
   });
 
   it('counts two windows that share a start as two shifts, as the review does (MTR-12, 21 and 22 Dec 2026)', () => {
