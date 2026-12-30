@@ -791,6 +791,8 @@ ${lchart}
   // Machines total is the column's sum (user, 29 Dec 2026: show 287, not 249): a machine fuelled for several departments
   // counts in each, and the note gives the machines fuelled in all
   const machRows = deps.reduce((t, d) => t + (d.machines ?? 0), 0) + (small.length ? sm('machines') : 0);
+  // the rows are built in the old column order, then put in the table's (feedback, 30 Dec 2026)
+  const byOrder = (r) => [0, 1, 2, 5, 6, 4, 3, 7, 8].map((k) => r[k]);
   const tot1 = ['Total', n0(machRows), n0(fuel.fills), n0(fUsed.reduce((t, v) => t + v, 0)), n0(wholeL(issued)), n0(req.reqL), n0(onReqL), vsCell(vsTot), n0(excessL)];
   // The fills in two groups, with a request and without (user, 28 Dec 2026: "just two categories for simplicity"); the
   // litres issued on requests of known quantity against that quantity, and the full tanks of unknown size apart
@@ -817,7 +819,7 @@ ${lchart}
   const deptNote = 'Issued vs requested compares the amount of fuel given to the amount requested.'
     // the two parts joined with ", and" (user, 29 Dec 2026: option B), the first carrying its own list of departments
     + (noteLeft.length ? ` It excludes ${noteLeft.join(', and ')}.` : '')
-    + ' Fuel above standard shows the total amount used above the expected level, based on hours worked or distance travelled.'
+    + ' Variance shows the total amount used above the expected level, based on hours worked or distance travelled.'
     + (machRows !== fuel.machines
       ? ` In Machines, a machine fuelled for more than one department is counted under each, so the column adds to ${n0(machRows)}; ${n0(fuel.machines)} machine${s_(fuel.machines)} ${fuel.machines === 1 ? 'was' : 'were'} fuelled in all.`
       : '');
@@ -872,9 +874,11 @@ ${legend([['Fuel used (tank sensors)', TINT], ['Requested', STEEL], ['Issued on 
 <div class="s1-grid"><div>${chart1}</div>${s1Notes.length ? `<div class="notes"><b class="h">Notes</b>${s1Notes.map((t) => `<p>${t}</p>`).join('')}</div>` : '<div></div>'}</div>`);
   // The table on a page of its own (user, 29 Dec 2026: "the table will go to the next page")
   tblk('s1', 'Fuel by department', '<h2>Fuel by department</h2>',
-  ['Department', 'Machines', 'Fills', 'Fuel used (L)', 'Issued (L)', 'Requested (L)', 'Issued on<br>requests (L)', 'Issued vs<br>requested', 'Fuel above<br>standard (L)'], rows1,
+  // In the order a reader follows the fuel (feedback, 30 Dec 2026): requested, issued on request, all issued, used,
+  // issued against requested, and the fuel above standard as Variance
+  ['Department', 'Machines', 'Fills', 'Fuel requested (L)', 'Issued on<br>request (L)', 'Total issued with or<br>without request (L)', 'Used (L)', 'Issued vs<br>requested', 'Variance (L)'], rows1.map(byOrder),
   // what each column means, in a note (user, 18 Dec 2026: "Checked" was vague for an executive report)
-  { total: tot1, post: `<div class="note"><b>Note:</b> ${deptNote}</div>`, brk: true });
+  { total: byOrder(tot1), post: `<div class="note"><b>Note:</b> ${deptNote}</div>`, brk: true });
   // Where the fuel issued went, before the two charts (user, 29 Dec 2026: "these two charts here now im sure will bring
   // too many questions"): every litre, in the charts or not, the lines adding up to the litres issued. Only with the
   // litres per hour chart, and only when its lines add up (breakdownFigures `ok`)
