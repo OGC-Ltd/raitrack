@@ -830,7 +830,9 @@ describe('Section 1’s opening', () => {
     // Machines adds up its rows (one machine fuelled for three departments), and the note says how many in all
     expect(html).toContain('In Machines, a machine fuelled for more than one department is counted under each, so the column adds to 3; 1 machine was fuelled in all.</div>');
     expect(html).not.toContain('Fuel checked<br>against standard');
-    expect(deptRows(html)[0][9]).toBe('Variance (L)');
+    // Variance left out for now (user, 30 Dec 2026)
+    expect(deptRows(html)[0].at(-1)).toBe('Issued vs requested');
+    expect(html).not.toContain('Variance (L)');
   });
 
   it('names the departments the left-out litres belong to, largest first; fuel with no department and no request says so (user, 29 Dec 2026)', () => {
@@ -862,7 +864,7 @@ describe('Section 1’s opening', () => {
       ['Total', '2', '3', '1,000', '800', '800', '1,600', '0', '−20%'],
     ]);
     // the note in the user's words (user, 18 Dec 2026), its figures from the month
-    expect(html).toContain('<b>Note:</b> Issued vs requested compares the amount of fuel given to the amount requested. Issued with no requested quantity covers 700 L issued on full-tank requests where the tank capacity is unknown (Roads 700 L), and 100 L from one fill without a request (Roads 100 L). Variance shows the total amount used above the expected level, based on hours worked or distance travelled.</div>');
+    expect(html).toContain('<b>Note:</b> Issued vs requested compares the amount of fuel given to the amount requested. Issued with no requested quantity covers 700 L issued on full-tank requests where the tank capacity is unknown (Roads 700 L), and 100 L from one fill without a request (Roads 100 L).</div>');
     expect(s1(html).cards).toEqual([
       'Requested against issued, where the quantity is known Requested 1,000 L Issued 800 L Issued 20% below the quantity requested.',
       'Issued against fuel requests 1,500 L Quantity known 800 L Full tank, size not recorded 700 L',
