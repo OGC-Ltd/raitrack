@@ -781,19 +781,22 @@ ${lchart}
   const rows1 = deps.map((d, i) => {
     const s = sd[d.label] ?? {};
     return [`<b>${esc(d.label)}</b>`, n0(d.machines), n0(d.fills), fUsed[i] ? n0(fUsed[i]) : '–', n0(fIssued[i]), d.reqL ? n0(fReq[i]) : '–', d.reqL ? n0(fOnReq[i]) : '–',
-      vsCell(vs[i]), s.excessL ? n0(fExcess[i]) : '–'];
+      vsCell(vs[i]), s.excessL ? n0(fExcess[i]) : '–', fNotCmp[i] ? n0(fNotCmp[i]) : '–'];
   });
   if (small.length) {
     const o = deps.length;
     rows1.push([`Others (${small.length} departments)`, n0(sm('machines')), n0(sm('fills')), fUsed[o] ? n0(fUsed[o]) : '–', n0(fIssued[o]), fReq[o] ? n0(fReq[o]) : '–', fReq[o] ? n0(fOnReq[o]) : '–', vsCell(vs[o]),
-      fExcess[o] ? n0(fExcess[o]) : '–']);
+      fExcess[o] ? n0(fExcess[o]) : '–', fNotCmp[o] ? n0(fNotCmp[o]) : '–']);
   }
   // Machines total is the column's sum (user, 29 Dec 2026: show 287, not 249): a machine fuelled for several departments
   // counts in each, and the note gives the machines fuelled in all
   const machRows = deps.reduce((t, d) => t + (d.machines ?? 0), 0) + (small.length ? sm('machines') : 0);
-  // the rows are built in the old column order, then put in the table's (feedback, 30 Dec 2026)
-  const byOrder = (r) => [0, 1, 2, 5, 6, 4, 3, 7, 8].map((k) => r[k]);
-  const tot1 = ['Total', n0(machRows), n0(fuel.fills), n0(fUsed.reduce((t, v) => t + v, 0)), n0(wholeL(issued)), n0(req.reqL), n0(onReqL), vsCell(vsTot), n0(excessL)];
+  // the rows are built in the old column order, then put in the table's (feedback, 30 Dec 2026); the litres issued
+  // with no requested quantity (full tanks of unknown size and fills with no request) next to those against one, so
+  // the two add up to Total issued (user, 30 Dec 2026)
+  // Variance (index 8) left out for now (user, 30 Dec 2026: "remove the expected and variance column for now")
+  const byOrder = (r) => [0, 1, 2, 5, 6, 9, 4, 3, 7].map((k) => r[k]);
+  const tot1 = ['Total', n0(machRows), n0(fuel.fills), n0(fUsed.reduce((t, v) => t + v, 0)), n0(wholeL(issued)), n0(req.reqL), n0(onReqL), vsCell(vsTot), n0(excessL), n0(wholeL(issued) - onReqL)];
   // The fills in two groups, with a request and without (user, 28 Dec 2026: "just two categories for simplicity"); the
   // litres issued on requests of known quantity against that quantity, and the full tanks of unknown size apart
   const noReqFills = fuel.fills - req.reqFills - req.fullTankFills;
@@ -818,8 +821,7 @@ ${lchart}
   ].filter(Boolean);
   const deptNote = 'Issued vs requested compares the amount of fuel given to the amount requested.'
     // the two parts joined with ", and" (user, 29 Dec 2026: option B), the first carrying its own list of departments
-    + (noteLeft.length ? ` It excludes ${noteLeft.join(', and ')}.` : '')
-    + ' Variance shows the total amount used above the expected level, based on hours worked or distance travelled.'
+    + (noteLeft.length ? ` Issued with no requested quantity covers ${noteLeft.join(', and ')}.` : '')
     + (machRows !== fuel.machines
       ? ` In Machines, a machine fuelled for more than one department is counted under each, so the column adds to ${n0(machRows)}; ${n0(fuel.machines)} machine${s_(fuel.machines)} ${fuel.machines === 1 ? 'was' : 'were'} fuelled in all.`
       : '');
@@ -876,7 +878,7 @@ ${legend([['Fuel used (tank sensors)', TINT], ['Requested', STEEL], ['Issued on 
   tblk('s1', 'Fuel by department', '<h2>Fuel by department</h2>',
   // In the order a reader follows the fuel (feedback, 30 Dec 2026): requested, issued on request, all issued, used,
   // issued against requested, and the fuel above standard as Variance
-  ['Department', 'Machines', 'Fills', 'Fuel requested (L)', 'Issued on<br>request (L)', 'Total issued with or<br>without request (L)', 'Used (L)', 'Issued vs<br>requested', 'Variance (L)'], rows1.map(byOrder),
+  ['Department', 'Machines', 'Fills', 'Fuel requested (L)', 'Issued against<br>requested quantity (L)', 'Issued with no<br>requested quantity (L)', 'Total issued (L)', 'Used (L)', 'Issued vs<br>requested'], rows1.map(byOrder),
   // what each column means, in a note (user, 18 Dec 2026: "Checked" was vague for an executive report)
   { total: byOrder(tot1), post: `<div class="note"><b>Note:</b> ${deptNote}</div>`, brk: true });
   // Where the fuel issued went, before the two charts (user, 29 Dec 2026: "these two charts here now im sure will bring
