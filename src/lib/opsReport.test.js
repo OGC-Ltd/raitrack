@@ -1086,6 +1086,14 @@ describe('Section 4 against FactorySuite (user, 3 Dec 2026: "Make all five Secti
     for (const s of ['Down since 23 Nov', 'Drew 25 L', 'No fuel drawn']) expect(h).toContain(s);
   });
 
+  it('gives both the fuel drawn and the breakdown of a never-started machine that is down (user, 30 Dec 2026: FT-12)', () => {
+    const r = rep();
+    r.work.neverRan = r.work.neverRan.map((m) => (m.machine === 'WL-01' ? { ...m, litres: 344 } : m));
+    const h = html(r);
+    expect(h).toContain('Drew 344 L; down since 23 Nov');
+    expect(h).not.toContain('>Down since 23 Nov<');
+  });
+
   it('reads square metres apart from cubic metres, and kilometres as km', () => {
     expect(['m²', 'M²', 'Square Metres', 'm2', 'm³', 'Cubic Meters', 'm3', 'Kilometres', 'Km', 'Mtrs'].map(outputUnit))
       .toEqual(['m²', 'm²', 'm²', 'm²', 'm³', 'm³', 'm³', 'km', 'km', 'm']);

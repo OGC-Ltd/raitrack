@@ -1360,7 +1360,8 @@ ${runChart}`);
     return [`<b>${esc(name)}</b>`, items.map(([u, v]) => `${n0(v)}&nbsp;${esc(u)}`).join(' · '), '–', '–'];
   });
   // Beside each machine, what the register and the pumps record of it (user, 3 Dec 2026)
-  const records = (x) => (x.downSince ? `Down since ${dm(x.downSince)}` : x.litres > 0 ? `Drew ${n0(x.litres)} L` : x.litres === 0 ? 'No fuel drawn' : '–');
+  // a machine down that also drew fuel shows both (user, 30 Dec 2026: FT-12 drew 344 L on 4 Dec, down from 8 Dec)
+  const records = (x) => (x.downSince ? `${x.litres > 0 ? `Drew ${n0(x.litres)} L; down` : 'Down'} since ${dm(x.downSince)}` : x.litres > 0 ? `Drew ${n0(x.litres)} L` : x.litres === 0 ? 'No fuel drawn' : '–');
   const never = (work.neverRan ?? []).slice(0, 12).map((x) => [esc(x.machine), esc(x.dept), n0(x.shifts), records(x)]);
   const field = rep.field ?? {};
   const q = (s) => `“${esc(s)}”`;
