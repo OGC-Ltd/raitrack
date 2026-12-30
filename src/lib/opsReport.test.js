@@ -819,15 +819,17 @@ describe('Section 1’s opening', () => {
     const html = printed(opsReportHtml(report({ ops: { ...OPS, fills } }), { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html);
     // 1,000.4 L each rounds to 1,000, three of them to 3,000, but the total is 3,001: the largest remainder takes the litre
     expect(deptRows(html).map((r) => r.slice(0, 8))).toEqual([
-      ['Department', 'Machines', 'Fills', 'Fuel used (L)', 'Issued (L)', 'Requested (L)', 'Issued on requests (L)', 'Issued vs requested'],
-      ['Irrigation', '1', '1', '–', '1,001', '1,201', '1,001', '−17%'],
-      ['Roads', '1', '1', '–', '1,000', '1,200', '1,000', '−17%'],
-      ['Civil', '1', '1', '–', '1,000', '1,200', '1,000', '−17%'],
-      ['Total', '3', '3', '0', '3,001', '3,601', '3,001', '−17%'],
+      // in the order the reader follows the fuel (feedback, 30 Dec 2026)
+      ['Department', 'Machines', 'Fills', 'Fuel requested (L)', 'Issued on request (L)', 'Total issued with or without request (L)', 'Used (L)', 'Issued vs requested'],
+      ['Irrigation', '1', '1', '1,201', '1,001', '1,001', '–', '−17%'],
+      ['Roads', '1', '1', '1,200', '1,000', '1,000', '–', '−17%'],
+      ['Civil', '1', '1', '1,200', '1,000', '1,000', '–', '−17%'],
+      ['Total', '3', '3', '3,601', '3,001', '3,001', '0', '−17%'],
     ]);
     // Machines adds up its rows (one machine fuelled for three departments), and the note says how many in all
     expect(html).toContain('In Machines, a machine fuelled for more than one department is counted under each, so the column adds to 3; 1 machine was fuelled in all.</div>');
     expect(html).not.toContain('Fuel checked<br>against standard');
+    expect(deptRows(html)[0][8]).toBe('Variance (L)');
   });
 
   it('names the departments the left-out litres belong to, largest first; fuel with no department and no request says so (user, 29 Dec 2026)', () => {
@@ -855,11 +857,11 @@ describe('Section 1’s opening', () => {
     expect(rows[0]).not.toContain('No litres asked (L)');
     // 800 ÷ 1,000 − 1 = −20%: Issued against requests over Requested as printed, the opening's 80%
     expect(rows.slice(1).map((r) => r.slice(0, 8))).toEqual([
-      ['Roads', '2', '3', '–', '1,600', '1,000', '800', '−20%'],
-      ['Total', '2', '3', '0', '1,600', '1,000', '800', '−20%'],
+      ['Roads', '2', '3', '1,000', '800', '1,600', '–', '−20%'],
+      ['Total', '2', '3', '1,000', '800', '1,600', '0', '−20%'],
     ]);
     // the note in the user's words (user, 18 Dec 2026), its figures from the month
-    expect(html).toContain('<b>Note:</b> Issued vs requested compares the amount of fuel given to the amount requested. It excludes 700 L issued on full-tank requests where the tank capacity is unknown (Roads 700 L), and 100 L from one fill without a request (Roads 100 L). Fuel above standard shows the total amount used above the expected level, based on hours worked or distance travelled.</div>');
+    expect(html).toContain('<b>Note:</b> Issued vs requested compares the amount of fuel given to the amount requested. It excludes 700 L issued on full-tank requests where the tank capacity is unknown (Roads 700 L), and 100 L from one fill without a request (Roads 100 L). Variance shows the total amount used above the expected level, based on hours worked or distance travelled.</div>');
     expect(s1(html).cards).toEqual([
       'Requested against issued, where the quantity is known Requested 1,000 L Issued 800 L Issued 20% below the quantity requested.',
       'Issued against fuel requests 1,500 L Quantity known 800 L Full tank, size not recorded 700 L',
