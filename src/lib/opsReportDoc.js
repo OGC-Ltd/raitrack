@@ -1174,13 +1174,7 @@ Confirm ${esc(top.ref)}’s rating with a dip test${loose ? ', and re-rate the c
   if (T.night) {
     s2Says.push(`<b>${n0(T.night)} fill${s_(T.night)} (${pct(T.night / T.fills)}) took place during night hours</b> (18:00–06:00)${T.night > 1 && topNight ? (topNight.night === T.night ? `, all at ${esc(topNight.label)}` : topNight.night >= 0.3 * T.night ? `, ${n0(topNight.night)} of them at ${esc(topNight.label)}` : '') : ''}.`);
   }
-  // under an hour in minutes (user, 30 Dec 2026)
-  const refillGap = (h) => (h < 1 ? `${Math.max(1, Math.round(h * 60))} minute${Math.round(h * 60) === 1 ? '' : 's'}` : `${n1(h)} hours`);
-  const quick = (pts.refills6h ?? []).map((q) => `${esc(q.machine)} (${refillGap(q.hours)})`);
-  const cr = pts.closestRefill;
-  s2Says.push(quick.length
-    ? `<b>${n0(quick.length)} fill${s_(quick.length)} followed the same machine’s previous fill within 6 hours:</b> ${quick.length > 3 ? `${quick.slice(0, 3).join(', ')} and ${count(quick.length - 3)} other${s_(quick.length - 3)}` : andList(quick)}.`
-    : `<b>No machine was refuelled within 6 hours of its previous fill</b>${cr ? `; the closest two fills of one machine were ${refillGap(cr.hours)} apart (${esc(cr.machine)})` : ''}.`);
+  // No refill point: it confused more than it told (user, 30 Dec 2026: "remove this statement … its going to bring confusion")
   const saysHtml = `<ul class="says">${s2Says.map((x) => `<li>${x}</li>`).join('')}</ul>`;
   const chartHtml = `<h2>Litres issued by fuel point</h2>
 ${legend([[pts.rows.some((r) => r.label === 'Fuel drums') ? 'Bowsers, tanker and drums' : 'Bowsers and tanker (DB, DT)', NAVY], [`Logistics pumps`, STEEL]])}

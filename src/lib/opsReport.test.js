@@ -957,7 +957,8 @@ describe('Section 2’s fuel point table', () => {
     // "EX-07" and "EX 07" are one machine: 3 hours apart is a refill within 6 hours
     const twice = [pt('q1', 'DB-03', { machine: 'EX-07', startedAt: '2026-11-17T07:00:00' }), pt('q2', 'DB-03', { machine: 'EX 07', startedAt: '2026-11-17T10:00:00' })];
     expect(report({ ops: { ...OPS, fills: twice } }).points.refills6h).toEqual([{ machine: 'EX 07', hours: 3 }]);
-    expect(says(docOf(twice))).toContain('1 fill followed the same machine’s previous fill within 6 hours: EX 07 (3.0 hours).');
+    // the refill point is gone from the page (user, 30 Dec 2026)
+    expect(says(docOf(twice))).not.toMatch(/within 6 hours|refuelled/);
   });
 
   it('says what the table shows, then what its harder columns mean (user, 3 Dec 2026, of the old note: "it does not make sense or give insight")', () => {
@@ -966,8 +967,7 @@ describe('Section 2’s fuel point table', () => {
     expect(says(html)).toBe('DT-03 recorded the highest share of flagged fills: 9 of 10 (90%), all where the tank sensor reading did not match the quantity issued. DB-03 recorded the lowest, at 8%.'
       + ' 2 fills exceeded the available tank capacity, by 312 L in total.'
       + ' On one of these the tank sensor showed no rise in level, which points to either a sensor fault or fuel not reaching the tank: MTR-10 (300 L).'
-      + ' 4 fills (15%) took place during night hours (18:00–06:00), all at DB-03.'
-      + ' No machine was refuelled within 6 hours of its previous fill; the closest two fills of one machine were 9.0 hours apart (EX 07).');
+      + ' 4 fills (15%) took place during night hours (18:00–06:00), all at DB-03.');
     expect(html).not.toContain('Caution: fuel point data');
     expect(html).not.toContain('All counts each machine once.');
     expect(html).not.toContain('the dispenser’s own meter');
