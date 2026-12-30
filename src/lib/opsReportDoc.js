@@ -1054,21 +1054,27 @@ Confirm ${esc(top.ref)}’s rating with a dip test${loose ? ', and re-rate the c
     // the Total row's litres rounded as the cards give them, so the percentage is worked from the printed figures
     const [usedT, expT] = [whole(tot('consumedL')), whole(tot('standardL'))];
     const share = expT > 0 ? usedT / expT : null;
-    const bad = t.rows.filter(worse);
-    const worst = bad.length ? bad.reduce((a, b) => (km ? (offOf(b) < offOf(a) ? b : a) : ((actOf(b) - b.rate) > (actOf(a) - a.rate) ? b : a))) : null;
-    const scale = share != null ? Math.max(1, share) : 1;
-    const bar = share != null ? `<div class="card-mini" style="position:relative"><div style="width:${((share / scale) * 100).toFixed(2)}%;background:${STEEL}"></div>`
-      + `<i style="position:absolute;left:${((1 / scale) * 100).toFixed(2)}%;top:-.8mm;width:.5mm;height:3.8mm;background:${GOLD}"></i></div>` : '';
+    // Option H (user, 30 Dec 2026): the fuel above standard by department, the litres over expected of its machines
+    // above standard (beyond the normal band), and the departments with no machine above standard
+    const byDept = new Map();
+    for (const r of t.rows) {
+      const d = r.dept || 'No department';
+      if (!byDept.has(d)) byDept.set(d, { dept: d, litres: 0, machines: 0 });
+      if (worse(r)) { const x = byDept.get(d); x.litres += r.consumedL - r.standardL; x.machines += 1; }
+    }
+    const overDepts = [...byDept.values()].filter((x) => x.machines > 0).sort((a, b) => b.litres - a.litres || a.dept.localeCompare(b.dept));
+    const deptCard = (label, x) => card(label, x ? esc(x.dept) : 'None',
+      x ? `${n0(x.litres)} L on ${n0(x.machines)} machine${s_(x.machines)}` : (label === 'Second' ? 'No other department' : 'No machine above standard'));
+    const clean = byDept.size - overDepts.length;
     const cards = [
-      card('Measured', `${n0(t.rows.length)} machine${s_(t.rows.length)}`, `${n0(shiftsT)} of ${n0(plannedT)} planned shifts`),
-      card('Actual against expected', share != null ? pct(share) : '–', `${bar}${n0(usedT)} L used · ${n0(expT)} L expected`),
-      card(`${km ? 'Below' : 'Above'} standard`, `${n0(bad.length)} machine${s_(bad.length)}`,
-        worst ? `${km ? 'Lowest' : 'Highest'}: ${esc(worst.machine)}, ${toFixedEven(actOf(worst), 1)} ${unit} against ${n1(worst.rate)}` : 'None'),
+      deptCard('Most fuel above standard', overDepts[0]),
+      deptCard('Second', overDepts[1]),
+      card('Departments with no machine above standard', `${n0(clean)} of ${n0(byDept.size)}`, ''),
     ].join('');
     const note = km
       ? `Normal is within ${pct(NORMAL_BAND)} of the standard rate; below standard means fewer km per litre than the standard, so more fuel than expected. Shifts with no tank reading, no distance, or a reading above 5× or below 0.1× expected are not included. The totals are those of the km per litre chart.`
       : `Normal is within ${pct(NORMAL_BAND)} of the standard rate. Shifts with no tank reading, no tracker hours, or a reading above 5× or below 0.1× standard are not included. The totals are those of the litres per hour chart. Machines without a standard rate or without tank sensors are not in this table.`;
-    const title = `Fuel by machine on monitored shifts, machines rated in ${km ? 'km per litre' : 'litres per hour'}`;
+    const title = `Fuel used against standard, by machine (${km ? 'km per litre' : 'litres per hour'})`;
     const sub = km
       ? 'Machines rated in km per litre, on their planned shifts with tank readings at the start and end and distance travelled. Distance is the km the tracker recorded within each shift. Expected consumption is that distance ÷ the standard km per litre; actual consumption is the fuel the tank sensors measured.'
       : 'Machines rated in litres an hour, on their planned shifts with tank readings at the start and end. Hours are the engine hours the tracker logged within each shift. Expected consumption is the standard rate × those hours; actual consumption is the fuel the tank sensors measured.';

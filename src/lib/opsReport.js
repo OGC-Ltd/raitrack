@@ -373,7 +373,8 @@ function standardFigures(review, fills, kept, days, trackedRefs) {
   const machRow = (map, k, u) => {
     const key = normRef(k.machine);
     let x = map.get(key);
-    if (!x) map.set(key, x = { key, machine: String(u.ref ?? k.machine).trim(), group: u.group ?? null, rate: u.rate, planned: 0, shifts: 0, work: 0, consumedL: 0, standardL: 0 });
+    // its department as the machines above standard give it: where most of its pump litres went (user, 30 Dec 2026)
+    if (!x) map.set(key, x = { key, machine: String(u.ref ?? k.machine).trim(), group: u.group ?? null, dept: deptName(litBy.get(key)?.top() ?? ''), rate: u.rate, planned: 0, shifts: 0, work: 0, consumedL: 0, standardL: 0 });
     return x;
   };
   // The shifts with a tank reading at both ends, on any machine, once per machine and window (a line with no window
@@ -445,7 +446,7 @@ function standardFigures(review, fills, kept, days, trackedRefs) {
   // table's totals are its chart's (user, 30 Dec 2026: "they should align with what's in the charts")
   const machTable = (map) => ({
     rows: sortBy([...map.values()].filter((x) => x.shifts > 0), (x) => [-(x.consumedL - x.standardL), x.machine])
-      .map((x) => ({ machine: x.machine, group: x.group, rate: x.rate, planned: x.planned, shifts: x.shifts, work: r1(x.work), consumedL: r1(x.consumedL), standardL: r1(x.standardL) })),
+      .map((x) => ({ machine: x.machine, group: x.group, dept: x.dept, rate: x.rate, planned: x.planned, shifts: x.shifts, work: r1(x.work), consumedL: r1(x.consumedL), standardL: r1(x.standardL) })),
   });
   out.machineShifts = { lh: machTable(machLh), km: machTable(machKm) };
   out.chartedBy = charted;

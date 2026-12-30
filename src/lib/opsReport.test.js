@@ -1354,7 +1354,7 @@ describe('the checked shifts’ cumulative chart (user, 28 Dec 2026: burned fuel
     expect(at).toBeGreaterThan(-1);
     // machines above standard first, then where the fuel issued went and its charts, then Fuel by machine (user, 30 Dec 2026)
     const top = html.indexOf('<h2>Machines using the most fuel above standard');
-    const ms = html.indexOf('<h2>Fuel by machine on monitored shifts');
+    const ms = html.indexOf('<h2>Fuel used against standard, by machine');
     expect(top).toBeGreaterThan(-1);
     expect(top).toBeLessThan(at);
     expect(at).toBeLessThan(ms);
@@ -1402,31 +1402,34 @@ describe('the checked shifts’ cumulative chart (user, 28 Dec 2026: burned fuel
       w('FT-01', '2026-11-20', 6, { km: 100, consumedL: 50 }), w('FT-01', '2026-11-21', 6, { km: 100, consumedL: 50 }), w('FT-01', '2026-11-22', 6, { km: 100, consumedL: 50 }),
       w('FT-09', '2026-11-20', 6, { km: 90, consumedL: 30 }),
     ] };
-    const fills = [['MTR-12', 100], ['EX-18', 200], ['CTR-03', 300], ['FT-01', 500], ['FT-09', 100]].map(([machine, litres], i) => fill({ id: `x${i}`, machine, litres }));
+    const fills = [['MTR-12', 100, 'FES'], ['EX-18', 200, 'LAND DEV'], ['CTR-03', 300, 'IRRIGATION'], ['FT-01', 500, 'FES'], ['FT-09', 100, 'LAND DEV']]
+      .map(([machine, litres, department], i) => fill({ id: `x${i}`, machine, litres, department }));
     const rep = report({ review, kept, ops: { ...OPS, fills } });
     const ms = rep.standard.machineShifts;
     expect(ms.lh.rows.map((r) => [r.machine, r.planned, r.shifts, r.work, r.consumedL, r.standardL])).toEqual([['CTR 03', 1, 1, 5, 400, 300], ['EX 18', 1, 1, 4, 120, 80], ['MTR 12', 3, 2, 11, 66, 66]]);
     expect(ms.km.rows.map((r) => [r.machine, r.shifts, r.work, r.consumedL, r.standardL])).toEqual([['FT 01', 3, 300, 150, 100], ['FT 09', 1, 90, 30, 30]]);
+    // each machine's department: where most of its pump litres went, as in Machines using the most fuel above standard
+    expect(ms.lh.rows.map((r) => r.dept)).toEqual(['Irrigation', 'Land Dev', 'FES']);
     // the totals are the charts': the shift days add up to the same litres
     const sumDays = (d) => d.reduce((t, x) => [t[0] + x.consumedL, t[1] + x.standardL], [0, 0]);
     expect(sumDays(rep.standard.shiftDays).map(Math.round)).toEqual([586, 446]);
     expect(sumDays(rep.standard.kmShiftDays).map(Math.round)).toEqual([180, 130]);
     const html = printed(opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html);
     const part = (h) => html.slice(html.indexOf(`<h2>${h}`), html.indexOf('</table>', html.indexOf(`<h2>${h}`)) + 400);
-    const lh = part('Fuel by machine on monitored shifts, machines rated in litres per hour');
-    // the cards repeat the Total row, the chart's: 4 of 5 planned shifts, 586 L used against 446 L expected
-    expect(lh.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')).toContain('Measured 3 machines 4 of 5 planned shifts Actual against expected 131% 586 L used · 446 L expected Above standard 2 machines Highest: CTR 03, 80.0 L/h against 60.0');
+    const lh = part('Fuel used against standard, by machine (litres per hour)');
+    // Option H (user, 30 Dec 2026): litres over expected of the machines above standard, by department; MTR 12 is normal
+    expect(lh.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')).toContain('Most fuel above standard Irrigation 100 L on 1 machine Second Land Dev 40 L on 1 machine Departments with no machine above standard 1 of 3');
     expect(lh).toContain('<td class="">EX 18</td><td class="r">1 of 1</td><td class="r">4.0</td><td class="r">20.0</td><td class="r">80</td><td class="r">120</td><td class="r">30.0</td><td class="r"><b>+10.0 L/h above</b></td>');
     expect(lh).toContain('<td class="r">normal</td>');
     expect(lh).not.toContain('sensor fault');
-    const km = part('Fuel by machine on monitored shifts, machines rated in km per litre');
+    const km = part('Fuel used against standard, by machine (km per litre)');
     expect(km).toContain('<td class="">FT 01</td><td class="r">3 of 3</td><td class="r">300</td><td class="r">3.0</td><td class="r">100</td><td class="r">150</td><td class="r">2.0</td><td class="r"><b>−1.0 km/L below</b></td>');
-    expect(km.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')).toContain('Below standard 1 machine Lowest: FT 01, 2.0 km/L against 3.0');
+    expect(km.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')).toContain('Most fuel above standard FES 50 L on 1 machine Second None No other department Departments with no machine above standard 1 of 2');
     expect(km).toContain('<td class="">FT 09</td><td class="r">1 of 1</td>');
     expect(km).toContain('138% of expected');
     // the km per litre table starts a page, the litres per hour table does not
-    expect(html).toMatch(/data-brk="1"[^>]*><div class="pre"><h2>Fuel by machine on monitored shifts, machines rated in km per litre/);
-    expect(html).toMatch(/data-brk="0"[^>]*><div class="pre"><h2>Fuel by machine on monitored shifts, machines rated in litres per hour/);
+    expect(html).toMatch(/data-brk="1"[^>]*><div class="pre"><h2>Fuel used against standard, by machine \(km per litre\)/);
+    expect(html).toMatch(/data-brk="0"[^>]*><div class="pre"><h2>Fuel used against standard, by machine \(litres per hour\)/);
   });
 
   it('counts two windows that share a start as two shifts, as the review does (MTR-12, 21 and 22 Dec 2026)', () => {
