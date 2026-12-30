@@ -1399,7 +1399,12 @@ ${dumbbell(dd, { w: W, row: 21, ref: runShare })}`);
   ['Department', 'Planned output (as entered)', 'Reported', 'Verified'], outRows, { align: ['l', 'l', 'c', 'c'], widths: ['16%', '64%', '10%', '10%'] });
   const gap4 = [
     'Delivery is best measured as verified output against plan. That needs actual output per line and a verification record'
-      + (field.audits != null && field.checks != null ? `; the field audits (${field.audits}) and field checks (${field.checks}) this month${field.auditsTest || field.checksTest ? ` were entered as “Test Data” (${field.auditsTest} and ${field.checksTest})` : ' are the only records of the kind'}` : '') + '.',
+      // none recorded is said plainly (user, 30 Dec 2026: "the field audits (0) and field checks (0) … are the only
+      // records of the kind" read as if there were some)
+      + (field.audits != null && field.checks != null
+        ? (!field.audits && !field.checks ? '; no field audits or field checks were recorded this month'
+          : `; the field audits (${field.audits}) and field checks (${field.checks}) this month${field.auditsTest || field.checksTest ? ` were entered as “Test Data” (${field.auditsTest} and ${field.checksTest})` : ' are the only records of the kind'}`)
+        : '') + '.',
     checkWords?.length ? `Some planned quantities need checking at plan entry: ${semis(checkWords)}.` : null,
     implausible.length ? `Some planned quantities are not credible as entered (${implausible.join('; ')}), so the units need checking at plan entry.` : null,
   ].filter(Boolean).join('\n');

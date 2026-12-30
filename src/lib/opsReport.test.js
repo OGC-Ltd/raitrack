@@ -1086,6 +1086,14 @@ describe('Section 4 against FactorySuite (user, 3 Dec 2026: "Make all five Secti
     for (const s of ['Down since 23 Nov', 'Drew 25 L', 'No fuel drawn']) expect(h).toContain(s);
   });
 
+  it('says plainly when no field audits or checks were recorded (user, 30 Dec 2026)', () => {
+    const r = rep();
+    r.field = { ...(r.field ?? {}), audits: 0, checks: 0, auditsTest: 0, checksTest: 0 };
+    const h = html(r);
+    expect(h).toContain('no field audits or field checks were recorded this month.');
+    expect(h).not.toContain('are the only records of the kind');
+  });
+
   it('gives both the fuel drawn and the breakdown of a never-started machine that is down (user, 30 Dec 2026: FT-12)', () => {
     const r = rep();
     r.work.neverRan = r.work.neverRan.map((m) => (m.machine === 'WL-01' ? { ...m, litres: 344 } : m));
