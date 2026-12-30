@@ -589,10 +589,15 @@ describe('the document', () => {
     const at = html.indexOf('<h2>Machines using the most fuel above standard');
     const t = html.slice(html.indexOf('<table', at), html.indexOf('</table>', at));
     const rows = [...t.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)].map((m) => [...m[1].matchAll(/<t[hd][^>]*>([\s\S]*?)<\/t[hd]>/g)].map((c) => c[1].replace(/<[^>]+>/g, '').trim()));
-    expect(rows.slice(1).map((r) => r.slice(4))).toEqual([
-      ['95.0 h', '2,030', '475', '1,555', '4.27×'],
-      ['5.8 h', '509', '172', '337', '2.96×'],
+    // in the order the reader works it out (user, 30 Dec 2026): the labels over the columns, the headings, then the rows
+    expect(rows[0]).toEqual(['', 'What it should have used', 'What it took']);
+    expect(rows[1]).toEqual(['Machine', 'Type', 'Department', 'Checked by', 'Work done', 'Standardrate', 'Expectedconsumption (L)', 'Actualconsumption (L)',
+      'Above standardconsumption (L)', 'Actual vsexpected']);
+    expect(rows.slice(2).map((r) => r.slice(3))).toEqual([
+      ['Fuel issued, 7 fills', '95.0 h', '5 L/h', '475', '2,030', '1,555', '4.27×'],
+      ['Tank sensors, 1 shift', '5.8 h', '30 L/h', '172', '509', '337', '2.96×'],
     ]);
+    expect(html).toContain('<div class="sub">Expected consumption is the standard burn rate × the work done. Actual consumption is the fuel measured by tank sensors on monitored shifts or, where shifts cannot be measured, the fuel issued over the month.</div>');
     expect(t).not.toContain('4.31×');
     // the summary point gives all its fills, then the 7 its meter measures; the first has no fill before it to measure
     // from (user, 4 Dec 2026: "dg-21 has 8 refills, why do you have 7?")
@@ -602,7 +607,7 @@ describe('the document', () => {
     expect(html).toContain('has no tracker; its hour meter recorded 95 h in the month, for which its 5 L/h rating allows 475 L. It was issued 2,030 L over 7 fills: either the rating is wrong or fuel is leaving the tank.');
     expect(html).toContain('reconcile its 8 fills to its hour meter');
     // the table gives the fills it was checked on, as the finding does (user, 28 Dec 2026)
-    expect(html).toContain('<td class="">7 fills</td>');
+    expect(html).toContain('<td class="">Fuel issued, 7 fills</td>');
   });
   it('sets a km/L machine’s standard at km ÷ its km/L, as the review names that basis DISTANCE (user, 18 Dec 2026)', () => {
     const base = report();
@@ -613,7 +618,7 @@ describe('the document', () => {
     const html = printed(opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW, oldFindings: true }).html);
     const at = html.indexOf('<h2>Machines using the most fuel above standard');
     const t = html.slice(html.indexOf('<table', at), html.indexOf('</table>', at));
-    expect(t).toContain('<td class="r">600 km</td><td class="r">300</td><td class="r">150</td><td class="r"><b>150</b></td><td class="r">2.00×</td>');
+    expect(t).toContain('<td class="r">600 km</td><td class="r">4 km/L</td><td class="r">150</td><td class="r">300</td><td class="r"><b>150</b></td><td class="r">2.00×</td>');
     expect(html).toContain('<b>KDA 100A used the most fuel above standard, 100% of the fleet’s total.</b> It was issued 300 L over 5 fills while its odometer recorded 600 km, an average of 2.0 km per litre against its standard of 4 km per litre.');
   });
   it('gives Key findings as operational insights, each from its card’s figures (user, 29 Dec 2026)', () => {
