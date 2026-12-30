@@ -22,7 +22,7 @@ describe('the dashcam alarms of a Driver conduct report', () => {
   });
   afterEach(() => vi.useRealTimers());
 
-  it('reaches back 14 days', () => expect(DASHCAM_DAYS).toBe(14));
+  it('reaches back 30 days, as far as the server stores them', () => expect(DASHCAM_DAYS).toBe(30));
 
   it('a day or less up to now: one search up to now, the Alarms tab’s, with the untyped alarms counted', async () => {
     vss.fetchVssWindow.mockResolvedValue(answer([alarm('a', NOW - H)], { untyped: 3 }));
@@ -45,23 +45,23 @@ describe('the dashcam alarms of a Driver conduct report', () => {
   });
 
   it('a period that ends before the dashcam’s reach asks for nothing, and has no window', async () => {
-    const from = Date.parse('2026-11-01T00:00:00+03:00');
+    const from = Date.parse('2026-10-01T00:00:00+03:00');
     const r = await loadDashcamAlarms({ orgId: 'o', from, to: from + 5 * DAY });
     expect(vss.fetchVssWindow).not.toHaveBeenCalled();
-    expect(r).toMatchObject({ cameras: 55, failed: false, window: null, read: [], alarms: [], reach: NOW - 14 * DAY });
+    expect(r).toMatchObject({ cameras: 55, failed: false, window: null, read: [], alarms: [], reach: NOW - 30 * DAY });
   });
 
   it('a period partly before the reach asks for the part within it, a day at a time', async () => {
     vss.fetchVssWindow.mockResolvedValue(answer());
-    const r = await loadDashcamAlarms({ orgId: 'o', from: NOW - 20 * DAY, to: NOW - 12 * DAY });
+    const r = await loadDashcamAlarms({ orgId: 'o', from: NOW - 36 * DAY, to: NOW - 28 * DAY });
     const calls = vss.fetchVssWindow.mock.calls.map(([q]) => q);
     expect(calls).toHaveLength(2);
-    expect(Date.parse(calls[0].sinceIso)).toBe(NOW - 14 * DAY);
-    expect(Date.parse(calls[1].untilIso)).toBe(NOW - 12 * DAY);
-    expect(r.window).toEqual({ from: NOW - 14 * DAY, to: NOW - 12 * DAY });
+    expect(Date.parse(calls[0].sinceIso)).toBe(NOW - 30 * DAY);
+    expect(Date.parse(calls[1].untilIso)).toBe(NOW - 28 * DAY);
+    expect(r.window).toEqual({ from: NOW - 30 * DAY, to: NOW - 28 * DAY });
   });
 
-  it('a month: a day at a time from 14 days back, one after another, every alarm once', async () => {
+  it('a month: a day at a time from 30 days back, one after another, every alarm once', async () => {
     let running = 0;
     let most = 0;
     vss.fetchVssWindow.mockImplementation(async ({ sinceIso }) => {
@@ -71,24 +71,24 @@ describe('the dashcam alarms of a Driver conduct report', () => {
       const a = Date.parse(sinceIso);
       return answer([alarm(`x${a}`, a + H), alarm('same', NOW - 2 * DAY)], { untyped: 2 });
     });
-    const r = await loadDashcamAlarms({ orgId: 'o', from: NOW - 24 * DAY, to: NOW + 6 * H });
+    const r = await loadDashcamAlarms({ orgId: 'o', from: NOW - 40 * DAY, to: NOW + 6 * H });
     const calls = vss.fetchVssWindow.mock.calls.map(([q]) => q);
-    expect(calls).toHaveLength(14);
-    expect(Date.parse(calls[0].sinceIso)).toBe(NOW - 14 * DAY);
+    expect(calls).toHaveLength(30);
+    expect(Date.parse(calls[0].sinceIso)).toBe(NOW - 30 * DAY);
     for (const q of calls) expect(Date.parse(q.untilIso) - Date.parse(q.sinceIso)).toBeLessThanOrEqual(DAY);
     expect(most).toBe(1);
-    expect(r.alarms).toHaveLength(15);
-    expect(r.untyped).toBe(28);
+    expect(r.alarms).toHaveLength(31);
+    expect(r.untyped).toBe(60);
     expect(r.failed).toBe(false);
     // Read whole from the reach to the period’s end: nothing after now was there to read
     expect(r.read.at(-1)[1]).toBe(NOW + 6 * H);
-    expect(r.window).toEqual({ from: NOW - 14 * DAY, to: NOW });
+    expect(r.window).toEqual({ from: NOW - 30 * DAY, to: NOW });
   });
 
   it('the reach and window are fixed when the reading begins, not when it ends', async () => {
     vss.fetchVssWindow.mockImplementation(async () => { vi.setSystemTime(Date.now() + 20 * 60_000); return answer(); });
-    const r = await loadDashcamAlarms({ orgId: 'o', from: NOW - 20 * DAY, to: NOW });
-    expect(r.reach).toBe(NOW - 14 * DAY);
+    const r = await loadDashcamAlarms({ orgId: 'o', from: NOW - 40 * DAY, to: NOW });
+    expect(r.reach).toBe(NOW - 30 * DAY);
     expect(r.window.to).toBe(NOW);
   });
 
@@ -169,8 +169,8 @@ describe('a month of Driver conduct from the days built on the server (operator,
     expect(r.builtDays).toBe(14);
     expect(r.harsh.events.map((e) => e.alertType).sort()).toEqual(['HARSH_ACCELERATION', 'HARSH_BRAKING']);
     expect(r.cam.alarms.find((a) => a.vehicleId === 'v1')).toMatchObject({ code: 125, occurredMs: dayAt('2026-11-11') + 2 * H });
-    // The built days reach back past VSS's two weeks
-    expect(r.cam.reach).toBe(from);
+    // The built days count from the period's start; the live reach is the 30 days the server stores
+    expect(r.cam.reach).toBe(NOW - 30 * DAY);
     expect(r.cam.window).toEqual({ from, to: NOW });
     // 12 Nov's capture was not whole: not read, and counted
     expect(r.cam.failedDays).toBe(1);
@@ -182,7 +182,7 @@ describe('a month of Driver conduct from the days built on the server (operator,
     conduct.listDays.mockRejectedValue(new Error('404'));
     const r = await loadConductPeriod({ orgId: 'o', from, to: NOW, now: NOW });
     expect(notes.getNotifications).toHaveBeenCalledTimes(15);
-    expect(vss.fetchVssWindow).toHaveBeenCalledTimes(14);
+    expect(vss.fetchVssWindow).toHaveBeenCalledTimes(15); // 10 Nov to today: all of it within the 30 days
     expect(r.builtDays).toBe(0);
   });
 
