@@ -1521,7 +1521,7 @@ describe('the checked shifts’ cumulative chart (user, 28 Dec 2026: burned fuel
     const html = printed(opsReportHtml(report({ ops: { ...OPS, fills } }), { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html);
     const text = html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
     expect(text).toContain('On 3 of these the tank sensor showed no rise in level, which points to either a sensor fault or fuel not reaching the tank: WL-05 (980 L, 2 fills) and DZ-04 (600 L).');
-    expect(text).toContain('Did the tank sensor confirm the fuel issued reached the tank?');
+    expect(text).toContain('Did the probe sensor confirm the fuel issued reached the tank?');
     // the fixture's fills carry the check MATCH unless told otherwise; an empty answer is left off the bar
     expect(text).toContain('Yes: the tank rose by the litres issued 4 (80%)');
     expect(text).not.toContain('No: the rise did not match 0');

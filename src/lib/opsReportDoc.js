@@ -1210,7 +1210,7 @@ ${pchart}`;
 ${legend(parts.filter(([, v]) => v > 0).map(([l, v, c]) => [`${l} ${n0(v)} (${pct(v / tot)})`, c]))}`;
   };
   const checksHtml = `<h3>How the operator was identified at the pump</h3>${stackBar(idParts)}
-<div style="height:4mm"></div><h3>Did the tank sensor confirm the fuel issued reached the tank?</h3>${stackBar(probeParts)}${probeNote}`;
+<div style="height:4mm"></div><h3>Did the probe sensor confirm the fuel issued reached the tank?</h3>${stackBar(probeParts)}${probeNote}`;
   if (landscape) blk('s2', `<div class="cols"><div>${flagsHtml(HALF)}</div><div><h2>How each fill was checked</h2>${checksHtml}</div></div>`);
   else blk('s2', flagsHtml(W));
   // Who witnessed the fills
