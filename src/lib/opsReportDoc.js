@@ -1143,7 +1143,7 @@ Confirm ${esc(top.ref)}’s rating with a dip test${loose ? ', and re-rate the c
     card('Fuel issued', `${n0(wholeL(T.litres))} L`, `${n0(T.fills)} fill${s_(T.fills)} from ${pts.rows.length} fuel point${s_(pts.rows.length)}`),
     ...(pts.bowserL > 0 ? [card('Bowsers and tanker', pct(bowserShare), `${miniBar(bowserShare, NAVY)}${n0(wholeL(pts.bowserL))} L of the fuel issued`)] : []),
     card('Fills with a quantity flag', pct(T.qtyShare), `${miniBar(T.qtyShare, GOLD)}${n0(T.qtyFlagged)} of ${n0(T.fills)} fills`),
-    card('Probe disagreed', `${n0(sens.MISMATCH ?? 0)} fill${s_(sens.MISMATCH ?? 0)}`, `${miniBar(withRead ? (sens.MISMATCH ?? 0) / withRead : 0, GOLD)}of the ${n0(withRead)} fills the probe could read`),
+    card('Probe disagreed', `${n0(sens.MISMATCH ?? 0)} fill${s_(sens.MISMATCH ?? 0)}`, `${miniBar(withRead ? (sens.MISMATCH ?? 0) / withRead : 0, GOLD)}`), // no line under the bar (user, 30 Dec 2026: "remove that line")
   ];
   // What stands out, a short point each, its lead in bold
   const sized = pts.rows.filter((r) => r.fills >= 10);
