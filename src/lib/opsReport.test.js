@@ -1086,6 +1086,21 @@ describe('Section 4 against FactorySuite (user, 3 Dec 2026: "Make all five Secti
     for (const s of ['Down since 23 Nov', 'Drew 25 L', 'No fuel drawn']) expect(h).toContain(s);
   });
 
+  it('scores every supervisor with 10 tracked shifts or more, and names in one line those it cannot score (user, 30 Dec 2026)', () => {
+    const r = rep();
+    const sup = (lines, plannedH, ran, notRun, trackedH, runH) => ({ lines, plannedH, ran, notRun, untracked: 0, untrackedH: 0, other: 0, trackedH, runH, machines: 1 });
+    r.work.bySupervisor = Object.fromEntries([
+      ...Array.from({ length: 18 }, (_, i) => [`Sup ${String(i + 1).padStart(2, '0')}`, sup(12, 100, 10, 2, 100, 10 + i * 4)]),
+      ['ALEC KENT', sup(429, 5655.4, 0, 0, 0, 0)], ['tendai ngolima', sup(96, 1992, 0, 0, 0, 0)], ['Few Shifts', sup(9, 80, 5, 4, 80, 40)],
+    ]);
+    r.work.supervisorDept = { 'ALEC KENT': 'FES', 'tendai ngolima': 'FES', 'Few Shifts': 'Civil' };
+    const h = html(r);
+    const card = h.slice(h.indexOf('<h2>Supervisor scorecard'));
+    // all 18 scorable rows, past the old 16-row limit
+    expect(card).toContain('Sup 18');
+    expect(card).toContain('Not in the table: 3 supervisors whose machines have no tracker or fewer than 10 tracked shifts, with 534 shifts and 7,727 planned hours: Alec Kent (FES, 5,655 h), Tendai Ngolima (FES, 1,992 h) and Few Shifts (Civil, 80 h).');
+  });
+
   it('says plainly when no field audits or checks were recorded (user, 30 Dec 2026)', () => {
     const r = rep();
     r.field = { ...(r.field ?? {}), audits: 0, checks: 0, auditsTest: 0, checksTest: 0 };

@@ -1420,8 +1420,21 @@ ${gap4}</div></div>
     { w: W, row: 23, labelW: 160, right: 70, mx: plans.days || 1, fmt: (v) => String(v) });
   const sup = Object.entries(work.bySupervisor).map(([name, s]) => [name, s, s.ran + s.notRun]).filter(([, , j]) => j >= 10)
     .sort((a, b) => (a[1].trackedH ? a[1].runH / a[1].trackedH : 0) - (b[1].trackedH ? b[1].runH / b[1].trackedH : 0));
-  const supRows = sup.slice(0, 16).map(([name, s, j]) => [`<b>${esc(proper(name) || 'No supervisor')}</b>`, esc(work.supervisorDept[name] ?? ''), n0(s.lines), n0(s.plannedH), n0(j), n0(s.ran), n0(s.notRun),
+  // every supervisor who can be scored (user, 30 Dec 2026: "show all 20"; the 16-row limit cut the strongest)
+  const supRows = sup.map(([name, s, j]) => [`<b>${esc(proper(name) || 'No supervisor')}</b>`, esc(work.supervisorDept[name] ?? ''), n0(s.lines), n0(s.plannedH), n0(j), n0(s.ran), n0(s.notRun),
     s.trackedH ? runPct(s.runH / s.trackedH) : '–']);
+  // the supervisors the table cannot score, named in one line under it (user, 30 Dec 2026: "add the line")
+  const unscored = Object.entries(work.bySupervisor).map(([name, s]) => [name, s, s.ran + s.notRun]).filter(([, , j]) => j < 10)
+    .sort((a, b) => b[1].plannedH - a[1].plannedH || a[0].localeCompare(b[0]));
+  const unscoredNote = (() => {
+    if (!unscored.length) return '';
+    const shifts = unscored.reduce((t, [, s]) => t + s.lines, 0);
+    const hours = unscored.reduce((t, [, s]) => t + s.plannedH, 0);
+    const named = unscored.slice(0, 5).map(([name, s]) => `${esc(proper(name) || 'No supervisor')} (${work.supervisorDept[name] ? `${esc(work.supervisorDept[name])}, ` : ''}${n0(s.plannedH)} h)`);
+    const rest = unscored.length - named.length;
+    const who = unscored.length === 1 ? 'supervisor whose machines have' : 'supervisors whose machines have';
+    return `<div class="note">Not in the table: ${n0(unscored.length)} ${who} no tracker or fewer than 10 tracked shifts, with ${n0(shifts)} shift${s_(shifts)} and ${n0(hours)} planned hours: ${rest > 0 ? `${named.join(', ')} and ${n0(rest)} other${s_(rest)}` : andList(named)}.</div>`;
+  })();
   const lowest = [...ot].slice(1).sort((a, b) => a.onTime - b.onTime).slice(0, 3);
   intro('s5', 'Section 5', 'Planned Activities',
     ot.length ? `Plans were sent by 16:00 the day before on ${plans.onTimeTotal} of ${plans.cells} department-days (${pct(ontime)}). ${esc(ot[0].label)} was on time ${ot[0].onTime} days of ${ot[0].days}`
@@ -1430,7 +1443,7 @@ ${gap4}</div></div>
   tblk('s5', 'Supervisor scorecard', `<h2>Supervisor scorecard</h2>
 <div class="sub">The supervisor named on each approved plan line; shifts the trackers could check (10 or more), weakest first. Plans on time are counted per department, not per supervisor. Hours run: red under 50%, gold 50–74%, green 75% or more, as in Sections 3 and 4.</div>`,
   ['Supervisor', 'Department', 'Shifts', 'Planned h', 'Tracked shifts', 'Ran', 'Not started', 'Hours run'], supRows,
-  { align: ['l', 'l', 'r', 'r', 'r', 'r', 'r', 'r'], widths: ['22%', '14%', '9%', '11%', '12%', '9%', '11%', '12%'] });
+  { align: ['l', 'l', 'r', 'r', 'r', 'r', 'r', 'r'], widths: ['22%', '14%', '9%', '11%', '12%', '9%', '11%', '12%'], post: unscoredNote });
 
   // ── Section 6: driver and operator behaviour ──────────────────────────────────────
   const HIGHSET = new Set(['No seat belt', 'Phone use']);
