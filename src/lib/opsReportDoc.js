@@ -1099,7 +1099,8 @@ Confirm ${esc(top.ref)}’s rating with a dip test${loose ? ', and re-rate the c
     const note = km
       ? `Normal is within ${pct(NORMAL_BAND)} of the standard rate. Shifts with no tank reading, no distance, or a reading above 5× or below 0.1× expected are not included. The totals are those of the km per litre chart.`
       : `Normal is within ${pct(NORMAL_BAND)} of the standard rate. Shifts with no tank reading, no tracker hours, or a reading above 5× or below 0.1× standard are not included. The totals are those of the litres per hour chart. Machines without a standard rate or without tank sensors are not in this table.`;
-    const title = `Fuel used against standard, by machine (${km ? 'km per litre' : 'litres per hour'})`;
+    // "on monitored shifts": the table is the measured shifts only, not all the fuel (user, 30 Dec 2026)
+    const title = `Fuel used against standard on monitored shifts, by machine (${km ? 'km per litre' : 'litres per hour'})`;
     const sub = km
       ? 'Machines rated in km per litre, on their planned shifts with tank readings at the start and end and distance travelled. Distance is the km the tracker recorded within each shift. Expected consumption is that distance ÷ the standard km per litre; actual consumption is the fuel the tank sensors measured.'
       : 'Machines rated in litres an hour, on their planned shifts with tank readings at the start and end. Hours are the engine hours the tracker logged within each shift. Expected consumption is the standard rate × those hours; actual consumption is the fuel the tank sensors measured.';
