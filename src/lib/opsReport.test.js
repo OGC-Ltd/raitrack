@@ -1378,7 +1378,7 @@ describe('the checked shifts’ cumulative chart (user, 28 Dec 2026: burned fuel
     expect(bad).toContain('machines rated in litres per hour (cumulative)</h2>');
   });
 
-  it('gives Fuel by machine from the monitored shifts, a table for each rating with cards over it; a sensor fault and a km machine with under 3 shifts left out (user, 30 Dec 2026)', () => {
+  it('gives Fuel by machine from the monitored shifts, a table for each rating with cards over it; every machine and shift the charts show, so the totals are the charts’ (user, 30 Dec 2026)', () => {
     const review = { totals: { shifts: { judged: 4 } }, units: [
       { id: 'a', ref: 'MTR 12', basis: 'HOURS', rate: 6 }, { id: 'b', ref: 'EX 18', basis: 'HOURS', rate: 20 }, { id: 'c', ref: 'CTR 03', basis: 'HOURS', rate: 60 },
       { id: 'd', ref: 'FT 01', basis: 'DISTANCE', rate: 3 }, { id: 'e', ref: 'FT 09', basis: 'DISTANCE', rate: 3 },
@@ -1389,7 +1389,7 @@ describe('the checked shifts’ cumulative chart (user, 28 Dec 2026: burned fuel
       // planned, no tank reading: counted in "of planned" only
       w('MTR-12', '2026-11-22', 6, { hours: 6, consumedL: null }),
       w('EX-18', '2026-11-20', 7, { hours: 4, consumedL: 120 }),
-      // 400 L on its shifts against 300 L issued all month: a sensor fault
+      // 400 L on its shifts against 300 L issued all month: still in, as it is in the chart
       w('CTR-03', '2026-11-20', 6, { hours: 5, consumedL: 400 }),
       w('FT-01', '2026-11-20', 6, { km: 100, consumedL: 50 }), w('FT-01', '2026-11-21', 6, { km: 100, consumedL: 50 }), w('FT-01', '2026-11-22', 6, { km: 100, consumedL: 50 }),
       w('FT-09', '2026-11-20', 6, { km: 90, consumedL: 30 }),
@@ -1397,23 +1397,25 @@ describe('the checked shifts’ cumulative chart (user, 28 Dec 2026: burned fuel
     const fills = [['MTR-12', 100], ['EX-18', 200], ['CTR-03', 300], ['FT-01', 500], ['FT-09', 100]].map(([machine, litres], i) => fill({ id: `x${i}`, machine, litres }));
     const rep = report({ review, kept, ops: { ...OPS, fills } });
     const ms = rep.standard.machineShifts;
-    expect(ms.lh.rows.map((r) => [r.machine, r.planned, r.shifts, r.work, r.consumedL, r.standardL])).toEqual([['EX 18', 1, 1, 4, 120, 80], ['MTR 12', 3, 2, 11, 66, 66]]);
-    expect(ms.lh.faults).toEqual([{ machine: 'CTR 03', shifts: 1, consumedL: 400, issuedL: 300 }]);
-    expect(ms.km.rows.map((r) => [r.machine, r.shifts, r.work, r.consumedL, r.standardL])).toEqual([['FT 01', 3, 300, 150, 100]]);
-    expect(ms.km.few.map((x) => x.machine)).toEqual(['FT 09']);
+    expect(ms.lh.rows.map((r) => [r.machine, r.planned, r.shifts, r.work, r.consumedL, r.standardL])).toEqual([['CTR 03', 1, 1, 5, 400, 300], ['EX 18', 1, 1, 4, 120, 80], ['MTR 12', 3, 2, 11, 66, 66]]);
+    expect(ms.km.rows.map((r) => [r.machine, r.shifts, r.work, r.consumedL, r.standardL])).toEqual([['FT 01', 3, 300, 150, 100], ['FT 09', 1, 90, 30, 30]]);
+    // the totals are the charts': the shift days add up to the same litres
+    const sumDays = (d) => d.reduce((t, x) => [t[0] + x.consumedL, t[1] + x.standardL], [0, 0]);
+    expect(sumDays(rep.standard.shiftDays).map(Math.round)).toEqual([586, 446]);
+    expect(sumDays(rep.standard.kmShiftDays).map(Math.round)).toEqual([180, 130]);
     const html = printed(opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html);
     const part = (h) => html.slice(html.indexOf(`<h2>${h}`), html.indexOf('</table>', html.indexOf(`<h2>${h}`)) + 400);
     const lh = part('Fuel by machine on monitored shifts, machines rated in litres per hour');
-    // the cards repeat the Total row: 3 of 4 planned shifts, 186 L used against 146 L expected
-    expect(lh.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')).toContain('Measured 2 machines 3 of 4 planned shifts Actual against expected 127% 186 L used · 146 L expected Above standard 1 machine Highest: EX 18, 30.0 L/h against 20.0');
+    // the cards repeat the Total row, the chart's: 4 of 5 planned shifts, 586 L used against 446 L expected
+    expect(lh.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')).toContain('Measured 3 machines 4 of 5 planned shifts Actual against expected 131% 586 L used · 446 L expected Above standard 2 machines Highest: CTR 03, 80.0 L/h against 60.0');
     expect(lh).toContain('<td class="">EX 18</td><td class="r">1 of 1</td><td class="r">4.0</td><td class="r">20.0</td><td class="r">80</td><td class="r">120</td><td class="r">30.0</td><td class="r"><b>+10.0 L/h above</b></td>');
     expect(lh).toContain('<td class="r">normal</td>');
-    expect(lh).toContain('CTR 03: the tank sensors measured more on its shifts than was issued to it in the month (CTR 03 400 L against 300 L), a sensor fault, so it is left out here.');
+    expect(lh).not.toContain('sensor fault');
     const km = part('Fuel by machine on monitored shifts, machines rated in km per litre');
     expect(km).toContain('<td class="">FT 01</td><td class="r">3 of 3</td><td class="r">300</td><td class="r">3.0</td><td class="r">100</td><td class="r">150</td><td class="r">2.0</td><td class="r"><b>−1.0 km/L below</b></td>');
     expect(km.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')).toContain('Below standard 1 machine Lowest: FT 01, 2.0 km/L against 3.0');
-    expect(km).toContain('FT 09: under 3 measured shifts, so left out.');
-    expect(km).toContain('150% of expected');
+    expect(km).toContain('<td class="">FT 09</td><td class="r">1 of 1</td>');
+    expect(km).toContain('138% of expected');
   });
 
   it('counts two windows that share a start as two shifts, as the review does (MTR-12, 21 and 22 Dec 2026)', () => {

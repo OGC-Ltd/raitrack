@@ -1027,7 +1027,7 @@ Confirm ${esc(top.ref)}’s rating with a dip test${loose ? ', and re-rate the c
   // measure from the shifts, like what's in the charts"; mock-ups approved): the shifts measured of those planned, the
   // tracker's hours or km, the rate and the fuel it allows, the tank sensors' burn, with three cards over each table
   // that repeat its Total row
-  const ms = std.machineShifts ?? { lh: { rows: [], faults: [], few: [] }, km: { rows: [], faults: [], few: [] } };
+  const ms = std.machineShifts ?? { lh: { rows: [] }, km: { rows: [] } };
   const machineTable = (t, km) => {
     if (!t.rows.length) return;
     const unit = km ? 'km/L' : 'L/h';
@@ -1061,14 +1061,9 @@ Confirm ${esc(top.ref)}’s rating with a dip test${loose ? ', and re-rate the c
       card(`${km ? 'Below' : 'Above'} standard`, `${n0(bad.length)} machine${s_(bad.length)}`,
         worst ? `${km ? 'Lowest' : 'Highest'}: ${esc(worst.machine)}, ${toFixedEven(actOf(worst), 1)} ${unit} against ${n1(worst.rate)}` : 'None'),
     ].join('');
-    const named = (list) => andList(list.map((x) => esc(x.machine)));
-    const faults = t.faults.length
-      ? ` ${named(t.faults)}: the tank sensors measured more on ${t.faults.length === 1 ? 'its' : 'their'} shifts than was issued ${t.faults.length === 1 ? 'to it' : 'to them'} in the month (${t.faults.map((x) => `${esc(x.machine)} ${n0(x.consumedL)} L against ${n0(x.issuedL)} L`).join('; ')}), a sensor fault, so ${t.faults.length === 1 ? 'it is' : 'they are'} left out here.`
-      : '';
-    const few = t.few.length ? ` ${named(t.few)}: under 3 measured shifts, so left out.` : '';
     const note = km
-      ? `Normal is within ${pct(NORMAL_BAND)} of the standard rate; below standard means fewer km per litre than the standard, so more fuel than expected. Shifts with no tank reading, no distance, or a reading above 5× or below 0.1× expected are not included.${faults}${few}`
-      : `Normal is within ${pct(NORMAL_BAND)} of the standard rate. Shifts with no tank reading, no tracker hours, or a reading above 5× or below 0.1× standard are not included.${faults} Machines without a standard rate or without tank sensors are not in this table.`;
+      ? `Normal is within ${pct(NORMAL_BAND)} of the standard rate; below standard means fewer km per litre than the standard, so more fuel than expected. Shifts with no tank reading, no distance, or a reading above 5× or below 0.1× expected are not included. The totals are those of the km per litre chart.`
+      : `Normal is within ${pct(NORMAL_BAND)} of the standard rate. Shifts with no tank reading, no tracker hours, or a reading above 5× or below 0.1× standard are not included. The totals are those of the litres per hour chart. Machines without a standard rate or without tank sensors are not in this table.`;
     const title = `Fuel by machine on monitored shifts, machines rated in ${km ? 'km per litre' : 'litres per hour'}`;
     const sub = km
       ? 'Machines rated in km per litre, on their planned shifts with tank readings at the start and end and distance travelled. Distance is the km the tracker recorded within each shift. Expected consumption is that distance ÷ the standard km per litre; actual consumption is the fuel the tank sensors measured.'

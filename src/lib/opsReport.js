@@ -441,21 +441,13 @@ function standardFigures(review, fills, kept, days, trackedRefs) {
   out.kmShiftDays = days.map((d) => ({ day: d, consumedL: r1(kmDay.get(d)[0]), standardL: r1(kmDay.get(d)[1]), shifts: kmDay.get(d)[2], issuedL: r1(kmDay.get(d)[3]) }));
   out.kmShifts = kmN;
   out.kmShiftKm = r1(kmKm);
-  // Machine by machine, most litres over the standard first. Left out, and named in the note (user, 30 Dec 2026):
-  // a machine whose tank sensors measured more on its shifts than the pumps issued it all month, a sensor fault
-  // (CTR-03, 1,436 L on 5 shifts against 1,200 L issued); and, rated in km per litre, one with under 3 measured shifts
-  const issuedBy = new Map();
-  for (const f of fills) issuedBy.set(normRef(f.machine), (issuedBy.get(normRef(f.machine)) ?? 0) + (f.litres ?? 0));
-  const machTable = (map, minShifts) => {
-    const all = [...map.values()].filter((x) => x.shifts > 0);
-    const faults = all.filter((x) => x.consumedL > (issuedBy.get(x.key) ?? 0));
-    const few = all.filter((x) => !faults.includes(x) && x.shifts < minShifts);
-    const rows = sortBy(all.filter((x) => !faults.includes(x) && !few.includes(x)), (x) => [-(x.consumedL - x.standardL), x.machine])
-      .map((x) => ({ machine: x.machine, group: x.group, rate: x.rate, planned: x.planned, shifts: x.shifts, work: r1(x.work), consumedL: r1(x.consumedL), standardL: r1(x.standardL) }));
-    const brief = (x) => ({ machine: x.machine, shifts: x.shifts, consumedL: r1(x.consumedL), issuedL: r1(issuedBy.get(x.key) ?? 0) });
-    return { rows, faults: faults.map(brief), few: few.map(brief) };
-  };
-  out.machineShifts = { lh: machTable(machLh, 1), km: machTable(machKm, 3) };
+  // Machine by machine, most litres over the standard first: every machine and shift the two charts show, so each
+  // table's totals are its chart's (user, 30 Dec 2026: "they should align with what's in the charts")
+  const machTable = (map) => ({
+    rows: sortBy([...map.values()].filter((x) => x.shifts > 0), (x) => [-(x.consumedL - x.standardL), x.machine])
+      .map((x) => ({ machine: x.machine, group: x.group, rate: x.rate, planned: x.planned, shifts: x.shifts, work: r1(x.work), consumedL: r1(x.consumedL), standardL: r1(x.standardL) })),
+  });
+  out.machineShifts = { lh: machTable(machLh), km: machTable(machKm) };
   out.chartedBy = charted;
   // The same shifts as the review judged: if not, the cumulative chart is not the review's
   out.shiftDaysMatch = n === (out.shifts.judged ?? 0) && Math.abs(cons - (t.consumedL ?? 0)) < 1 && Math.abs(std - (t.shiftStandardL ?? 0)) < 1;
