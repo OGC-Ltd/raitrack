@@ -591,11 +591,11 @@ describe('the document', () => {
     const rows = [...t.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)].map((m) => [...m[1].matchAll(/<t[hd][^>]*>([\s\S]*?)<\/t[hd]>/g)].map((c) => c[1].replace(/<[^>]+>/g, '').trim()));
     // in the order the reader works it out (user, 30 Dec 2026): the labels over the columns, the headings, then the rows
     expect(rows[0]).toEqual(['', 'What it should have used', 'What it took']);
-    expect(rows[1]).toEqual(['Machine', 'Type', 'Department', 'Checked by', 'Work done', 'Standardrate', 'Expectedconsumption (L)', 'Actualconsumption (L)',
+    expect(rows[1]).toEqual(['Machine', 'Type', 'Department', 'Work done', 'Standardrate', 'Expectedconsumption (L)', 'Actualconsumption (L)',
       'Above standardconsumption (L)', 'Actual vsexpected']);
     expect(rows.slice(2).map((r) => r.slice(3))).toEqual([
-      ['Fuel issued, 7 fills', '95.0 h', '5 L/h', '475', '2,030', '1,555', '4.27×'],
-      ['Tank sensors, 1 shift', '5.8 h', '30 L/h', '172', '509', '337', '2.96×'],
+      ['95.0 h', '5 L/h', '475', '2,030', '1,555', '4.27×'],
+      ['5.8 h', '30 L/h', '172', '509', '337', '2.96×'],
     ]);
     expect(html).toContain('<div class="sub">Expected consumption is the standard burn rate × the work done. Actual consumption is the fuel measured by tank sensors on monitored shifts or, where shifts cannot be measured, the fuel issued over the month.</div>');
     expect(t).not.toContain('4.31×');
@@ -606,8 +606,8 @@ describe('the document', () => {
     // and so do Section 1's finding and the action plan
     expect(html).toContain('has no tracker; its hour meter recorded 95 h in the month, for which its 5 L/h rating allows 475 L. It was issued 2,030 L over 7 fills: either the rating is wrong or fuel is leaving the tank.');
     expect(html).toContain('reconcile its 8 fills to its hour meter');
-    // the table gives the fills it was checked on, as the finding does (user, 28 Dec 2026)
-    expect(html).toContain('<td class="">Fuel issued, 7 fills</td>');
+    // no Checked by column (user, 30 Dec 2026)
+    expect(t).not.toContain('Checked by');
   });
   it('sets a km/L machine’s standard at km ÷ its km/L, as the review names that basis DISTANCE (user, 18 Dec 2026)', () => {
     const base = report();
