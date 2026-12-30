@@ -117,6 +117,22 @@ export function fuelPoint(name) {
 }
 
 /**
+ * A fill's fuel point as FactorySuite names the tank it came from (user, 30 Dec 2026: "switch to FactorySuite
+ * tanks"): "Log 2 Filling Station Tank 3" and "… Tank 4" are the Logistics 2 pump, "DB - 02" is DB-02, "Fuel Drums"
+ * the fuel drums. With no tank recorded, the dispenser on the fill record.
+ */
+export function tankPoint(tank, dispenser = null) {
+  const s = String(tank ?? '').trim();
+  if (!s) return fuelPoint(dispenser);
+  const log = /^log\w*\s*(\d+)/i.exec(s);
+  if (log) return `Logistics ${log[1]} pump`;
+  if (/drum/i.test(s)) return 'Fuel drums';
+  const code = /^([A-Za-z]{2,3})\s*-?\s*(\d+)$/.exec(s);
+  if (code) return `${code[1].toUpperCase()}-${code[2]}`;
+  return s;
+}
+
+/**
  * Planned output units as entered, read alike: "Mtrs" = "m", "HA" = "ha", "Cubic Metres" = "m³", "Kilometres" = "km".
  * "m²" is square metres: a loose "m." once read it as m³, and Roads' 4,820 m² went into its m³ (user, 3 Dec 2026).
  */
@@ -471,7 +487,7 @@ function pointRow(label, ss) {
 
 function pointFigures(fills) {
   const g = new Map();
-  for (const f of fills) { const k = fuelPoint(f.dispenser); if (!g.has(k)) g.set(k, []); g.get(k).push(f); }
+  for (const f of fills) { const k = tankPoint(f.tank, f.dispenser); if (!g.has(k)) g.set(k, []); g.get(k).push(f); }
   const rows = sortBy([...g].map(([k, v]) => pointRow(k, v)), (r) => [-r.litres]);
   const flagCount = counter();
   for (const f of fills) for (const x of f.flags) flagCount.add(x);
@@ -499,7 +515,7 @@ function pointFigures(fills) {
   }
   // A machine can draw from several points: the table's All row counts it once
   const pointsOf = new Map();
-  for (const f of fills) { const k = normRef(f.machine); if (!pointsOf.has(k)) pointsOf.set(k, new Set()); pointsOf.get(k).add(fuelPoint(f.dispenser)); }
+  for (const f of fills) { const k = normRef(f.machine); if (!pointsOf.has(k)) pointsOf.set(k, new Set()); pointsOf.get(k).add(tankPoint(f.tank, f.dispenser)); }
   // Over the tank's room with no rise on the probe: a dead probe, or fuel that did not go into the tank
   const noRise = sortBy(ro.filter((f) => f.sensorRiseL != null && f.sensorRiseL <= Math.max(2, 0.02 * f.litres)), (f) => [-f.litres])
     .map((f) => ({ machine: f.machine, litres: r1(f.litres), roomL: r1(f.sensorRoomL), riseL: r1(f.sensorRiseL) }));
@@ -1260,8 +1276,10 @@ export function buildOpsReport(o) {
   // Each fill with the location it records: the Fuel page's read carries it as the issue's `pump` (the voucher's
   // own read does not), matched on the issue's id
   const locationOf = new Map((o.fuel?.issues ?? []).map((i) => [String(i.id), i.pump]));
+  // and the tank FactorySuite says it came from, which names its fuel point (user, 30 Dec 2026)
+  const tankOf = new Map((o.fuel?.issues ?? []).map((i) => [String(i.id), i.tank ?? null]));
   const fills = (o.ops?.fills ?? []).filter((f) => f.day >= firstDay && f.day <= lastDay)
-    .map((f) => ({ ...f, location: f.location ?? locationOf.get(String(f.id)) ?? null }));
+    .map((f) => ({ ...f, location: f.location ?? locationOf.get(String(f.id)) ?? null, tank: f.tank ?? tankOf.get(String(f.id)) ?? null }));
   const workFills = fills.filter((f) => !isControlRoomDept(f.department));
   const lines = (o.fuel?.lines ?? []).filter((l) => l.day >= firstDay && l.day <= lastDay && String(l.planStatus ?? '').toUpperCase() === 'APPROVED' && !isControlRoomDept(l.department));
   const kept = o.kept?.shifts ?? [];

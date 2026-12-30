@@ -1126,16 +1126,15 @@ Confirm ${esc(top.ref)}’s rating with a dip test${loose ? ', and re-rate the c
     n0(r.sensorMismatch), n0(r.meterFlags), `<b>${pct(r.qtyShare)}</b>`]);
   const pointTotal = ['All points', n0(T.fills), n0(T.machines), n0(wholeL(T.litres)), n0(T.avg), n0(T.night), n0(T.noMeter), n0(T.overRoom), n0(T.sensorMismatch), n0(T.meterFlags), pct(T.qtyShare)];
   const isPump = (r) => r.label.toLowerCase().includes('pump');
-  const pumps = pts.rows.filter(isPump);
   const pchart = hbars(pts.rows.map((r, i) => ({ label: r.label, value: r.litres, note: `${n0(ptL[i])} L · ${n0(r.fills)} fill${s_(r.fills)} · ${n0(r.machines)} machine${s_(r.machines)}`, fill: isPump(r) ? STEEL : NAVY })),
     { w: W, row: 24, labelW: 130, right: 215, unit: ' L', fmt: (v) => (v ? `${String(Number((v / 1000).toPrecision(12)))}K L` : '0') });
   const bowserShare = issued ? pts.bowserL / issued : 0;
-  const pumpWords = `${count(pumps.length)} ${pumps.length && pumps.every((r) => r.label.startsWith('Logistics')) ? 'Logistics ' : ''}pump${s_(pumps.length)}`;
   intro('s2', 'Section 2', 'Fuel pumps, bowsers and the pump’s own checks',
-    `${n0(fuel.fills)} fills to ${fuel.machines} machines from ${pts.rows.length} dispensing points.`
-    + (bowserShare > 0.5 ? ` The bowsers and the tanker (DB, DT) delivered ${kL(pts.bowserL)} (${pct(bowserShare)}), so field controls matter more than the ${pumpWords}.` : ''), true); // on a new page (user, 30 Dec 2026)
+    // full litres and the share, no judgement (user, 30 Dec 2026)
+    `${n0(fuel.fills)} fill${s_(fuel.fills)} to ${n0(fuel.machines)} machine${s_(fuel.machines)} from ${pts.rows.length} fuel point${s_(pts.rows.length)}.`
+    + (pts.bowserL > 0 ? ` The bowsers and the tanker (DB, DT) delivered ${n0(wholeL(pts.bowserL))} L, ${pct(bowserShare)} of the fuel issued.` : ''), true); // on a new page (user, 30 Dec 2026)
   blk('s2', `<h2>Litres dispensed by fuel point</h2>
-${legend([['Bowsers and tanker (DB, DT)', NAVY], [`Logistics pumps`, STEEL]])}
+${legend([[pts.rows.some((r) => r.label === 'Fuel drums') ? 'Bowsers, tanker and drums' : 'Bowsers and tanker (DB, DT)', NAVY], [`Logistics pumps`, STEEL]])}
 ${pchart}`);
   // Under the table: first what it shows, then what its harder columns mean (user, 3 Dec 2026, of the old note: "it
   // does not make sense or give insight")

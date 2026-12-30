@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildOpsReport, pumpDays, monthDays, fuelPoint, equipmentGroup, unitRef, isTestAccount, deptName, outputUnit, outputChecks, refreshedUse, breakdownFigures } from './opsReport';
+import { buildOpsReport, pumpDays, monthDays, fuelPoint, tankPoint, equipmentGroup, unitRef, isTestAccount, deptName, outputUnit, outputChecks, refreshedUse, breakdownFigures } from './opsReport';
 import { opsReportHtml } from './opsReportDoc';
 import { workPlanMap } from './opsReportMap';
 import { toFixedEven, pct, runBand, n1, groupedBars } from './opsReportParts';
@@ -1453,6 +1453,26 @@ describe('the checked shifts’ cumulative chart (user, 28 Dec 2026: burned fuel
     const rep2 = { ...base, standard: { ...base.standard, machineShifts: { lh: { rows: [row('B', 'No department', 300), row('A', 'Workshop', 200), row('C', 'FES', 100)] }, km: { rows: [] } } } };
     const text2 = printed(opsReportHtml(rep2, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
     expect(text2).toContain('Most fuel above standard Fuel with no department 200 L on 1 machine B 200 L Second Workshop 100 L on 1 machine A 100 L Departments with no machine above standard 1 of 2 FES');
+  });
+
+  it('names each fuel point by the tank FactorySuite says the fill came from, drums included (user, 30 Dec 2026)', () => {
+    expect(tankPoint('Log 2 Filling Station Tank 3')).toBe('Logistics 2 pump');
+    expect(tankPoint('Log 2 Filling Station Tank 4')).toBe('Logistics 2 pump');
+    expect(tankPoint('Log 1 Filling Station Tank 1')).toBe('Logistics 1 pump');
+    expect(tankPoint('DB - 02')).toBe('DB-02');
+    expect(tankPoint('DT-03')).toBe('DT-03');
+    expect(tankPoint('Fuel Drums')).toBe('Fuel drums');
+    // no tank recorded: the dispenser on the fill record
+    expect(tankPoint(null, 'DB01')).toBe('DB-01');
+    const fills = [fill({ id: 'a', litres: 100, dispenser: 'DB01' }), fill({ id: 'b', litres: 50, dispenser: 'DB02' }), fill({ id: 'c', litres: 300, dispenser: 'Logisitics 2 pump' }), fill({ id: 'd', litres: 60, dispenser: 'DB03' })];
+    const issues = [{ id: 'a', tank: 'Fuel Drums' }, { id: 'b', tank: 'DB - 02' }, { id: 'c', tank: 'Log 2 Filling Station Tank 4' }];
+    const rep = report({ ops: { ...OPS, fills }, fuel: { ...FUEL, issues } });
+    expect(rep.points.rows.map((r) => [r.label, r.fills, r.litres])).toEqual([['Logistics 2 pump', 1, 300], ['Fuel drums', 1, 100], ['DB-03', 1, 60], ['DB-02', 1, 50]]);
+    expect(rep.points.bowserL).toBe(110);
+    const html = printed(opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html);
+    // full litres and the share, no judgement; drums in the legend
+    expect(html).toContain('4 fills to 1 machine from 4 fuel points. The bowsers and the tanker (DB, DT) delivered 110 L, 22% of the fuel issued.');
+    expect(html).toContain('Bowsers, tanker and drums');
   });
 
   it('counts two windows that share a start as two shifts, as the review does (MTR-12, 21 and 22 Dec 2026)', () => {
