@@ -765,6 +765,9 @@ ${lchart}
   // Fuel checked against standard is left out of the table (user, 29 Dec 2026: it read larger than fuel used, as it
   // also counts machines judged on their refills); fuel above standard stays
   const fExcess = stdCol('excessL', excessL);
+  // Expected: the fuel the standard allows for the same machines and work as Variance (user, 30 Dec 2026)
+  const expectedL = Object.values(sd ?? {}).reduce((t, d) => t + (d.expectedL ?? 0), 0);
+  const fExpected = stdCol('expectedL', expectedL);
   const vsCell = (v) => (v != null ? pct(v, { signed: true }) : '–');
   // Fuel used as the tank sensors measured it, the department table's Fuel used column, footed to its total
   const fUsed = footed(rowsL.map((d) => d.burnedL ?? 0), whole(rowsL.reduce((t, d) => t + (d.burnedL ?? 0), 0)));
@@ -781,12 +784,12 @@ ${lchart}
   const rows1 = deps.map((d, i) => {
     const s = sd[d.label] ?? {};
     return [`<b>${esc(d.label)}</b>`, n0(d.machines), n0(d.fills), fUsed[i] ? n0(fUsed[i]) : '–', n0(fIssued[i]), d.reqL ? n0(fReq[i]) : '–', d.reqL ? n0(fOnReq[i]) : '–',
-      vsCell(vs[i]), s.excessL ? n0(fExcess[i]) : '–', fNotCmp[i] ? n0(fNotCmp[i]) : '–'];
+      vsCell(vs[i]), s.excessL ? n0(fExcess[i]) : '–', fNotCmp[i] ? n0(fNotCmp[i]) : '–', fExpected[i] ? n0(fExpected[i]) : '–'];
   });
   if (small.length) {
     const o = deps.length;
     rows1.push([`Others (${small.length} departments)`, n0(sm('machines')), n0(sm('fills')), fUsed[o] ? n0(fUsed[o]) : '–', n0(fIssued[o]), fReq[o] ? n0(fReq[o]) : '–', fReq[o] ? n0(fOnReq[o]) : '–', vsCell(vs[o]),
-      fExcess[o] ? n0(fExcess[o]) : '–', fNotCmp[o] ? n0(fNotCmp[o]) : '–']);
+      fExcess[o] ? n0(fExcess[o]) : '–', fNotCmp[o] ? n0(fNotCmp[o]) : '–', fExpected[o] ? n0(fExpected[o]) : '–']);
   }
   // Machines total is the column's sum (user, 29 Dec 2026: show 287, not 249): a machine fuelled for several departments
   // counts in each, and the note gives the machines fuelled in all
@@ -794,8 +797,8 @@ ${lchart}
   // the rows are built in the old column order, then put in the table's (feedback, 30 Dec 2026); the litres issued
   // with no requested quantity (full tanks of unknown size and fills with no request) next to those against one, so
   // the two add up to Total issued (user, 30 Dec 2026)
-  const byOrder = (r) => [0, 1, 2, 5, 6, 9, 4, 3, 7, 8].map((k) => r[k]);
-  const tot1 = ['Total', n0(machRows), n0(fuel.fills), n0(fUsed.reduce((t, v) => t + v, 0)), n0(wholeL(issued)), n0(req.reqL), n0(onReqL), vsCell(vsTot), n0(excessL), n0(wholeL(issued) - onReqL)];
+  const byOrder = (r) => [0, 1, 2, 5, 6, 9, 4, 3, 10, 7, 8].map((k) => r[k]);
+  const tot1 = ['Total', n0(machRows), n0(fuel.fills), n0(fUsed.reduce((t, v) => t + v, 0)), n0(wholeL(issued)), n0(req.reqL), n0(onReqL), vsCell(vsTot), n0(excessL), n0(wholeL(issued) - onReqL), n0(whole(expectedL))];
   // The fills in two groups, with a request and without (user, 28 Dec 2026: "just two categories for simplicity"); the
   // litres issued on requests of known quantity against that quantity, and the full tanks of unknown size apart
   const noReqFills = fuel.fills - req.reqFills - req.fullTankFills;
@@ -878,7 +881,7 @@ ${legend([['Fuel used (tank sensors)', TINT], ['Requested', STEEL], ['Issued on 
   tblk('s1', 'Fuel by department', '<h2>Fuel by department</h2>',
   // In the order a reader follows the fuel (feedback, 30 Dec 2026): requested, issued on request, all issued, used,
   // issued against requested, and the fuel above standard as Variance
-  ['Department', 'Machines', 'Fills', 'Fuel requested (L)', 'Issued against<br>requested quantity (L)', 'Issued with no<br>requested quantity (L)', 'Total issued (L)', 'Used (L)', 'Issued vs<br>requested', 'Variance (L)'], rows1.map(byOrder),
+  ['Department', 'Machines', 'Fills', 'Fuel requested (L)', 'Issued against<br>requested quantity (L)', 'Issued with no<br>requested quantity (L)', 'Total issued (L)', 'Used (L)', 'Expected (L)', 'Issued vs<br>requested', 'Variance (L)'], rows1.map(byOrder),
   // what each column means, in a note (user, 18 Dec 2026: "Checked" was vague for an executive report)
   { total: byOrder(tot1), post: `<div class="note"><b>Note:</b> ${deptNote}</div>`, brk: true });
   // Where the fuel issued went, before the two charts (user, 29 Dec 2026: "these two charts here now im sure will bring

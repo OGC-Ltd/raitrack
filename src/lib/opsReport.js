@@ -350,14 +350,18 @@ function standardFigures(review, fills, kept, days, trackedRefs) {
   for (const u of U) {
     const k = deptName(unitDept.get(u.id));
     let x = bd.get(k);
-    if (!x) bd.set(k, x = { units: 0, judgedUnits: 0, judgedL: 0, excessL: 0, consumedL: 0, standardL: 0 });
+    if (!x) bd.set(k, x = { units: 0, judgedUnits: 0, judgedL: 0, excessL: 0, consumedL: 0, standardL: 0, expectedL: 0 });
     x.units += 1;
     if (u.judgedOn) {
       x.judgedUnits += 1; x.judgedL += u.judgedL ?? 0; x.excessL += u.excessL ?? 0;
+      // the fuel its standard allows for the work behind Variance: its checked shifts', or rate × the meter's work on
+      // its fills, as the machines-above-standard table gives it (user, 30 Dec 2026: "the column used to calculate it")
+      x.expectedL += u.judgedOn === 'shifts' ? u.shiftStandardL ?? 0
+        : u.rate ? (u.basis === 'DISTANCE' ? (u.work ?? 0) / u.rate : (u.work ?? 0) * u.rate) : 0;
       if (u.judgedOn === 'shifts') { x.consumedL += u.consumedL ?? 0; x.standardL += u.shiftStandardL ?? 0; }
     }
   }
-  out.byDept = Object.fromEntries([...bd].map(([k, x]) => [k, { ...x, judgedL: r1(x.judgedL), excessL: r1(x.excessL), consumedL: r1(x.consumedL), standardL: r1(x.standardL) }]));
+  out.byDept = Object.fromEntries([...bd].map(([k, x]) => [k, { ...x, judgedL: r1(x.judgedL), excessL: r1(x.excessL), consumedL: r1(x.consumedL), standardL: r1(x.standardL), expectedL: r1(x.expectedL) }]));
   // The judged shifts day by day, with the review's own rules: an hour-rated machine's planned
   // shift, once per machine and window, its burn within 0.1–5× its standard
   const byRef = new Map(U.map((u) => [normRef(u.ref), u]));
