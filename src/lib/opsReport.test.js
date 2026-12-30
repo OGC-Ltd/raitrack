@@ -1418,18 +1418,33 @@ describe('the checked shifts’ cumulative chart (user, 28 Dec 2026: burned fuel
     const part = (h) => html.slice(html.indexOf(`<h2>${h}`), html.indexOf('</table>', html.indexOf(`<h2>${h}`)) + 400);
     const lh = part('Fuel used against standard, by machine (litres per hour)');
     // Option H (user, 30 Dec 2026): litres over expected of the machines above standard, by department; MTR 12 is normal
-    expect(lh.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')).toContain('Most fuel above standard Irrigation 100 L on 1 machine Second Land Dev 40 L on 1 machine Departments with no machine above standard 1 of 3');
+    expect(lh.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')).toContain('Most fuel above standard Irrigation 100 L on 1 machine Second Land Dev 40 L on 1 machine Departments with no machine above standard 1 of 3 FES');
     expect(lh).toContain('<td class="">EX 18</td><td class="r">1 of 1</td><td class="r">4.0</td><td class="r">20.0</td><td class="r">80</td><td class="r">120</td><td class="r">30.0</td><td class="r"><b>+10.0 L/h above</b></td>');
     expect(lh).toContain('<td class="r">normal</td>');
     expect(lh).not.toContain('sensor fault');
     const km = part('Fuel used against standard, by machine (km per litre)');
     expect(km).toContain('<td class="">FT 01</td><td class="r">3 of 3</td><td class="r">300</td><td class="r">3.0</td><td class="r">100</td><td class="r">150</td><td class="r">2.0</td><td class="r"><b>−1.0 km/L below</b></td>');
-    expect(km.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')).toContain('Most fuel above standard FES 50 L on 1 machine Second None No other department Departments with no machine above standard 1 of 2');
+    expect(km.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')).toContain('Most fuel above standard FES 50 L on 1 machine Second None No other department Departments with no machine below standard 1 of 2 Land Dev');
     expect(km).toContain('<td class="">FT 09</td><td class="r">1 of 1</td>');
     expect(km).toContain('138% of expected');
     // the km per litre table starts a page, the litres per hour table does not
     expect(html).toMatch(/data-brk="1"[^>]*><div class="pre"><h2>Fuel used against standard, by machine \(km per litre\)/);
     expect(html).toMatch(/data-brk="0"[^>]*><div class="pre"><h2>Fuel used against standard, by machine \(litres per hour\)/);
+  });
+
+  it('names the departments with no machine above standard, five at most and then "and N others" (user, 30 Dec 2026)', () => {
+    const base = report();
+    const row = (machine, dept, consumedL) => ({ machine, group: 'Tractors', dept, rate: 10, planned: 1, shifts: 1, work: 10, consumedL, standardL: 100 });
+    const rows = [row('A', 'Workshop', 200), ...['Transport', 'FES', 'No department', 'Land Dev', 'Admin/Finance', 'Irrigation', 'Security', 'Stores'].map((d, i) => row(`M${i}`, d, 100))];
+    const rep = { ...base, standard: { ...base.standard, machineShifts: { lh: { rows }, km: { rows: [] } } } };
+    const html = printed(opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html);
+    const text = html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+    // machines with no department on their fills are not a department: out of the count and the names
+    expect(text).toContain('Departments with no machine above standard 7 of 8 Admin/Finance, FES, Irrigation, Land Dev, Security and 2 others');
+    // and when they used the most fuel above standard, the card says so rather than naming a department
+    const rep2 = { ...base, standard: { ...base.standard, machineShifts: { lh: { rows: [row('B', 'No department', 300), row('A', 'Workshop', 200), row('C', 'FES', 100)] }, km: { rows: [] } } } };
+    const text2 = printed(opsReportHtml(rep2, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+    expect(text2).toContain('Most fuel above standard Fuel with no department 200 L on 1 machine Second Workshop 100 L on 1 machine Departments with no machine above standard 1 of 2 FES');
   });
 
   it('counts two windows that share a start as two shifts, as the review does (MTR-12, 21 and 22 Dec 2026)', () => {

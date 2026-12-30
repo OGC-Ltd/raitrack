@@ -1063,13 +1063,20 @@ Confirm ${esc(top.ref)}’s rating with a dip test${loose ? ', and re-rate the c
       if (worse(r)) { const x = byDept.get(d); x.litres += r.consumedL - r.standardL; x.machines += 1; }
     }
     const overDepts = [...byDept.values()].filter((x) => x.machines > 0).sort((a, b) => b.litres - a.litres || a.dept.localeCompare(b.dept));
-    const deptCard = (label, x) => card(label, x ? esc(x.dept) : 'None',
+    // machines whose fills carry no department are not a department (user, 30 Dec 2026)
+    const NO_DEPT = 'No department';
+    const deptCard = (label, x) => card(label, x ? (x.dept === NO_DEPT ? 'Fuel with no department' : esc(x.dept)) : 'None',
       x ? `${n0(x.litres)} L on ${n0(x.machines)} machine${s_(x.machines)}` : (label === 'Second' ? 'No other department' : 'No machine above standard'));
-    const clean = byDept.size - overDepts.length;
+    // named A to Z; past five, "and N others"; machines with no department left out of the count and names (user, 30 Dec 2026)
+    const realDepts = [...byDept.values()].filter((x) => x.dept !== NO_DEPT);
+    const cleanNames = realDepts.filter((x) => !x.machines).map((x) => x.dept).sort((a, b) => a.localeCompare(b));
+    const clean = cleanNames.length;
+    const named = cleanNames.length > 5 ? [...cleanNames.slice(0, 5).map(esc), `${n0(cleanNames.length - 5)} other${s_(cleanNames.length - 5)}`] : cleanNames.map(esc);
     const cards = [
       deptCard('Most fuel above standard', overDepts[0]),
       deptCard('Second', overDepts[1]),
-      card('Departments with no machine above standard', `${n0(clean)} of ${n0(byDept.size)}`, ''),
+      // in the table's own terms: a km per litre machine is worse below its standard (user, 30 Dec 2026)
+      card(`Departments with no machine ${km ? 'below' : 'above'} standard`, `${n0(clean)} of ${n0(realDepts.length)}`, andList(named)),
     ].join('');
     const note = km
       ? `Normal is within ${pct(NORMAL_BAND)} of the standard rate; below standard means fewer km per litre than the standard, so more fuel than expected. Shifts with no tank reading, no distance, or a reading above 5× or below 0.1× expected are not included. The totals are those of the km per litre chart.`
