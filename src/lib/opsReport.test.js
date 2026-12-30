@@ -135,7 +135,7 @@ describe('the report’s figures', () => {
     expect(rep.machinesFuel.rows[0].lph).toBeCloseTo(33.33, 2);
     expect(rep.machinesFuel.kmRated).toBe(1);
     const html = opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html;
-    expect(html).toContain('<th colspan="2" class="c">Consumed</th>');
+    expect(html).toContain('<th colspan="2" class="c"><span>Consumed</span></th>');
     expect(html).toContain('<td class="">EX-18</td><td class="r">1</td><td class="r">6 of 8</td><td class="r">200</td><td class="r">180</td><td class="r">20</td><td class="r">33.3</td><td class="r">20.0</td><td class="r"><b>+13.3 L/h above</b></td>');
     expect(html).toContain('<b>Note:</b> Normal consumption is within 5% of the register rate, with the overall standard weighted by hours worked. Analysis excludes 1 of the 2 planned machines: 1 with kilometre-based rates.</div>');
     expect(html).not.toContain('Fuel by machine type');

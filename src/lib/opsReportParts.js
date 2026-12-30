@@ -226,7 +226,9 @@ table.t { width: 100%; border-collapse: collapse; font-size: 9.4pt; line-height:
 table.t th { text-align: left; font-weight: 700; font-size: 8.6pt; color: ${MUT}; border-bottom: .8pt solid ${INK}; padding: 1mm 1.2mm 1mm 0; vertical-align: bottom; line-height: 1.22;
   white-space: nowrap }
 table.t tr.over th { border-bottom: 0; padding-bottom: .4mm }
-table.t tr.over th.c { text-align: center; border-bottom: .6pt solid ${MUT} }
+/* each label's rule stops short of the next, so the groups read apart (user, 30 Dec 2026: "a straight line defies its purpose") */
+table.t tr.over th.c { text-align: center }
+table.t tr.over th.c span { display: block; border-bottom: .6pt solid ${MUT}; margin: 0 2.5mm; padding-bottom: .6mm }
 table.t td { padding: 1.15mm 1.2mm 1.15mm 0; border-bottom: .4pt solid #e2e2e2; vertical-align: top }
 table.t td + td, table.t th + th { padding-left: 1.8mm }
 table.t.dense td + td, table.t.dense th + th { padding-left: 1.2mm }
@@ -405,7 +407,7 @@ export function table(head, rows, { total = null, align = null, widths = null, s
     : `<tr>${r.map((c, i) => `<td class="${cls(al[i])}">${c}</td>`).join('')}</tr>`)).join('');
   const all = total ? `<tr class="all">${total.map((c, i) => `<td class="${al[i] === 'r' ? 'r' : ''}">${c}</td>`).join('')}</tr>` : '';
   // over: a row of titles above the column titles, [title, columns spanned] each ('' for none)
-  const top = over ? `<tr class="over">${over.map(([h, n]) => `<th colspan="${n}" class="${h ? 'c' : ''}">${h}</th>`).join('')}</tr>` : '';
+  const top = over ? `<tr class="over">${over.map(([h, n]) => `<th colspan="${n}" class="${h ? 'c' : ''}">${h ? `<span>${h}</span>` : ''}</th>`).join('')}</tr>` : '';
   return `<table class="${klass}">${cols}<thead>${top}<tr>${th}</tr></thead><tbody>${body}${all}</tbody></table>`;
 }
 
