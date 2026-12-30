@@ -1149,35 +1149,38 @@ Confirm ${esc(top.ref)}’s rating with a dip test${loose ? ', and re-rate the c
   const sized = pts.rows.filter((r) => r.fills >= 10);
   const worst = sized.reduce((a, b) => (!a || b.qtyShare > a.qtyShare ? b : a), null);
   const best = sized.reduce((a, b) => (!a || b.qtyShare < a.qtyShare ? b : a), null);
-  const mostly = (n, of, what) => (n === of ? (of > 1 ? `, all ${what}` : `, ${what}`) : n >= 0.6 * of ? `, ${n0(n)} of them ${what}` : '');
-  const flagWhy = (r) => mostly(r.sensorMismatch, r.qtyFlagged, 'because the probe disagreed') || mostly(r.meterFlags, r.qtyFlagged, 'on the bowser meter');
+  const mostly = (n, of, what) => (n === of ? `, all ${what}` : n >= 0.6 * of ? `, mainly ${what}` : '');
+  // corporate, not technical (user, 30 Dec 2026: "it should still sound corporate though not too technical")
+  const flagWhy = (r) => mostly(r.sensorMismatch, r.qtyFlagged, 'where the tank sensor reading did not match the quantity issued') || mostly(r.meterFlags, r.qtyFlagged, 'on the bowser meter');
   const s2Says = [];
   if (worst && best && worst !== best && worst.qtyShare > best.qtyShare) {
-    s2Says.push(`<b>${esc(worst.label)} had the most flags:</b> ${n0(worst.qtyFlagged)} of its ${n0(worst.fills)} fills (${pct(worst.qtyShare)})${flagWhy(worst)}. ${esc(best.label)} had the fewest, ${pct(best.qtyShare)}.`);
+    s2Says.push(`<b>${esc(worst.label)} recorded the highest share of flagged fills:</b> ${n0(worst.qtyFlagged)} of ${n0(worst.fills)} (${pct(worst.qtyShare)})${flagWhy(worst)}. ${esc(best.label)} recorded the lowest, at ${pct(best.qtyShare)}.`);
   }
   const ro = pts.overRoom;
   const nr = ro.noRise ?? [];
-  // the fills with no probe rise, grouped by machine, most litres first (user, 30 Dec 2026: WL-05 was named three times)
+  // the fills with no rise in level, by machine, most litres first (user, 30 Dec 2026: WL-05 was named three times)
   const noRiseWords = (() => {
     if (!nr.length) return '';
-    if (nr.length === ro.fills) return ro.fills === 1 ? ' Its probe did not rise: either the probe is faulty or the fuel went somewhere else.' : ' None of their probes rose: either those probes are faulty or the fuel went somewhere else.';
     const byM = new Map();
     for (const f of nr) { const x = byM.get(f.machine) ?? { machine: f.machine, fills: 0, litres: 0 }; x.fills += 1; x.litres += f.litres; byM.set(f.machine, x); }
     const ms = [...byM.values()].sort((a, b) => b.litres - a.litres || String(a.machine).localeCompare(String(b.machine)));
-    const words = ms.map((x) => `${esc(x.machine)} (${x.fills > 1 ? `${n0(x.fills)} fills, ` : ''}${n0(x.litres)} L)`);
-    return ` ${nr.length === 1 ? 'One' : cap(count(nr.length))} of them showed no rise on the probe: ${andList(words)}. Either ${nr.length === 1 ? 'that probe is' : 'those probes are'} faulty or the fuel went somewhere else.`;
+    const words = ms.map((x) => `${esc(x.machine)} (${n0(x.litres)} L${x.fills > 1 ? `, ${n0(x.fills)} fills` : ''})`);
+    const lead = nr.length === ro.fills ? (ro.fills === 1 ? 'The tank sensor' : 'On all of these the tank sensor') : `On ${nr.length === 1 ? 'one' : n0(nr.length)} of these the tank sensor`;
+    return ` ${lead} showed no rise in level, which points to either a sensor fault or fuel not reaching the tank: ${andList(words)}.`;
   })();
-  if (ro.fills) s2Says.push(`<b>${n0(ro.fills)} fill${s_(ro.fills)} ${ro.fills === 1 ? 'was' : 'were'} more than the tank could take</b>, ${n0(ro.excessL)} L past the room the probe showed.${noRiseWords}`);
-  else if (ro.of) s2Says.push('<b>No fill was more than the tank could take</b>, by the room the probe showed.');
+  if (ro.fills) s2Says.push(`<b>${n0(ro.fills)} fill${s_(ro.fills)} exceeded the available tank capacity,</b> by ${n0(ro.excessL)} L${ro.fills > 1 ? ' in total' : ''}.${noRiseWords}`);
+  else if (ro.of) s2Says.push('<b>No fill exceeded the available tank capacity.</b>');
   const topNight = pts.rows.reduce((a, b) => (!a || b.night > a.night ? b : a), null);
   if (T.night) {
-    s2Says.push(`<b>${n0(T.night)} fill${s_(T.night)} (${pct(T.night / T.fills)}) ${T.night === 1 ? 'was' : 'were'} at night</b>${T.night > 1 && topNight ? (topNight.night === T.night ? `, all at ${esc(topNight.label)}` : topNight.night >= 0.3 * T.night ? `, ${n0(topNight.night)} of them at ${esc(topNight.label)}` : '') : ''}.`);
+    s2Says.push(`<b>${n0(T.night)} fill${s_(T.night)} (${pct(T.night / T.fills)}) took place during night hours</b> (18:00–06:00)${T.night > 1 && topNight ? (topNight.night === T.night ? `, all at ${esc(topNight.label)}` : topNight.night >= 0.3 * T.night ? `, ${n0(topNight.night)} of them at ${esc(topNight.label)}` : '') : ''}.`);
   }
-  const quick = (pts.refills6h ?? []).map((q) => `${esc(q.machine)} (${n1(q.hours)} h)`);
+  // under an hour in minutes (user, 30 Dec 2026)
+  const refillGap = (h) => (h < 1 ? `${Math.max(1, Math.round(h * 60))} minute${Math.round(h * 60) === 1 ? '' : 's'}` : `${n1(h)} hours`);
+  const quick = (pts.refills6h ?? []).map((q) => `${esc(q.machine)} (${refillGap(q.hours)})`);
   const cr = pts.closestRefill;
   s2Says.push(quick.length
-    ? `<b>${n0(quick.length)} fill${s_(quick.length)} came within 6 hours</b> of the same machine’s last fill: ${quick.length > 3 ? `${quick.slice(0, 3).join(', ')} and ${quick.length - 3} more` : andList(quick)}.`
-    : `<b>No machine was filled twice within 6 hours</b>${cr ? `; the closest two fills of one machine were ${n1(cr.hours)} hours apart (${esc(cr.machine)})` : ''}.`);
+    ? `<b>${n0(quick.length)} fill${s_(quick.length)} followed the same machine’s previous fill within 6 hours:</b> ${quick.length > 3 ? `${quick.slice(0, 3).join(', ')} and ${count(quick.length - 3)} other${s_(quick.length - 3)}` : andList(quick)}.`
+    : `<b>No machine was refuelled within 6 hours of its previous fill</b>${cr ? `; the closest two fills of one machine were ${refillGap(cr.hours)} apart (${esc(cr.machine)})` : ''}.`);
   const saysHtml = `<ul class="says">${s2Says.map((x) => `<li>${x}</li>`).join('')}</ul>`;
   const chartHtml = `<h2>Litres issued by fuel point</h2>
 ${legend([[pts.rows.some((r) => r.label === 'Fuel drums') ? 'Bowsers, tanker and drums' : 'Bowsers and tanker (DB, DT)', NAVY], [`Logistics pumps`, STEEL]])}
