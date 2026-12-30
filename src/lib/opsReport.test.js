@@ -1490,6 +1490,19 @@ describe('the checked shifts’ cumulative chart (user, 28 Dec 2026: burned fuel
       expect(h).toContain('Night fills<br>(18:00–06:00)');
       expect(h).not.toContain('Fuel pumps, bowsers and the pump’s own checks');
       expect(h).not.toContain('Flags FactorySuite raised');
+      // the guard cards add up to all fills, the test account's inside them (user, 30 Dec 2026: "that card is contradicting")
+      const val = (l) => { const m = new RegExp(`<div class="card-l">${l}</div><div class="card-v">([^<]*)</div><div class="card-s">([\\s\\S]*?)</div></div>(?=<div class="card"|</div>)`).exec(h); return m && [m[1], m[2].replace(/<[^>]*>/g, '')]; };
+      const [p, pS] = val('Guard posted at the fuel point');
+      const [, nS] = val('Guard not posted at the fuel point');
+      const [g] = val('No guard recorded');
+      const [t, tS] = val('Signed by the test account');
+      const all = Number(/of ([\d,]+) fills/.exec(pS)[1].replace(/,/g, ''));
+      const num = (x) => Number(/[\d,]+/.exec(x)[0].replace(/,/g, ''));
+      expect(num(p) + num(nS) + num(g)).toBe(all);
+      expect(num(t)).toBe(1);
+      expect(tS).toContain('L under “Test Guard”; counted in the cards above');
+      expect(h).not.toContain('Witnessed by a guard');
+      expect(h).not.toContain('Guard not posted there');
     }
     expect(port).toContain('<div class="card-l">Operator identified by face</div>');
     expect(land).toMatch(/<div class="cols"><div><h2>Litres issued by fuel point<\/h2>[\s\S]*<h2>What stands out<\/h2>/);

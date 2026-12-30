@@ -1214,14 +1214,19 @@ ${legend(parts.filter(([, v]) => v > 0).map(([l, v, c]) => [`${l} ${n0(v)} (${pc
   const notPosted = pts.guards.reduce((t, g) => t + (g.notPosted ?? 0), 0);
   const testF = testGuards.reduce((t, g) => t + g.fills, 0);
   const testL = testGuards.reduce((t, g) => t + g.litres, 0);
+  // Cards that add up: posted at the point + not posted at it + no guard recorded = all fills; the test account's fills
+  // sit inside them (user, 30 Dec 2026: "that card is contradicting"; option B, "guard not posted at the fuel point")
+  const posted = Math.max(0, fuel.fills - noGuard - notPosted);
+  const shareOf = (x) => (fuel.fills ? x / fuel.fills : 0);
   const guardCards = [
-    card('Witnessed by a guard', `${n0(fuel.fills - noGuard)} fills`, `of ${n0(fuel.fills)}${noGuard ? `; ${n0(noGuard)} with no guard recorded` : ''}`),
-    card('Guard not posted there', pct(fuel.fills ? notPosted / fuel.fills : 0), `${miniBar(fuel.fills ? notPosted / fuel.fills : 0, GOLD)}${n0(notPosted)} of ${n0(fuel.fills)} fills`),
-    card('Signed by the test account', `${n0(testF)} fill${s_(testF)}`, testF ? `${miniBar(fuel.fills ? testF / fuel.fills : 0, GOLD)}${n0(testL)} L under “${esc(testGuards[0].guard)}”` : 'None'),
+    card('Guard posted at the fuel point', `${n0(posted)} fill${s_(posted)}`, `${miniBar(shareOf(posted), STEEL)}${pct(shareOf(posted))} of ${n0(fuel.fills)} fills`),
+    card('Guard not posted at the fuel point', pct(shareOf(notPosted)), `${miniBar(shareOf(notPosted), GOLD)}${n0(notPosted)} of ${n0(fuel.fills)} fills`),
+    card('No guard recorded', `${n0(noGuard)} fill${s_(noGuard)}`, `${miniBar(shareOf(noGuard), GOLD)}${pct(shareOf(noGuard))} of ${n0(fuel.fills)} fills`),
+    card('Signed by the test account', `${n0(testF)} fill${s_(testF)}`, testF ? `${miniBar(shareOf(testF), GOLD)}${n0(testL)} L under “${esc(testGuards[0].guard)}”; counted in the cards above` : 'None'),
   ];
   const guardRows = pts.guards.map((g) => [isTestAccount(g.guard) ? `<b>${esc(g.guard)}</b>${accountTag(g.guard)}` : (!g.guard || /^none recorded$/i.test(g.guard) ? 'No guard recorded' : esc(proper(g.guard))),
     n0(g.fills), n0(g.litres), n0(g.notPosted), g.fills && g.guard && !/^none recorded$/i.test(g.guard) ? pct(g.notPosted / g.fills) : '–']);
-  tblk('s2', 'Who witnessed the fills', `<h2>Who witnessed the fills</h2><div class="cards" style="--n:3;margin-bottom:3mm">${guardCards.join('')}</div>`,
+  tblk('s2', 'Who witnessed the fills', `<h2>Who witnessed the fills</h2><div class="cards" style="--n:${guardCards.length};margin-bottom:3mm">${guardCards.join('')}</div>`,
     ['Guard who witnessed the fill', 'Fills', 'Litres', 'Not posted at<br>that fuel point', 'Share of<br>their fills'], guardRows,
     { widths: ['42%', '12%', '16%', '18%', '12%'], total: ['All guards', n0(fuel.fills), n0(wholeL(T.litres)), n0(notPosted), pct(fuel.fills ? notPosted / fuel.fills : 0)] });
   const ctl = [
