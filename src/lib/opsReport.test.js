@@ -355,8 +355,9 @@ describe('the document', () => {
     // the period by its first and last day (user, 4 Dec 2026: "1st November to 30th November")
     expect(doc.html).toContain('Reporting period: 1–30 November 2026');
     expect(doc.html).toContain('id="tpl-page"');
-    // the test accounts are named as such
-    expect(doc.html).toContain('“Dev Admin”');
+    // the test accounts are named as such, in the guards table (the fuel point finding that also named “Dev Admin” is gone:
+    // user, 30 Dec 2026, "remove this part")
+    expect(doc.html).toMatch(/<b>Test Guard<\/b> <span class="tag">TEST ACCOUNT<\/span>/);
     // Zone 4 has no fence here, so the map places it at the estate drawing's label
     const rep = report();
     const { svg, facts } = workPlanMap(rep.work.byLocation, { places: rep.places, roads: rep.roads, drawing: null });
@@ -1520,7 +1521,13 @@ describe('the checked shifts’ cumulative chart (user, 28 Dec 2026: burned fuel
     const html = printed(opsReportHtml(report({ ops: { ...OPS, fills } }), { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html);
     const text = html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
     expect(text).toContain('On 3 of these the tank sensor showed no rise in level, which points to either a sensor fault or fuel not reaching the tank: WL-05 (980 L, 2 fills) and DZ-04 (600 L).');
-    expect(text).toContain('Check pending 1');
+    expect(text).toContain('Did the tank sensor confirm the fuel issued reached the tank?');
+    // the fixture's fills carry the check MATCH unless told otherwise; an empty answer is left off the bar
+    expect(text).toContain('Yes: the tank rose by the litres issued 4 (80%)');
+    expect(text).not.toContain('No: the rise did not match 0');
+    expect(text).toContain('Could not be checked 1 (20%)');
+    expect(text).toContain('Could not be checked: pending 1.');
+    expect(text).not.toContain('The tank probe’s check');
   });
 
   it('counts two windows that share a start as two shifts, as the review does (MTR-12, 21 and 22 Dec 2026)', () => {

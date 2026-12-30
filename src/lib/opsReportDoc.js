@@ -1198,15 +1198,19 @@ ${pchart}`;
   const otherIds = Object.entries(oc).filter(([k]) => !known.has(k)).reduce((t, [, v]) => t + v, 0);
   const faceN = (oc.face ?? 0) + (oc['face, enrolled'] ?? 0);
   const idParts = [['Face match', faceN, NAVY], ['Supervisor', oc.supervisor ?? 0, STEEL], ['Collector photo', oc.collector_photo ?? 0, GOLD], ...(otherIds ? [['Other', otherIds, '#b9c3cc']] : []), ['Not recorded', oc.None ?? 0, '#d9dde1']];
-  const probeParts = [['Matched the litres', sens.MATCH ?? 0, NAVY], ['Did not match', sens.MISMATCH ?? 0, GOLD], ['No probe fitted', sens.NO_SENSOR ?? 0, STEEL], ['Probe gave no reading', sens.NO_READING ?? 0, '#b9c3cc'],
-    ['Not checked', sens.NONE ?? 0, '#d9dde1'], ...(sens.PENDING ? [['Check pending', sens.PENDING, '#eeeeee']] : [])];
+  // One question, three answers; the reasons a fill could not be checked in one line below (user, 30 Dec 2026: option B,
+  // "did the tank sensor confirm the fuel issued reached the tank?  fuel issued is key")
+  const unchecked = [['no sensor fitted', sens.NO_SENSOR ?? 0], ['no reading', sens.NO_READING ?? 0], ['not checked', sens.NONE ?? 0], ['pending', sens.PENDING ?? 0]].filter(([, v]) => v > 0);
+  const uncheckedN = unchecked.reduce((t, [, v]) => t + v, 0);
+  const probeParts = [['Yes: the tank rose by the litres issued', sens.MATCH ?? 0, NAVY], ['No: the rise did not match', sens.MISMATCH ?? 0, GOLD], ['Could not be checked', uncheckedN, '#b9c3cc']];
+  const probeNote = uncheckedN ? `<p class="note" style="margin-top:1mm">Could not be checked: ${unchecked.map(([l, v]) => `${l} ${n0(v)}`).join(', ')}.</p>` : '';
   const stackBar = (parts) => {
     const tot = parts.reduce((t, [, v]) => t + v, 0) || 1;
     return `<div style="display:flex;height:9mm;border-radius:.8mm;overflow:hidden;background:#eef0f2">${parts.filter(([, v]) => v > 0).map(([, v, c]) => `<div style="width:${((v / tot) * 100).toFixed(2)}%;background:${c}"></div>`).join('')}</div>
 ${legend(parts.filter(([, v]) => v > 0).map(([l, v, c]) => [`${l} ${n0(v)} (${pct(v / tot)})`, c]))}`;
   };
   const checksHtml = `<h3>How the operator was identified at the pump</h3>${stackBar(idParts)}
-<div style="height:4mm"></div><h3>The tank probe’s check: rise in the tank against the litres issued</h3>${stackBar(probeParts)}`;
+<div style="height:4mm"></div><h3>Did the tank sensor confirm the fuel issued reached the tank?</h3>${stackBar(probeParts)}${probeNote}`;
   if (landscape) blk('s2', `<div class="cols"><div>${flagsHtml(HALF)}</div><div><h2>How each fill was checked</h2>${checksHtml}</div></div>`);
   else blk('s2', flagsHtml(W));
   // Who witnessed the fills
