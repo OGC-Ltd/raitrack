@@ -1416,6 +1416,9 @@ describe('the checked shifts’ cumulative chart (user, 28 Dec 2026: burned fuel
     expect(km.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')).toContain('Below standard 1 machine Lowest: FT 01, 2.0 km/L against 3.0');
     expect(km).toContain('<td class="">FT 09</td><td class="r">1 of 1</td>');
     expect(km).toContain('138% of expected');
+    // the km per litre table starts a page, the litres per hour table does not
+    expect(html).toMatch(/data-brk="1"[^>]*><div class="pre"><h2>Fuel by machine on monitored shifts, machines rated in km per litre/);
+    expect(html).toMatch(/data-brk="0"[^>]*><div class="pre"><h2>Fuel by machine on monitored shifts, machines rated in litres per hour/);
   });
 
   it('counts two windows that share a start as two shifts, as the review does (MTR-12, 21 and 22 Dec 2026)', () => {

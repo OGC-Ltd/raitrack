@@ -1073,7 +1073,9 @@ Confirm ${esc(top.ref)}’s rating with a dip test${loose ? ', and re-rate the c
       { align: ['l', 'r', 'r', 'r', 'r', 'r', 'r', 'r'], widths: ['12%', '12%', '9%', '10%', '12%', '12%', '9%', '24%'],
         over: [['', 2], ['What should have been used', 3], ['What was actually used', 3]],
         total: ['Total', `${n0(shiftsT)} of ${n0(plannedT)}`, km ? n0(workT) : n0(workT), '–', n0(expT), n0(usedT), '–', share != null ? `${pct(share)} of expected` : '–'],
-        post: `<div class="note"><b>Note:</b> ${note}</div>` });
+        post: `<div class="note"><b>Note:</b> ${note}</div>`,
+        // the km per litre table on a page of its own (user, 30 Dec 2026: "this should start in a different page")
+        brk: km });
   };
   machineTable(ms.lh, false);
   machineTable(ms.km, true);
