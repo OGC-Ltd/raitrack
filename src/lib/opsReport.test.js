@@ -340,8 +340,8 @@ describe('the document', () => {
     const doc = opsReportHtml(report(), { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW, actions: true });
     expect(doc.filename).toBe('Operations-Performance-Report-KASULU-2026-11.pdf');
     expect(doc.html).toContain('Test and improve the accuracy of the GPS sensors and accelerometers.');
-    expect(doc.html).toContain('Caution: fuel point data');
-    expect(doc.html).toContain('The fueling data may not accurately represent the dispensing points because of the tests conducted in November.');
+    // the November caution box is gone: the fuel points are FactorySuite's tanks (user, 30 Dec 2026)
+    expect(doc.html).not.toContain('Caution: fuel point data');
     expect(doc.html).not.toContain('calibrating all bowsers and tanks');
     expect(doc.html).toContain('<th class="">By</th>');
     expect(doc.html).not.toContain('<th class="">Owner</th>');
@@ -962,11 +962,10 @@ describe('Section 2’s fuel point table', () => {
     const html = docOf(month);
     expect(says(html)).toBe('DT-03 had a quantity flag on 9 of its 10 fills (90%), all for a sensor mismatch; DB-03, which gave out the most fuel, had the lowest rate, 8%.'
       + ' 2 fills put in more than the probe showed room for in the tank, 312 L past the room in all.'
-      + ' One of them, 300 L into MTR-10, showed no rise on the probe: either that probe is faulty or the fuel went somewhere else.'
+      + ' One of them showed no rise on the probe: MTR-10 (300 L). Either that probe is faulty or the fuel went somewhere else.'
       + ' 4 fills (15%) were made between 18:00 and 06:00, all from DB-03.'
       + ' No machine was filled twice within 6 hours; the closest two fills of one machine were 9.0 hours apart (EX 07).');
-    expect(html).toContain('Caution: fuel point data');
-    expect(html).toContain('The fueling data may not accurately represent the dispensing points because of the tests conducted in November.');
+    expect(html).not.toContain('Caution: fuel point data');
     expect(html).not.toContain('All counts each machine once.');
     expect(html).not.toContain('the dispenser’s own meter');
     expect(html).not.toContain('where the probe gave it');
@@ -1473,6 +1472,16 @@ describe('the checked shifts’ cumulative chart (user, 28 Dec 2026: burned fuel
     // full litres and the share, no judgement; drums in the legend
     expect(html).toContain('4 fills to 1 machine from 4 fuel points. The bowsers and the tanker (DB, DT) delivered 110 L, 22% of the fuel issued.');
     expect(html).toContain('Bowsers, tanker and drums');
+  });
+
+  it('groups the fills with no probe rise by machine, and gives every probe check a row, a pending one too (user, 30 Dec 2026)', () => {
+    const fills = [fill({ id: 'a', machine: 'WL-05', litres: 500, sensorRiseL: 0 }), fill({ id: 'b', machine: 'WL-05', litres: 480, sensorRiseL: 0 }),
+      fill({ id: 'c', machine: 'DZ-04', litres: 600, sensorRiseL: 0 }), fill({ id: 'd', machine: 'EX-18', litres: 100, sensorCheck: 'PENDING' }),
+      fill({ id: 'e', machine: 'EX-07', litres: 500, sensorRiseL: 490 })];
+    const html = printed(opsReportHtml(report({ ops: { ...OPS, fills } }), { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html);
+    const text = html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+    expect(text).toContain('Three of them showed no rise on the probe: WL-05 (2 fills, 980 L) and DZ-04 (600 L). Either those probes are faulty or the fuel went somewhere else.');
+    expect(text).toContain('Check pending 1');
   });
 
   it('counts two windows that share a start as two shifts, as the review does (MTR-12, 21 and 22 Dec 2026)', () => {

@@ -1150,7 +1150,14 @@ ${pchart}`);
   const nr = ro.noRise ?? [];
   const noRiseWords = !nr.length ? ''
     : nr.length === ro.fills ? (ro.fills === 1 ? ' Its probe did not rise: either the probe is faulty or the fuel went somewhere else.' : ' None of their probes rose: either those probes are faulty or the fuel went somewhere else.')
-      : ` ${nr.length === 1 ? 'One' : cap(count(nr.length))} of them, ${andList(nr.map((f) => `${n0(f.litres)} L into ${esc(f.machine)}`))}, showed no rise on the probe: either ${nr.length === 1 ? 'that probe is' : 'those probes are'} faulty or the fuel went somewhere else.`;
+      // grouped by machine, most litres first (user, 30 Dec 2026: WL-05 was named three times)
+      : (() => {
+        const byM = new Map();
+        for (const f of nr) { const x = byM.get(f.machine) ?? { machine: f.machine, fills: 0, litres: 0 }; x.fills += 1; x.litres += f.litres; byM.set(f.machine, x); }
+        const ms = [...byM.values()].sort((a, b) => b.litres - a.litres || String(a.machine).localeCompare(String(b.machine)));
+        const words = ms.map((x) => `${esc(x.machine)} (${x.fills > 1 ? `${n0(x.fills)} fills, ` : ''}${n0(x.litres)} L)`);
+        return ` ${nr.length === 1 ? 'One' : cap(count(nr.length))} of them showed no rise on the probe: ${andList(words)}. Either ${ms.length === 1 && nr.length === 1 ? 'that probe is' : 'those probes are'} faulty or the fuel went somewhere else.`;
+      })();
   const roomWords = ro.fills
     ? ` ${n0(ro.fills)} fill${s_(ro.fills)} put in more than the probe showed room for in the tank, ${n0(ro.excessL)} L past the room in all.${noRiseWords}`
     : ro.of ? ' No fill put in more than the probe showed room for in the tank.' : '';
@@ -1163,12 +1170,11 @@ ${pchart}`);
     : ` No machine was filled twice within 6 hours${cr ? `; the closest two fills of one machine were ${n1(cr.hours)} hours apart (${esc(cr.machine)})` : ''}.`;
   tblk('s2', 'Fills, litres and the pump’s flags by fuel point', '<h2>Fills, litres and the pump’s flags by fuel point</h2>',
     ['Fuel point', 'Fills', 'Machines', 'Litres', 'Avg fill (L)', '18:00–06:00', 'No meter', 'Over tank room', 'Sensor mismatch', 'Bowser meter', 'Qty flag rate'], pointRows,
-    { total: pointTotal, post: `<div class="note pt-says">${`${flagWords}${roomWords}${nightWords}${refillWords}`.trim()}</div>
-<div class="box alert"><b class="h">Caution: fuel point data</b>
-The fueling data may not accurately represent the dispensing points because of the tests conducted in November.</div>` });
+    // the November caution box removed: the points are FactorySuite's tanks (user, 30 Dec 2026)
+    { total: pointTotal, post: `<div class="note pt-says">${`${flagWords}${roomWords}${nightWords}${refillWords}`.trim()}</div>` });
   tblk('s2', 'The pump’s own checks', '<h2>The pump’s own checks (SIV flags)</h2>',
     ['Flag', 'Fills', 'Share of fills', 'Litres'], pts.flags.map((f) => [esc(f.flag), n0(f.fills), pct(fuel.fills ? f.fills / fuel.fills : null), n0(f.litres)]),
-    { widths: ['52%', '16%', '16%', '16%'], post: `<div class="note">A fill can carry several flags. ${pts.photos.meter} of ${fuel.fills} fills have a photo of the machine’s meter and ${pts.photos.bowserBoth} the bowser meter before and after${fuel.fills && pts.photos.meter / fuel.fills >= 0.95 ? ', so meter photo capture is already in place' : ''}.</div>` });
+    { widths: ['52%', '16%', '16%', '16%'], post: `<div class="note">A fill can carry several flags. ${n0(pts.photos.meter)} of ${n0(fuel.fills)} fills have a photo of the machine’s meter and ${n0(pts.photos.bowserBoth)} the bowser meter before and after${fuel.fills && pts.photos.meter / fuel.fills >= 0.95 ? ', so meter photo capture is already in place' : ''}.</div>` });
   const guardRows = pts.guards.map((g) => [isTestAccount(g.guard) ? `<b>${esc(g.guard)}</b>${accountTag(g.guard)}` : esc(proper(g.guard)),
     n0(g.fills), n0(g.litres), n0(g.notPosted), g.fills ? pct(g.notPosted / g.fills) : '–']);
   tblk('s2', 'Who signs for the fuel', `<h2>Who signs for the fuel</h2>
@@ -1184,7 +1190,7 @@ The fueling data may not accurately represent the dispensing points because of t
   const withRead = (sens.MATCH ?? 0) + (sens.MISMATCH ?? 0);
   blk('s2', `<h2>The probe’s check at the pump</h2>
 <div class="sub">At each fill the tank’s probe is read before and after, and the rise is compared with the litres issued.</div>
-${table(['Check', 'Fills'], [['Matched the litres issued', n0(sens.MATCH ?? 0)], ['Did not match', n0(sens.MISMATCH ?? 0)], ['No probe fitted', n0(sens.NO_SENSOR ?? 0)], ['Probe gave no reading', n0(sens.NO_READING ?? 0)], ['Not checked', n0(sens.NONE ?? 0)]], { widths: ['70%', '30%'] })}`);
+${table(['Check', 'Fills'], [['Matched the litres issued', n0(sens.MATCH ?? 0)], ['Did not match', n0(sens.MISMATCH ?? 0)], ['No probe fitted', n0(sens.NO_SENSOR ?? 0)], ['Probe gave no reading', n0(sens.NO_READING ?? 0)], ['Not checked', n0(sens.NONE ?? 0)], ...(sens.PENDING ? [['Check pending', n0(sens.PENDING)]] : [])], { widths: ['70%', '30%'] })}`);
   const ctl = [
     ...testGuards.map((g) => `“${esc(g.guard)}”, a test account, witnessed ${n0(g.fills)} fills (${n0(g.litres)} L)${g.notPosted ? ` and was “not posted here” on ${g.notPosted} of them` : ''}`),
     ...testApprovers.map(([n, c]) => `${n0(c)} of the month’s ${n0(approvedPlans)} approved plans were approved by “${esc(n)}”`),
