@@ -1039,12 +1039,15 @@ Confirm ${esc(top.ref)}’s rating with a dip test${loose ? ', and re-rate the c
     // worse is more fuel: above an hour rate, below a km rate; normal within 5% of the rate
     const offOf = (r) => { const a = actOf(r); return a == null || !(r.rate > 0) ? null : (a - r.rate) / r.rate; };
     const worse = (r) => { const o = offOf(r); return o != null && (km ? o < -NORMAL_BAND : o > NORMAL_BAND); };
+    // the litres over (or under) expected, from the printed figures, so a card's litres are its row's (user, 30 Dec 2026)
+    const overL = (r) => whole(r.consumedL) - whole(r.standardL);
+    // in fuel terms on both tables: "below" on a km per litre machine read as good (user, 30 Dec 2026)
     const against = (r) => {
-      const a = actOf(r); const o = offOf(r);
+      const o = offOf(r);
       if (o == null) return '–';
       if (Math.abs(o) <= NORMAL_BAND) return 'normal';
-      const d = a - r.rate;
-      const words = `${d > 0 ? '+' : '−'}${toFixedEven(Math.abs(d), 1)} ${unit} ${d > 0 ? 'above' : 'below'}`;
+      const d = overL(r);
+      const words = `Consumed ${n0(Math.abs(d))} L ${d >= 0 ? 'more' : 'less'}`;
       return worse(r) ? `<b>${words}</b>` : words;
     };
     const rows = t.rows.map((r) => [esc(r.machine), `${n0(r.shifts)} of ${n0(r.planned)}`, km ? n0(r.work) : n1(r.work), n1(r.rate),
@@ -1060,16 +1063,16 @@ Confirm ${esc(top.ref)}’s rating with a dip test${loose ? ', and re-rate the c
     for (const r of t.rows) {
       const d = r.dept || 'No department';
       if (!byDept.has(d)) byDept.set(d, { dept: d, litres: 0, machines: 0, list: [] });
-      if (worse(r)) { const x = byDept.get(d); x.litres += r.consumedL - r.standardL; x.machines += 1; x.list.push(r); }
+      if (worse(r)) { const x = byDept.get(d); x.litres += overL(r); x.machines += 1; x.list.push(r); }
     }
     const overDepts = [...byDept.values()].filter((x) => x.machines > 0).sort((a, b) => b.litres - a.litres || a.dept.localeCompare(b.dept));
     // machines whose fills carry no department are not a department (user, 30 Dec 2026)
     const NO_DEPT = 'No department';
     // under the litres, its machines above standard, most litres first, three at most then "and N others" (user, 30 Dec 2026)
     const unitsOf = (x) => {
-      const xs = [...x.list].sort((a, b) => (b.consumedL - b.standardL) - (a.consumedL - a.standardL) || String(a.machine).localeCompare(String(b.machine)));
+      const xs = [...x.list].sort((a, b) => overL(b) - overL(a) || String(a.machine).localeCompare(String(b.machine)));
       // every one named, no "and N others" (user, 30 Dec 2026: "why and 1 other when we can just name it")
-      return `<br>${xs.map((r) => `${esc(r.machine)} ${n0(r.consumedL - r.standardL)} L`).join(' · ')}`;
+      return `<br>${xs.map((r) => `${esc(r.machine)} ${n0(overL(r))} L`).join(' · ')}`;
     };
     const deptCard = (label, x) => card(label, x ? (x.dept === NO_DEPT ? 'Fuel with no department' : esc(x.dept)) : 'None',
       x ? `${n0(x.litres)} L on ${n0(x.machines)} machine${s_(x.machines)}${unitsOf(x)}` : (label === 'Second' ? 'No other department' : 'No machine above standard'));
@@ -1080,11 +1083,11 @@ Confirm ${esc(top.ref)}’s rating with a dip test${loose ? ', and re-rate the c
     const named = cleanNames.length > 5 ? [...cleanNames.slice(0, 5).map(esc), `${n0(cleanNames.length - 5)} other${s_(cleanNames.length - 5)}`] : cleanNames.map(esc);
     // km per litre (user, 30 Dec 2026, option 4 + A): the department, the machine with the most fuel above standard,
     // and the distance the table covers
-    const top = t.rows.filter(worse).sort((a, b) => (b.consumedL - b.standardL) - (a.consumedL - a.standardL) || String(a.machine).localeCompare(String(b.machine)))[0];
+    const top = t.rows.filter(worse).sort((a, b) => overL(b) - overL(a) || String(a.machine).localeCompare(String(b.machine)))[0];
     const kmCards = [
       deptCard('Department with the most fuel above standard', overDepts[0]),
       card('Machine with the most fuel above standard', top ? esc(top.machine) : 'None', top
-        ? `${n0(top.consumedL - top.standardL)} L above standard · ${top.dept && top.dept !== NO_DEPT ? esc(top.dept) : 'no department'}<br>${toFixedEven(actOf(top), 1)} km/L against ${n1(top.rate)}`
+        ? `${n0(overL(top))} L above standard · ${top.dept && top.dept !== NO_DEPT ? esc(top.dept) : 'no department'}<br>${toFixedEven(actOf(top), 1)} km/L against ${n1(top.rate)}`
         : 'No machine above standard'),
       card('Distance covered', `${n0(workT)} km`, `by ${n0(t.rows.length)} machine${s_(t.rows.length)} on ${n0(shiftsT)} measured shift${s_(shiftsT)}`),
     ].join('');
@@ -1094,14 +1097,14 @@ Confirm ${esc(top.ref)}’s rating with a dip test${loose ? ', and re-rate the c
       card('Departments with no machine above standard', `${n0(clean)} of ${n0(realDepts.length)}`, andList(named)),
     ].join('');
     const note = km
-      ? `Normal is within ${pct(NORMAL_BAND)} of the standard rate; below standard means fewer km per litre than the standard, so more fuel than expected. Shifts with no tank reading, no distance, or a reading above 5× or below 0.1× expected are not included. The totals are those of the km per litre chart.`
+      ? `Normal is within ${pct(NORMAL_BAND)} of the standard rate. Shifts with no tank reading, no distance, or a reading above 5× or below 0.1× expected are not included. The totals are those of the km per litre chart.`
       : `Normal is within ${pct(NORMAL_BAND)} of the standard rate. Shifts with no tank reading, no tracker hours, or a reading above 5× or below 0.1× standard are not included. The totals are those of the litres per hour chart. Machines without a standard rate or without tank sensors are not in this table.`;
     const title = `Fuel used against standard, by machine (${km ? 'km per litre' : 'litres per hour'})`;
     const sub = km
       ? 'Machines rated in km per litre, on their planned shifts with tank readings at the start and end and distance travelled. Distance is the km the tracker recorded within each shift. Expected consumption is that distance ÷ the standard km per litre; actual consumption is the fuel the tank sensors measured.'
       : 'Machines rated in litres an hour, on their planned shifts with tank readings at the start and end. Hours are the engine hours the tracker logged within each shift. Expected consumption is the standard rate × those hours; actual consumption is the fuel the tank sensors measured.';
     tblk('s1', title, `<h2>${title}</h2><div class="sub">${sub}</div><div class="cards" style="--n:3;margin-bottom:3mm">${cards}</div>`,
-      ['Machine', 'Shifts measured<br>of planned', km ? 'Distance<br>(km)' : 'Hours', `Standard<br>rate (${unit})`, 'Expected<br>consumption (L)', 'Actual<br>consumption (L)', `Actual<br>${unit}`, 'Against standard'], rows,
+      ['Machine', 'Shifts measured<br>of planned', km ? 'Distance<br>(km)' : 'Hours', `Standard<br>rate (${unit})`, 'Expected<br>consumption (L)', 'Actual<br>consumption (L)', `Actual<br>${unit}`, 'Against expected'], rows,
       { align: ['l', 'r', 'r', 'r', 'r', 'r', 'r', 'r'], widths: ['12%', '12%', '9%', '10%', '12%', '12%', '9%', '24%'],
         over: [['', 2], ['What should have been used', 3], ['What was actually used', 3]],
         total: ['Total', `${n0(shiftsT)} of ${n0(plannedT)}`, km ? n0(workT) : n0(workT), '–', n0(expT), n0(usedT), '–', share != null ? `${pct(share)} of expected` : '–'],
