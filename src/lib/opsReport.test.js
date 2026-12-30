@@ -151,6 +151,21 @@ describe('the report’s figures', () => {
     const all = opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW, actions: true }).html;
     expect(all).toContain('30-day action plan');
   });
+  it('wording round (user, 30 Dec 2026): Section 3 is its opening and chart, Section 4 has no output box, hours are worked', () => {
+    const rep = report();
+    const html = opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html;
+    expect(html).toMatch(/Tracked machines worked \d+% of their planned hours(, with [^.]+ the lowest)?\./);
+    expect(html).not.toContain('Where a shift could be checked');
+    expect(html).toContain('Planned hours worked, by machine type');
+    expect(html).not.toContain('Use and burn rate against standard');
+    expect(html).not.toContain('Reading the fleet picture');
+    expect(html).not.toContain('Data gap: output');
+    expect(html).not.toContain('Ran: the tracker logged');
+    expect(html).not.toMatch(/>Run h<|>Run %<|>Hours run<|Planned hours run/);
+    const held = opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW, heldBack: true }).html;
+    expect(held).toContain('Use and burn rate against standard');
+    expect(held).toContain('Data gap: output');
+  });
   it('takes the L/h off the hour meter where the tracker logged under a quarter of the planned hours (DG-12, 28 Dec 2026)', () => {
     const meterFills = [15, 16, 17, 18, 19, 20].map((d, i) => fill({ id: `m${i}`, machine: 'EX-18', day: `2026-11-${d}`, litres: 100, meter: 1000 + 10 * i, startedAt: `2026-11-${d}T08:00:00` }));
     const silent = report({ ops: { ...OPS, fills: meterFills }, fuel: { ...FUEL, lines: FUEL.lines.map((l) => ({ ...l, plannedHours: 100 })) } });
@@ -461,7 +476,7 @@ describe('the document', () => {
       excessL: 1555, ratio: 4.31, litres: 2133, shifts: 0, refills: 7, fills: 8, tracked: false };
     const judged = (consumedL, refills = { units: 6, judgedL: 8948, groups: ['Diesel generators'] }) => {
       const rep = { ...base, standard: { ...base.standard, judgedL: 44271, excessL: 5185, consumedL, shiftStandardL: 54837, shifts: { ...base.standard.shifts, judged: 655 }, top: [top], refills } };
-      return opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW, oldFindings: true }).html;
+      return opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW, actions: true, heldBack: true, oldFindings: true }).html;
     };
     const loose = judged(35323);
     // the summary point gives the fleet's figures and no type's average rating, which read as one machine's burn
@@ -593,7 +608,7 @@ describe('the document', () => {
     const ex = { ref: 'EX 18', group: 'Excavators', dept: 'Irrigation', judgedOn: 'shifts', rate: 30, basis: 'HOUR', work: 5.8, judgedL: 508.6, standardL: 172.3,
       excessL: 336.6, ratio: 508.6 / 172.3, litres: 493, shifts: 1, refills: 0, tracked: true };
     const rep = { ...base, standard: { ...base.standard, judgedL: 44271, excessL: 5185, top: [dg, ex] } };
-    const html = printed(opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW, oldFindings: true }).html);
+    const html = printed(opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW, actions: true, heldBack: true, oldFindings: true }).html);
     const at = html.indexOf('<h2>Machines using the most fuel above standard');
     const t = html.slice(html.indexOf('<table', at), html.indexOf('</table>', at));
     const rows = [...t.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)].map((m) => [...m[1].matchAll(/<t[hd][^>]*>([\s\S]*?)<\/t[hd]>/g)].map((c) => c[1].replace(/<[^>]+>/g, '').trim()));
@@ -1023,7 +1038,7 @@ describe('Section 3 against FactorySuite (user, 3 Dec 2026: "lets validate this 
       register: [...OPS.register, bulldozer('DZ-01'), bulldozer('DZ-02'), bulldozer('DZ-03', { status: 'BROKEN_DOWN', downSince: '2026-11-10', downReason: 'Engine problem' }),
         { reference: 'CTR-05', category: 'CASE PUMA', basis: 'HOUR', rate: 45 }, { reference: 'CH-01', category: 'CHALLENGER', basis: 'HOUR', rate: 40 }, { reference: 'LMV-01', category: 'LMV', basis: 'KM_PER_LITRE', rate: 8 }] },
   });
-  const html = () => printed(opsReportHtml(rep(), { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html);
+  const html = () => printed(opsReportHtml(rep(), { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW, actions: true, heldBack: true }).html);
 
   it('says under the type table where the planned hours its columns do not place went', () => {
     const w = rep().work;
@@ -1056,7 +1071,7 @@ describe('Section 3 against FactorySuite (user, 3 Dec 2026: "lets validate this 
   it('keeps the general advice when FactorySuite gives no status and the trackers no days', () => {
     const r = rep();
     for (const g of r.groups) Object.assign(g, { idle: { machines: 0, plannedH: 0, names: [] }, downPlanned: [], trackerGap: [] });
-    expect(printed(opsReportHtml(r, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html))
+    expect(printed(opsReportHtml(r, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW, actions: true, heldBack: true }).html))
       .toContain('Low run shares on bulldozers are hire or ownership cost with no output: check breakdown and standby before adding machines.');
   });
 });
@@ -1078,14 +1093,15 @@ describe('Section 4 against FactorySuite (user, 3 Dec 2026: "Make all five Secti
     fuel: { ...FUEL, lines, machines: [...FUEL.machines, ...M.map(([reference, , vehicleId]) => ({ reference, vehicleId }))] },
     kept, ops: { ...OPS, register, fills: [...OPS.fills, fill({ id: 'h1', machine: 'HYD-01', litres: 25 })], ...ops },
   });
-  const html = (r) => printed(opsReportHtml(r, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html);
+  const html = (r) => printed(opsReportHtml(r, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW, actions: true, heldBack: true }).html);
 
   it('counts a shift as started when a machine that travels to work moved 1 km, whatever its engine-hour counter says', () => {
     const w = rep().work;
     expect([w.states.ran, w.states['not-run']]).toEqual([2, 4]);
     // the generator's 4 km is drift: it works standing still
     expect(w.neverRan.map((m) => m.machine).sort()).toEqual(['CTR-08', 'DG-09', 'HYD-01', 'WL-01']);
-    expect(html(rep())).toContain('Ran: the tracker logged 15 minutes or more inside the planned window, or the machine moved 1&nbsp;km or more in it (not generators, pumps, drills or mixers, which work standing still).');
+    // The line above the department table is gone (user, 30 Dec 2026: "the line above the table we can remove it")
+    expect(html(rep())).not.toContain('Ran: the tracker logged');
   });
 
   it('says beside each never-started machine what the register and the pumps record of it', () => {
@@ -1166,7 +1182,7 @@ describe('Section 4 against FactorySuite (user, 3 Dec 2026: "Make all five Secti
 });
 
 describe('Section 5 against FactorySuite (user, 3 Dec 2026: "Make all four")', () => {
-  const html = (r) => printed(opsReportHtml(r, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html);
+  const html = (r) => printed(opsReportHtml(r, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW, actions: true, heldBack: true }).html);
 
   it('renders the 16:00 chart without a note about plans added after the cut-off', () => {
     const onTime = { from: '2026-11-11', to: '2026-11-30', days: 20, departments: [
@@ -1246,7 +1262,7 @@ describe('policy breaches', () => {
     expect([rep.breaches.total, rep.breaches.high, rep.breaches.eyesClosing]).toEqual([2, 2, 2]);
     expect(rep.breaches.byType.map(([typ]) => typ).sort()).toEqual(['No seat belt', 'Phone use']);
     expect(rep.breaches.notCounted).toEqual([['Lane departure', 1]]);
-    const html = opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html;
+    const html = opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW, actions: true, heldBack: true }).html;
     expect(html).toContain('lane-departure and collision warnings (1) and eyes-closing alarms (2) are not counted.');
     expect(html).toContain('2 were high-severity (no seatbelt, phone use)');
     expect(html).toContain('High severity: seatbelt, phone.');
@@ -1568,7 +1584,7 @@ describe('the checked shifts’ cumulative chart (user, 28 Dec 2026: burned fuel
       { machine: 'EX 07', group: g.group, dept: 'Irrigation', rate: 20, planned: 2, shifts: 2, work: 10, consumedL: 330, standardL: 200 },
       { machine: 'EX 08', group: g.group, dept: 'Irrigation', rate: 20, planned: 1, shifts: 1, work: 10, consumedL: 150, standardL: 200 },
     ] } };
-    const html = printed(opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html);
+    const html = printed(opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW, actions: true, heldBack: true }).html);
     const s3 = html.slice(html.indexOf('<h2>Use and burn rate against standard'));
     const row = (label) => [...new RegExp(`<tr[^>]*>(?:(?!</tr>)[\\s\\S])*${label}(?:(?!</tr>)[\\s\\S])*</tr>`).exec(s3)[0].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((m) => m[1].replace(/<[^>]+>/g, '').trim());
     // 480 L against 400 L: +20%; EX 07 is above standard by 130 L, EX 08 below (not counted)
