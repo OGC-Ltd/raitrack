@@ -1517,6 +1517,25 @@ describe('the checked shifts’ cumulative chart (user, 28 Dec 2026: burned fuel
     expect(port).toMatch(/data-brk="0"[^>]*data-title="Fills and flags by fuel point"/);
   });
 
+  it('takes Section 3’s vs std and Above std from the monitored shifts, as Section 1’s machine tables (user, 30 Dec 2026)', () => {
+    const rep = report();
+    const g = rep.groups.find((x) => x.plannedH > 0);
+    // the review's refill excess and its own ratio are not what the table prints
+    rep.groups = rep.groups.map((x) => ({ ...x, vsStd: 0.5, excessL: 9999 }));
+    rep.standard.machineShifts = { km: { rows: [] }, lh: { rows: [
+      { machine: 'EX 07', group: g.group, dept: 'Irrigation', rate: 20, planned: 2, shifts: 2, work: 10, consumedL: 330, standardL: 200 },
+      { machine: 'EX 08', group: g.group, dept: 'Irrigation', rate: 20, planned: 1, shifts: 1, work: 10, consumedL: 150, standardL: 200 },
+    ] } };
+    const html = printed(opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html);
+    const s3 = html.slice(html.indexOf('<h2>Use and burn rate against standard'));
+    const row = (label) => [...new RegExp(`<tr[^>]*>(?:(?!</tr>)[\\s\\S])*${label}(?:(?!</tr>)[\\s\\S])*</tr>`).exec(s3)[0].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((m) => m[1].replace(/<[^>]+>/g, '').trim());
+    // 480 L against 400 L: +20%; EX 07 is above standard by 130 L, EX 08 below (not counted)
+    expect(row(g.group).slice(-2)).toEqual(['+20%', '130']);
+    expect(row('All types').slice(-2)).toEqual(['+20%', '130']);
+    expect(s3).not.toContain('9,999');
+    expect(s3).not.toContain('+50%');
+  });
+
   it('groups the fills with no probe rise by machine, and gives every probe check a row, a pending one too (user, 30 Dec 2026)', () => {
     const fills = [fill({ id: 'a', machine: 'WL-05', litres: 500, sensorRiseL: 0 }), fill({ id: 'b', machine: 'WL-05', litres: 480, sensorRiseL: 0 }),
       fill({ id: 'c', machine: 'DZ-04', litres: 600, sensorRiseL: 0 }), fill({ id: 'd', machine: 'EX-18', litres: 100, sensorCheck: 'PENDING' }),
