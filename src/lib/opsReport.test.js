@@ -135,7 +135,7 @@ describe('the report’s figures', () => {
     expect(rep.machinesFuel.rows[0].lph).toBeCloseTo(33.33, 2);
     expect(rep.machinesFuel.kmRated).toBe(1);
     const html = opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html;
-    expect(html).toContain('<th colspan="2" class="c">Consumed</th>');
+    expect(html).toContain('<th colspan="2" class="c"><span>Consumed</span></th>');
     expect(html).toContain('<td class="">EX-18</td><td class="r">1</td><td class="r">6 of 8</td><td class="r">200</td><td class="r">180</td><td class="r">20</td><td class="r">33.3</td><td class="r">20.0</td><td class="r"><b>+13.3 L/h above</b></td>');
     expect(html).toContain('<b>Note:</b> Normal consumption is within 5% of the register rate, with the overall standard weighted by hours worked. Analysis excludes 1 of the 2 planned machines: 1 with kilometre-based rates.</div>');
     expect(html).not.toContain('Fuel by machine type');
@@ -590,7 +590,7 @@ describe('the document', () => {
     const t = html.slice(html.indexOf('<table', at), html.indexOf('</table>', at));
     const rows = [...t.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)].map((m) => [...m[1].matchAll(/<t[hd][^>]*>([\s\S]*?)<\/t[hd]>/g)].map((c) => c[1].replace(/<[^>]+>/g, '').trim()));
     // in the order the reader works it out (user, 30 Dec 2026): the labels over the columns, the headings, then the rows
-    expect(rows[0]).toEqual(['', 'What it should have used', 'What it took']);
+    expect(rows[0]).toEqual(['', 'What should have been used', 'What was actually used']);
     expect(rows[1]).toEqual(['Machine', 'Type', 'Department', 'Work done', 'Standardrate', 'Expectedconsumption (L)', 'Actualconsumption (L)',
       'Above standardconsumption (L)', 'Actual vsexpected']);
     expect(rows.slice(2).map((r) => r.slice(3))).toEqual([
