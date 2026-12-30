@@ -1229,25 +1229,14 @@ ${legend(parts.filter(([, v]) => v > 0).map(([l, v, c]) => [`${l} ${n0(v)} (${pc
   tblk('s2', 'Who witnessed the fills', `<h2>Who witnessed the fills</h2><div class="cards" style="--n:${guardCards.length};margin-bottom:3mm">${guardCards.join('')}</div>`,
     ['Guard who witnessed the fill', 'Fills', 'Litres', 'Not posted at<br>that fuel point', 'Share of<br>their fills'], guardRows,
     { widths: ['42%', '12%', '16%', '18%', '12%'], total: ['All guards', n0(fuel.fills), n0(wholeL(T.litres)), n0(notPosted), pct(fuel.fills ? notPosted / fuel.fills : 0)] });
-  const ctl = [
-    ...testGuards.map((g) => `“${esc(g.guard)}”, a test account, witnessed ${n0(g.fills)} fills (${n0(g.litres)} L)${g.notPosted ? ` and was not posted at that fuel point on ${n0(g.notPosted)} of them` : ''}`),
-    ...testApprovers.map(([n, c]) => `${n0(c)} of the month’s ${n0(approvedPlans)} approved plans were approved by “${esc(n)}”`),
-  ];
-  const ctlText = [
-    ctl.length ? `${cap(ctl.length > 1 ? `${ctl.slice(0, -1).join('; ')}, and ${ctl[ctl.length - 1]}` : ctl[0])}. A record signed by a shared test account names no one.` : null,
-    withRead ? `Where the probe could read, ${n0(sens.MISMATCH ?? 0)} of ${n0(withRead)} fills did not match: ${n0(pts.mismatch.issuedL)} L issued against a ${n0(pts.mismatch.riseL)} L rise.` : null,
-    withRead && kasulu ? 'Kasulu’s tanks have no baffles, so one reading can be off; look at the mismatches by bowser and by machine before acting on any single fill.' : null,
-  ].filter(Boolean);
-  const finding = ctlText.length ? `<div class="box alert"><b class="h">Finding: controls at the fuel points</b>\n${ctlText.join('<br><br>')}</div>` : '';
-  if (landscape) { if (finding) blk('s2', finding); }
-  else {
+  // No finding box under the checks (user, 30 Dec 2026: "remove this part")
+  if (!landscape) {
     const checkCards = [
       card('Operator identified by face', pct(fuel.fills ? faceN / fuel.fills : 0), `${miniBar(fuel.fills ? faceN / fuel.fills : 0, NAVY)}${n0(faceN)} of ${n0(fuel.fills)} fills`),
       card('Probe matched the litres', withRead ? pct((sens.MATCH ?? 0) / withRead) : '–', `${miniBar(withRead ? (sens.MATCH ?? 0) / withRead : 0, NAVY)}${n0(sens.MATCH ?? 0)} of the ${n0(withRead)} fills it could read`),
       card('No probe fitted', `${n0(sens.NO_SENSOR ?? 0)} fills`, `${miniBar(fuel.fills ? (sens.NO_SENSOR ?? 0) / fuel.fills : 0, STEEL)}${pct(fuel.fills ? (sens.NO_SENSOR ?? 0) / fuel.fills : 0)} of fills could not be checked by a probe`),
     ];
     blk('s2', `<h2>How each fill was checked</h2><div class="cards" style="--n:3;margin-bottom:4mm">${checkCards.join('')}</div>${checksHtml}`);
-    if (finding) blk('s2', finding);
   }
 
   // ── Section 3: utilisation and burn rates by machine type ─────────────────────────

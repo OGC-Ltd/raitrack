@@ -1504,6 +1504,7 @@ describe('the checked shifts’ cumulative chart (user, 28 Dec 2026: burned fuel
       expect(h).not.toContain('Witnessed by a guard');
       expect(h).not.toContain('Guard not posted there');
       expect(h).not.toContain('fills the probe could read');
+      expect(h).not.toContain('Finding: controls at the fuel points');
     }
     expect(port).toContain('<div class="card-l">Operator identified by face</div>');
     expect(land).toMatch(/<div class="cols"><div><h2>Litres issued by fuel point<\/h2>[\s\S]*<h2>What stands out<\/h2>/);
