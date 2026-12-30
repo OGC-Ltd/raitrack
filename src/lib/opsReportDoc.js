@@ -1249,16 +1249,30 @@ ${legend(parts.filter(([, v]) => v > 0).map(([l, v, c]) => [`${l} ${n0(v)} (${pc
   // REPORT" on the summary's CASE 43 L/h). A type's rate is its machines' ratings averaged over the hours judged, e.g.
   // CASE 43.3 L/h from ratings of 20 to 100 L/h, and reads as one machine's rating or burn; vs std compares the same
   // litres without that average.
+  // vs std and Above std on the monitored shifts only, as Section 1's machine tables (user, 30 Dec 2026: "use
+  // monitored shifts only, like section 1"): a type's litres burned against its standard on those shifts, and the
+  // litres over expected of its machines above standard (beyond the normal band), from the printed figures
+  const typeShift = new Map();
+  for (const r of ms.lh.rows) {
+    const x = typeShift.get(r.group) ?? { consumedL: 0, standardL: 0, aboveL: 0, above: 0 };
+    x.consumedL += r.consumedL; x.standardL += r.standardL;
+    const a = r.work > 0 ? r.consumedL / r.work : null;
+    if (a != null && r.rate > 0 && (a - r.rate) / r.rate > NORMAL_BAND) { x.aboveL += whole(r.consumedL) - whole(r.standardL); x.above += 1; }
+    typeShift.set(r.group, x);
+  }
+  const typeVs = (g) => { const x = typeShift.get(g.group); return x?.standardL > 0 ? x.consumedL / x.standardL - 1 : null; };
+  const typeAbove = (g) => typeShift.get(g.group)?.aboveL ?? 0;
+  const allTypes = [...typeShift.values()].reduce((t, x) => ({ consumedL: t.consumedL + x.consumedL, standardL: t.standardL + x.standardL, aboveL: t.aboveL + x.aboveL }), { consumedL: 0, standardL: 0, aboveL: 0 });
   const useRows = planned.map((g) => [`<b>${esc(g.group)}</b>`, n0(g.machinesPlanned), n0(g.plannedH), g.untrackedH ? n0(g.untrackedH) : '–', n0(g.trackedH),
-    n0(g.runH), runPct(g.runShare), g.vsStd != null ? pct(g.vsStd, { signed: true }) : '–', g.excessL ? n0(g.excessL) : '–']);
+    n0(g.runH), runPct(g.runShare), typeVs(g) != null ? pct(typeVs(g), { signed: true }) : '–', typeAbove(g) ? n0(typeAbove(g)) : '–']);
   const useTotal = ['All types', n0(work.machines), n0(work.plannedH), n0(work.untrackedH), n0(work.trackedH), n0(work.runH), runPct(runShare),
-    shiftRatio != null ? pct(shiftRatio - 1, { signed: true }) : '–', n0(excessL)];
+    allTypes.standardL > 0 ? pct(allTypes.consumedL / allTypes.standardL - 1, { signed: true }) : '–', allTypes.aboveL ? n0(allTypes.aboveL) : '–'];
   // Bars in the run bands, as every planned-hours-run figure is coloured
   const runChart = hbars(planned.filter((g) => g.trackedH).sort((a, b) => b.runShare - a.runShare)
     .map((g) => ({ label: g.group, value: (g.runShare ?? 0) * 100, note: `${pct(g.runShare)} · ${n0(g.runH)} of ${n0(g.trackedH)} h`, fill: runBand(g.runShare ?? 0)[1] })),
   { w: W, row: 26, labelW: 150, right: 170, mx: 100, fmt: (v) => `${v}%`, ref: runShare != null ? runShare * 100 : null, refLabel: runShare != null ? `all types ${pct(runShare)}` : null });
-  const judgedTypes = groups.filter((g) => g.vsStd != null);
-  const allBelow = judgedTypes.length > 0 && judgedTypes.every((g) => g.vsStd < 0);
+  const judgedTypes = groups.filter((g) => typeVs(g) != null);
+  const allBelow = judgedTypes.length > 0 && judgedTypes.every((g) => typeVs(g) < 0);
   intro('s3', 'Section 3', 'Fleet utilisation and burn rates by machine type',
     `Tracked machines ran ${pct(runShare)} of their planned hours.`
     + (weakest.length ? ` ${andList(weakest.map((g, i) => `${i === 0 ? cap(plural(g.group)) : plural(g.group)} ${i === 0 ? 'ran ' : ''}${pct(g.runShare)}`))}` : '')
