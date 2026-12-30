@@ -1429,6 +1429,8 @@ describe('the checked shifts’ cumulative chart (user, 28 Dec 2026: burned fuel
     expect(km.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')).toContain('Department with the most fuel above standard FES 50 L on 1 machine FT 01 50 L Machine with the most fuel above standard FT 01 50 L above standard · FES 2.0 km/L against 3.0 Distance covered 390 km by 2 machines on 4 measured shifts');
     expect(km).toContain('<td class="">FT 09</td><td class="r">1 of 1</td>');
     expect(km).toContain('138% of expected');
+    // Section 2 starts a new page (user, 30 Dec 2026)
+    expect(html).toMatch(/data-brk="1"[^>]*><div class="kick">Section 2<\/div>/);
     // the km per litre table starts a page, the litres per hour table does not
     expect(html).toMatch(/data-brk="1"[^>]*><div class="pre"><h2>Fuel used against standard, by machine \(km per litre\)/);
     expect(html).toMatch(/data-brk="0"[^>]*><div class="pre"><h2>Fuel used against standard, by machine \(litres per hour\)/);

@@ -1132,7 +1132,7 @@ Confirm ${esc(top.ref)}’s rating with a dip test${loose ? ', and re-rate the c
   const pumpWords = `${count(pumps.length)} ${pumps.length && pumps.every((r) => r.label.startsWith('Logistics')) ? 'Logistics ' : ''}pump${s_(pumps.length)}`;
   intro('s2', 'Section 2', 'Fuel pumps, bowsers and the pump’s own checks',
     `${n0(fuel.fills)} fills to ${fuel.machines} machines from ${pts.rows.length} dispensing points.`
-    + (bowserShare > 0.5 ? ` The bowsers and the tanker (DB, DT) delivered ${kL(pts.bowserL)} (${pct(bowserShare)}), so field controls matter more than the ${pumpWords}.` : ''));
+    + (bowserShare > 0.5 ? ` The bowsers and the tanker (DB, DT) delivered ${kL(pts.bowserL)} (${pct(bowserShare)}), so field controls matter more than the ${pumpWords}.` : ''), true); // on a new page (user, 30 Dec 2026)
   blk('s2', `<h2>Litres dispensed by fuel point</h2>
 ${legend([['Bowsers and tanker (DB, DT)', NAVY], [`Logistics pumps`, STEEL]])}
 ${pchart}`);
