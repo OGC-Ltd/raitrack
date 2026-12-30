@@ -1280,6 +1280,23 @@ export function buildOpsReport(o) {
   const allPlanLines = (o.fuel?.lines ?? []).filter((l) => l.day >= firstDay && l.day <= lastDay && String(l.planStatus ?? '').toUpperCase() === 'APPROVED');
   standard.breakdown = breakdownFigures(fills, allPlanLines, o.review, standard.chartedBy);
   delete standard.chartedBy;
+  // Where the fuel to machines with no plan all month went, by type and department (Key findings, user, 29 Dec 2026):
+  // the same fills as the breakdown's noPlanMonth, so the finding and page 8 rest on one count
+  {
+    const reg = new Map((o.ops?.register ?? []).map((m) => [normUnit(m.reference), m]));
+    const planned = new Set(allPlanLines.map((l) => normRef(l.machine)).filter(Boolean));
+    const types = new Map(); const depts = new Map(); let litres = 0;
+    for (const f of fills) {
+      if (planned.has(normRef(f.machine))) continue;
+      const l = f.litres ?? 0; litres += l;
+      const t = equipmentGroup(reg.get(normUnit(f.machine))?.category, f.machine);
+      types.set(t, (types.get(t) ?? 0) + l);
+      const d = deptName(dkey(f.department));
+      depts.set(d, (depts.get(d) ?? 0) + l);
+    }
+    const top = (m) => [...m].sort((a, b) => b[1] - a[1]).map(([name, l]) => ({ name, litres: r1(l) }));
+    standard.breakdown.unplanned = { litres: r1(litres), types: top(types), depts: top(depts) };
+  }
   const points = pointFigures(fills);
   const plans = planFigures(o.ops, firstDay, lastDay);
   const standing = standingRefsOf(lines, o.ops?.register);

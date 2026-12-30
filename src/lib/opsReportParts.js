@@ -215,6 +215,12 @@ table.bd .r { text-align: right }
 table.bd tr.g td { font-weight: 700; background: ${SOFT} }
 table.bd tr.all td { font-weight: 700; border-top: .8pt solid ${INK}; border-bottom: none }
 table.bd td.i { padding-left: 6mm }
+.bd-cols { display: flex; gap: 6mm; align-items: flex-start }
+.bd-cols > .l { flex: 0 0 52% } .bd-cols > .r { flex: 1; min-width: 0 }
+.bd-cols .notes { font-size: 8.8pt }
+.bd-key { font-size: 8pt; color: ${INK}; margin-bottom: 1.5mm }
+.bd-key span { margin-right: 4mm } .bd-key i { display: inline-block; width: 5mm; border-top: .6mm solid; vertical-align: middle; margin-right: 1.5mm } .bd-key i.d { border-top-style: dashed }
+.bd-ch { margin-bottom: 3mm } .bd-ch .t { font-size: 9pt; font-weight: 700; color: ${INK}; margin-bottom: .5mm }
 table.bd td.i i { display: inline-block; width: 2.6mm; height: 2.6mm; border-radius: .4mm; margin-right: 1.8mm; vertical-align: -.3mm }
 table.t { width: 100%; border-collapse: collapse; font-size: 9.4pt; line-height: 1.3 }
 table.t th { text-align: left; font-weight: 700; font-size: 8.6pt; color: ${MUT}; border-bottom: .8pt solid ${INK}; padding: 1mm 1.2mm 1mm 0; vertical-align: bottom; line-height: 1.22;
