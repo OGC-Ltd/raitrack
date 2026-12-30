@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildOpsReport, pumpDays, monthDays, fuelPoint, equipmentGroup, unitRef, isTestAccount, deptName, outputUnit, outputChecks, refreshedUse, breakdownFigures } from './opsReport';
+import { buildOpsReport, pumpDays, monthDays, fuelPoint, tankPoint, equipmentGroup, unitRef, isTestAccount, deptName, outputUnit, outputChecks, refreshedUse, breakdownFigures } from './opsReport';
 import { opsReportHtml } from './opsReportDoc';
 import { workPlanMap } from './opsReportMap';
 import { toFixedEven, pct, runBand, n1, groupedBars } from './opsReportParts';
@@ -340,8 +340,8 @@ describe('the document', () => {
     const doc = opsReportHtml(report(), { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW, actions: true });
     expect(doc.filename).toBe('Operations-Performance-Report-KASULU-2026-11.pdf');
     expect(doc.html).toContain('Test and improve the accuracy of the GPS sensors and accelerometers.');
-    expect(doc.html).toContain('Caution: fuel point data');
-    expect(doc.html).toContain('The fueling data may not accurately represent the dispensing points because of the tests conducted in November.');
+    // the November caution box is gone: the fuel points are FactorySuite's tanks (user, 30 Dec 2026)
+    expect(doc.html).not.toContain('Caution: fuel point data');
     expect(doc.html).not.toContain('calibrating all bowsers and tanks');
     expect(doc.html).toContain('<th class="">By</th>');
     expect(doc.html).not.toContain('<th class="">Owner</th>');
@@ -355,8 +355,9 @@ describe('the document', () => {
     // the period by its first and last day (user, 4 Dec 2026: "1st November to 30th November")
     expect(doc.html).toContain('Reporting period: 1–30 November 2026');
     expect(doc.html).toContain('id="tpl-page"');
-    // the test accounts are named as such
-    expect(doc.html).toContain('“Dev Admin”');
+    // the test accounts are named as such, in the guards table (the fuel point finding that also named “Dev Admin” is gone:
+    // user, 30 Dec 2026, "remove this part")
+    expect(doc.html).toMatch(/<b>Test Guard<\/b> <span class="tag">TEST ACCOUNT<\/span>/);
     // Zone 4 has no fence here, so the map places it at the estate drawing's label
     const rep = report();
     const { svg, facts } = workPlanMap(rep.work.byLocation, { places: rep.places, roads: rep.roads, drawing: null });
@@ -380,7 +381,8 @@ describe('the document', () => {
     // the summary cards: one figure on each line (user, 29 Dec 2026, Sample 2), the planned hours on one card whose bar
     // splits them into parts that add up to them
     // page 2's machines card has a bar, no line, so three of its four cards have one
-    const lines = [...doc.html.matchAll(/<div class="card-s">([^<]*)<\/div>/g)].map((m) => m[1]).slice(3);
+    // up to Section 2, whose cards are checked with its pages
+    const lines = [...doc.html.slice(0, doc.html.indexOf('<div class="kick">Section 2')).matchAll(/<div class="card-s">([^<]*)<\/div>/g)].map((m) => m[1]).slice(3);
     expect(lines).toEqual([
       // the discrepancies card names the fuel point with the most, by count (user, 29 Dec 2026)
       'no fuel could be checked', 'Most cases recorded at Logistics 1 pump: 1',
@@ -922,11 +924,12 @@ describe('full-tank requests at the tank’s size (user, 3 Dec 2026: "we can pic
 describe('Section 2’s fuel point table', () => {
   const docOf = (fills) => printed(opsReportHtml(report({ ops: { ...OPS, fills } }), { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html);
   const pointRows = (html) => {
-    const at = html.indexOf('<h2>Fills, litres and the pump’s flags by fuel point');
+    const at = html.indexOf('<h2>Fills and flags by fuel point');
     const t = html.slice(html.indexOf('<table', at), html.indexOf('</table>', at));
     return [...t.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)].map((m) => [...m[1].matchAll(/<t[hd][^>]*>([\s\S]*?)<\/t[hd]>/g)].map((c) => c[1].replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').trim()));
   };
-  const says = (html) => /<div class="note pt-says">([^<]*)<\/div>/.exec(html)?.[1];
+  // what stands out under the table, a point each, read as one run of text
+  const says = (html) => { const at = html.indexOf('<h2>Fills and flags by fuel point'); const m = /<ul class="says">([\s\S]*?)<\/ul>/.exec(html.slice(at)); return m ? [...m[1].matchAll(/<li>([\s\S]*?)<\/li>/g)].map((x) => x[1].replace(/<[^>]+>/g, '')).join(' ') : undefined; };
   const pt = (id, dispenser, x = {}) => fill({ id, dispenser, machine: `M-${id}`, ...x });
   // DT-03 flags 9 fills of 10; DB-03 gives out the most and flags 1 of 13; two fills go past the tank's room, one with
   // no rise on its probe; EX-07 draws at two points, 9 hours apart
@@ -942,7 +945,7 @@ describe('Section 2’s fuel point table', () => {
   it('floors the total litres and allocates remainders so the rows and chart add up to All', () => {
     const html = docOf([pt('a', 'DB-02', { litres: 100.9 }), pt('b', 'DB-03', { litres: 200.9 })]);
     // The total is 301.8 L, floored to 301; the remainder goes to the first point with the largest fraction.
-    expect(pointRows(html).map((r) => [r[0], r[3]])).toEqual([['Fuel point', 'Litres'], ['DB-03', '201'], ['DB-02', '100'], ['All points', '301']]);
+    expect(pointRows(html).map((r) => [r[0], r[3]])).toEqual([['Fuel point', 'Litres'], ['DB-03', '201'], ['DB-02', '100'], ['All fuel points', '301']]);
     expect(html).toContain('100 L · 1 fill · 1 machine');
   });
 
@@ -955,18 +958,18 @@ describe('Section 2’s fuel point table', () => {
     // "EX-07" and "EX 07" are one machine: 3 hours apart is a refill within 6 hours
     const twice = [pt('q1', 'DB-03', { machine: 'EX-07', startedAt: '2026-11-17T07:00:00' }), pt('q2', 'DB-03', { machine: 'EX 07', startedAt: '2026-11-17T10:00:00' })];
     expect(report({ ops: { ...OPS, fills: twice } }).points.refills6h).toEqual([{ machine: 'EX 07', hours: 3 }]);
-    expect(says(docOf(twice))).toContain('1 fill came within 6 hours of the same machine’s last: EX 07 (3.0 h).');
+    // the refill point is gone from the page (user, 30 Dec 2026)
+    expect(says(docOf(twice))).not.toMatch(/within 6 hours|refuelled/);
   });
 
   it('says what the table shows, then what its harder columns mean (user, 3 Dec 2026, of the old note: "it does not make sense or give insight")', () => {
     const html = docOf(month);
-    expect(says(html)).toBe('DT-03 had a quantity flag on 9 of its 10 fills (90%), all for a sensor mismatch; DB-03, which gave out the most fuel, had the lowest rate, 8%.'
-      + ' 2 fills put in more than the probe showed room for in the tank, 312 L past the room in all.'
-      + ' One of them, 300 L into MTR-10, showed no rise on the probe: either that probe is faulty or the fuel went somewhere else.'
-      + ' 4 fills (15%) were made between 18:00 and 06:00, all from DB-03.'
-      + ' No machine was filled twice within 6 hours; the closest two fills of one machine were 9.0 hours apart (EX 07).');
-    expect(html).toContain('Caution: fuel point data');
-    expect(html).toContain('The fueling data may not accurately represent the dispensing points because of the tests conducted in November.');
+    // a short point each, its lead in bold (user, 30 Dec 2026: "natural and self explanatory")
+    expect(says(html)).toBe('DT-03 recorded the highest share of flagged fills: 9 of 10 (90%), all where the tank sensor reading did not match the quantity issued. DB-03 recorded the lowest, at 8%.'
+      + ' 2 fills exceeded the available tank capacity, by 312 L in total.'
+      + ' On one of these the tank sensor showed no rise in level, which points to either a sensor fault or fuel not reaching the tank: MTR-10 (300 L).'
+      + ' 4 fills (15%) took place during night hours (18:00–06:00), all at DB-03.');
+    expect(html).not.toContain('Caution: fuel point data');
     expect(html).not.toContain('All counts each machine once.');
     expect(html).not.toContain('the dispenser’s own meter');
     expect(html).not.toContain('where the probe gave it');
@@ -1254,7 +1257,8 @@ describe('landscape pages (operator, 28 Dec 2026: an option to have the report i
     const w = widths(make(true).html);
     expect(w.length).toBeGreaterThan(2);
     // Section 1's chart to its column beside the notes (user, 29 Dec 2026), the rest to the body
-    expect(w.every((x) => x === 1024 || x === 609)).toBe(true);
+    // and Section 2's charts to their half of the page (user, 30 Dec 2026)
+    expect(w.every((x) => x === 1024 || x === 609 || x === 499)).toBe(true);
     expect(w).toContain(609);
   });
 
@@ -1453,6 +1457,80 @@ describe('the checked shifts’ cumulative chart (user, 28 Dec 2026: burned fuel
     const rep2 = { ...base, standard: { ...base.standard, machineShifts: { lh: { rows: [row('B', 'No department', 300), row('A', 'Workshop', 200), row('C', 'FES', 100)] }, km: { rows: [] } } } };
     const text2 = printed(opsReportHtml(rep2, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
     expect(text2).toContain('Most fuel above standard Fuel with no department 200 L on 1 machine B 200 L Second Workshop 100 L on 1 machine A 100 L Departments with no machine above standard 1 of 2 FES');
+  });
+
+  it('names each fuel point by the tank FactorySuite says the fill came from, drums included (user, 30 Dec 2026)', () => {
+    expect(tankPoint('Log 2 Filling Station Tank 3')).toBe('Logistics 2 pump');
+    expect(tankPoint('Log 2 Filling Station Tank 4')).toBe('Logistics 2 pump');
+    expect(tankPoint('Log 1 Filling Station Tank 1')).toBe('Logistics 1 pump');
+    expect(tankPoint('DB - 02')).toBe('DB-02');
+    expect(tankPoint('DT-03')).toBe('DT-03');
+    expect(tankPoint('Fuel Drums')).toBe('Fuel drums');
+    // no tank recorded: the dispenser on the fill record
+    expect(tankPoint(null, 'DB01')).toBe('DB-01');
+    const fills = [fill({ id: 'a', litres: 100, dispenser: 'DB01' }), fill({ id: 'b', litres: 50, dispenser: 'DB02' }), fill({ id: 'c', litres: 300, dispenser: 'Logisitics 2 pump' }), fill({ id: 'd', litres: 60, dispenser: 'DB03' })];
+    const issues = [{ id: 'a', tank: 'Fuel Drums' }, { id: 'b', tank: 'DB - 02' }, { id: 'c', tank: 'Log 2 Filling Station Tank 4' }];
+    const rep = report({ ops: { ...OPS, fills }, fuel: { ...FUEL, issues } });
+    expect(rep.points.rows.map((r) => [r.label, r.fills, r.litres])).toEqual([['Logistics 2 pump', 1, 300], ['Fuel drums', 1, 100], ['DB-03', 1, 60], ['DB-02', 1, 50]]);
+    expect(rep.points.bowserL).toBe(110);
+    const html = printed(opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html);
+    // full litres and the share, no judgement; drums in the legend
+    expect(html).toContain('4 fills to 1 machine from 4 fuel points. The bowsers and the tanker gave out 110 L, 22% of all fuel issued.');
+    expect(html).toContain('Bowsers, tanker and drums');
+  });
+
+  it('lays Section 2 out as approved: cards, plain headings, and in landscape the chart beside what stands out (user, 30 Dec 2026)', () => {
+    const rep = report();
+    const port = printed(opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html);
+    const land = printed(opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW, landscape: true }).html);
+    for (const h of [port, land]) {
+      expect(h).toContain('<h1>Fuel points: where fuel was issued and how each fill was checked</h1>');
+      expect(h).toContain('<div class="card-l">Fills with a quantity flag</div>');
+      expect(h).toContain('<h2>Flags raised on the fills</h2>');
+      expect(h).toContain('<h2>Who witnessed the fills</h2>');
+      expect(h).toContain('Night fills<br>(18:00–06:00)');
+      expect(h).not.toContain('Fuel pumps, bowsers and the pump’s own checks');
+      expect(h).not.toContain('Flags FactorySuite raised');
+      // the guard cards add up to all fills, the test account's inside them (user, 30 Dec 2026: "that card is contradicting")
+      const val = (l) => { const m = new RegExp(`<div class="card-l">${l}</div><div class="card-v">([^<]*)</div><div class="card-s">([\\s\\S]*?)</div></div>(?=<div class="card"|</div>)`).exec(h); return m && [m[1], m[2].replace(/<[^>]*>/g, '')]; };
+      const [p, pS] = val('Guard posted at the fuel point');
+      const [, nS] = val('Guard not posted at the fuel point');
+      const [g] = val('No guard recorded');
+      const [t, tS] = val('Signed by the test account');
+      const all = Number(/of ([\d,]+) fills/.exec(pS)[1].replace(/,/g, ''));
+      const num = (x) => Number(/[\d,]+/.exec(x)[0].replace(/,/g, ''));
+      expect(num(p) + num(nS) + num(g)).toBe(all);
+      expect(num(t)).toBe(1);
+      expect(tS).toContain('L under “Test Guard”; counted in the cards above');
+      expect(h).not.toContain('Witnessed by a guard');
+      expect(h).not.toContain('Guard not posted there');
+      expect(h).not.toContain('fills the probe could read');
+      expect(h).not.toContain('Finding: controls at the fuel points');
+      expect(h).toContain('Guard assigned at fuel point');
+      expect(h).toContain('Percentage<br>absent');
+      expect(h).not.toContain('Guard who witnessed the fill');
+    }
+    expect(port).toContain('<div class="card-l">Operator identified by face</div>');
+    expect(land).toMatch(/<div class="cols"><div><h2>Litres issued by fuel point<\/h2>[\s\S]*<h2>What stands out<\/h2>/);
+    // in landscape the table starts its own page
+    expect(land).toMatch(/data-brk="1"[^>]*data-title="Fills and flags by fuel point"/);
+    expect(port).toMatch(/data-brk="0"[^>]*data-title="Fills and flags by fuel point"/);
+  });
+
+  it('groups the fills with no probe rise by machine, and gives every probe check a row, a pending one too (user, 30 Dec 2026)', () => {
+    const fills = [fill({ id: 'a', machine: 'WL-05', litres: 500, sensorRiseL: 0 }), fill({ id: 'b', machine: 'WL-05', litres: 480, sensorRiseL: 0 }),
+      fill({ id: 'c', machine: 'DZ-04', litres: 600, sensorRiseL: 0 }), fill({ id: 'd', machine: 'EX-18', litres: 100, sensorCheck: 'PENDING' }),
+      fill({ id: 'e', machine: 'EX-07', litres: 500, sensorRiseL: 490 })];
+    const html = printed(opsReportHtml(report({ ops: { ...OPS, fills } }), { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html);
+    const text = html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+    expect(text).toContain('On 3 of these the tank sensor showed no rise in level, which points to either a sensor fault or fuel not reaching the tank: WL-05 (980 L, 2 fills) and DZ-04 (600 L).');
+    expect(text).toContain('Did the probe sensor confirm the fuel issued reached the tank?');
+    // the fixture's fills carry the check MATCH unless told otherwise; an empty answer is left off the bar
+    expect(text).toContain('Yes: the tank rose by the litres issued 4 (80%)');
+    expect(text).not.toContain('No: the rise did not match 0');
+    expect(text).toContain('Could not be checked 1 (20%)');
+    expect(text).toContain('Could not be checked: pending 1.');
+    expect(text).not.toContain('The tank probe’s check');
   });
 
   it('counts two windows that share a start as two shifts, as the review does (MTR-12, 21 and 22 Dec 2026)', () => {
