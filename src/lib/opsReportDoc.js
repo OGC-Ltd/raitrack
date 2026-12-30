@@ -881,6 +881,9 @@ ${legend([['Fuel used (tank sensors)', TINT], ['Requested', STEEL], ['Issued on 
   ['Department', 'Machines', 'Fills', 'Fuel requested (L)', 'Issued against<br>requested quantity (L)', 'Issued with no<br>requested quantity (L)', 'Total issued (L)', 'Used (L)', 'Issued vs<br>requested'], rows1.map(byOrder),
   // what each column means, in a note (user, 18 Dec 2026: "Checked" was vague for an executive report)
   { total: byOrder(tot1), post: `<div class="note"><b>Note:</b> ${deptNote}</div>`, brk: true });
+  // the charts' pages are moved after the machines above standard, just before the Fuel by machine tables they total
+  // (user, 30 Dec 2026: "move one page up and the other one down")
+  const chartsFrom = blocks.length;
   // Where the fuel issued went, before the two charts (user, 29 Dec 2026: "these two charts here now im sure will bring
   // too many questions"): every litre, in the charts or not, the lines adding up to the litres issued. Only with the
   // litres per hour chart, and only when its lines add up (breakdownFigures `ok`)
@@ -999,6 +1002,7 @@ ${legend([
   ], { stack: true })}
 <div class="note"><b>Note:</b> All three lines cover the same ${n0(kn)} shift${s_(kn)}. Expected is the km each machine’s tracker recorded divided by its standard km per litre. Elsewhere in this report these machines are checked on the month, from the km and the fuel issued between their fills, so this chart’s figures are not part of the fuel above standard on the other pages.</div>`);
   }
+  const chartBlocks = blocks.splice(chartsFrom, blocks.length - chartsFrom);
   // In the order the reader works it out (user, 30 Dec 2026, mock-up approved): how it was checked, the work, the rate
   // and the fuel that allows, the fuel it took, and how far over; the multiple kept ("stick to the x")
   const rateOf = (t) => (t.rate == null ? '–' : `${Number.isInteger(t.rate) ? n0(t.rate) : n1(t.rate)} ${kmBased(t) ? 'km/L' : 'L/h'}`);
@@ -1077,6 +1081,7 @@ Confirm ${esc(top.ref)}’s rating with a dip test${loose ? ', and re-rate the c
         // the km per litre table on a page of its own (user, 30 Dec 2026: "this should start in a different page")
         brk: km });
   };
+  blocks.push(...chartBlocks);
   machineTable(ms.lh, false);
   machineTable(ms.km, true);
 

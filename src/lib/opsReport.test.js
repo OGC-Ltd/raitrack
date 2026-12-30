@@ -1346,10 +1346,18 @@ describe('the checked shifts’ cumulative chart (user, 28 Dec 2026: burned fuel
       { day: '2026-11-16', consumedL: 50, standardL: 60, issuedL: 40, shifts: 1 },
     ];
     const breakdown = { total: 500, charted: 160, noPlan: 90, notMeasured: 150, noStd: 100, noPlanAll: 120, noPlanMonth: 30, ok: true };
-    const rep = { ...base, fuel: { ...base.fuel, litres: 500, fills: 9 }, standard: { ...base.standard, shifts: { ...base.standard.shifts, judged: 3 }, measuredShifts: 5, shiftDays, breakdown } };
+    const rep = { ...base, fuel: { ...base.fuel, litres: 500, fills: 9 }, standard: { ...base.standard, shifts: { ...base.standard.shifts, judged: 3 }, measuredShifts: 5, shiftDays, breakdown,
+      top: [{ ref: 'EX 18', group: 'Excavators', dept: 'Irrigation', judgedOn: 'shifts', rate: 30, basis: 'HOUR', work: 5.8, judgedL: 508.6, standardL: 172.3, excessL: 336.6, ratio: 508.6 / 172.3, litres: 493, shifts: 1, refills: 0, tracked: true }],
+      machineShifts: { lh: { rows: [{ machine: 'EX 18', group: 'Excavators', rate: 30, planned: 2, shifts: 1, work: 5.8, consumedL: 508.6, standardL: 172.3 }] }, km: { rows: [] } } } };
     const html = opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW }).html;
     const at = html.indexOf('<h2>Where the fuel issued went</h2>');
     expect(at).toBeGreaterThan(-1);
+    // machines above standard first, then where the fuel issued went and its charts, then Fuel by machine (user, 30 Dec 2026)
+    const top = html.indexOf('<h2>Machines using the most fuel above standard');
+    const ms = html.indexOf('<h2>Fuel by machine on monitored shifts');
+    expect(top).toBeGreaterThan(-1);
+    expect(top).toBeLessThan(at);
+    expect(at).toBeLessThan(ms);
     // the full-size litres per hour page is left out: the chart is here, small (29 Dec 2026)
     expect(html).not.toContain('machines rated in litres per hour (cumulative)</h2>');
     const page = html.slice(at, html.indexOf('</table>', at));
