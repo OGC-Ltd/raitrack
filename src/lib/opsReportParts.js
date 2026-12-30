@@ -25,6 +25,10 @@ export const GOLD = '#c8963e';
 export const STEEL = '#8fa9c2';
 export const LIGHT = '#d9dde1';
 export const TINT = '#c9d6e3';
+/** Between STEEL and NAVY: the third part of a card's bar, apart from both on the navy card. */
+export const SLATE = '#4d6680';
+/** A warm red for the small part of a card's bar that needs looking at (fuel with no request). */
+export const CORAL = '#e07a5f';
 export const FAV = '#1e6b3a';
 export const ADV = '#a33030';
 /** The gold darkened for text: 5.2:1 on white, 4.7:1 on a total row (#c8963e is 2.7:1). */
@@ -181,6 +185,43 @@ h3 { font-size: 10.5pt; font-weight: 700; margin: 0 0 1.4mm }
 .card-v { font-family: Lora, Georgia, serif; font-size: 22pt; line-height: 1.1; margin: 1.1mm 0 .9mm; white-space: nowrap }
 .card-v small { font-size: 11pt; opacity: .9 }
 .card-s { font-size: 9pt; opacity: .92; line-height: 1.27 }
+.card-w { grid-column: span 2 }
+.card-bar { display: flex; height: 6mm; border-radius: .8mm; overflow: hidden; margin: 3.2mm 0 1.6mm; background: rgba(255,255,255,.14) }
+.card-bar div { height: 100% }
+.card-bar { position: relative }
+.card-bar span { position: absolute; top: 0; height: 100%; display: flex; align-items: center; justify-content: center; font-size: 7.6pt; font-weight: 700; white-space: nowrap }
+.card-mini { display: flex; height: 2.2mm; border-radius: 1.1mm; overflow: hidden; margin: 1.4mm 0 1.6mm; background: rgba(255,255,255,.14) }
+.card-mini div { height: 100% }
+.card-key { display: flex; flex-wrap: wrap; gap: 1mm 4.5mm; font-size: 8.6pt; margin-bottom: 1.4mm }
+.card-key i { display: inline-block; width: 2.6mm; height: 2.6mm; margin-right: 1.3mm; vertical-align: -.25mm }
+.card-cmp { display: grid; grid-template-columns: auto 1fr; gap: 1.2mm 3.5mm; align-items: center; font-size: 9pt; margin: 1.8mm 0 1.6mm }
+.card-cmp div { height: 4.2mm; border-radius: .6mm }
+.s1-grid { display: grid; grid-template-columns: 1.55fr 1fr; gap: 6mm; align-items: start }
+.notes { background: ${SOFT}; border-left: 1.3mm solid ${GOLD}; padding: 3.2mm 4.2mm; font-size: 9.6pt; line-height: 1.45 }
+.notes b.h { display: block; font-size: 9pt; letter-spacing: .1em; text-transform: uppercase; color: ${NAVY}; margin-bottom: 2mm }
+.notes p { margin: 0 0 2.4mm }
+.notes p:last-child { margin-bottom: 0 }
+.bd-total { font-size: 10.5pt; margin: 1mm 0 1.6mm }
+.bd-total b { font-size: 14pt }
+.bd-bar { display: flex; height: 8.5mm; border-radius: .8mm; overflow: hidden }
+.bd-bar span { display: flex; align-items: center; justify-content: center; color: #fff; font-size: 8pt; font-weight: 700; white-space: nowrap; overflow: hidden }
+.bd-brace { display: flex; gap: 1mm; font-size: 8.4pt; color: ${MUT}; margin: 1.2mm 0 3.5mm }
+.bd-brace div { border-top: .6mm solid ${NAVY}; padding-top: .8mm; text-align: center }
+.bd-brace div.n { border-color: ${LIGHT} }
+table.bd { width: 100%; border-collapse: collapse; font-size: 9.6pt; margin-bottom: 3.5mm }
+table.bd th { text-align: left; font-size: 8.6pt; color: ${MUT}; border-bottom: .8pt solid ${INK}; padding: 1mm 1.2mm }
+table.bd td { padding: 1.3mm 1.2mm; border-bottom: .3pt solid ${LIGHT} }
+table.bd .r { text-align: right }
+table.bd tr.g td { font-weight: 700; background: ${SOFT} }
+table.bd tr.all td { font-weight: 700; border-top: .8pt solid ${INK}; border-bottom: none }
+table.bd td.i { padding-left: 6mm }
+.bd-cols { display: flex; gap: 6mm; align-items: flex-start }
+.bd-cols > .l { flex: 0 0 52% } .bd-cols > .r { flex: 1; min-width: 0 }
+.bd-cols .notes { font-size: 8.8pt }
+.bd-key { font-size: 8pt; color: ${INK}; margin-bottom: 1.5mm }
+.bd-key span { margin-right: 4mm } .bd-key i { display: inline-block; width: 5mm; border-top: .6mm solid; vertical-align: middle; margin-right: 1.5mm } .bd-key i.d { border-top-style: dashed }
+.bd-ch { margin-bottom: 3mm } .bd-ch .t { font-size: 9pt; font-weight: 700; color: ${INK}; margin-bottom: .5mm }
+table.bd td.i i { display: inline-block; width: 2.6mm; height: 2.6mm; border-radius: .4mm; margin-right: 1.8mm; vertical-align: -.3mm }
 table.t { width: 100%; border-collapse: collapse; font-size: 9.4pt; line-height: 1.3 }
 table.t th { text-align: left; font-weight: 700; font-size: 8.6pt; color: ${MUT}; border-bottom: .8pt solid ${INK}; padding: 1mm 1.2mm 1mm 0; vertical-align: bottom; line-height: 1.22;
   white-space: nowrap }
@@ -255,6 +296,51 @@ export const LANDSCAPE_CSS = `
 /** A card as in the monthly report: navy, white text, a line icon in a faint circle. */
 export const card = (label, value, sub, ic = null) =>
   `<div class="card">${ic ? `<div class="card-ic">${icon(ic, 17, '#fff')}</div>` : ''}<div class="card-l">${esc(label)}</div><div class="card-v">${value}</div><div class="card-s">${sub}</div></div>`;
+
+/**
+ * A card two columns wide whose bar splits a whole into parts that add up to it, each named with its figure under
+ * the bar (user, 29 Dec 2026, Sample 2: "really liked how sample 2 uses the graphics to display the information").
+ * `parts`: [name, value, its text, colour]; a part of 0 keeps its name but no width.
+ */
+// `zones`: words written on the bar, [text, first part, last part, colour], each centred over the parts it names; a zone
+// under a fifth of the bar is too narrow for its words and has none (user, 29 Dec 2026: monitored and not monitored
+// shifts on the planned hours bar)
+export const barCard = (label, parts, sub, ic = null, zones = []) => {
+  const total = parts.reduce((t, [, v]) => t + Math.max(v, 0), 0);
+  const share = (i) => (total > 0 ? Math.max(parts[i][1], 0) / total : 0);
+  const words = zones.map(([t, a, b, c]) => {
+    let from = 0; for (let i = 0; i < a; i += 1) from += share(i);
+    let w = 0; for (let i = a; i <= b; i += 1) w += share(i);
+    return w >= 0.2 ? `<span style="left:${(from * 100).toFixed(2)}%;width:${(w * 100).toFixed(2)}%;color:${c}">${t}</span>` : '';
+  }).join('');
+  const segs = parts.filter(([, v]) => v > 0).map(([, v, , c]) => `<div style="width:${((v / total) * 100).toFixed(2)}%;background:${c}"></div>`).join('') + words;
+  const key = parts.map(([n, , t, c]) => `<span><i style="background:${c}"></i>${esc(n)} ${t}</span>`).join('');
+  return `<div class="card card-w">${ic ? `<div class="card-ic">${icon(ic, 17, '#fff')}</div>` : ''}<div class="card-l">${esc(label)}</div>`
+    + `<div class="card-bar">${segs}</div><div class="card-key">${key}</div>${sub ? `<div class="card-s">${sub}</div>` : ''}</div>`;
+};
+
+/**
+ * A wide card comparing amounts on one scale, a bar each with its words to its left (user, 29 Dec 2026: Section 1's
+ * requested against issued). `rows`: [text, value, colour].
+ */
+export const compareCard = (label, rows, sub) => {
+  const mx = Math.max(0, ...rows.map(([, v]) => v || 0));
+  const bars = rows.map(([t, v, c]) => `<span>${t}</span><div style="width:${mx > 0 ? ((Math.max(v, 0) / mx) * 100).toFixed(2) : 0}%;background:${c}"></div>`).join('');
+  return `<div class="card card-w"><div class="card-l">${esc(label)}</div><div class="card-cmp">${bars}</div>${sub ? `<div class="card-s">${sub}</div>` : ''}</div>`;
+};
+
+/**
+ * A card of the usual size whose figure is split by a thin bar under it, each part named in the key (user, 29 Dec
+ * 2026: the machines on approved plans as 122 with trackers and 97 without, not "122 of the 188 monitored units").
+ * `parts`: [text, value, colour].
+ */
+export const splitCard = (label, value, parts, ic = null) => {
+  const total = parts.reduce((t, [, v]) => t + Math.max(v, 0), 0);
+  const segs = total > 0 ? parts.filter(([, v]) => v > 0).map(([, v, c]) => `<div style="width:${((v / total) * 100).toFixed(2)}%;background:${c}"></div>`).join('') : '';
+  const key = parts.map(([t, , c]) => `<span><i style="background:${c}"></i>${t}</span>`).join('');
+  return `<div class="card">${ic ? `<div class="card-ic">${icon(ic, 17, '#fff')}</div>` : ''}<div class="card-l">${esc(label)}</div><div class="card-v">${value}</div>`
+    + `<div class="card-mini">${segs}</div><div class="card-key">${key}</div></div>`;
+};
 
 const plain = (c) => String(c ?? '').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
 const isBold = (s) => /<b[\s>]/.test(s) || s.includes('class="b');
@@ -392,6 +478,37 @@ export function groupedBars(cats, series, { w = FULL_W, h = 250, unit = ' L', la
   return svg(w, h, out.join(''));
 }
 
+/**
+ * Grouped bars lying down: a row a category, a thin bar a series, its label in a column at the right (user, 29 Dec
+ * 2026: Section 1's used, requested and issued on requests by department). series: [{ name, values, fill }].
+ */
+/** Section 1's chart column, 1.55 of 2.55 of the body less the 6 mm gap: drawn to it, its type stays true to size. */
+export const s1ChartW = (w) => Math.round(((w - 6 * (96 / 25.4)) * 1.55) / 2.55);
+
+export function groupedHbars(cats, series, { w = FULL_W, labelW = 110, right = 52, bar = 5, labels = null } = {}) {
+  const k = series.length;
+  // 25 px a row of three: twelve departments in 300 px, so the chart and the cards share the section's first page,
+  // landscape too
+  const row = bar * k + 1.5 * (k - 1) + 7;
+  const top = 2; const bodyH = row * cats.length;
+  // no axis under it, as the approved design (user, 29 Dec 2026): the table on the next page gives every figure, and
+  // the page keeps room for the cards and the chart together
+  const h = top + bodyH + 4;
+  const pw = w - labelW - right;
+  const topv = Math.max(0, ...series.flatMap((s) => s.values.map((v) => v || 0))) || 1;
+  const out = [`<line x1="${labelW}" x2="${labelW}" y1="${top}" y2="${top + bodyH}" stroke="${MUT}" stroke-width="1"/>`];
+  cats.forEach((c, i) => {
+    const y = top + row * i + 3.5;
+    out.push(`<text x="${labelW - 8}" y="${f1(y + (row - 7) / 2 + 4.5)}" text-anchor="end" fill="${INK}" font-size="12.5">${esc(c)}</text>`);
+    series.forEach((s, j) => {
+      const v = s.values[i] || 0;
+      if (v > 0) out.push(`<rect x="${labelW}" y="${f1(y + j * (bar + 1.5))}" width="${f1(Math.max((pw * v) / topv, 1))}" height="${bar}" fill="${s.fill}"/>`);
+    });
+    if (labels?.[i]) out.push(`<text x="${w - 4}" y="${f1(y + (row - 7) / 2 + 4.5)}" text-anchor="end" font-weight="700" fill="${INK}" font-size="12">${esc(labels[i])}</text>`);
+  });
+  return svg(w, h, out.join(''));
+}
+
 /** items: [{ label, value, note, alt, fill }]: the value as a bar, its note after it; alt draws it gold. */
 export function hbars(items, { w = FULL_W, row = 26, labelW = 150, right = 190, unit = '', mx = null, fmt = null, ref = null, refLabel = null, fill = NAVY, altFill = GOLD } = {}) {
   const fmtV = fmt ?? ((v) => `${n0(v)}${unit}`);
@@ -469,9 +586,15 @@ export function dumbbell(items, { w = FULL_W, row = 26, labelW = 96, right = 84,
   return svg(w, h, out.join(''));
 }
 
-/** series: [{ name, values, dash, width, stroke }]; fillBetween [i, j] shades between two series. */
+/**
+ * series: [{ name, values, dash, width, stroke, end }]; fillBetween [i, j] shades between two series. A series' `end`
+ * is printed beside its last point, in its colour (user, 29 Dec 2026: each line ends with its total), the labels
+ * kept apart so none sits on another.
+ */
 export function linesChart(xlabels, series, { w = FULL_W, h = 210, unit = ' L', fillBetween = null, endLabel = null, xticksEvery = 7 } = {}) {
-  const left = 62; const right = 30; const top = 22; const bottom = 28;
+  const ends = series.filter((s) => s.end);
+  const left = 62; const top = 22; const bottom = 28;
+  const right = ends.length ? Math.ceil(Math.max(...ends.map((s) => textWidth(s.end, 12, true)))) + 16 : 30;
   const pw = w - left - right; const ph = h - top - bottom;
   const mx = Math.max(0, ...series.flatMap((s) => s.values.filter((v) => v != null)));
   const [topv, ticks] = nice(mx);
@@ -493,12 +616,28 @@ export function linesChart(xlabels, series, { w = FULL_W, h = 210, unit = ' L', 
     const pts = s.values.map((v, i) => (v == null ? null : `${f1(X(i))},${f1(Y(v))}`)).filter(Boolean).join(' ');
     out.push(`<polyline points="${pts}" fill="none" stroke="${s.stroke ?? NAVY}" stroke-width="${s.width ?? 2.4}" stroke-linejoin="round"${s.dash ? ` stroke-dasharray="${s.dash}"` : ''}/>`);
   }
+  // A date label too close to the last one is left out, so the two never run together ("28 Dec29 Dec")
+  const lastW = n ? textWidth(String(xlabels[n - 1]), 12) : 0;
+  const clear = (i) => i === n - 1 || X(n - 1) - X(i) >= (textWidth(String(xlabels[i]), 12) + lastW) / 2 + 8;
   xlabels.forEach((lab, i) => {
-    if (i % xticksEvery === 0 || i === n - 1) {
+    if ((i % xticksEvery === 0 || i === n - 1) && clear(i)) {
       out.push(`<line x1="${f1(X(i))}" x2="${f1(X(i))}" y1="${top + ph}" y2="${top + ph + 4}" stroke="${MUT}"/>`);
       out.push(`<text x="${f1(X(i))}" y="${top + ph + 18}" text-anchor="middle" fill="${INK}" font-size="12">${esc(lab)}</text>`);
     }
   });
+  if (ends.length) {
+    const at = ends.map((s) => {
+      const vals = s.values.filter((v) => v != null);
+      return { s, y: Y(vals.length ? vals[vals.length - 1] : 0) };
+    }).sort((a, b) => a.y - b.y);
+    // 14 px apart at least, top down, then pulled back up if the last went below the plot
+    for (let i = 1; i < at.length; i++) at[i].y = Math.max(at[i].y, at[i - 1].y + 14);
+    const over = at.length ? at[at.length - 1].y - (top + ph) : 0;
+    if (over > 0) for (const a of at) a.y -= over;
+    for (const { s, y } of at) {
+      out.push(`<text x="${f1(X(n - 1) + 8)}" y="${f1(y + 4)}" fill="${s.endFill ?? s.stroke ?? NAVY}" font-size="12" font-weight="700">${esc(s.end)}</text>`);
+    }
+  }
   if (endLabel) {
     const [txt, v] = endLabel;
     out.push(`<text x="${f1(X(n - 1) - 4)}" y="${f1(Y(v) - 8)}" text-anchor="end" font-weight="700" fill="${INK}" font-size="12.5">${esc(txt)}</text>`);
