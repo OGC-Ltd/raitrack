@@ -1011,7 +1011,7 @@ ${legend([
   tblk('s1', 'Machines using the most fuel above standard', `<h2>Machines using the most fuel above standard</h2>
 <div class="sub">Expected consumption is the standard burn rate × the work done. Actual consumption is the fuel measured by tank sensors on monitored shifts or, where shifts cannot be measured, the fuel issued over the month.</div>`,
   ['Machine', 'Type', 'Department', 'Work done', 'Standard<br>rate', 'Expected<br>consumption (L)', 'Actual<br>consumption (L)', 'Above standard<br>consumption (L)', 'Actual vs<br>expected'], topRows,
-  { align: ['l', 'l', 'l', 'r', 'r', 'r', 'r', 'r', 'r'], widths: ['11%', '15%', '12%', '9%', '9%', '11%', '11%', '12%', '10%'], over: [['', 3], ['What it should have used', 3], ['What it took', 3]] });
+  { align: ['l', 'l', 'l', 'r', 'r', 'r', 'r', 'r', 'r'], widths: ['11%', '15%', '12%', '9%', '9%', '11%', '11%', '12%', '10%'], over: [['', 3], ['What should have been used', 3], ['What was actually used', 3]] });
   if (top) {
     const rateU = topHours ? 'L/h' : 'km/L';
     const allow = top.rate ? (topHours ? top.work * top.rate : top.work / top.rate) : null;
