@@ -229,6 +229,13 @@ table.t tr.over th { border-bottom: 0; padding-bottom: .4mm }
 /* each label's rule stops short of the next, so the groups read apart (user, 30 Dec 2026: "a straight line defies its purpose") */
 table.t tr.over th.c { text-align: center }
 table.t tr.over th.c span { display: block; border-bottom: .6pt solid ${MUT}; margin: 0 2.5mm; padding-bottom: .6mm }
+/* two blocks of columns that answer different questions, each under its own bar (user, 31 Dec 2026: "so that they dont conflict") */
+table.t tr.band th { border: 0; padding: 1.1mm 1mm; text-align: center; color: #fff; line-height: 1.25 }
+table.t tr.band th small { display: block; font-weight: 400; font-size: 7.8pt }
+table.t tr.band th.gap { border-left: 2mm solid #fff }
+table.t tr.band th.b0 { background: #fff; padding: 0 } table.t tr.band th.b1 { background: #5b7f99 } table.t tr.band th.b2 { background: #4a4a4a }
+table.t th.sh, table.t td.sh, table.t tr.all td.sh { background: #eef3f7 }
+table.t th.gap, table.t td.gap { border-left: 2mm solid #fff }
 table.t td { padding: 1.15mm 1.2mm 1.15mm 0; border-bottom: .4pt solid #e2e2e2; vertical-align: top }
 table.t td + td, table.t th + th { padding-left: 1.8mm }
 table.t.dense td + td, table.t.dense th + th { padding-left: 1.2mm }
@@ -351,9 +358,9 @@ const isBold = (s) => /<b[\s>]/.test(s) || s.includes('class="b');
  * Column widths for a dense table (10 or more columns), as percentages: every title and every
  * figure gets its one-line width, and the first column, the row labels, takes the rest. Its labels
  * wrap only when the figures leave too little room (operator, 2 Dec 2026: a column title never
- * wraps or is cut).
+ * wraps or is cut). `even`: spare width is shared by every column alike, so short row labels leave no gap after them.
  */
-export function fitWidths(head, rows, total = null, width = FULL_W) {
+export function fitWidths(head, rows, total = null, width = FULL_W, even = false) {
   const mm = 96 / 25.4;
   const n = head.length;
   const pad = [1.2 * mm, ...Array(n - 1).fill(2.4 * mm)];
@@ -373,7 +380,9 @@ export function fitWidths(head, rows, total = null, width = FULL_W) {
   const rest = want.slice(1).reduce((s, x) => s + x, 0);
   const free = width - rest - want[0];
   let ws;
-  if (free >= 0) {
+  if (free >= 0 && even) {
+    ws = want.map((x) => x + free / n);
+  } else if (free >= 0) {
     ws = [want[0] + free / 2, ...want.slice(1).map((x) => x + ((free / 2) * x) / rest)];
   } else {
     // The row labels wrap: their column still holds its title and each label's longest unbreakable
@@ -395,20 +404,25 @@ const cls = (a) => (a === 'r' ? 'r' : a === 'c' ? 'c' : '');
 
 /**
  * A table: rows are arrays of cells (HTML), or { group } for a heading row; over, titles spanning columns above theirs. Column titles never
- * wrap (CSS nowrap); a table of 10 or more columns closes its column gaps so they still fit.
+ * wrap (CSS nowrap); bands, coloured bars over blocks of columns, [title, words under it, columns, class], and marks, a class
+ * for a column's every cell (sh: shaded, gap: a space before it). A table of 10 or more columns closes its column gaps so they still fit.
  */
-export function table(head, rows, { total = null, align = null, widths = null, split = false, over = null } = {}) {
+export function table(head, rows, { total = null, align = null, widths = null, split = false, over = null, bands = null, marks = {} } = {}) {
+  const cl = (...x) => x.filter(Boolean).join(' ');
   const al = align ?? ['l', ...Array(head.length - 1).fill('r')];
   const klass = `t${head.length >= 10 ? ' dense' : ''}${split ? ' split' : ''}`;
   const cols = widths ? `<colgroup>${widths.map((w) => `<col style="width:${w}">`).join('')}</colgroup>` : '';
-  const th = head.map((h, i) => `<th class="${cls(al[i])}">${h}</th>`).join('');
+  const th = head.map((h, i) => `<th class="${cl(cls(al[i]), marks[i])}">${h}</th>`).join('');
   const body = rows.map((r) => (!Array.isArray(r)
     ? `<tr class="grp"><td colspan="${head.length}">${esc(r.group)}</td></tr>`
-    : `<tr>${r.map((c, i) => `<td class="${cls(al[i])}">${c}</td>`).join('')}</tr>`)).join('');
-  const all = total ? `<tr class="all">${total.map((c, i) => `<td class="${al[i] === 'r' ? 'r' : ''}">${c}</td>`).join('')}</tr>` : '';
+    : `<tr>${r.map((c, i) => `<td class="${cl(cls(al[i]), marks[i])}">${c}</td>`).join('')}</tr>`)).join('');
+  const all = total ? `<tr class="all">${total.map((c, i) => `<td class="${cl(al[i] === 'r' ? 'r' : '', marks[i])}">${c}</td>`).join('')}</tr>` : '';
   // over: a row of titles above the column titles, [title, columns spanned] each ('' for none)
-  const top = over ? `<tr class="over">${over.map(([h, n]) => `<th colspan="${n}" class="${h ? 'c' : ''}">${h ? `<span>${h}</span>` : ''}</th>`).join('')}</tr>` : '';
-  return `<table class="${klass}">${cols}<thead>${top}<tr>${th}</tr></thead><tbody>${body}${all}</tbody></table>`;
+  const band = bands ? `<tr class="band">${bands.map(([h, sub, n, k]) => `<th colspan="${n}" class="${k}">${h}${sub ? `<small>${sub}</small>` : ''}</th>`).join('')}</tr>` : '';
+  let at = 0;
+  const markAt = (n) => { const m = marks[at]; at += n; return m; };
+  const top = over ? `<tr class="over">${over.map(([h, n]) => `<th colspan="${n}" class="${cl(h ? 'c' : '', markAt(n))}">${h ? `<span>${h}</span>` : ''}</th>`).join('')}</tr>` : '';
+  return `<table class="${klass}">${cols}<thead>${band}${top}<tr>${th}</tr></thead><tbody>${body}${all}</tbody></table>`;
 }
 
 /** items: [name, colour] or [name, colour, 'line' | 'dash' | 'dot' | 'bar']. */

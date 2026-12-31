@@ -664,6 +664,28 @@ function trackedRefsOf(fuel, units) {
   return new Set((fuel?.machines ?? []).filter((m) => m.vehicleId && (!live.size || live.has(m.vehicleId))).map((m) => normRef(m.reference)));
 }
 
+/**
+ * Each machine's tank balance over the month, by its tracker's fuel sensor (user, 31 Dec 2026): `opening` is the tank
+ * at the end of the last day of the month before, `closing` at the end of the month's last day, or its latest reading
+ * while the month runs. Both from the server's fuel/tank-state, vehicleId → row. Under a litre is a dead sensor, not an
+ * empty tank (fleet-server fuel-balance DEAD_PROBE_ML), so it reads as nothing.
+ * @param {{ opening: Map, closing: Map, running: boolean }|null} tanks
+ * @returns {(machine: string) => { openingL: number|null, closingL: number|null }}
+ */
+export function tankBalances(tanks, machines) {
+  const idOf = new Map((machines ?? []).filter((m) => m.vehicleId).map((m) => [normRef(m.reference), m.vehicleId]));
+  const litres = (ml) => (Number.isFinite(ml) && ml >= 1000 ? r1(ml / 1000) : null);
+  return (machine) => {
+    const id = idOf.get(normRef(machine));
+    const closing = tanks?.closing?.get(id);
+    return {
+      openingL: litres(tanks?.opening?.get(id)?.currentMl),
+      // nothing yet today: the tank as yesterday left it is still its latest reading
+      closingL: litres(closing?.currentMl) ?? (tanks?.running ? litres(closing?.initialMl) : null),
+    };
+  };
+}
+
 function workFigures(lines, tracked, kept, ops, { standing = null, fills = [] } = {}) {
   const keptBy = new Map(kept.map((k) => [k.lineId, k]));
   const st = new Map(lines.map((l) => [l.lineId, lineState(l, tracked, keptBy, standing)]));
@@ -1181,6 +1203,13 @@ function placeFill(spans, t) {
   return -1;
 }
 
+/** A kept shift's fills the server marked in or out of its fuel used, and the litres that were in. */
+function keptFills(k) {
+  const marks = (k.fuellings ?? []).filter((f) => typeof f.counted === 'boolean');
+  const out = marks.reduce((t, f) => t + (f.counted ? 0 : f.litres ?? 0), 0);
+  return { marked: marks.length > 0 || k.fuellings?.length === 0, counted: new Map(marks.map((f) => [String(f.issueId), f.counted])), countedL: (k.issuedL ?? 0) - out };
+}
+
 /**
  * Each kept window's fuel used with its fills as the pumps record them now: window key → litres.
  * A shift keeps the litres its fills read when it settled, and a fill FactorySuite corrects later
@@ -1189,6 +1218,10 @@ function placeFill(spans, t) {
  * server places them; a window is left as kept when it overlaps another of the machine's (the
  * placement is not certain there), when it runs outside `fills`' days, or when a fill on its days has
  * no start time. Only windows whose litres change are in the map.
+ *
+ * Only the fills between the shift's start and end tank readings are part of its fuel used (31 Dec 2026: CTR-03's
+ * 800 L pumped after its shift had ended read as burned in it). The server marks each fill it kept (`counted`); one it
+ * did not keep counts when it went in during the shift. A shift kept before the marks counted every fill.
  */
 export function refreshedUse(kept, fills, firstDay, lastDay) {
   const out = new Map();
@@ -1201,7 +1234,7 @@ export function refreshedUse(kept, fills, firstDay, lastDay) {
     const key = `${m}|${k.windowStart}|${k.windowEnd}`;
     let w = byMachine.get(m);
     if (!w) byMachine.set(m, w = new Map());
-    if (!w.has(key)) w.set(key, { key, from: Date.parse(k.windowStart), to: Date.parse(k.windowEnd), issuedL: k.issuedL, consumedL: k.consumedL, now: 0, open: [] });
+    if (!w.has(key)) w.set(key, { key, from: Date.parse(k.windowStart), to: Date.parse(k.windowEnd), issuedL: k.issuedL, consumedL: k.consumedL, now: 0, open: [], ...keptFills(k) });
   }
   const fillsOf = new Map();
   for (const f of fills ?? []) {
@@ -1215,15 +1248,18 @@ export function refreshedUse(kept, fills, firstDay, lastDay) {
       const t = pumpMs(f.startedAt);
       if (t == null) { days.add(f.day); continue; }
       const n = placeFill(spans, t);
-      if (n >= 0) spans[n].now += Number(f.litres) || 0;
+      if (n < 0) continue;
+      const s = spans[n];
+      const inUse = s.counted.get(String(f.id)) ?? (!s.marked || (s.from <= t && t < s.to));
+      if (inUse) s.now += Number(f.litres) || 0;
     }
     spans.forEach((s, i) => {
       if (s.consumedL == null || s.issuedL == null) return;
-      if (Math.abs(s.now - s.issuedL) < 0.5) return;
+      if (Math.abs(s.now - s.countedL) < 0.5) return;
       if (s.from < from || s.to > to) return;
       if ((i > 0 && spans[i - 1].to > s.from) || (i < spans.length - 1 && spans[i + 1].from < s.to)) return;
       if (days.has(eatDayOf(s.from)) || days.has(eatDayOf(s.to - 1))) return;
-      const used = s.consumedL - s.issuedL + s.now;
+      const used = s.consumedL - s.countedL + s.now;
       out.set(s.key, used < 0 ? null : r1(used));
     });
   }
@@ -1269,6 +1305,7 @@ export function pumpDays(ops, month, now = Date.now()) {
  * @param {{ shifts: object[] }} o.kept  planner/factory-fuel/kept: each past line's window and hours run
  * @param {object|null} o.review  Fuel › Performance review over the month's pump days
  * @param {object} o.ops  planner/factory-ops: the vouchers, plan headers, output, field records, places
+ * @param {{ opening: Map, closing: Map, running: boolean }|null} [o.tanks]  the tanks at the month's two ends (tankBalances)
  * @param {object[]|null} [o.weighbridge]  the month's weighbridge tickets (api/weighbridgeTonnage loadTickets); null without scales or rights
  */
 export function buildOpsReport(o) {
@@ -1318,6 +1355,12 @@ export function buildOpsReport(o) {
   fuel.burned = burned;
   const trackedRefs = trackedRefsOf(o.fuel, o.units);
   const standard = standardFigures(o.review, fills, kept, fuel.days, trackedRefs);
+  // Each machine's month in its tank, for the Fuel by machine tables: opening balance + the litres the pumps issued to it
+  // − closing balance = what it used, on a measured shift or not (user, 31 Dec 2026)
+  const balanceOf = tankBalances(o.tanks, o.fuel?.machines);
+  const issuedTo = new Map();
+  for (const f of fills) issuedTo.set(normRef(f.machine), (issuedTo.get(normRef(f.machine)) ?? 0) + (f.litres ?? 0));
+  for (const t of Object.values(standard.machineShifts ?? {})) t.rows = t.rows.map((x) => ({ ...x, ...balanceOf(x.machine), issuedL: r1(issuedTo.get(normRef(x.machine)) ?? 0) }));
   // every approved plan line of the month, the control room's too: a machine on its own department's plan has a plan
   const allPlanLines = (o.fuel?.lines ?? []).filter((l) => l.day >= firstDay && l.day <= lastDay && String(l.planStatus ?? '').toUpperCase() === 'APPROVED');
   standard.breakdown = breakdownFigures(fills, allPlanLines, o.review, standard.chartedBy);
