@@ -59,19 +59,21 @@ export function filledByWeek(fills, period) {
 // keeps only what names one of them. Loads by vehicles not on the platform belong to no group and
 // are left out.
 
-/** The groups the report can be made for: the map filter's, as the report sorts its units. */
-export const reportGroups = (vehicles) => monthUnits(vehicles ?? []).groups;
+/** The groups the report can be made for: the map filter's, or the organisation's three classes, as the report sorts its units. */
+export const reportGroups = (vehicles, orgCode = null) => monthUnits(vehicles ?? [], orgCode).groups;
 
 /** The group's units, as live vehicles (map shape): what its report is made over. */
-export function groupVehicles(vehicles, kind) {
+export function groupVehicles(vehicles, kind, orgCode = null) {
   if (!kind) return vehicles ?? [];
-  return monthUnits(vehicles ?? []).units.filter((u) => u.kind === kind).flatMap((u) => u.vehicles);
+  return monthUnits(vehicles ?? [], orgCode).units.filter((u) => u.kind === kind).flatMap((u) => u.vehicles);
 }
 
 /** "November 2026 · Tractors": a report's title, the group after the month. */
 export const reportTitle = (periodLabel, group) => (group?.label ? `${periodLabel} · ${group.label}` : periodLabel);
 /** The group a saved draft or report was made for, from its title: the label after " · ", or null. */
 export const titleGroup = (title) => { const i = String(title ?? '').indexOf(' · '); return i < 0 ? null : String(title).slice(i + 3); };
+/** Was the saved title made for this group? One made for "Truck" or "Tractor" is under today's Trucks and Tractors. */
+export const titleOfGroup = (title, label) => { const g = titleGroup(title); return g === (label ?? null) || (g != null && ['Truck', 'Tractor'].includes(g) && `${g}s` === label); };
 
 /**
  * The organisation-wide reads, kept to what names one of `vehicles` (the group's). Pure.
@@ -141,12 +143,14 @@ const lastMovedDay = (r) => Object.entries(r.kmDays).filter(([, km]) => km >= MO
  * @param {{ cards: object[] }|null} [o.jobCards]  FactorySuite's job cards over the month (Mufindi), null where not kept or read
  * @param {string|null} [o.tankerGroup]  the group whose trips depot → MORL count (Menengai's Tankers), from the usage's visits
  * @param {object[]|null} [o.weighbridge]  the month's weighbridge tickets (api/weighbridgeTonnage loadTickets); null without scales or rights
+ * @param {string|null} [o.orgCode]  the organisation: some have three classes in place of the map's groups (monthlyReport hasReportClasses)
  * @param {{ kind: string, label: string }|null} [o.group]  the one fleet group it is made for (vehicles and reads already kept to it, scopeReads); null for the whole fleet
  */
 export function buildExecReport(o) {
   const period = monthPeriod(o.month, o.now);
   const weeks = monthWeeks(period);
-  const { units, groups } = monthUnits(o.vehicles);
+  // One class's report names each unit's own type ("Backhoe", not "Others")
+  const { units, groups } = monthUnits(o.vehicles, o.group ? null : o.orgCode);
   const find = unitFinder(units);
   const conduct = o.conduct ?? [];
   // No seatbelt: the dashcams' alarms, from the day they reach in the month

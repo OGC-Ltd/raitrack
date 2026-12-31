@@ -31,7 +31,7 @@ import * as conductApi from '../../api/driverConduct';
 import { letterheadLogos, saveLetterheadPdf } from '../../api/letterheadPdf';
 import { behaviourRows, fleetDay, daysCovering } from '../../lib/fleetReports';
 import { monthPeriod, monthUnits, lastCompleteMonth, previousMonth } from '../../lib/monthlyReport';
-import { buildExecReport, trendPoint, TREND_FROM, TREND_MONTHS, reportGroups, groupVehicles, reportTitle, titleGroup, scopeReads, faultDetailRows } from '../../lib/execReport';
+import { buildExecReport, trendPoint, TREND_FROM, TREND_MONTHS, reportGroups, groupVehicles, reportTitle, titleOfGroup, scopeReads, faultDetailRows } from '../../lib/execReport';
 import { templateFor } from '../../lib/reportTemplates';
 import { fleetTypeLabel } from '../../lib/vehicleMap';
 import { findStorages, storageAt } from '../../lib/deliveriesReport';
@@ -268,11 +268,11 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
   const [month, setMonth] = useState(() => lastCompleteMonth(now));
   // The whole fleet, or one fleet group (operator, 23 Dec 2026): the group's kind, null for the whole fleet
   const [groupKind, setGroupKind] = useState(null);
-  const fleetGroups = useMemo(() => reportGroups(vehicles), [vehicles]);
+  const fleetGroups = useMemo(() => reportGroups(vehicles, orgCode), [vehicles, orgCode]);
   const group = fleetGroups.find((g) => g.kind === groupKind) ?? null;
   /** The group as drafts, saved reports and the month-by-month points carry it: its label, null for the whole fleet. */
   const groupLabel = group?.label ?? null;
-  const ofThisGroup = (title) => titleGroup(title) === groupLabel;
+  const ofThisGroup = (title) => titleOfGroup(title, groupLabel);
   const [run, setRunState] = useState({ status: 'idle' });
   /** The run as last set, read where a render may not have caught up (the restore below). */
   const runNow = useRef(run);
@@ -430,7 +430,7 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
     const lastDay = fleetDay(to - 1);
     // A group's report is made over its units alone, and the organisation's reads kept to them (scopeReads)
     const made = group;
-    const fleet = groupVehicles(vehicles, made?.kind);
+    const fleet = groupVehicles(vehicles, made?.kind, orgCode);
     const { units } = monthUnits(fleet);
     const trackers = units.flatMap((u) => u.vehicles);
     const only = made ? new Set(trackers.map((v) => v.vehicleId).filter(Boolean)) : null;
@@ -552,7 +552,7 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
       if (!live()) return;
 
       const reads = made ? scopeReads({ thefts, fills, probes, repairs, jobCards, weighbridge, plans }, fleet) : { thefts, fills, probes, repairs, jobCards, weighbridge, plans };
-      const report = buildExecReport({ month, now: Date.now(), vehicles: fleet, usage, overspeeds, conduct, dashcam, ...reads, wialon, tankerGroup: watch?.group ?? null, group: made ? { kind: made.kind, label: made.label } : null });
+      const report = buildExecReport({ month, now: Date.now(), orgCode, vehicles: fleet, usage, overspeeds, conduct, dashcam, ...reads, wialon, tankerGroup: watch?.group ?? null, group: made ? { kind: made.kind, label: made.label } : null });
       over = true;
       setRun({ status: 'done', report, missed, made: Date.now() });
     } catch (err) {
@@ -719,10 +719,10 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
   const steps = useMemo(() => stepsFor(blocks), [blocks]);
   const scope = useMemo(() => {
     const p = monthPeriod(month, now);
-    const trackers = monthUnits(groupVehicles(vehicles, groupKind)).units.reduce((n, u) => n + u.vehicles.length, 0);
+    const trackers = monthUnits(groupVehicles(vehicles, groupKind, orgCode)).units.reduce((n, u) => n + u.vehicles.length, 0);
     const days = daysCovering(p.from, p.to).length;
     return { label: reportTitle(p.complete ? p.label : `${p.label} to date`, group), trackers, days, unitDays: trackers * days };
-  }, [month, now, vehicles, groupKind]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [month, now, vehicles, groupKind, orgCode]); // eslint-disable-line react-hooks/exhaustive-deps
   const stateOf = (i) => {
     if (done) return 'read';
     if (!busy) return 'waiting';
