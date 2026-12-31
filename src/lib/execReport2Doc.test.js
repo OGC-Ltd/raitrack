@@ -84,7 +84,7 @@ describe('Monthly report 2, the document', () => {
 
   it('counts all platform units in the confirmed-theft card, even when there are no cases', () => {
     const { html } = docOf(buildExecReport(base()));
-    expect(html).toContain('0 cases across <span class="fig" data-fig="use.units">4</span> units');
+    expect(html).toContain('0 cases · no fuel probes fitted');
     expect(html).not.toContain('0 cases across <span class="fig" data-fig="fuel.theftUnits">0</span> units');
   });
 
@@ -222,7 +222,7 @@ describe('Monthly report 2, the document', () => {
       },
     }));
     const { html } = docOf(rep);
-    expect(html).toContain('Wialon recorded <span class="num">5</span> fault episodes across <span class="num">2</span> units during October 2026; <span class="num">4</span> were resolved and <span class="num">1</span> remains open.');
+    expect(html).toContain('<span class="num">5</span> fault episodes were active across <span class="num">2</span> units during October 2026; <span class="num">4</span> were resolved and <span class="num">1</span> remains open.');
     expect(html).toContain('Current fuel-probe coverage: <span class="num">1</span> of <span class="num">2</span> probes reporting normally, <span class="num">1</span> with no data, and <span class="num">0</span> needing calibration; <span class="num">2</span> units have no probe fitted.');
   });
 
@@ -266,8 +266,8 @@ describe('Monthly report 2, the document', () => {
     const { html } = docOf(rep);
     expect(html).toContain('Trend analysis');
     // the sentence the operator approved: the verb once per direction, the percentage with both figures
-    expect(html).toContain('Between the first and last weeks of the period,');
-    expect(html).toContain('seatbelt non-compliance declined by 75% (4 to 1)');
+    expect(html).toContain('On a daily average, ');
+    expect(html).toContain('seatbelt non-compliance declined by 83% (0.6 to 0.1 a day)');
   });
 
   it('shows each original weekly bar chart inside its own card', () => {
@@ -299,6 +299,47 @@ describe('Monthly report 2, the document', () => {
     expect(wide).toContain('.report-body-executive-summary .wkrow { height:34mm }');
   });
 
+  it('phone use has its own trend card, and each bar is drawn to its own height', () => {
+    const conduct = [{ unit: unit('KCH 012A'), accel: 0, brake: 0, corner: 0, seatbelt: 0, phone: 19, covered: 0,
+      days: { '2026-10-02': { harsh: 0, dashcam: 10, belt: 0, phone: 10 }, '2026-10-10': { harsh: 0, dashcam: 9, belt: 0, phone: 9 } } }];
+    const rep = buildExecReport(base({ conduct, dashcam: { from: at('2026-10-01T00:00:00') } }));
+    expect(rep.safety.weeks.map((w) => w.phone)).toEqual([10, 9, 0, 0]);
+    const { html } = docOf(rep);
+    const card = html.match(/<article class="trend-card"><div class="trend-card-title"><i [^>]*><\/i>Phone use[\s\S]*?<\/article>/)[0];
+    expect(card).toContain('height:100.0%');
+    expect(card).toContain('height:90.0%');
+    // the bar sits in a space of its own, so its labels cannot shrink it
+    expect(html).toContain('.wkz { flex:1; width:100%; min-height:0; display:flex; align-items:flex-end }');
+    expect(card.match(/<div class="wkz"><div class="wkb"/g)).toHaveLength(4);
+  });
+
+  it('leaves the units with unreliable probes out of the fuel total, and lists them on the Fuel page', () => {
+    const vehicles = MENENGAI.map((v) => (v.vehicleId === 'v1' ? { ...v, tankCapacityL: 595 } : v));
+    const fill = (vehicleId, day, filled, before) => ({ vehicleId, filledAt: `2026-10-${day}T08:00:00Z`, filledMl: filled * 1000, initialFuelLevelMl: before * 1000, finalFuelLevelMl: (before + filled) * 1000, verdict: 'REFILL' });
+    const fills = [fill('v1', '05', 2221, 1), fill('v2', '06', 600, 3495), fill('v3', '07', 300, 50)];
+    const rep = buildExecReport(base({ vehicles, fills, checkProbes: true }));
+    expect(rep.fuel.filled.total).toBe(300);
+    expect(rep.fuel.weeks.map((w) => w.filledL)).toEqual([300, 0, 0, 0]);
+    expect(rep.fuel.leftOut.map((x) => [x.plate, x.litres])).toEqual([['KCH 012A', 2221], ['KCK 456G', 600]]);
+    const { html } = docOf(rep);
+    expect(html).toContain('Fuel excludes KCH 012A and KCK 456G, whose probe readings were not reliable during the month.');
+    expect(html).toContain('Units with fuel reading issues');
+    expect(html).toContain('1 refill larger than the tank, the largest 2,221 litres.');
+    expect(html).toContain('The probe read 4,095, the highest value the sensor can send.');
+    // only where the report asks: the other monthly report keeps its figures
+    expect(buildExecReport(base({ vehicles, fills })).fuel.filled.total).toBe(3121);
+    expect(docOf(buildExecReport(base({ fills: [fill('v3', '07', 300, 50)], checkProbes: true }))).html).not.toContain('Units with fuel reading issues');
+  });
+
+  it('says so where the cameras stopped sending seatbelt alarms, instead of an improvement', () => {
+    const conduct = [{ unit: unit('KCH 012A'), accel: 0, brake: 0, corner: 0, seatbelt: 41, phone: 0, covered: 0,
+      days: { '2026-10-02': { harsh: 0, dashcam: 40, belt: 40 }, '2026-10-28': { harsh: 0, dashcam: 1, belt: 1 } } }];
+    const rep = buildExecReport(base({ conduct, dashcam: { from: at('2026-10-01T00:00:00'), beltStop: at('2026-10-18T20:29:00') } }));
+    const { html } = docOf(rep);
+    expect(html).toContain('Seatbelt alarms were not received from the cameras after 18 October.');
+    expect(html).not.toContain('seatbelt non-compliance declined');
+  });
+
   it('a week before the dashcams reach is drawn as a dash, not a zero', () => {
     const conduct = [{ unit: unit('KCH 012A'), accel: 0, brake: 0, corner: 0, seatbelt: 6, phone: 0, covered: 0,
       days: { '2026-10-12': { harsh: 0, dashcam: 4, belt: 4 }, '2026-10-28': { harsh: 0, dashcam: 2, belt: 2 } } }];
@@ -312,16 +353,16 @@ describe('Monthly report 2, the document', () => {
     const rep = buildExecReport(base({ thefts: [
       { vehicleId: 'v1', beganAt: '2026-10-28T10:00:00Z', reviewStatus: 'CONFIRMED_THEFT', verdict: 'DRAIN', stolenMl: 26_000, cleanDropMl: 26_000, initialLocation: 'Molo' },
     ] }));
-    expect(docOf(rep).html).toContain('confirmed fuel theft from nil to 26 litres');
+    expect(docOf(rep).html).toContain('confirmed fuel theft from nil to 2.6 litres a day');
   });
 
   it('nothing moved: the sentence says so rather than listing four no-changes', () => {
     const rep = buildExecReport(base());
-    rep.safety.weeks = rep.safety.weeks.map((w) => ({ ...w, events: 10, night: 10, seatbelt: null }));
+    rep.safety.weeks = rep.safety.weeks.map((w, i) => ({ ...w, events: i === 3 ? 20 : 14, night: i === 3 ? 20 : 14, seatbelt: null }));
     rep.fuel.weeks = rep.fuel.weeks.map((w) => ({ ...w, theftL: 0 }));
     const { html } = docOf(rep);
     expect(html).toContain('measures closed the period broadly where they opened.');
-    expect(html).not.toContain('Between the first and last weeks');
+    expect(html).not.toContain('On a daily average');
   });
 
   it('no dashcam at all: the seatbelt week is blank, not a clean week', () => {
@@ -407,7 +448,7 @@ describe('Monthly report 2, the document', () => {
     expect(preview).toContain('data-del-case="1"');
     expect(pdf).not.toContain('data-del-case=');
     expect(pdf).toContain('data-fig="fuel.theftL">8</span>');
-    expect(pdf).toContain('1 case across <span class="fig" data-fig="use.units">4</span> units');
+    expect(pdf).toContain('1 case · no fuel probes fitted');
     expect(pdf).toContain('8 L in total');
   });
 

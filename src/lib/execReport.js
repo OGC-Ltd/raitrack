@@ -20,6 +20,7 @@ import { tripsOf } from './tankerTrips';
 import { ticketLoadForMonthReport } from './weighbridgeTonnage';
 import { monthPeriod, monthWeeks, weekOf, monthUnits, unitFinder, unitFigures, per1000, drainKind, drainLitres, MOVED_KM } from './monthlyReport';
 import { refuelsOf } from './fuelFilledReport';
+import { unreliableProbes } from './fuelProbeIssues';
 
 const sum = (list, f) => list.reduce((s, x) => s + (Number(f(x)) || 0), 0);
 
@@ -164,7 +165,12 @@ export function buildExecReport(o) {
   // and the odd move on a lowbed (the November review: a generator's 776 km, 27 of its night trips)
   const measured = unitFigures(period, units, { usage: o.usage, overspeeds: o.overspeeds, conduct, thefts: o.thefts, probes: o.probes });
   const rows = register == null ? measured : measured.map((r) => (HOUR_KINDS.has(r.kind) ? withoutDistance(r) : r));
-  const filled = o.fills ? filledByUnit(o.fills, find, period) : null;
+  // Probes that cannot be believed this month, left out of the fuel total (Monthly report 2 asks)
+  const inMonth = (f) => { const at = Date.parse(f.filledAt); return at >= period.from && at < period.to; };
+  const badProbes = o.fills && o.checkProbes ? unreliableProbes(o.fills.filter(inMonth), find) : new Map();
+  const allFilled = o.fills ? filledByUnit(o.fills, find, period) : null;
+  const filled = allFilled ? new Map([...allFilled].filter(([key]) => !badProbes.has(key))) : null;
+  const goodFills = badProbes.size ? o.fills.filter((f) => !badProbes.has(find({ vehicleId: f.vehicleId })?.key)) : o.fills;
   const total = (f) => sum(rows, f);
   const inGroup = (kind) => rows.filter((r) => r.kind === kind);
   const byHours = (r) => register != null && (HOUR_KINDS.has(r.kind) || r.unit.vehicles.some((v) => register.has(v.vehicleId)));
@@ -236,6 +242,8 @@ export function buildExecReport(o) {
     seatbelt: beltFrom == null ? null : {
       total: total((r) => r.seatbelt), units: rows.filter((r) => r.seatbelt > 0).length,
       from: beltFrom, whole: beltFrom <= period.from,
+      // When the cameras stopped sending this alarm, null where they did not (lib/fleetReports seatbeltStop)
+      stoppedAt: o.dashcam?.beltStop ?? null,
       top: rows.filter((r) => r.seatbelt > 0).sort((a, b) => b.seatbelt - a.seatbelt).slice(0, 5)
         .map((r) => ({ plate: r.unit.plate, group: fleetTypeLabel(r.kind), alerts: r.seatbelt })),
     },
@@ -277,7 +285,8 @@ export function buildExecReport(o) {
       // Null, not zero, for a week the dashcams had not reached: a week nothing could be seen in is
       // not a week without breaches (Monthly report 2's trend analysis, 3 Dec 2026)
       return { label: w.label, events: e, per1000: per1000(e, total((r) => r.kmWeek[i])), night: total((r) => r.nightWeek[i]),
-        seatbelt: beltFrom == null || w.to <= beltFrom ? null : total((r) => r.beltWeek?.[i] ?? 0) };
+        seatbelt: beltFrom == null || w.to <= beltFrom ? null : total((r) => r.beltWeek?.[i] ?? 0),
+        phone: beltFrom == null || w.to <= beltFrom ? null : total((r) => r.phoneWeek?.[i] ?? 0) };
     }),
     top: [...topRows].sort((a, b) => b.count - a.count || b.seconds - a.seconds).slice(0, 10).map((r) => ({
       plate: r.unit.plate, group: fleetTypeLabel(kindOf.get(r.unit.key)), driver: r.driver ?? null,
@@ -302,12 +311,16 @@ export function buildExecReport(o) {
   }
   cases.sort((a, b) => a.at - b.at);
   const probeRows = rows.filter((r) => r.probe);
-  const filledWeeks = o.fills ? filledByWeek(o.fills, period) : null;
+  const filledWeeks = o.fills ? filledByWeek(goodFills, period) : null;
   const fuel = {
     theftL: sum(cases, (c) => c.litres), cases, theftUnits: rows.filter((r) => r.confirmedL > 0).length,
     theftByGroup: groups.map((g) => ({ kind: g.kind, label: g.label, value: sum(inGroup(g.kind), (r) => r.confirmedL) })),
     weeks: weeks.map((w, i) => ({ label: w.label, theftL: sum(cases.filter((c) => weekOf(c.at) === i), (c) => c.litres), filledL: filledWeeks ? filledWeeks[i] : null })),
     filled: filled ? { total: [...filled.values()].reduce((s, x) => s + x, 0), byGroup: groups.map((g) => ({ kind: g.kind, label: g.label, value: sum(inGroup(g.kind), (r) => filled.get(r.unit.key)) })) } : null,
+    // The units left out of `filled`, the most litres first, with what their probes read
+    leftOut: rows.filter((r) => badProbes.has(r.unit.key))
+      .map((r) => ({ plate: r.unit.plate, group: fleetTypeLabel(r.kind), litres: allFilled.get(r.unit.key) ?? 0, ...badProbes.get(r.unit.key) }))
+      .sort((a, b) => b.litres - a.litres),
     probes: {
       working: probeRows.filter((r) => r.probe === 'working').length,
       notReporting: probeRows.filter((r) => r.probe === 'notReporting').length,

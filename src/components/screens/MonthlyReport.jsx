@@ -29,7 +29,7 @@ import { listAllRepairItems } from '../../api/repairs';
 import { fetchJobCardsBetween } from '../../api/repairWorkflow';
 import * as conductApi from '../../api/driverConduct';
 import { letterheadLogos, saveLetterheadPdf } from '../../api/letterheadPdf';
-import { behaviourRows, fleetDay, daysCovering } from '../../lib/fleetReports';
+import { behaviourRows, seatbeltStop, fleetDay, daysCovering } from '../../lib/fleetReports';
 import { monthPeriod, monthUnits, lastCompleteMonth, previousMonth } from '../../lib/monthlyReport';
 import { buildExecReport, trendPoint, TREND_FROM, TREND_MONTHS, reportGroups, groupVehicles, reportTitle, titleOfGroup, scopeReads, faultDetailRows } from '../../lib/execReport';
 import { templateFor } from '../../lib/reportTemplates';
@@ -502,7 +502,7 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
           loadConductPeriod({ orgId, from, to, signal, onHarsh: progress('conduct'), onDashcam: progress('conduct') }),
           conductApi.listIncidents(orgId).catch(() => []),
         ]);
-        dashcam = cam.cameras > 0 && !cam.failed ? { from: Number.isFinite(cam.reach) ? Math.max(from, cam.reach) : from } : null;
+        dashcam = cam.cameras > 0 && !cam.failed ? { from: Number.isFinite(cam.reach) ? Math.max(from, cam.reach) : from, beltStop: seatbeltStop(cam.alarms, Math.min(to, Date.now())) } : null;
         // Harsh cornering is not counted over more than a day (Driver conduct's own rule, #155)
         return behaviourRows(units, harsh.events, cam.alarms, { from, to, dashcams: cam.cameras > 0 && !cam.failed, logged, runs: null });
       }, []);
@@ -552,7 +552,7 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
       if (!live()) return;
 
       const reads = made ? scopeReads({ thefts, fills, probes, repairs, jobCards, weighbridge, plans }, fleet) : { thefts, fills, probes, repairs, jobCards, weighbridge, plans };
-      const report = buildExecReport({ month, now: Date.now(), orgCode, vehicles: fleet, usage, overspeeds, conduct, dashcam, ...reads, wialon, tankerGroup: watch?.group ?? null, group: made ? { kind: made.kind, label: made.label } : null });
+      const report = buildExecReport({ month, now: Date.now(), orgCode, vehicles: fleet, usage, overspeeds, conduct, dashcam, ...reads, checkProbes: v2, wialon, tankerGroup: watch?.group ?? null, group: made ? { kind: made.kind, label: made.label } : null });
       over = true;
       setRun({ status: 'done', report, missed, made: Date.now() });
     } catch (err) {

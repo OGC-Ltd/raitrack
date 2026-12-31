@@ -114,6 +114,17 @@ describe('driver conduct', () => {
     expect(rows[0]).toMatchObject({ accel: 1, corner: 2, total: 3 });
   });
 
+  it('finds when the cameras stopped sending seatbelt alarms, and nothing where they did not', async () => {
+    const { seatbeltStop } = await import('./fleetReports');
+    const to = at('2026-12-01T00:00:00');
+    const belts = Array.from({ length: 20 }, (_, i) => alarm('v1', `2026-11-${String(i % 18 + 1).padStart(2, '0')}T20:00:00`, 125));
+    const phone = alarm('v1', '2026-11-25T09:00:00', 116);
+    expect(seatbeltStop([...belts, phone], to)).toBe(at('2026-11-18T20:00:00'));
+    expect(seatbeltStop(belts, to)).toBeNull();                                                  // no alarm of any kind after: the cameras were off
+    expect(seatbeltStop([...belts, phone, alarm('v1', '2026-11-28T09:00:00', 125)], to)).toBeNull();
+    expect(seatbeltStop([...belts.slice(0, 5), phone], to)).toBeNull();                          // too few to tell
+  });
+
   it('counts no seatbelt by day as its own figure, inside the dashcam count', () => {
     // The monthly report follows this one breach week by week (3 Dec 2026), so it is counted apart
     const two = { from: at('2026-11-01T00:00:00'), to: at('2026-11-03T00:00:00') };
@@ -124,7 +135,7 @@ describe('driver conduct', () => {
     ], two);
     const v1 = rows.find((r) => r.unit.plate === 'KCS 082M');
     expect(v1).toMatchObject({ seatbelt: 2, phone: 1 });
-    expect(v1.days).toEqual({ '2026-11-01': { harsh: 0, dashcam: 2, belt: 2 }, '2026-11-02': { harsh: 0, dashcam: 1, belt: 0 } });
+    expect(v1.days).toEqual({ '2026-11-01': { harsh: 0, dashcam: 2, belt: 2, phone: 0 }, '2026-11-02': { harsh: 0, dashcam: 1, belt: 0, phone: 1 } });
     // belt is a part of dashcam, never added to it
     for (const d of Object.values(v1.days)) expect(d.belt).toBeLessThanOrEqual(d.dashcam);
   });
@@ -139,11 +150,11 @@ describe('driver conduct', () => {
     const v1 = rows.find((r) => r.unit.plate === 'KCS 082M');
     // `belt` is no-seatbelt alone, part of `dashcam` and never added to it (alarm 116 is a phone
     // alarm, so it counts in dashcam and not in belt)
-    expect(v1.days).toEqual({ '2026-11-01': { harsh: 1, dashcam: 0, belt: 0 }, '2026-11-02': { harsh: 1, dashcam: 1, belt: 0 } });
+    expect(v1.days).toEqual({ '2026-11-01': { harsh: 1, dashcam: 0, belt: 0, phone: 0 }, '2026-11-02': { harsh: 1, dashcam: 1, belt: 0, phone: 1 } });
     const truck = rows.find((r) => r.unit.plate === 'KCN 901F');
     // v2's phone alarm is not counted (no dashcam), nor in its days
     expect(truck).toMatchObject({ accel: 2, total: 2 });
-    expect(truck.days).toEqual({ '2026-11-01': { harsh: 1, dashcam: 0, belt: 0 }, '2026-11-02': { harsh: 1, dashcam: 0, belt: 0 } });
+    expect(truck.days).toEqual({ '2026-11-01': { harsh: 1, dashcam: 0, belt: 0, phone: 0 }, '2026-11-02': { harsh: 1, dashcam: 0, belt: 0, phone: 0 } });
     for (const r of rows) {
       const days = Object.values(r.days).reduce((t, d) => t + d.harsh + d.dashcam, 0);
       expect(days).toBe(r.total);
