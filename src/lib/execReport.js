@@ -220,7 +220,7 @@ export function buildExecReport(o) {
     }),
     // `moved`: how many units moved in that week, for the week-by-week page of Monthly report 2
     // (3 Dec 2026). A machine judged by its engine has no distance, so it is not counted here.
-    weeks: weeks.map((w, i) => ({ label: w.label, km: total((r) => r.kmWeek[i]), moved: rows.filter((r) => r.kmWeek[i] > 0).length, byGroup: Object.fromEntries(groups.map((g) => [g.kind, sum(inGroup(g.kind), (r) => r.kmWeek[i])])) })),
+    weeks: weeks.map((w, i) => ({ label: w.label, km: total((r) => r.kmWeek[i]), moved: rows.filter((r) => Object.entries(r.kmDays).some(([d, k]) => weekOf(d) === w.index && k >= MOVED_KM)).length, byGroup: Object.fromEntries(groups.map((g) => [g.kind, sum(inGroup(g.kind), (r) => r.kmWeek[i])])) })),
     // The fleet in three: worked, did not work (its tracker sent data), no data all month
     glance: { worked: worked.length, idleReporting: rows.filter((r) => !didWork(r) && sentData(r)).length, idleSilent: noData },
     idle: rows.filter((r) => !didWork(r))

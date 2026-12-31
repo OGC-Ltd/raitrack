@@ -254,7 +254,9 @@ export function unitFigures(period, units, input) {
       // Engine-on minutes a day: machinery is judged on hours, not distance
       engineDays: Object.fromEntries(days.map(([d, x]) => [d, x.engineOnMin || 0])),
       movedDays: days.filter(([, d]) => d.km >= MOVED_KM).length,
-      moved: km >= MOVED_KM,
+      // Active: a day of 1 km or more, not a month of creeping (West Kenya: three units adding up to
+      // 1–4 km in thirty days were counted, user 31 Dec 2026)
+      moved: days.some(([, d]) => d.km >= MOVED_KM),
       movingMin: sum(days, ([, d]) => d.movingMin), idleMin: sum(days, ([, d]) => d.idleMin), engineOnMin: sum(days, ([, d]) => d.engineOnMin),
       dayShiftKm: sum(days, ([, d]) => d.dayShiftKm), nightShiftKm: Math.max(0, km - sum(days, ([, d]) => d.dayShiftKm)),
       reportingWeek: weeks.map((w) => days.some(([d, x]) => weekOf(d) === w.index && x.readings > 0)),
