@@ -17,7 +17,9 @@ import { creditTonnage } from "../lib/weighbridgeTonnage";
 
 const DAY_MS = 86_400_000;
 const AT_ONCE = 6;
-const CACHE = "ft-wb-day3:";
+// 4: whether the ticket is a transfer (31 Dec 2026)
+const CACHE = "ft-wb-day4:";
+const OLD_CACHE = "ft-wb-day3:";
 const held = new Map();
 
 /** `YYYY-MM-DD` fleet days, oldest first, ending today. */
@@ -39,13 +41,19 @@ const sec = (iso) => (iso ? Math.round(Date.parse(iso) / 1000) : 0);
 const iso = (s) => (s ? new Date(s * 1000).toISOString() : null);
 const pack = (w) => [String(w.id ?? w.token).slice(0, 12), sec(w.tokenAt), sec(w.tareAt), sec(w.grossAt), sec(w.factoryGrossAt), sec(w.factoryTareAt),
   w.vehicleId ?? 0, w.vehiclePlate ?? "", w.driverName ?? "", w.netWeightKg ?? 0, w.factoryNetWeightKg ?? 0, w.centerName ?? "",
-  w.grossWeightKg ?? 0, w.tareWeightKg ?? 0, w.factoryGrossWeightKg ?? 0, w.factoryTareWeightKg ?? 0];
+  w.grossWeightKg ?? 0, w.tareWeightKg ?? 0, w.factoryGrossWeightKg ?? 0, w.factoryTareWeightKg ?? 0, w.category === "CANE_TRANSFER" ? 1 : 0];
 const unpack = (a, fleetDay) => ({
   id: a[0], tokenAt: iso(a[1]), tareAt: iso(a[2]), grossAt: iso(a[3]), factoryGrossAt: iso(a[4]), factoryTareAt: iso(a[5]),
   vehicleId: a[6] || null, vehiclePlate: a[7], driverName: a[8], netWeightKg: a[9] || null, factoryNetWeightKg: a[10] || null, centerName: a[11] || null,
   grossWeightKg: a[12] || null, tareWeightKg: a[13] || null, factoryGrossWeightKg: a[14] || null, factoryTareWeightKg: a[15] || null,
+  category: a[16] ? "CANE_TRANSFER" : "CANE_DELIVERY",
   _fleetDay: fleetDay ?? null,
 });
+
+/** The days kept in the shape before this one, dropped so they do not hold the browser's storage. */
+function dropOldCache() {
+  try { for (const k of Object.keys(localStorage)) if (k.startsWith(OLD_CACHE)) localStorage.removeItem(k); } catch { /* storage off */ }
+}
 
 function readCache(orgId, day) {
   try { const raw = localStorage.getItem(`${CACHE}${orgId}:${day}`); return raw ? JSON.parse(raw).map((a) => unpack(a, day)) : null; } catch { return null; }
@@ -85,6 +93,7 @@ async function inBatches(items, n, fn) {
 
 /** Every weighbridge ticket over the days. Throws on the first refusal (no rights). */
 export async function loadTickets(orgId, days, onProgress) {
+  dropOldCache();
   const today = fleetToday();
   const out = [];
   let done = 0;

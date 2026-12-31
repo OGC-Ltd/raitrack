@@ -38,6 +38,17 @@ describe('Monthly report 2', () => {
     expect(r.units).toHaveLength(4);
   });
 
+  it('a unit that never moves 1 km in a day is not active, whatever its month adds up to', () => {
+    const o = base();
+    o.usage.set('v4', usageOf({ 3: 0.6, 10: 0.7, 12: 0.8, 31: 0.9 }));   // 3 km over the month
+    const r = buildExecReport(o);
+    expect(r.use).toMatchObject({ units: 4, worked: 3, reporting: 4 });
+    expect(r.use.glance).toEqual({ worked: 3, idleReporting: 1, idleSilent: 0 });
+    expect(r.use.km).toBeCloseTo(3503);                                   // its distance still counts
+    expect(r.use.idle.map((u) => u.plate)).toEqual(['KZZ 999Z']);
+    expect(r.use.weeks.map((w) => w.moved)).toEqual([3, 1, 1, 2]);
+  });
+
   it('counts non-split moved-day thresholds cumulatively at 15, 21 and 25 days', () => {
     const usageForDays = (count) => usageOf(Object.fromEntries(Array.from({ length: count }, (_, i) => [i + 1, 1])));
     const usage = new Map([

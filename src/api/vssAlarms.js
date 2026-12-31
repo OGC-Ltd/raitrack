@@ -63,6 +63,12 @@ export function toVssIncident(a) {
   }
 }
 
+/** Where the server's answer really starts ("2026-12-01 18:20:00", fleet time), null when it does not say. */
+const servedFrom = (s) => {
+  const t = typeof s === 'string' ? Date.parse(`${s.replace(' ', 'T')}+03:00`) : NaN
+  return Number.isFinite(t) ? t : null
+}
+
 /**
  * The organisation's alarms since `sinceIso`, with how many VSS gave no type
  * for and whether the search came back incomplete. With `untilIso`, over that
@@ -74,7 +80,7 @@ export async function fetchVssWindow({ orgId, sinceIso, untilIso, signal }) {
   const q = new URLSearchParams({ org: orgId, since: sinceIso, ...(untilIso ? { until: untilIso } : {}) })
   const res = await apiFetch(`${VSS_BASE}/alarms?${q}`, signal ? { signal } : undefined)
   const rows = Array.isArray(res?.data?.incidents) ? res.data.incidents : []
-  return { alarms: rows.map(toVssIncident), untyped: Number(res?.data?.untyped) || 0, partial: Boolean(res?.data?.partial) }
+  return { alarms: rows.map(toVssIncident), untyped: Number(res?.data?.untyped) || 0, partial: Boolean(res?.data?.partial), fromMs: servedFrom(res?.data?.from) }
 }
 
 /** The organisation's alarms since `sinceIso`, newest first. */

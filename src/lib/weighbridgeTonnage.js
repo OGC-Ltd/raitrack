@@ -96,6 +96,8 @@ export function ticketLoadForMonthReport(w) {
     kg: Number.isFinite(weight) ? weight : 0,
     where: w.centerName ?? null,
     toMill: Number(w.factoryNetWeightKg) > 0,
+    // Cane leaving a yard for the factory, already weighed on its way in; null where the ticket does not say
+    transfer: w.category == null ? null : w.category === 'CANE_TRANSFER',
   };
 }
 

@@ -214,6 +214,25 @@ export const SEEN_KINDS = ['seatbelt', 'phone', 'covered'];
 /** An operator entry and a camera alarm of one kind this close on one vehicle are one incident. */
 export const SAME_INCIDENT_MS = 5 * 60_000;
 
+/** Seatbelt alarms in the period before a stop means anything, and the days without one that make it. */
+const BELT_MIN = 20;
+const BELT_QUIET_MS = 5 * 86_400_000;
+
+/**
+ * When the cameras stopped sending seatbelt alarms: the last one's moment, where there were enough
+ * of them, none came for five days to the end, and the cameras sent other alarms after it. Null
+ * where they did not stop (operator, 31 Dec 2026: six organisations' stopped on 18 December, and
+ * the monthly report read it as a 95% improvement).
+ */
+export function seatbeltStop(alarms, to) {
+  let last = -Infinity; let count = 0; let other = -Infinity;
+  for (const a of alarms ?? []) {
+    if (!Number.isFinite(a.occurredMs) || a.occurredMs >= to) continue;
+    if (SEATBELT_CODES.has(a.code)) { count += 1; last = Math.max(last, a.occurredMs); } else other = Math.max(other, a.occurredMs);
+  }
+  return count >= BELT_MIN && to - last >= BELT_QUIET_MS && other > last ? last : null;
+}
+
 const alarmKind = (code) => (PHONE_CODES.has(code) ? 'phone' : SEATBELT_CODES.has(code) ? 'seatbelt' : COVER_CODES.has(code) ? 'covered' : null);
 
 /**
@@ -441,13 +460,13 @@ export function behaviourRows(units, harsh, alarms, { from, to, dashcams = true,
       r.logged += m[k] ?? 0;
     }
     r.total = r.accel + r.brake + r.corner + r.seatbelt + r.phone + r.covered;
-    // The same counts by fleet day, { day: { harsh, dashcam, belt } }: they add up to the row's own.
+    // The same counts by fleet day, { day: { harsh, dashcam, belt, phone } }: they add up to the row's own.
     // `belt` is no-seatbelt alone, a part of `dashcam` and never added to it — the monthly report
-    // follows that one breach week by week (operator, 3 Dec 2026).
+    // follows that one breach week by week (operator, 3 Dec 2026). `phone` is the same for phone use.
     r.days = {};
     const addDays = (days, group) => {
       for (const [d, k] of days ?? []) {
-        const at = (r.days[d] ??= { harsh: 0, dashcam: 0, belt: 0 });
+        const at = (r.days[d] ??= { harsh: 0, dashcam: 0, belt: 0, phone: 0 });
         at[group] += k;
       }
     };
@@ -455,9 +474,10 @@ export function behaviourRows(units, harsh, alarms, { from, to, dashcams = true,
       const group = SEEN_KINDS.includes(k) ? 'dashcam' : 'harsh';
       if (group === 'harsh' || dashcam) addDays(perVehicleDay.get(autoFrom[k])?.get(k), group);
       if (group === 'dashcam') addDays(manualDays.get(u.key)?.get(k), group);
-      if (k === 'seatbelt') {
-        if (dashcam) addDays(perVehicleDay.get(autoFrom[k])?.get(k), 'belt');
-        addDays(manualDays.get(u.key)?.get(k), 'belt');
+      const alone = k === 'seatbelt' ? 'belt' : k === 'phone' ? 'phone' : null;
+      if (alone) {
+        if (dashcam) addDays(perVehicleDay.get(autoFrom[k])?.get(k), alone);
+        addDays(manualDays.get(u.key)?.get(k), alone);
       }
     }
     r.suspect = r.accel / days > HARSH_SUSPECT_PER_DAY || r.brake / days > HARSH_SUSPECT_PER_DAY;

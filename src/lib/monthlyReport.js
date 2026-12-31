@@ -89,13 +89,34 @@ export function monthlyBlocks(orgCode, can) {
 
 // ── Units and their groups ──────────────────────────────────────────────────
 
+/** The organisations whose Monthly report has three classes in place of the map's types (user, 31 Dec 2026). */
+const CLASS_ORGS = new Set(['SUKARI', 'KABRAS', 'NZOIA', 'WESTSUGAR']);
+export const hasReportClasses = (orgCode) => CLASS_ORGS.has(String(orgCode ?? '').toUpperCase());
+/** The three, in the order the report gives them; `rc:` marks a class as a kind (vehicleMap fleetTypeLabel). */
+const REPORT_CLASSES = ['Trucks', 'Tractors', 'Others'].map((label) => ({ kind: `rc:${label}`, label }));
+/** Drawn as trucks on the map for want of a sprite, but not haulage trucks: Others (user, 31 Dec 2026). */
+const TRUCK_PLANT = /\b(CRANE|HYDRACRANE|HYDRAUKLIC|GRADER)\b/;
+
+/** Trucks, Tractors or Others: the map's type of the unit, all but trucks and tractors under Others. */
+export function reportClass(vehicle) {
+  const type = fleetType(vehicle);
+  if (type === 'mtr') return 'rc:Tractors';
+  return type === 'truck' && !TRUCK_PLANT.test(`${vehicle?.name ?? ''} ${vehicle?.id ?? ''}`.toUpperCase()) ? 'rc:Trucks' : 'rc:Others';
+}
+
 /**
  * The organisation's units, one per plate (lib/fleetGroups scopeUnits, every
  * unit), each with its map group, and the groups biggest first
- * (fleetTypeOptions over the units).
+ * (fleetTypeOptions over the units). With the `orgCode` of an organisation
+ * that has them, the report's three classes instead, those it has units in.
  */
-export function monthUnits(vehicles) {
+export function monthUnits(vehicles, orgCode = null) {
   const { units } = scopeUnits(vehicles ?? [], null);
+  if (hasReportClasses(orgCode)) {
+    const classed = units.map((u) => ({ ...u, kind: reportClass(u.vehicles[0]) }));
+    const has = new Set(classed.map((u) => u.kind));
+    return { units: classed, groups: REPORT_CLASSES.filter((c) => has.has(c.kind)).map((c) => ({ ...c })) };
+  }
   const out = units.map((u) => ({ ...u, kind: fleetType(u.vehicles[0]) }));
   const groups = fleetTypeOptions(out.map((u) => u.vehicles[0])).map((g) => ({ kind: g.kind, label: g.label }));
   return { units: out, groups };
@@ -213,6 +234,7 @@ export function unitFigures(period, units, input) {
     const camWeek = weeks.map((w) => sum(Object.entries(c?.days ?? {}).filter(([d]) => weekOf(d) === w.index), ([, x]) => x.dashcam));
     // No seatbelt alone, week by week: the monthly report's trend follows this breach by itself
     const beltWeek = weeks.map((w) => sum(Object.entries(c?.days ?? {}).filter(([d]) => weekOf(d) === w.index), ([, x]) => x.belt ?? 0));
+    const phoneWeek = weeks.map((w) => sum(Object.entries(c?.days ?? {}).filter(([d]) => weekOf(d) === w.index), ([, x]) => x.phone ?? 0));
     const o = overRows.get(u.key);
     const overWeek = overWeeks.map((m) => m.get(u.key) ?? 0);
     const harsh = (c?.accel ?? 0) + (c?.brake ?? 0) + (c?.corner ?? 0);
@@ -232,7 +254,9 @@ export function unitFigures(period, units, input) {
       // Engine-on minutes a day: machinery is judged on hours, not distance
       engineDays: Object.fromEntries(days.map(([d, x]) => [d, x.engineOnMin || 0])),
       movedDays: days.filter(([, d]) => d.km >= MOVED_KM).length,
-      moved: km >= MOVED_KM,
+      // Active: a day of 1 km or more, not a month of creeping (West Kenya: three units adding up to
+      // 1–4 km in thirty days were counted, user 31 Dec 2026)
+      moved: days.some(([, d]) => d.km >= MOVED_KM),
       movingMin: sum(days, ([, d]) => d.movingMin), idleMin: sum(days, ([, d]) => d.idleMin), engineOnMin: sum(days, ([, d]) => d.engineOnMin),
       dayShiftKm: sum(days, ([, d]) => d.dayShiftKm), nightShiftKm: Math.max(0, km - sum(days, ([, d]) => d.dayShiftKm)),
       reportingWeek: weeks.map((w) => days.some(([d, x]) => weekOf(d) === w.index && x.readings > 0)),
@@ -241,7 +265,7 @@ export function unitFigures(period, units, input) {
       overspeed: o?.count ?? 0, overSeconds: o?.seconds ?? 0, overWeek,
       accel: c?.accel ?? 0, brake: c?.brake ?? 0, corner: c?.corner ?? 0,
       seatbelt: c?.seatbelt ?? 0, phone: c?.phone ?? 0, covered: c?.covered ?? 0,
-      harsh, dashcam, harshWeek, camWeek, beltWeek,
+      harsh, dashcam, harshWeek, camWeek, beltWeek, phoneWeek,
       night, nightKm: nightUnit ? nightKm : 0, nightWeek: nightUnit ? nightWeek : [0, 0, 0, 0],
       passengers: pass,
       breaches: (o?.count ?? 0) + harsh + dashcam + night + pass,

@@ -661,6 +661,8 @@ function mergeMovement(existing, incoming) {
  *  unit it cannot name, or the parts stop summing to the whole. */
 export function fleetTypeLabel(kind) {
   if (typeof kind === 'string' && kind.startsWith('mg:')) return kind.slice(3) || NOT_ON_LIST
+  // the Monthly report's three classes (lib/monthlyReport reportClass)
+  if (typeof kind === 'string' && kind.startsWith('rc:')) return kind.slice(3)
   return FLEET_TYPE_LABELS[kind] ?? String(kind ?? '')
 }
 

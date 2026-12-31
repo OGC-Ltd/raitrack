@@ -51,6 +51,30 @@ describe('the dashcam alarms of a Driver conduct report', () => {
     expect(r).toMatchObject({ cameras: 55, failed: false, window: null, read: [], alarms: [], reach: NOW - 30 * DAY });
   });
 
+  describe('the monthly report asks two months back', () => {
+    const from = NOW - 34 * DAY - 6 * H;
+    const ask = () => loadDashcamAlarms({ orgId: 'o', from, to: NOW, reachDays: 62 });
+    it('reads the whole period where the server holds it', async () => {
+      vss.fetchVssWindow.mockImplementation(async ({ sinceIso }) => answer([alarm(sinceIso, Date.parse(sinceIso))], { fromMs: Date.parse(sinceIso) }));
+      const r = await ask();
+      expect(r.alarms).toHaveLength(35);
+      expect(r).toMatchObject({ failedDays: 0, failed: false, window: { from, to: NOW } });
+      expect(r.reach).toBeLessThan(from);
+    });
+    it('a server that stops at 30 days moves the reach, and those days are not told as read', async () => {
+      const edge = NOW - 30 * DAY;
+      vss.fetchVssWindow.mockImplementation(async ({ sinceIso }) => answer([], { fromMs: Math.max(edge, Date.parse(sinceIso)) }));
+      const r = await ask();
+      expect(r).toMatchObject({ reach: edge, failedDays: 0, failed: false, window: { from: edge, to: NOW } });
+      expect(r.read[0][0]).toBe(edge);
+    });
+    it('days the server never captured are out of reach, not days that failed', async () => {
+      const first = from + 3 * DAY;
+      vss.fetchVssWindow.mockImplementation(async ({ sinceIso }) => answer([], { fromMs: Date.parse(sinceIso), partial: Date.parse(sinceIso) < first }));
+      expect(await ask()).toMatchObject({ reach: first, failedDays: 0, failed: false });
+    });
+  });
+
   it('a period partly before the reach asks for the part within it, a day at a time', async () => {
     vss.fetchVssWindow.mockResolvedValue(answer());
     const r = await loadDashcamAlarms({ orgId: 'o', from: NOW - 36 * DAY, to: NOW - 28 * DAY });
