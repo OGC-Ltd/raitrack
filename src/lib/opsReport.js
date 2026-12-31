@@ -664,6 +664,28 @@ function trackedRefsOf(fuel, units) {
   return new Set((fuel?.machines ?? []).filter((m) => m.vehicleId && (!live.size || live.has(m.vehicleId))).map((m) => normRef(m.reference)));
 }
 
+/**
+ * Each machine's tank balance over the month, by its tracker's fuel sensor (user, 31 Dec 2026): `opening` is the tank
+ * at the end of the last day of the month before, `closing` at the end of the month's last day, or its latest reading
+ * while the month runs. Both from the server's fuel/tank-state, vehicleId → row. Under a litre is a dead sensor, not an
+ * empty tank (fleet-server fuel-balance DEAD_PROBE_ML), so it reads as nothing.
+ * @param {{ opening: Map, closing: Map, running: boolean }|null} tanks
+ * @returns {(machine: string) => { openingL: number|null, closingL: number|null }}
+ */
+export function tankBalances(tanks, machines) {
+  const idOf = new Map((machines ?? []).filter((m) => m.vehicleId).map((m) => [normRef(m.reference), m.vehicleId]));
+  const litres = (ml) => (Number.isFinite(ml) && ml >= 1000 ? r1(ml / 1000) : null);
+  return (machine) => {
+    const id = idOf.get(normRef(machine));
+    const closing = tanks?.closing?.get(id);
+    return {
+      openingL: litres(tanks?.opening?.get(id)?.currentMl),
+      // nothing yet today: the tank as yesterday left it is still its latest reading
+      closingL: litres(closing?.currentMl) ?? (tanks?.running ? litres(closing?.initialMl) : null),
+    };
+  };
+}
+
 function workFigures(lines, tracked, kept, ops, { standing = null, fills = [] } = {}) {
   const keptBy = new Map(kept.map((k) => [k.lineId, k]));
   const st = new Map(lines.map((l) => [l.lineId, lineState(l, tracked, keptBy, standing)]));
@@ -1269,6 +1291,7 @@ export function pumpDays(ops, month, now = Date.now()) {
  * @param {{ shifts: object[] }} o.kept  planner/factory-fuel/kept: each past line's window and hours run
  * @param {object|null} o.review  Fuel › Performance review over the month's pump days
  * @param {object} o.ops  planner/factory-ops: the vouchers, plan headers, output, field records, places
+ * @param {{ opening: Map, closing: Map, running: boolean }|null} [o.tanks]  the tanks at the month's two ends (tankBalances)
  * @param {object[]|null} [o.weighbridge]  the month's weighbridge tickets (api/weighbridgeTonnage loadTickets); null without scales or rights
  */
 export function buildOpsReport(o) {
@@ -1318,6 +1341,12 @@ export function buildOpsReport(o) {
   fuel.burned = burned;
   const trackedRefs = trackedRefsOf(o.fuel, o.units);
   const standard = standardFigures(o.review, fills, kept, fuel.days, trackedRefs);
+  // Each machine's month in its tank, for the Fuel by machine tables: opening balance + the litres the pumps issued to it
+  // − closing balance = what it used, on a measured shift or not (user, 31 Dec 2026)
+  const balanceOf = tankBalances(o.tanks, o.fuel?.machines);
+  const issuedTo = new Map();
+  for (const f of fills) issuedTo.set(normRef(f.machine), (issuedTo.get(normRef(f.machine)) ?? 0) + (f.litres ?? 0));
+  for (const t of Object.values(standard.machineShifts ?? {})) t.rows = t.rows.map((x) => ({ ...x, ...balanceOf(x.machine), issuedL: r1(issuedTo.get(normRef(x.machine)) ?? 0) }));
   // every approved plan line of the month, the control room's too: a machine on its own department's plan has a plan
   const allPlanLines = (o.fuel?.lines ?? []).filter((l) => l.day >= firstDay && l.day <= lastDay && String(l.planStatus ?? '').toUpperCase() === 'APPROVED');
   standard.breakdown = breakdownFigures(fills, allPlanLines, o.review, standard.chartedBy);

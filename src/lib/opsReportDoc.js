@@ -135,9 +135,11 @@ function makeBlocks(W = FULL_W) {
    * continued". A table of 10 or more columns gets widths fitted to its contents (fitWidths), so no
    * column title wraps.
    */
-  const tblk = (sec, title, pre, head, rows, { total = null, align = null, widths = null, post = '', over = null, brk = false } = {}) => {
+  const tblk = (sec, title, pre, head, rows, { total = null, align = null, widths = null, post = '', over = null, brk = false, even = false } = {}) => {
     if (!rows.length) return;
-    const w = head.length >= 10 ? fitWidths(head, rows, total, W) : widths;
+    // a heading broken by hand needs its longest line's width, not the whole of it
+    const longest = (h) => String(h).split('<br>').reduce((a, b) => (b.length > a.length ? b : a));
+    const w = head.length >= 10 ? fitWidths(head.map(longest), even ? rows.map((r) => r.map(longest)) : rows, even ? total?.map(longest) : total, W, even) : widths;
     blocks.push({ sec, kind: 'table', title, html: `<div class="pre">${pre}</div>${table(head, rows, { total, align, widths: w, split: true, over })}<div class="post">${post}</div>`, kwn: false, brk });
   };
   return { blocks, blk, pin, intro, tblk };
@@ -1040,15 +1042,20 @@ Confirm ${esc(top.ref)}’s rating with a dip test${loose ? ', and re-rate the c
     // the litres over (or under) expected, from the printed figures, so a card's litres are its row's (user, 30 Dec 2026)
     const overL = (r) => whole(r.consumedL) - whole(r.standardL);
     // in fuel terms on both tables: "below" on a km per litre machine read as good (user, 30 Dec 2026)
+    // twelve columns fit a portrait page with the long headings, and the last column's words, on more lines
+    const lf = landscape ? ' ' : '<br>';
     const against = (r) => {
       const o = offOf(r);
       if (o == null) return '–';
       if (Math.abs(o) <= NORMAL_BAND) return 'normal';
       const d = overL(r);
-      const words = `Consumed ${n0(Math.abs(d))} L ${d >= 0 ? 'more' : 'less'}`;
+      const words = `Consumed${lf}${n0(Math.abs(d))} L ${d >= 0 ? 'more' : 'less'}`;
       return worse(r) ? `<b>${words}</b>` : words;
     };
-    const rows = t.rows.map((r) => [esc(r.machine), `${n0(r.shifts)} of ${n0(r.planned)}`, km ? n0(r.work) : n1(r.work), n1(r.rate),
+    const bal = (l) => (l == null ? '–' : n0(l));
+    // worked from the litres printed, so the four add up on the page
+    const monthUsed = (r) => (r.openingL == null || r.closingL == null ? null : whole(r.openingL) + whole(r.issuedL ?? 0) - whole(r.closingL));
+    const rows = t.rows.map((r) => [esc(r.machine), bal(r.openingL), bal(whole(r.issuedL ?? 0)), bal(r.closingL), bal(monthUsed(r)), `${n0(r.shifts)} of ${n0(r.planned)}`, km ? n0(r.work) : n1(r.work), n1(r.rate),
       n0(r.standardL), n0(r.consumedL), actOf(r) == null ? '–' : toFixedEven(actOf(r), 1), against(r)]);
     const tot = (k) => t.rows.reduce((s, r) => s + (r[k] ?? 0), 0);
     const [shiftsT, plannedT, workT] = [tot('shifts'), tot('planned'), tot('work')];
@@ -1103,11 +1110,14 @@ Confirm ${esc(top.ref)}’s rating with a dip test${loose ? ', and re-rate the c
       ? 'Machines rated in km per litre, on their planned shifts with tank readings at the start and end and distance travelled. Distance is the km the tracker recorded within each shift. Expected consumption is that distance ÷ the standard km per litre; actual consumption is the fuel the tank sensors measured.'
       : 'Machines rated in litres an hour, on their planned shifts with tank readings at the start and end. Hours are the engine hours the tracker logged within each shift. Expected consumption is the standard rate × those hours; actual consumption is the fuel the tank sensors measured.';
     tblk('s1', title, `<h2>${title}</h2><div class="sub">${sub}</div><div class="cards" style="--n:3;margin-bottom:3mm">${cards}</div>`,
-      ['Machine', 'Shifts measured<br>of planned', km ? 'Distance<br>(km)' : 'Hours', `Standard<br>rate (${unit})`, 'Expected<br>consumption (L)', 'Actual<br>consumption (L)', `Actual<br>${unit}`, 'Against expected'], rows,
-      { align: ['l', 'r', 'r', 'r', 'r', 'r', 'r', 'r'], widths: ['12%', '12%', '9%', '10%', '12%', '12%', '9%', '24%'],
-        over: [['', 2], ['What should have been used', 3], ['What was actually used', 3]],
-        total: ['Total', `${n0(shiftsT)} of ${n0(plannedT)}`, km ? n0(workT) : n0(workT), '–', n0(expT), n0(usedT), '–', share != null ? `${pct(share)} of expected` : '–'],
-        post: `<div class="note"><b>Note:</b> ${note}</div>`,
+      ['Machine', `Opening<br>balance${lf}(L)`, `Fuel${lf}issued${landscape ? '<br>' : lf}(L)`, `Closing<br>balance${lf}(L)`, `Total${lf}used${landscape ? '<br>' : lf}(L)`, landscape ? 'Shifts measured<br>of planned' : 'Shifts<br>measured<br>of planned', km ? 'Distance<br>(km)' : 'Hours', `Standard<br>rate${lf}(${unit})`, `Expected<br>consumption${lf}(L)`, `Actual<br>consumption${lf}(L)`, `Actual<br>${unit}`, `Against${lf}expected`], rows,
+      { align: ['l', ...Array(11).fill('r')],
+        // the machine's short name takes no more than its share (user, 31 Dec 2026: "this column has a big space for nothing")
+        even: true,
+        over: [['', 1], ['Fuel in the tank this month', 4], ['', 1], ['What should have been used', 3], ['What was actually used', 3]],
+        // no total of the balances: a machine with no reading would leave it short (user, 31 Dec 2026)
+        total: ['Total', '–', n0(t.rows.reduce((s, r) => s + whole(r.issuedL ?? 0), 0)), '–', '–', `${n0(shiftsT)}${lf}of ${n0(plannedT)}`, km ? n0(workT) : n0(workT), '–', n0(expT), n0(usedT), '–', share != null ? `${pct(share)}${lf}of expected` : '–'],
+        post: `<div class="note"><b>Note:</b> ${note} Opening balance + fuel issued − closing balance = total used in the month. Balances are tank sensor readings; fuel issued is the pump litres recorded in FactorySuite. Total used covers the whole month, so it differs from actual consumption, which covers the measured shifts only. “–” means no tank reading on that day.</div>`,
         // the km per litre table on a page of its own (user, 30 Dec 2026: "this should start in a different page")
         brk: km });
   };
@@ -1388,7 +1398,7 @@ ${legend([['Shifts started', STEEL, 'dot'], ...runKey('Hours worked'), ['Started
 ${dumbbell(dd, { w: W, row: 21, ref: runShare })}`);
   }
   tblk('s4', 'Planned machine-shifts by department', `<h2>Planned machine-shifts against the trackers, by department</h2>`,
-  ['Department', 'Machines', 'Shifts', 'Planned h', 'No tracker h', 'Tracked h', 'Worked h', 'Worked %', 'Ran', 'Not started'], deptRows,
+  ['Department', 'Machines', 'Shifts', 'Planned h', 'No tracker h', 'Tracked h', 'Worked h', 'Worked %', 'Shifts started', 'Not started'], deptRows,
   { total: deptTotal, post: `<div class="note">${st.silent} shifts are on machines whose tracker sent no engine hours in the window and ${st.open} have no window kept yet; they count in neither column.</div>` });
   tblk('s4', 'Planned output on the approved plans', `<h2>Planned output on the approved plans</h2>
 <div class="sub">The quantities the plan lines set out, by unit as entered. Reported and verified output are not recorded anywhere yet.</div>`,

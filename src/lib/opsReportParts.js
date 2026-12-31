@@ -351,9 +351,9 @@ const isBold = (s) => /<b[\s>]/.test(s) || s.includes('class="b');
  * Column widths for a dense table (10 or more columns), as percentages: every title and every
  * figure gets its one-line width, and the first column, the row labels, takes the rest. Its labels
  * wrap only when the figures leave too little room (operator, 2 Dec 2026: a column title never
- * wraps or is cut).
+ * wraps or is cut). `even`: spare width is shared by every column alike, so short row labels leave no gap after them.
  */
-export function fitWidths(head, rows, total = null, width = FULL_W) {
+export function fitWidths(head, rows, total = null, width = FULL_W, even = false) {
   const mm = 96 / 25.4;
   const n = head.length;
   const pad = [1.2 * mm, ...Array(n - 1).fill(2.4 * mm)];
@@ -373,7 +373,9 @@ export function fitWidths(head, rows, total = null, width = FULL_W) {
   const rest = want.slice(1).reduce((s, x) => s + x, 0);
   const free = width - rest - want[0];
   let ws;
-  if (free >= 0) {
+  if (free >= 0 && even) {
+    ws = want.map((x) => x + free / n);
+  } else if (free >= 0) {
     ws = [want[0] + free / 2, ...want.slice(1).map((x) => x + ((free / 2) * x) / rest)];
   } else {
     // The row labels wrap: their column still holds its title and each label's longest unbreakable

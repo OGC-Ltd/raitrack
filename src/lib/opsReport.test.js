@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildOpsReport, pumpDays, monthDays, fuelPoint, tankPoint, equipmentGroup, unitRef, isTestAccount, deptName, outputUnit, outputChecks, refreshedUse, breakdownFigures } from './opsReport';
+import { buildOpsReport, pumpDays, monthDays, fuelPoint, tankPoint, equipmentGroup, unitRef, isTestAccount, deptName, outputUnit, outputChecks, refreshedUse, breakdownFigures, tankBalances } from './opsReport';
 import { opsReportHtml } from './opsReportDoc';
 import { workPlanMap } from './opsReportMap';
 import { toFixedEven, pct, runBand, n1, groupedBars } from './opsReportParts';
@@ -1481,21 +1481,56 @@ describe('the checked shifts’ cumulative chart (user, 28 Dec 2026: burned fuel
     const lh = part('Fuel used against standard on monitored shifts, by machine (litres per hour)');
     // Option H (user, 30 Dec 2026): litres over expected of the machines above standard, by department; MTR 12 is normal
     expect(lh.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')).toContain('Most fuel above standard Irrigation 100 L on 1 machine CTR 03 100 L Second Land Dev 40 L on 1 machine EX 18 40 L Departments with no machine above standard 1 of 3 FES');
-    expect(lh).toContain('<td class="">EX 18</td><td class="r">1 of 1</td><td class="r">4.0</td><td class="r">20.0</td><td class="r">80</td><td class="r">120</td><td class="r">30.0</td><td class="r"><b>Consumed 40 L more</b></td>');
-    expect(lh).toContain('<th class="r">Against expected</th>');
+    expect(lh).toContain('<td class="">EX 18</td><td class="r">–</td><td class="r">200</td><td class="r">–</td><td class="r">–</td><td class="r">1 of 1</td><td class="r">4.0</td><td class="r">20.0</td><td class="r">80</td><td class="r">120</td><td class="r">30.0</td><td class="r"><b>Consumed<br>40 L more</b></td>');
+    expect(lh).toContain('<th class="r">Against<br>expected</th>');
     expect(lh).toContain('<td class="r">normal</td>');
     expect(lh).not.toContain('sensor fault');
     const km = part('Fuel used against standard on monitored shifts, by machine (km per litre)');
-    expect(km).toContain('<td class="">FT 01</td><td class="r">3 of 3</td><td class="r">300</td><td class="r">3.0</td><td class="r">100</td><td class="r">150</td><td class="r">2.0</td><td class="r"><b>Consumed 50 L more</b></td>');
+    expect(km).toContain('<td class="">FT 01</td><td class="r">–</td><td class="r">500</td><td class="r">–</td><td class="r">–</td><td class="r">3 of 3</td><td class="r">300</td><td class="r">3.0</td><td class="r">100</td><td class="r">150</td><td class="r">2.0</td><td class="r"><b>Consumed<br>50 L more</b></td>');
     expect(km).not.toContain('km/L below');
     expect(km.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')).toContain('Department with the most fuel above standard FES 50 L on 1 machine FT 01 50 L Machine with the most fuel above standard FT 01 50 L above standard · FES 2.0 km/L against 3.0 Distance covered 390 km by 2 machines');
-    expect(km).toContain('<td class="">FT 09</td><td class="r">1 of 1</td>');
-    expect(km).toContain('138% of expected');
+    expect(km).toContain('<td class="">FT 09</td><td class="r">–</td><td class="r">100</td><td class="r">–</td><td class="r">–</td><td class="r">1 of 1</td>');
+    expect(km).toContain('138%<br>of expected');
     // Section 2 starts a new page (user, 30 Dec 2026)
     expect(html).toMatch(/data-brk="1"[^>]*><div class="kick">Section 2<\/div>/);
     // the km per litre table starts a page, the litres per hour table does not
     expect(html).toMatch(/data-brk="1"[^>]*><div class="pre"><h2>Fuel used against standard on monitored shifts, by machine \(km per litre\)/);
     expect(html).toMatch(/data-brk="0"[^>]*><div class="pre"><h2>Fuel used against standard on monitored shifts, by machine \(litres per hour\)/);
+  });
+
+  it('gives each machine’s opening and closing tank balance by its tracker’s sensor (user, 31 Dec 2026)', () => {
+    const machines = [{ reference: 'EX-18', vehicleId: 'v1' }, { reference: 'CTR-03', vehicleId: 'v3' }, { reference: 'MTR-12', vehicleId: 'v4' }, { reference: 'BH-02', vehicleId: null }];
+    const opening = new Map([['v1', { currentMl: 212_400, initialMl: 90_000 }], ['v3', { currentMl: 400 }]]);
+    const closing = new Map([['v1', { currentMl: 98_600 }], ['v3', { currentMl: null, initialMl: 310_000 }], ['v4', { currentMl: 55_000 }]]);
+    const running = tankBalances({ opening, closing, running: true }, machines);
+    expect(running('EX 18')).toEqual({ openingL: 212.4, closingL: 98.6 });
+    // a dead sensor is not an empty tank; nothing yet today, so the tank as yesterday left it
+    expect(running('CTR 03')).toEqual({ openingL: null, closingL: 310 });
+    expect(running('MTR 12')).toEqual({ openingL: null, closingL: 55 });
+    // a finished month's last day with no reading stays blank
+    expect(tankBalances({ opening, closing, running: false }, machines)('CTR 03').closingL).toBeNull();
+    // no tracker, not on the register, or the tanks not read
+    for (const x of [running('BH 02'), running('ZZ 99'), tankBalances(null, machines)('EX 18')]) expect(x).toEqual({ openingL: null, closingL: null });
+    // on both tables: opening + issued in the month − closing = total used, from the printed litres
+    const review = { totals: { shifts: { judged: 1 } }, units: [{ id: 'a', ref: 'EX 18', basis: 'HOURS', rate: 20 }, { id: 'b', ref: 'FT 01', basis: 'DISTANCE', rate: 3 }] };
+    const w = (machine, extra) => ({ lineId: machine, machine, day: '2026-11-20', windowStart: '2026-11-20T06:00:00Z', windowEnd: '2026-11-20T16:00:00Z', ...extra });
+    const rep = report({ review, kept: { shifts: [w('EX-18', { hours: 4, consumedL: 120 }), w('FT-01', { km: 100, consumedL: 50 })] },
+      ops: { ...OPS, fills: [fill({ id: 'a' }), fill({ id: 'a2', litres: 150.4 }), fill({ id: 'a0', day: '2026-10-31', litres: 999 }), fill({ id: 'b', machine: 'FT-01' })] },
+      fuel: { ...FUEL, machines: [...machines, { reference: 'FT-01', vehicleId: 'v4' }] }, tanks: { opening, closing, running: false } });
+    for (const landscape of [false, true]) {
+      const html = printed(opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW, landscape }).html);
+      expect(html).toContain('<td class="">EX 18</td><td class="r">212</td><td class="r">250</td><td class="r">99</td><td class="r">363</td><td class="r">1 of 1</td>');
+      expect(html).toContain('<td class="">FT 01</td><td class="r">–</td><td class="r">100</td><td class="r">55</td><td class="r">–</td><td class="r">1 of 1</td>');
+      expect(html.split('Fuel in the tank this month').length - 1).toBe(2);
+      // the machine column no wider than its share: no gap after short names
+      const lh = html.slice(html.indexOf('by machine (litres per hour)'));
+      const cols = [...lh.slice(0, lh.indexOf('</table>')).matchAll(/<col[^>]*width:\s*([\d.]+)%/g)].map((m) => Number(m[1]));
+      expect(cols).toHaveLength(12);
+      expect(cols[0]).toBeLessThan(12);
+      expect(cols.reduce((a, b) => a + b, 0)).toBeLessThan(100.2);
+      expect(html.split('Opening balance + fuel issued − closing balance = total used in the month.').length - 1).toBe(2);
+      expect(html.replace(/<[^>]+>/g, '|').replace(/\|+/g, '|')).toMatch(/\|Total\|–\|250\|–\|–\|1\|? ?of 1\|/);
+    }
   });
 
   it('names the departments with no machine above standard, five at most and then "and N others" (user, 30 Dec 2026)', () => {

@@ -25,6 +25,7 @@ import { loadUsage, loadActiveTrackers, loadOverspeeds, loadConductPeriod } from
 import { getFactoryFuel, getKeptShifts } from '../../api/factoryFuel';
 import { getFactoryOps } from '../../api/factoryOps';
 import { getPerformanceReview } from '../../api/fuelReview';
+import { loadTankState } from '../../hooks/useFuelDay';
 import { loadTickets } from '../../api/weighbridgeTonnage';
 import { letterheadLogos, saveLetterheadPdf } from '../../api/letterheadPdf';
 import { listReportFiles, fileReport, reportFileLink } from '../../api/reportFiles';
@@ -40,7 +41,7 @@ import ReportStrip from './ReportStrip';
 
 /** The report's kind for saved reports (fleet-server report-files: kept under reports/operations/). */
 const KIND = 'opsperf';
-/** The kept report's version: 10 from 18 Dec 2026 (Section 1's fuel table is one row per hour-rated planned machine:
+/** The kept report's version: 13 from 31 Dec 2026 (Fuel by machine carries each tank's opening and closing balance and the fuel issued). 10 from 18 Dec 2026 (Section 1's fuel table is one row per hour-rated planned machine:
  *  shifts, hours worked of planned, issued split into work and idle, L/h against its rate). 9 from 5 Dec 2026 (fuel and location totals include all monthly fills; Control Room work
  *  plans remain excluded). 8 from 4 Dec 2026 (Section 1's department chart gives the probes' actual burn in place of
  *  the expected burn, eyes-closing alarms are no longer breaches, and the machines judged on their refills are counted),
@@ -50,7 +51,7 @@ const KIND = 'opsperf';
  *  department. 5: a shift also ran when its machine moved 1 km, planned output judged line by line, what the register
  *  and pumps record of each never-started machine. 4: a full tank of unknown size counts as requested at what it drew;
  *  3 put full tanks of known size back in requested. */
-const KEPT_V = 11;
+const KEPT_V = 13;
 /** The months offered: this one (to date) and the eleven before it. */
 const MONTHS_BACK = 12;
 
@@ -237,6 +238,17 @@ export default function OpsPerformanceReport({ orgId, orgCode, companyName, vehi
           return days ? getPerformanceReview({ orgId, from: days.from, to: days.to }) : null;
         });
       });
+      // The tanks at the month's two ends, for Fuel by machine: the day before it began, and its last day (now, while it
+      // runs). Never stops the report: without them the two columns stay blank and the page says so
+      const tanksRead = opsRead.then(async (ops) => {
+        if (!ops) return null;
+        const opening = await loadTankState(orgId, fleetDay(from - 1));
+        const closing = await loadTankState(orgId, lastDay);
+        return { opening: opening.byVehicle, closing: closing.byVehicle, running: !period.complete };
+      }).catch(() => {
+        if (!signal.aborted) missed.push('The tank levels could not be read, so the opening and closing balances are blank');
+        return null;
+      });
       const drawingWait = kasulu ? estateDrawing() : Promise.resolve(null);
       // A failure in these must not go unheard before it is awaited, nor wait for the steps below:
       // the first to fail stops the run there
@@ -272,7 +284,7 @@ export default function OpsPerformanceReport({ orgId, orgCode, companyName, vehi
           return null;
         }
       }).catch(() => null);
-      const [usage, ops, plans, review, drawing] = await Promise.all([...alongside, drawingWait]);
+      const [usage, ops, plans, review, drawing, tanks] = await Promise.all([...alongside, drawingWait, tanksRead]);
       if (!live()) return;
       // Shown as "Not available" rather than a tick: the step did run, it just
       // found no factory to read.
@@ -282,7 +294,7 @@ export default function OpsPerformanceReport({ orgId, orgCode, companyName, vehi
 
       const report = buildOpsReport({
         month, now: at, vehicles, units, usage, overspeeds, harsh: conduct.harsh, cam: conduct.cam, conduct: conduct.rows,
-        fuel: plans.fuel, kept: plans.kept, review, ops, weighbridge,
+        fuel: plans.fuel, kept: plans.kept, review, ops, weighbridge, tanks,
       });
       over = true;
       setRun({ status: 'done', report, missed, made: Date.now(), drawing });
