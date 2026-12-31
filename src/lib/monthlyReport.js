@@ -89,13 +89,34 @@ export function monthlyBlocks(orgCode, can) {
 
 // ── Units and their groups ──────────────────────────────────────────────────
 
+/** The organisations whose Monthly report has three classes in place of the map's types (user, 31 Dec 2026). */
+const CLASS_ORGS = new Set(['SUKARI', 'KABRAS', 'NZOIA', 'WESTSUGAR']);
+export const hasReportClasses = (orgCode) => CLASS_ORGS.has(String(orgCode ?? '').toUpperCase());
+/** The three, in the order the report gives them; `rc:` marks a class as a kind (vehicleMap fleetTypeLabel). */
+const REPORT_CLASSES = ['Trucks', 'Tractors', 'Others'].map((label) => ({ kind: `rc:${label}`, label }));
+/** Drawn as trucks on the map for want of a sprite, but not haulage trucks: Others (user, 31 Dec 2026). */
+const TRUCK_PLANT = /\b(CRANE|HYDRACRANE|HYDRAUKLIC|GRADER)\b/;
+
+/** Trucks, Tractors or Others: the map's type of the unit, all but trucks and tractors under Others. */
+export function reportClass(vehicle) {
+  const type = fleetType(vehicle);
+  if (type === 'mtr') return 'rc:Tractors';
+  return type === 'truck' && !TRUCK_PLANT.test(`${vehicle?.name ?? ''} ${vehicle?.id ?? ''}`.toUpperCase()) ? 'rc:Trucks' : 'rc:Others';
+}
+
 /**
  * The organisation's units, one per plate (lib/fleetGroups scopeUnits, every
  * unit), each with its map group, and the groups biggest first
- * (fleetTypeOptions over the units).
+ * (fleetTypeOptions over the units). With the `orgCode` of an organisation
+ * that has them, the report's three classes instead, those it has units in.
  */
-export function monthUnits(vehicles) {
+export function monthUnits(vehicles, orgCode = null) {
   const { units } = scopeUnits(vehicles ?? [], null);
+  if (hasReportClasses(orgCode)) {
+    const classed = units.map((u) => ({ ...u, kind: reportClass(u.vehicles[0]) }));
+    const has = new Set(classed.map((u) => u.kind));
+    return { units: classed, groups: REPORT_CLASSES.filter((c) => has.has(c.kind)).map((c) => ({ ...c })) };
+  }
   const out = units.map((u) => ({ ...u, kind: fleetType(u.vehicles[0]) }));
   const groups = fleetTypeOptions(out.map((u) => u.vehicles[0])).map((g) => ({ kind: g.kind, label: g.label }));
   return { units: out, groups };

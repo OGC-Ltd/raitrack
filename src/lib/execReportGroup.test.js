@@ -1,6 +1,6 @@
 // The Monthly report for one fleet group (operator, 23 Dec 2026).
 import { describe, it, expect } from 'vitest';
-import { buildExecReport, reportGroups, groupVehicles, reportTitle, titleGroup, scopeReads, faultDetailRows } from './execReport';
+import { buildExecReport, reportGroups, groupVehicles, reportTitle, titleGroup, titleOfGroup, scopeReads, faultDetailRows } from './execReport';
 import { execReport2Html } from './execReport2Doc';
 
 const at = (s) => Date.parse(`${s}+03:00`);
@@ -100,5 +100,58 @@ describe('one fleet group', () => {
       { kind: 'fuel_probe_battery', detail: 'Fuel probe battery: Needs Replacement', episodes: 2, units: 2 },
       { kind: 'gnss_fault', detail: 'GPS: On without Fix', episodes: 2, units: 1 },
     ]);
+  });
+});
+
+describe('Trucks, Tractors and Others for Sukari, Kabras, Nzoia and West Kenya (user, 31 Dec 2026)', () => {
+  const v = (vehicleId, name, vehicleType, regPlate = name.split(' - ').pop()) => ({ id: name, name, vehicleId, regPlate, vehicleType });
+  const MIXED = [
+    v('a', 'WKS - Kabras - KCS 658G', 'TRUCK'), v('b', 'SUKARI - PRIME MOVER - KBT 892Z', 'TRACTOR'), v('c', 'WKS - Naitiri - KTCC 271G', 'TRUCK'),
+    v('d', 'WKS - Naitiri - KDJ 159G', 'SALOON'), v('e', 'WKS - Bike - KMGJ 333W', 'MOTORCYCLE'), v('f', 'WKS - Lake Agro - BACKHOE N3192768', 'TRUCK'),
+    v('g', 'SUKARI - HYDRACRANE - KCA 001A', 'TRUCK'), v('h', 'SUKARI - GRADER - KHMA 002B', 'TRUCK'), v('i', 'SUKARI - HARVESTING BUS - KBV 714U', 'BUS'),
+  ];
+  const idsOf = (label) => groupVehicles(MIXED, `rc:${label}`, 'SUKARI').map((x) => x.vehicleId).sort().join('');
+
+  it('offers the three in order, every unit in one of them, for those organisations only', () => {
+    for (const org of ['SUKARI', 'KABRAS', 'NZOIA', 'WESTSUGAR', 'westsugar']) expect(reportGroups(MIXED, org).map((g) => g.label)).toEqual(['Trucks', 'Tractors', 'Others']);
+    // a KTC plate is a tractor, a prime mover a truck; cranes and graders are not haulage trucks
+    expect([idsOf('Trucks'), idsOf('Tractors'), idsOf('Others')]).toEqual(['ab', 'c', 'defghi']);
+    // only the classes it has units in
+    expect(reportGroups(MIXED.slice(0, 2), 'NZOIA').map((g) => g.label)).toEqual(['Trucks']);
+    for (const org of [null, 'KASULU', 'MENENGAI', 'TIMSALES', 'AQUAMIST']) expect(reportGroups(MIXED, org)).toEqual(reportGroups(MIXED));
+    expect(reportGroups(MIXED).map((g) => g.label)).toContain('Light Vehicle');
+  });
+
+  it('breaks the whole fleet’s report down by the three, adding up to the fleet', () => {
+    const use = new Map(MIXED.map((x, i) => [x.vehicleId, usageOf({ 1: 100 * (i + 1) })]));
+    const rep = buildExecReport(base({ vehicles: MIXED, usage: use, orgCode: 'WESTSUGAR' }));
+    expect(rep.use.byGroup.map((g) => [g.label, g.units, g.km])).toEqual([['Trucks', 2, 300], ['Tractors', 1, 300], ['Others', 6, 3900]]);
+    expect(rep.use.byGroup.reduce((t, g) => t + g.km, 0)).toBe(rep.use.km);
+    expect(rep.units.map((u) => u.group)).toEqual(expect.arrayContaining(['Trucks', 'Tractors', 'Others']));
+    const text = docOf(rep).html.replace(/<[^>]+>/g, ' ');
+    expect(text).toContain('3 fleet groups');
+    expect(text).not.toContain('Light Vehicle');
+    expect(text).not.toContain('rc:');
+  });
+
+  it('one class’s report covers its units alone and names each by its own type', () => {
+    const only = groupVehicles(MIXED, 'rc:Others', 'SUKARI');
+    const rep = buildExecReport(base({ vehicles: only, usage: new Map(only.map((x) => [x.vehicleId, usageOf({ 1: 50 })])), orgCode: 'SUKARI', group: { kind: 'rc:Others', label: 'Others' } }));
+    expect(rep.use.units).toBe(6);
+    expect(rep.units.map((u) => u.group)).toEqual(expect.arrayContaining(['Backhoe', 'Light Vehicle', 'Motorbike', 'Bus']));
+    const doc = docOf(rep);
+    expect(doc.html).toContain('October 2026 · Others</h1>');
+    expect(doc.filename).toBe('Monthly-Report-2-SUKARI-Others-2026-10.pdf');
+  });
+
+  it('lists reports saved as Truck and Tractor under Trucks and Tractors', () => {
+    expect(titleOfGroup('November 2026 · Truck', 'Trucks')).toBe(true);
+    expect(titleOfGroup('November 2026 · Tractor', 'Tractors')).toBe(true);
+    expect(titleOfGroup('November 2026 · Others', 'Others')).toBe(true);
+    expect(titleOfGroup('November 2026 · Truck', 'Truck')).toBe(true);
+    expect(titleOfGroup('November 2026 · Truck', 'Tractors')).toBe(false);
+    expect(titleOfGroup('November 2026 · Truck', null)).toBe(false);
+    expect(titleOfGroup('November 2026', null)).toBe(true);
+    expect(titleOfGroup('November 2026', 'Trucks')).toBe(false);
   });
 });
