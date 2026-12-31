@@ -20,7 +20,7 @@ import ChoicePicker from './ChoicePicker';
 import EmptyNote from '../shared/EmptyNote';
 import TableToolbar from '../body/TableToolbar';
 import ReportIcon from '../shared/ReportIcon';
-import { loadUsage, loadActiveTrackers, loadOverspeeds, loadConductPeriod, loadFuelDrains } from '../../api/fleetReports';
+import { loadUsage, loadActiveTrackers, loadOverspeeds, loadConductPeriod, loadFuelDrains, DASHCAM_MONTH_DAYS } from '../../api/fleetReports';
 import { loadFuelFillings } from '../../api/reports';
 import { loadTickets } from '../../api/weighbridgeTonnage';
 import { getProbeHealth } from '../../api/probeHealth';
@@ -499,7 +499,7 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
       let dashcam = null;
       const conduct = await attempt('conduct', async () => {
         const [{ harsh, cam }, logged] = await Promise.all([
-          loadConductPeriod({ orgId, from, to, signal, onHarsh: progress('conduct'), onDashcam: progress('conduct') }),
+          loadConductPeriod({ orgId, from, to, signal, reachDays: DASHCAM_MONTH_DAYS, onHarsh: progress('conduct'), onDashcam: progress('conduct') }),
           conductApi.listIncidents(orgId).catch(() => []),
         ]);
         dashcam = cam.cameras > 0 && !cam.failed ? { from: Number.isFinite(cam.reach) ? Math.max(from, cam.reach) : from, beltStop: seatbeltStop(cam.alarms, Math.min(to, Date.now())) } : null;

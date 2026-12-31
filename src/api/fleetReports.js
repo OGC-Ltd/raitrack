@@ -80,9 +80,13 @@ export async function loadHarshEvents({ orgId, from, to, days: only = null, aler
  * that came back whole, which a run's follow-up cases need (lib/followUp
  * casesFromRun). A day that cannot be read is counted in `failedDays`, and
  * none read at all is `failed`; it throws only when `signal` is aborted.
+ *
+ * `reachDays` asks further back than DASHCAM_DAYS (the monthly report). What
+ * the server does not hold there, at the start of the period, moves `reach`
+ * up to where it does, so those days are never told as days without alarms.
  */
-export async function loadDashcamAlarms({ orgId, from, to = Date.now(), stretches = null, onProgress = () => {}, signal, now = Date.now() }) {
-  const reach = now - DASHCAM_DAYS * DAY_MS;
+export async function loadDashcamAlarms({ orgId, from, to = Date.now(), stretches = null, onProgress = () => {}, signal, now = Date.now(), reachDays = DASHCAM_DAYS }) {
+  let reach = now - reachDays * DAY_MS;
   const none = { alarms: [], failed: false, failedDays: 0, untyped: 0, reach, window: null, read: [] };
   const cameras = await fetchVssCameraCount(orgId);
   signal?.throwIfAborted();
@@ -108,10 +112,22 @@ export async function loadDashcamAlarms({ orgId, from, to = Date.now(), stretche
   const read = [];
   let failedDays = 0;
   let untyped = 0;
+  let beyond = 0;   // days asked for that the server does not hold
   onProgress({ done: 0, total: windows.length });
   for (const [i, [a, b, until, upTo]] of windows.entries()) {
     try {
       const got = await fetchVssWindow({ orgId, sinceIso: iso(a), untilIso: until ? iso(b) : undefined, signal });
+      if (until && a < now - DASHCAM_DAYS * DAY_MS && !read.length) {
+        // The server's own reach is shorter, or it kept nothing for that day
+        const heldFrom = got.fromMs != null && got.fromMs > a + 60_000 ? got.fromMs : got.partial && !got.alarms.length ? b : a;
+        if (heldFrom > a) {
+          reach = Math.min(heldFrom, b);
+          for (const x of got.alarms) if (x.occurredMs >= heldFrom && x.occurredMs < b) seen.set(x.id, x);
+          if (heldFrom < b) { untyped += got.untyped; read.push([heldFrom, upTo]); } else beyond += 1;
+          onProgress({ done: i + 1, total: windows.length });
+          continue;
+        }
+      }
       for (const x of got.alarms) if (!(x.occurredMs < a) && !(x.occurredMs >= b)) seen.set(x.id, x);
       untyped += got.untyped;
       if (got.partial) failedDays += 1;
@@ -124,14 +140,17 @@ export async function loadDashcamAlarms({ orgId, from, to = Date.now(), stretche
     onProgress({ done: i + 1, total: windows.length });
   }
   const alarms = [...seen.values()].sort((x, y) => (y.occurredMs ?? 0) - (x.occurredMs ?? 0));
-  const failed = failedDays === windows.length;
-  return { alarms, cameras, failed, failedDays: failed ? 0 : failedDays, untyped, reach, window: { from: start, to: end }, read };
+  if (beyond === windows.length) return { ...none, cameras, reach };
+  const failed = failedDays === windows.length - beyond;
+  return { alarms, cameras, failed, failedDays: failed ? 0 : failedDays, untyped, reach, window: { from: Math.max(start, reach), to: end }, read };
 }
 
 const DAY_MS = 86_400_000;
 
 /** How far back the server serves the dashcam alarms it has stored (fleet-server dashcam.service getAlarms, VSS_CACHE_DAYS 30). */
 export const DASHCAM_DAYS = 30;
+/** How far back it serves one day at a time, from its database (WINDOW_REACH_DAYS): a whole month, still in the month after. */
+export const DASHCAM_MONTH_DAYS = 62;
 
 /** The code a built day's alarm of each kind stands for (lib/fleetReports PHONE_CODES, SEATBELT_CODES, COVER_CODES). */
 const KIND_CODE = { phone: 116, seatbelt: 125, covered: 123 };
@@ -162,7 +181,7 @@ export function stretchesLeft(from, to, out) {
  * `window` and `reach` taking in the built days whose capture was whole, and
  * `builtDays`: how many came from the server.
  */
-export async function loadConductPeriod({ orgId, from, to, signal, onBuilt = () => {}, onHarsh = () => {}, onDashcam = () => {}, now = Date.now() }) {
+export async function loadConductPeriod({ orgId, from, to, signal, onBuilt = () => {}, onHarsh = () => {}, onDashcam = () => {}, now = Date.now(), reachDays }) {
   const today = fleetDay(now);
   const wanted = daysCovering(from, to);
   let built = null;
@@ -186,7 +205,7 @@ export async function loadConductPeriod({ orgId, from, to, signal, onBuilt = () 
 
   const [h, cam] = await Promise.all([
     liveDays.length ? loadHarshEvents({ orgId, days: liveDays, signal, onProgress: onHarsh }) : { events: [], failed: 0 },
-    loadDashcamAlarms({ orgId, from, to, stretches: live, signal, onProgress: onDashcam, now }),
+    loadDashcamAlarms({ orgId, from, to, stretches: live, signal, onProgress: onDashcam, now, reachDays }),
   ]);
 
   // The built days' records, in the shapes behaviourRows reads

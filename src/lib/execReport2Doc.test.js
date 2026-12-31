@@ -270,6 +270,16 @@ describe('Monthly report 2, the document', () => {
     expect(html).toContain('seatbelt non-compliance declined by 83% (0.6 to 0.1 a day)');
   });
 
+  it('phone use keeps its chart and stays out of the trend sentence', () => {
+    const conduct = [{ unit: unit('KCH 012A'), accel: 0, brake: 0, corner: 0, seatbelt: 0, phone: 5, covered: 0,
+      days: { '2026-10-02': { harsh: 0, dashcam: 4, phone: 4 }, '2026-10-28': { harsh: 0, dashcam: 1, phone: 1 } } }];
+    const { html } = docOf(buildExecReport(base({ conduct, dashcam: { from: at('2026-10-01T00:00:00') } })));
+    const line = html.match(/<p class="narrative trend-line">[\s\S]*?<\/p>/)?.[0] ?? '';
+    expect(html).toContain('</i>Phone use</div>');
+    expect(line).not.toContain('phone use');
+    expect(html).not.toContain('so the total is incomplete');
+  });
+
   it('shows each original weekly bar chart inside its own card', () => {
     const conduct = [{ unit: unit('KCH 012A'), accel: 0, brake: 0, corner: 0, seatbelt: 5, phone: 0, covered: 0,
       days: { '2026-10-02': { harsh: 0, dashcam: 4, belt: 4 }, '2026-10-28': { harsh: 0, dashcam: 1, belt: 1 } } }];
@@ -337,6 +347,7 @@ describe('Monthly report 2, the document', () => {
     const rep = buildExecReport(base({ conduct, dashcam: { from: at('2026-10-01T00:00:00'), beltStop: at('2026-10-18T20:29:00') } }));
     const { html } = docOf(rep);
     expect(html).toContain('Seatbelt alarms were not received from the cameras after 18 October.');
+    expect(html).toContain('Seatbelt alarms were received up to 18 October only, so the total is incomplete.');
     expect(html).not.toContain('seatbelt non-compliance declined');
   });
 

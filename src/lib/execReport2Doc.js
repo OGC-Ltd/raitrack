@@ -192,6 +192,7 @@ table { font-size:8.2pt } td { padding:1.3mm 1.6mm } th { padding:1.4mm 1.6mm }
 .report-body-executive-summary .wk span { font-size:6pt; margin-top:.4mm }
 .report-body-executive-summary .wk em { font-size:5.5pt }
 .report-body-executive-summary > .tight > .narrative { font-size:7.8pt; line-height:1.3; margin:0 }
+.report-body-executive-summary > .tight > .trend-line { margin-top:2.5mm }
 .report-body-safety-performance .kpis, .report-body-fleet-utilization .kpis { gap:1.5mm; margin-bottom:1.5mm }
 .report-body-safety-performance .kpi, .report-body-fleet-utilization .kpi { min-height:16mm; padding:1.8mm 2mm }
 .report-body-safety-performance .kpi .lbl, .report-body-fleet-utilization .kpi .lbl { font-size:6.2pt; padding-right:6mm }
@@ -323,7 +324,7 @@ function overview(rep) {
     + `with ${num(n0(u.worked))} in active service (moved or ran their engine), `
     + `covering ${num(`${n0(u.km)} km`)}`
     + `${litres != null
-      ? ` and drawing ${num(`${n0(litres)} litres`)} of fuel, estimated to be ${num(`KSh ${n0(litres * KES_PER_LITRE)}`)} at a standard rate of KSh ${n0(KES_PER_LITRE)} per litre (figures estimated as per the fuel probes). `
+      ? ` and drawing ${num(`${n0(litres)} litres`)} of fuel${f.filled.units > 0 ? ` across ${num(n0(f.filled.units))} ${plural(f.filled.units, 'unit')}` : ''}, estimated to be ${num(`KSh ${n0(litres * KES_PER_LITRE)}`)} at a standard rate of KSh ${n0(KES_PER_LITRE)} per litre (figures estimated as per the fuel probes). `
         + `This represents fuel dispensed into tanks rather than fuel consumed.${leftOutNote(f.leftOut)}`
       : '. Fuel dispensing was not recorded for the period.'}`);
 
@@ -357,6 +358,7 @@ function overview(rep) {
       ? `, alongside ${num(n0(total))} policy ${plural(total, 'breach', 'breaches')}. `
         + `${upper(esc(ranked[0].words))} represented the largest share of policy breaches at ${num(pct(ranked[0].value / total))}`
         + `${ranked.length > 1 ? `, followed by ${listWords(ranked.slice(1).map(share))}` : ''}.`
+        + `${s.seatbelt?.stoppedAt != null ? ` Seatbelt alarms were received up to ${beltDay(s.seatbelt.stoppedAt)} only, so the total is incomplete.` : ''}`
       : ', and no policy breach was recorded.'}`);
 
   // 4 ── current fuel coverage beside the selected month's Wialon sensor health
@@ -439,6 +441,9 @@ function listWords(list) {
 }
 
 /** The three policy breaches, with the words the overview uses for each. */
+/** "18 December", in the fleet's own time. */
+const beltDay = (ms) => new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'Africa/Nairobi' });
+
 function breachMix(s) {
   return [
     { key: 'seatbelt', words: 'seatbelt non-compliance', short: 'No seatbelt', value: s.seatbelt?.total ?? 0, colour: P.amber },
@@ -462,7 +467,7 @@ function trendAnalysis(rep) {
     { label: 'No seatbelt', name: 'seatbelt non-compliance', camera: true, untold: s.seatbelt?.stoppedAt != null, colour: P.amber, values: s.weeks.map((w) => w.seatbelt) },
     { label: 'Overspeeding', name: 'overspeeding', colour: '#7b2d26', values: s.weeks.map((w) => w.events) },
     { label: 'Night driving', name: 'night driving', colour: P.navy, values: s.weeks.map((w) => w.night) },
-    { label: 'Phone use', name: 'phone use at the wheel', camera: true, colour: '#7a6a9e', values: s.weeks.map((w) => w.phone) },
+    { label: 'Phone use', name: 'phone use at the wheel', camera: true, untold: true, colour: '#7a6a9e', values: s.weeks.map((w) => w.phone) },
     { label: 'Confirmed theft, L', name: 'confirmed fuel theft', unit: 'litres', colour: P.red, values: f.weeks.map((w) => w.theftL) },
   ].filter((x) => x.values.some((v) => Number.isFinite(v) && v > 0));
   if (!series.length) return '<p class="none">No policy breach and no confirmed theft was recorded in any week, so there is no trend to report.</p>';
@@ -470,8 +475,10 @@ function trendAnalysis(rep) {
   // The sentence the operator approved on 3 Dec 2026, on daily averages since 31 Dec 2026, because
   // the last week has 8 to 10 days (or the few a running month has had) against the first's seven:
   //   "On a daily average, overspeeding declined by 48% (24.9 to 13.0 a day) and night driving by
-  //    68% (13.0 to 4.2 a day); phone use at the wheel remained broadly unchanged."
+  //    68% (13.0 to 4.2 a day)."
   // Seatbelt is left out of it where the cameras stopped sending that alarm, and the line says so.
+  // Phone use has its chart only: few of its alarms reach the platform and the cameras sending
+  // them change, so its percentage does not tell how the driving went (operator, 31 Dec 2026).
   // A measure that moved carries its percentage and both figures, so a large percentage off a
   // small base can be checked at once. The verb is said once per direction and not repeated.
   const steady = []; const movers = [];
@@ -499,7 +506,7 @@ function trendAnalysis(rep) {
       ? `${countWords(told.length).replace(/^\w/, (c) => c.toUpperCase())} ${plural(told.length, 'measure')} closed the period broadly where ${told.length === 1 ? 'it' : 'they'} opened.`
       : '';
   const stopped = s.seatbelt?.stoppedAt != null
-    ? `Seatbelt alarms were not received from the cameras after ${new Date(s.seatbelt.stoppedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'Africa/Nairobi' })}.` : '';
+    ? `Seatbelt alarms were not received from the cameras after ${beltDay(s.seatbelt.stoppedAt)}.` : '';
 
   const cards = series.map((x) => {
     const top = Math.max(...x.values.filter(Number.isFinite), 0) || 1;
@@ -510,7 +517,7 @@ function trendAnalysis(rep) {
     return `<article class="trend-card"><div class="trend-card-title"><i style="background:${x.colour}"></i>${esc(x.label)}</div><div class="wkrow">${cells}</div></article>`;
   }).join('');
   return `<div class="trend-cards" style="--n:${series.length}">${cards}</div>
-<p class="narrative">${W('n2.trend', esc([sentence, stopped].filter(Boolean).join(' ')))}</p>`;
+<p class="narrative trend-line">${W('n2.trend', esc([sentence, stopped].filter(Boolean).join(' ')))}</p>`;
 }
 
 function p1(rep, ctx) {

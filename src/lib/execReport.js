@@ -316,7 +316,7 @@ export function buildExecReport(o) {
     theftL: sum(cases, (c) => c.litres), cases, theftUnits: rows.filter((r) => r.confirmedL > 0).length,
     theftByGroup: groups.map((g) => ({ kind: g.kind, label: g.label, value: sum(inGroup(g.kind), (r) => r.confirmedL) })),
     weeks: weeks.map((w, i) => ({ label: w.label, theftL: sum(cases.filter((c) => weekOf(c.at) === i), (c) => c.litres), filledL: filledWeeks ? filledWeeks[i] : null })),
-    filled: filled ? { total: [...filled.values()].reduce((s, x) => s + x, 0), byGroup: groups.map((g) => ({ kind: g.kind, label: g.label, value: sum(inGroup(g.kind), (r) => filled.get(r.unit.key)) })) } : null,
+    filled: filled ? { total: [...filled.values()].reduce((s, x) => s + x, 0), units: [...filled.values()].filter((x) => x > 0).length, byGroup: groups.map((g) => ({ kind: g.kind, label: g.label, value: sum(inGroup(g.kind), (r) => filled.get(r.unit.key)) })) } : null,
     // The units left out of `filled`, the most litres first, with what their probes read
     leftOut: rows.filter((r) => badProbes.has(r.unit.key))
       .map((r) => ({ plate: r.unit.plate, group: fleetTypeLabel(r.kind), litres: allFilled.get(r.unit.key) ?? 0, ...badProbes.get(r.unit.key) }))
