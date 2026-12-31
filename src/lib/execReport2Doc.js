@@ -396,7 +396,7 @@ const pointName = (s) => esc(String(s).toLowerCase().replace(/(^|[^a-z'])([a-z])
  */
 function caneSentence(flow, num) {
   const { received, transferred, outstations, factories, busiest } = flow;
-  const place = (p) => (/factory|mill/i.test(p.label) ? 'the factory' : pointName(p.label).replace(/ Yard$/, ''));
+  const place = (p) => (factoryName(p) === 'Factory' ? 'the factory' : factoryName(p));
   const atFactories = factories.map((p) => ({ at: place(p), tonnes: p.received.tonnes }));
   const parts = [...(outstations.tonnes > 0 ? [{ at: 'the outstations', tonnes: outstations.tonnes }] : []), ...atFactories];
   const split = parts.length > 1
@@ -408,6 +408,18 @@ function caneSentence(flow, num) {
     out.push(`${pointName(busiest.label)} was the busiest${transferred.tonnes > 0 ? '' : ' outstation'}, with ${num(`${n0(busiest.received.tonnes)} tonnes`)} in${busiest.transferred.tonnes > 0 ? ` and ${num(`${n0(busiest.transferred.tonnes)} tonnes`)} out` : ''}.`);
   }
   return out.join(' ');
+}
+
+/** "Factory" for a factory's own yard, else the yard's name: "Naitiri". */
+const factoryName = (p) => (/factory|mill/i.test(p.label) ? 'Factory' : pointName(p.label).replace(/ Yard$/, ''));
+
+/** Where the cane received came in, adding up to the card's figure; the loads where there is one yard only. */
+function caneFrom(flow) {
+  const parts = [
+    ...(flow.outstations.tonnes > 0 ? [`Outstations ${n0(flow.outstations.tonnes)} t`] : []),
+    ...flow.factories.map((p) => `${factoryName(p)} ${n0(p.received.tonnes)} t`),
+  ];
+  return parts.length > 1 ? parts.map((x) => x.replace(/ /g, '&nbsp;')).join(' · ') : `${n0(flow.received.loads)} ${plural(flow.received.loads, 'load')}`;
 }
 
 /** The fuel sentence's last words: the units its litres leave out, by name up to six. */
@@ -529,7 +541,7 @@ function p1(rep, ctx) {
   const platformShare = wb?.tonnes > 0 ? wb.byGroup.filter((g) => g.key).reduce((t, g) => t + g.tonnes, 0) / wb.tonnes : null;
   const cane = rep.group ? null : wb?.flow;
   const fifth = cane
-    ? kpi('Cane received', `${n0(cane.received.tonnes)} <span>t</span>`, cane.transferred.tonnes > 0 ? `${n0(cane.transferred.tonnes)} t transferred to the factory` : `${n0(cane.received.loads)} loads`, 'box')
+    ? kpi('Sugarcane received', `${n0(cane.received.tonnes)} <span>t</span>`, caneFrom(cane), 'box')
     : wb
     ? kpi('Cargo weighed', `${F('wb.tonnes', n0(wb.tonnes))} <span>t</span>`, `${n0(wb.loads)} loads${platformShare != null ? ` · ${pct(platformShare)} on platform vehicles` : ''}`, 'box')
     : rep.ops

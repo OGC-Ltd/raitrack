@@ -638,7 +638,9 @@ describe('Monthly report 2, the document', () => {
     const plain = (rep) => docOf(rep).html.replace(/<[^>]+>/g, '');
     const both = plain(buildExecReport(base({ weighbridge: TICKETS })));
     expect(both).toContain('The weighbridges received 27 tonnes of sugarcane throughout the month: 17 at the outstations and 10 at Naitiri. The outstations sent 16 tonnes on to the factory. Misikhu Yard was the busiest, with 9 tonnes in and 16 tonnes out.');
-    expect(both).toContain('16 t transferred to the factory');
+    expect(both).toContain('Sugarcane received');
+    expect(both).toContain('Outstations&nbsp;17&nbsp;t · Naitiri&nbsp;10&nbsp;t');
+    expect(both).not.toContain('transferred to the factory');
     expect(both).toContain('Cane received');
     expect(both).not.toContain('not registered on the tracking platform');
     // The Cargo and weighbridge page and the month in detail say the same as page 1
@@ -653,6 +655,8 @@ describe('Monthly report 2, the document', () => {
     expect(one).toContain('The weighbridges received 10 tonnes of sugarcane throughout the month, all at the factory.');
     expect(one).not.toContain('busiest,');
     expect(one).not.toContain('Sent to the factory');
+    expect(one).toContain('1 load');
+    expect(one).not.toContain('Factory 10 t');
     // Sukari's factory scale
     expect(plain(buildExecReport(base({ weighbridge: [cane(1, '02', 10_000, 'FACTORY'), cane(2, '03', 5_000, 'OPAPO'), cane(3, '04', 5_000, 'OPAPO', 'CANE_TRANSFER')] }))))
       .toContain('5 at the outstations and 10 at the factory. The outstations sent 5 tonnes on to the factory. Opapo was the busiest, with 5 tonnes in and 5 tonnes out.');
