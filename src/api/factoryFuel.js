@@ -99,7 +99,7 @@ export async function getProbeFillings({ companyId, from, to }) {
  * tracker gave over it (hours, km, fuel issued and used), stored once each
  * day settles. One quick read for a month (the Monthly report's machinery),
  * where measuring a month again from the telemetry ran past a minute.
- * `{ shifts: [{ lineId, day, machine, vehicleId, windowStart, windowEnd, hours, km, issuedL, consumedL, probeUsedL }] }`.
+ * `{ shifts: [{ lineId, day, machine, vehicleId, windowStart, windowEnd, hours, km, issuedL, consumedL, probeUsedL, fuellings: [{ issueId, litres, counted }] }] }`.
  */
 export async function getKeptShifts({ companyId, from, to }) {
   const orgId = await resolveOrgId(companyId)

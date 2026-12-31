@@ -135,12 +135,12 @@ function makeBlocks(W = FULL_W) {
    * continued". A table of 10 or more columns gets widths fitted to its contents (fitWidths), so no
    * column title wraps.
    */
-  const tblk = (sec, title, pre, head, rows, { total = null, align = null, widths = null, post = '', over = null, brk = false, even = false } = {}) => {
+  const tblk = (sec, title, pre, head, rows, { total = null, align = null, widths = null, post = '', over = null, bands = null, marks = {}, brk = false, even = false } = {}) => {
     if (!rows.length) return;
     // a heading broken by hand needs its longest line's width, not the whole of it
     const longest = (h) => String(h).split('<br>').reduce((a, b) => (b.length > a.length ? b : a));
     const w = head.length >= 10 ? fitWidths(head.map(longest), even ? rows.map((r) => r.map(longest)) : rows, even ? total?.map(longest) : total, W, even) : widths;
-    blocks.push({ sec, kind: 'table', title, html: `<div class="pre">${pre}</div>${table(head, rows, { total, align, widths: w, split: true, over })}<div class="post">${post}</div>`, kwn: false, brk });
+    blocks.push({ sec, kind: 'table', title, html: `<div class="pre">${pre}</div>${table(head, rows, { total, align, widths: w, split: true, over, bands, marks })}<div class="post">${post}</div>`, kwn: false, brk });
   };
   return { blocks, blk, pin, intro, tblk };
 }
@@ -1105,19 +1105,22 @@ Confirm ${esc(top.ref)}’s rating with a dip test${loose ? ', and re-rate the c
       ? `Normal is within ${pct(NORMAL_BAND)} of the standard rate. Shifts with no tank reading, no distance, or a reading above 5× or below 0.1× expected are not included. The totals are those of the km per litre chart.`
       : `Normal is within ${pct(NORMAL_BAND)} of the standard rate. Shifts with no tank reading, no tracker hours, or a reading above 5× or below 0.1× standard are not included. The totals are those of the litres per hour chart. Machines without a standard rate or without tank sensors are not in this table.`;
     // "on monitored shifts": the table is the measured shifts only, not all the fuel (user, 30 Dec 2026)
-    const title = `Fuel used against standard on monitored shifts, by machine (${km ? 'km per litre' : 'litres per hour'})`;
+    const title = `Fuel by machine: whole month, and monitored shifts against standard (${km ? 'km per litre' : 'litres per hour'})`;
     const sub = km
-      ? 'Machines rated in km per litre, on their planned shifts with tank readings at the start and end and distance travelled. Distance is the km the tracker recorded within each shift. Expected consumption is that distance ÷ the standard km per litre; actual consumption is the fuel the tank sensors measured.'
-      : 'Machines rated in litres an hour, on their planned shifts with tank readings at the start and end. Hours are the engine hours the tracker logged within each shift. Expected consumption is the standard rate × those hours; actual consumption is the fuel the tank sensors measured.';
+      ? 'Machines rated in km per litre, on their planned shifts with tank readings at the start and end and distance travelled. Distance is the km the tracker recorded within each shift. Expected on shifts is that distance ÷ the standard km per litre; used on shifts is the fuel the tank sensors measured.'
+      : 'Machines rated in litres an hour, on their planned shifts with tank readings at the start and end. Hours are the engine hours the tracker logged within each shift. Expected on shifts is the standard rate × those hours; used on shifts is the fuel the tank sensors measured.';
     tblk('s1', title, `<h2>${title}</h2><div class="sub">${sub}</div><div class="cards" style="--n:3;margin-bottom:3mm">${cards}</div>`,
-      ['Machine', `Opening<br>balance${lf}(L)`, `Fuel${lf}issued${landscape ? '<br>' : lf}(L)`, `Closing<br>balance${lf}(L)`, `Total${lf}used${landscape ? '<br>' : lf}(L)`, landscape ? 'Shifts measured<br>of planned' : 'Shifts<br>measured<br>of planned', km ? 'Distance<br>(km)' : 'Hours', `Standard<br>rate${lf}(${unit})`, `Expected<br>consumption${lf}(L)`, `Actual<br>consumption${lf}(L)`, `Actual<br>${unit}`, `Against${lf}expected`], rows,
+      ['Machine', `Opening<br>balance${lf}(L)`, `Fuel${lf}issued${landscape ? '<br>' : lf}(L)`, `Closing<br>balance${lf}(L)`, `Used in${landscape ? ' the<br>' : '<br>the<br>'}month (L)`, landscape ? 'Shifts measured<br>of planned' : 'Shifts<br>measured<br>of planned', km ? 'Distance<br>(km)' : 'Hours', `Standard<br>rate${lf}(${unit})`, `Expected<br>on shifts${lf}(L)`, `Used on<br>shifts${lf}(L)`, `Actual<br>${unit}`, `Against${lf}expected`], rows,
       { align: ['l', ...Array(11).fill('r')],
         // the machine's short name takes no more than its share (user, 31 Dec 2026: "this column has a big space for nothing")
         even: true,
-        over: [['', 1], ['Fuel in the tank this month', 4], ['', 1], ['What should have been used', 3], ['What was actually used', 3]],
+        // the month's fuel and the monitored shifts' in a block each (user, 31 Dec 2026, mock-up: "i like this")
+        bands: [['', '', 1, 'b0'], ['WHOLE MONTH', 'all fuel in and out of the tank', 4, 'b1'], ['MONITORED SHIFTS ONLY', 'compared with the standard', 7, 'b2 gap']],
+        marks: { 1: 'sh', 2: 'sh', 3: 'sh', 4: 'sh', 5: 'gap' },
+        over: [['', 1], ['', 4], ['', 1], ['What should have been used', 3], ['What was actually used', 3]],
         // no total of the balances: a machine with no reading would leave it short (user, 31 Dec 2026)
         total: ['Total', '–', n0(t.rows.reduce((s, r) => s + whole(r.issuedL ?? 0), 0)), '–', '–', `${n0(shiftsT)}${lf}of ${n0(plannedT)}`, km ? n0(workT) : n0(workT), '–', n0(expT), n0(usedT), '–', share != null ? `${pct(share)}${lf}of expected` : '–'],
-        post: `<div class="note"><b>Note:</b> ${note} Opening balance + fuel issued − closing balance = total used in the month. Balances are tank sensor readings; fuel issued is the pump litres recorded in FactorySuite. Total used covers the whole month, so it differs from actual consumption, which covers the measured shifts only. “–” means no tank reading on that day.</div>`,
+        post: `<div class="note"><b>Note:</b> ${note} Used in the month = opening balance + fuel issued − closing balance. It includes work outside the monitored shifts, so it is normally higher than used on shifts. Tank sensor readings can vary by a few litres, so small differences between the two blocks are normal. Balances are tank sensor readings; fuel issued is the pump litres recorded in FactorySuite. “–” means no tank reading on that day.</div>`,
         // the km per litre table on a page of its own (user, 30 Dec 2026: "this should start in a different page")
         brk: km });
   };

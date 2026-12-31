@@ -1203,6 +1203,13 @@ function placeFill(spans, t) {
   return -1;
 }
 
+/** A kept shift's fills the server marked in or out of its fuel used, and the litres that were in. */
+function keptFills(k) {
+  const marks = (k.fuellings ?? []).filter((f) => typeof f.counted === 'boolean');
+  const out = marks.reduce((t, f) => t + (f.counted ? 0 : f.litres ?? 0), 0);
+  return { marked: marks.length > 0 || k.fuellings?.length === 0, counted: new Map(marks.map((f) => [String(f.issueId), f.counted])), countedL: (k.issuedL ?? 0) - out };
+}
+
 /**
  * Each kept window's fuel used with its fills as the pumps record them now: window key → litres.
  * A shift keeps the litres its fills read when it settled, and a fill FactorySuite corrects later
@@ -1211,6 +1218,10 @@ function placeFill(spans, t) {
  * server places them; a window is left as kept when it overlaps another of the machine's (the
  * placement is not certain there), when it runs outside `fills`' days, or when a fill on its days has
  * no start time. Only windows whose litres change are in the map.
+ *
+ * Only the fills between the shift's start and end tank readings are part of its fuel used (31 Dec 2026: CTR-03's
+ * 800 L pumped after its shift had ended read as burned in it). The server marks each fill it kept (`counted`); one it
+ * did not keep counts when it went in during the shift. A shift kept before the marks counted every fill.
  */
 export function refreshedUse(kept, fills, firstDay, lastDay) {
   const out = new Map();
@@ -1223,7 +1234,7 @@ export function refreshedUse(kept, fills, firstDay, lastDay) {
     const key = `${m}|${k.windowStart}|${k.windowEnd}`;
     let w = byMachine.get(m);
     if (!w) byMachine.set(m, w = new Map());
-    if (!w.has(key)) w.set(key, { key, from: Date.parse(k.windowStart), to: Date.parse(k.windowEnd), issuedL: k.issuedL, consumedL: k.consumedL, now: 0, open: [] });
+    if (!w.has(key)) w.set(key, { key, from: Date.parse(k.windowStart), to: Date.parse(k.windowEnd), issuedL: k.issuedL, consumedL: k.consumedL, now: 0, open: [], ...keptFills(k) });
   }
   const fillsOf = new Map();
   for (const f of fills ?? []) {
@@ -1237,15 +1248,18 @@ export function refreshedUse(kept, fills, firstDay, lastDay) {
       const t = pumpMs(f.startedAt);
       if (t == null) { days.add(f.day); continue; }
       const n = placeFill(spans, t);
-      if (n >= 0) spans[n].now += Number(f.litres) || 0;
+      if (n < 0) continue;
+      const s = spans[n];
+      const inUse = s.counted.get(String(f.id)) ?? (!s.marked || (s.from <= t && t < s.to));
+      if (inUse) s.now += Number(f.litres) || 0;
     }
     spans.forEach((s, i) => {
       if (s.consumedL == null || s.issuedL == null) return;
-      if (Math.abs(s.now - s.issuedL) < 0.5) return;
+      if (Math.abs(s.now - s.countedL) < 0.5) return;
       if (s.from < from || s.to > to) return;
       if ((i > 0 && spans[i - 1].to > s.from) || (i < spans.length - 1 && spans[i + 1].from < s.to)) return;
       if (days.has(eatDayOf(s.from)) || days.has(eatDayOf(s.to - 1))) return;
-      const used = s.consumedL - s.issuedL + s.now;
+      const used = s.consumedL - s.countedL + s.now;
       out.set(s.key, used < 0 ? null : r1(used));
     });
   }
