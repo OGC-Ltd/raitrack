@@ -1049,14 +1049,14 @@ Confirm ${esc(top.ref)}’s rating with a dip test${loose ? ', and re-rate the c
       if (o == null) return '–';
       if (Math.abs(o) <= NORMAL_BAND) return 'normal';
       const d = overL(r);
-      const words = `Consumed${lf}${n0(Math.abs(d))} L ${d >= 0 ? 'more' : 'less'}`;
+      const words = `${n0(Math.abs(d))} L ${d >= 0 ? 'more' : 'less'}`;
       return worse(r) ? `<b>${words}</b>` : words;
     };
     const bal = (l) => (l == null ? '–' : n0(l));
     // worked from the litres printed, so the four add up on the page
     const monthUsed = (r) => (r.openingL == null || r.closingL == null ? null : whole(r.openingL) + whole(r.issuedL ?? 0) - whole(r.closingL));
-    const rows = t.rows.map((r) => [esc(r.machine), bal(r.openingL), bal(whole(r.issuedL ?? 0)), bal(r.closingL), bal(monthUsed(r)), `${n0(r.shifts)} of ${n0(r.planned)}`, km ? n0(r.work) : n1(r.work), n1(r.rate),
-      n0(r.standardL), n0(r.consumedL), actOf(r) == null ? '–' : toFixedEven(actOf(r), 1), against(r)]);
+    const rows = t.rows.map((r) => [esc(r.machine), bal(r.openingL), bal(whole(r.issuedL ?? 0)), bal(r.closingL), `<b>${bal(monthUsed(r))}</b>`, `${n0(r.shifts)} of ${n0(r.planned)}`, km ? n0(r.work) : n1(r.work), n1(r.rate),
+      n0(r.standardL), `<b>${n0(r.consumedL)}</b>`, actOf(r) == null ? '–' : toFixedEven(actOf(r), 1), against(r)]);
     const tot = (k) => t.rows.reduce((s, r) => s + (r[k] ?? 0), 0);
     const [shiftsT, plannedT, workT] = [tot('shifts'), tot('planned'), tot('work')];
     // the Total row's litres rounded as the cards give them, so the percentage is worked from the printed figures
