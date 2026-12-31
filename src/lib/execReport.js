@@ -416,6 +416,33 @@ export function trendMonths(current, saved) {
 
 // ── Weighbridge ─────────────────────────────────────────────────────────────
 
+/** The weighing points at a factory, where cane arrives for good; every other point is an outstation. */
+const AT_FACTORY = /factory|mill|naitiri/i;
+
+/**
+ * Cane received and cane sent on, each on its own (operator, 31 Dec 2026): a transfer is cane
+ * already weighed into the yard, so adding the two counted it twice (West Kenya, December 2026:
+ * 151,913 t received and 97,969 t transferred read as 249,882 t). Null where the tickets do not
+ * say which they are.
+ */
+function caneFlow(loads) {
+  if (!loads.length || loads.some((l) => l.transfer == null)) return null;
+  const add = (list) => ({ loads: list.length, tonnes: sum(list, (l) => l.kg) / 1000 });
+  const received = loads.filter((l) => !l.transfer);
+  if (!received.length) return null;
+  const isFactory = (l) => AT_FACTORY.test(String(l.where ?? ''));
+  const points = [...new Set(loads.map((l) => l.where ?? 'Not recorded'))].map((label) => {
+    const mine = loads.filter((l) => (l.where ?? 'Not recorded') === label);
+    return { label, atFactory: isFactory(mine[0]), received: add(mine.filter((l) => !l.transfer)), transferred: add(mine.filter((l) => l.transfer)) };
+  }).sort((a, b) => b.received.tonnes - a.received.tonnes);
+  return {
+    received: add(received), transferred: add(loads.filter((l) => l.transfer)),
+    outstations: add(received.filter((l) => !isFactory(l))),
+    factories: points.filter((p) => p.atFactory && p.received.tonnes > 0),
+    busiest: points.find((p) => !p.atFactory && p.received.tonnes > 0) ?? null,
+  };
+}
+
 /**
  * The month's weighed loads, for the organisations that have scales (operator, 3 Dec 2026: "can we
  * add weighbridge data for the organizations that do have"). Null where there are none, or where the
@@ -455,6 +482,7 @@ export function weighbridgeMonth(tickets, find, groups, period, weeks) {
   const groupLabel = new Map(groups.map((g) => [g.kind, g.label]));
   return {
     ...tally(loads),
+    flow: caneFlow(loads),
     avgTonnes: Math.round((sum(loads, (l) => l.kg) / 1000 / loads.length) * 10) / 10,
     units: new Set(loads.map((l) => l.unitPlate).filter(Boolean)).size,
     // Weighed at the mill itself rather than only at an outstation

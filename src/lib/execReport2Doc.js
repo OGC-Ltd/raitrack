@@ -328,7 +328,9 @@ function overview(rep) {
       : '. Fuel dispensing was not recorded for the period.'}`);
 
   // 2 ── the weighbridges, for the organisations that run them
-  if (wb) {
+  if (wb?.flow && !rep.group) {
+    out.push(caneSentence(wb.flow, rep.period.label, num));
+  } else if (wb) {
     const named = wb.byGroup.filter((g) => g.key && g.tonnes > 0).slice(0, 3);
     const off = wb.byGroup.find((g) => !g.key);
     // "Tractors delivered 32,837 tonnes across 276 units and trucks 22,711 tonnes across 35 units"
@@ -379,6 +381,31 @@ function overview(rep) {
   // The weighbridge card is only present for organisations that have scales.
   const heads = ['Overall', ...(wb ? ['Weighbridge activities'] : []), 'Incidents', 'Tracking system and hardware'];
   return `<div class="overview story-grid">${out.map((html, i) => `<article class="story-card"><div class="hd">${esc(heads[i])}</div><div class="bd">${W(`n2.over.${i}`, html)}</div></article>`).join('')}</div>`;
+}
+
+/** "NAITIRI YARD" as a sentence writes it: "Naitiri Yard". */
+const pointName = (s) => esc(String(s).toLowerCase().replace(/(^|[^a-z'])([a-z])/g, (m, a, b) => a + b.toUpperCase()));
+
+/**
+ * What the weighbridges took in and sent on, never added together. The operator's wording (31 Dec 2026):
+ *   "The weighbridges received 151,913 tonnes of sugarcane in December 2026: 110,930 at the
+ *    outstations and 40,983 at Naitiri. The outstations sent 97,969 tonnes on to the factory.
+ *    Misikhu Yard was the busiest, with 20,021 tonnes in and 20,516 tonnes out."
+ */
+function caneSentence(flow, month, num) {
+  const { received, transferred, outstations, factories, busiest } = flow;
+  const place = (p) => (/factory|mill/i.test(p.label) ? 'the factory' : pointName(p.label).replace(/ Yard$/, ''));
+  const atFactories = factories.map((p) => ({ at: place(p), tonnes: p.received.tonnes }));
+  const parts = [...(outstations.tonnes > 0 ? [{ at: 'the outstations', tonnes: outstations.tonnes }] : []), ...atFactories];
+  const split = parts.length > 1
+    ? `: ${listWords(parts.map((p) => `${num(n0(p.tonnes))} at ${p.at}`))}`
+    : parts.length ? `, all at ${parts[0].at}` : '';
+  const out = [`The weighbridges received ${num(`${n0(received.tonnes)} tonnes`)} of sugarcane in ${esc(month)}${split}.`];
+  if (transferred.tonnes > 0) out.push(`The outstations sent ${num(`${n0(transferred.tonnes)} tonnes`)} on to the factory.`);
+  if (busiest) {
+    out.push(`${pointName(busiest.label)} was the busiest${transferred.tonnes > 0 ? '' : ' outstation'}, with ${num(`${n0(busiest.received.tonnes)} tonnes`)} in${busiest.transferred.tonnes > 0 ? ` and ${num(`${n0(busiest.transferred.tonnes)} tonnes`)} out` : ''}.`);
+  }
+  return out.join(' ');
 }
 
 /** The fuel sentence's last words: the units its litres leave out, by name up to six. */
@@ -493,7 +520,10 @@ function p1(rep, ctx) {
   const days = Math.round((rep.period.to - rep.period.from) / 86_400_000);
   const wb = rep.weighbridge;
   const platformShare = wb?.tonnes > 0 ? wb.byGroup.filter((g) => g.key).reduce((t, g) => t + g.tonnes, 0) / wb.tonnes : null;
-  const fifth = wb
+  const cane = rep.group ? null : wb?.flow;
+  const fifth = cane
+    ? kpi('Cane received', `${n0(cane.received.tonnes)} <span>t</span>`, cane.transferred.tonnes > 0 ? `${n0(cane.transferred.tonnes)} t transferred to the factory` : `${n0(cane.received.loads)} loads`, 'box')
+    : wb
     ? kpi('Cargo weighed', `${F('wb.tonnes', n0(wb.tonnes))} <span>t</span>`, `${n0(wb.loads)} loads${platformShare != null ? ` · ${pct(platformShare)} on platform vehicles` : ''}`, 'box')
     : rep.ops
       ? kpi('Tanker trips', F('ops.trips', n0(rep.ops.trips)), rep.ops.avgHours != null ? `${n1(rep.ops.avgHours)} h average, depot to MORL` : 'Depot to MORL', 'drop')

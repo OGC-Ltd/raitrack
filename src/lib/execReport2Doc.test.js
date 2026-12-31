@@ -618,6 +618,27 @@ describe('Monthly report 2, the document', () => {
     expect(html).toMatch(/delivered <span class="num">\d+ tonnes<\/span> across <span class="num">\d+<\/span> units/);
   });
 
+  it('cane received and cane sent on are given apart, never added together', () => {
+    const cane = (id, day, kg, where, category = 'CANE_DELIVERY') => ({ id, token: id, tokenAt: `2026-10-${day}T08:00:00Z`, vehiclePlate: `K${id}`, netWeightKg: kg, centerName: where, category });
+    const TICKETS = [
+      cane(1, '02', 10_000, 'NAITIRI YARD'), cane(2, '03', 9_000, 'MISIKHU YARD'), cane(3, '04', 8_000, 'KITALE (AMUKA) YARD'),
+      cane(4, '05', 16_000, 'MISIKHU YARD', 'CANE_TRANSFER'),
+    ];
+    const plain = (rep) => docOf(rep).html.replace(/<[^>]+>/g, '');
+    const both = plain(buildExecReport(base({ weighbridge: TICKETS })));
+    expect(both).toContain('The weighbridges received 27 tonnes of sugarcane in October 2026: 17 at the outstations and 10 at Naitiri. The outstations sent 16 tonnes on to the factory. Misikhu Yard was the busiest, with 9 tonnes in and 16 tonnes out.');
+    expect(both).toContain('16 t transferred to the factory');
+    expect(both).toContain('Cane received');
+    expect(both).not.toContain('not registered on the tracking platform');
+    // A factory with no outstations (Kabras, Nzoia)
+    const one = plain(buildExecReport(base({ weighbridge: [cane(1, '02', 10_000, 'KABRAS FACTORY YARD')] })));
+    expect(one).toContain('The weighbridges received 10 tonnes of sugarcane in October 2026, all at the factory.');
+    expect(one).not.toContain('busiest,');
+    // Sukari's factory scale
+    expect(plain(buildExecReport(base({ weighbridge: [cane(1, '02', 10_000, 'FACTORY'), cane(2, '03', 5_000, 'OPAPO'), cane(3, '04', 5_000, 'OPAPO', 'CANE_TRANSFER')] }))))
+      .toContain('5 at the outstations and 10 at the factory. The outstations sent 5 tonnes on to the factory. Opapo was the busiest, with 5 tonnes in and 5 tonnes out.');
+  });
+
   it('no tickets: no weighbridge page at all, and nothing claims a tonnage', () => {
     const { html } = docOf(buildExecReport(base()));
     expect(html.match(/class="page"/g)).toHaveLength(7);
