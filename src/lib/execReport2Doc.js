@@ -762,8 +762,41 @@ ${takeaway('n2.take.use',
 
 // ── Page 5: Cargo and weighbridge ───────────────────────────────────────────
 
+/** Cane received and cane sent on, each with its own total: the two are the same cane weighed twice. */
+function caneWeighed(w) {
+  const f = w.flow;
+  const sent = f.transferred.tonnes > 0;
+  const avg = (x) => (x.loads ? x.tonnes / x.loads : null);
+  const split = (groups) => splitBar([
+    ...groups.filter((g) => g.key).slice(0, 4).map((g, i) => ({ label: g.label, value: g.tonnes, colour: [P.navy, P.teal, '#5a7c9e', P.amber][i], text: `${n0(g.tonnes)} t` })),
+    ...groups.filter((g) => !g.key).map((g) => ({ label: g.label, value: g.tonnes, colour: P.track, light: true, text: `${n0(g.tonnes)} t` })),
+  ]);
+  return `<h1 class="sm">Cargo and weighbridge</h1>
+<div class="kpis" style="--n:${sent ? 5 : 4}">
+${kpi('Cane received', `${n0(f.received.tonnes)} <span>t</span>`, 'net weight this month', 'box')}
+${sent ? kpi('Sent to the factory', `${n0(f.transferred.tonnes)} <span>t</span>`, `${n0(f.transferred.loads)} loads from the outstations`, 'box') : ''}
+${kpi('Loads received', n0(f.received.loads), `over ${n0(f.days)} ${plural(f.days, 'day')}`, 'truck')}
+${kpi('Average load', `${n1(avg(f.received))} <span>t</span>`, 'per load received', 'bars')}
+${kpi('Vehicles weighed', n0(w.units), 'at least one load', 'wheel')}
+</div>
+<div${sent ? ' class="two"' : ''}><div>${secTitle('Cane received by group', `${n0(f.received.tonnes)} t in total`)}
+<div class="chart">${split(f.byGroup)}</div></div>
+${sent ? `<div>${secTitle('Cane sent to the factory by group', `${n0(f.transferred.tonnes)} t in total`)}
+<div class="chart">${split(f.transferredByGroup)}</div></div>` : ''}</div>
+<div class="wide2"><div>${secTitle('Cane received by week')}
+<div class="chart">${bars(f.byWeek.map((x) => ({ label: x.label, value: x.tonnes, text: `${n0(x.tonnes)} t` })), { colour: P.navy })}</div></div>
+<div>${secTitle('Cane by weighing point', 'busiest first')}
+${table([['Weighing point'], ['Loads received', 1], ['Received, t', 1], ['Average load, t', 1], ...(sent ? [['Sent on, t', 1]] : [])],
+    f.points.slice(0, 8).map((c) => [esc(c.label), n0(c.received.loads), n0(c.received.tonnes), n1(avg(c.received)), ...(sent ? [n0(c.transferred.tonnes)] : [])]),
+    ['All points', n0(f.received.loads), n0(f.received.tonnes), n1(avg(f.received)), ...(sent ? [n0(f.transferred.tonnes)] : [])])}</div></div>
+${takeaway('n2.take.wb',
+    `<b>${n0(f.received.tonnes)} t</b> of sugarcane was received over ${n0(f.received.loads)} loads, an average of ${n1(avg(f.received))} t a load${f.busiestWeek ? `, busiest in ${esc(f.busiestWeek.label)} with ${n0(f.busiestWeek.tonnes)} t` : ''}.`
+    + `${sent ? ` The outstations sent <b>${n0(f.transferred.tonnes)} t</b> on to the factory.` : ''}`)}`;
+}
+
 function pW(rep) {
   const w = rep.weighbridge;
+  if (w.flow?.byWeek && !rep.group) return caneWeighed(w);
   const off = w.byGroup.find((g) => !g.key);
   const ours = w.byGroup.filter((g) => g.key);
   const parts = [
@@ -893,8 +926,11 @@ function p7(rep, ctx) {
   const intro = ctx.history?.length
     ? 'This month against the ones before it is on page 1. The charts below break it down by week, so a change inside the month is not lost in its total.'
     : `No previous reporting period is available for ${esc(ctx.companyName)}, so there is no historical data for comparison. The charts provide a weekly breakdown of this month's performance and will establish the baseline for comparison in subsequent reports.`;
+  const cane = rep.group ? null : wb?.flow?.byWeek;
   const charts = [
-    wb
+    cane
+      ? weekChart('Cane received', cane.map((w) => ({ label: w.label, value: w.tonnes, text: `${n0(w.tonnes)} t` })), P.navy, 'up')
+      : wb
       ? weekChart('Tonnage weighed', wb.byWeek.map((w) => ({ label: w.label, value: w.tonnes, text: `${n0(w.tonnes)} t` })), P.navy, 'up')
       : weekChart('Distance covered', u.weeks.map((w) => ({ label: w.label, value: w.km, text: `${n0(w.km)} km` })), P.navy, 'up'),
     weekChart('Units that moved', u.weeks.map((w) => ({ label: w.label, value: w.moved ?? null })), P.teal, 'up'),

@@ -438,6 +438,7 @@ function caneFlow(loads) {
   return {
     received: add(received), transferred: add(loads.filter((l) => l.transfer)),
     outstations: add(received.filter((l) => !isFactory(l))),
+    points,
     factories: points.filter((p) => p.atFactory && p.received.tonnes > 0),
     busiest: points.find((p) => !p.atFactory && p.received.tonnes > 0) ?? null,
   };
@@ -469,9 +470,9 @@ export function weighbridgeMonth(tickets, find, groups, period, weeks) {
   if (!loads.length) return null;
   const t1 = (kg) => Math.round((kg / 1000) * 10) / 10;
   const tally = (list) => ({ loads: list.length, tonnes: t1(sum(list, (x) => x.kg)) });
-  const bucket = (keyOf, labelOf) => {
+  const bucket = (keyOf, labelOf, from = loads) => {
     const m = new Map();
-    for (const l of loads) {
+    for (const l of from) {
       const k = keyOf(l);
       if (!m.has(k)) m.set(k, []);
       m.get(k).push(l);
@@ -480,9 +481,20 @@ export function weighbridgeMonth(tickets, find, groups, period, weeks) {
   };
   const days = new Set(loads.map((l) => l.day));
   const groupLabel = new Map(groups.map((g) => [g.kind, g.label]));
+  const flow = caneFlow(loads);
+  if (flow) {
+    // The same breakdowns for cane received and cane sent on, each on its own
+    const received = loads.filter((l) => !l.transfer);
+    const groupsOf = (list) => bucket((l) => l.kind ?? '', (k) => (k ? groupLabel.get(k) ?? fleetTypeLabel(k) : 'Other vehicles'), list);
+    flow.byWeek = weeks.map((w) => ({ label: w.label, ...tally(received.filter((l) => l.week === w.index)) }));
+    flow.busiestWeek = flow.byWeek.reduce((b, w) => (w.tonnes > b.tonnes ? w : b));
+    flow.days = new Set(received.map((l) => l.day)).size;
+    flow.byGroup = groupsOf(received);
+    flow.transferredByGroup = groupsOf(loads.filter((l) => l.transfer));
+  }
   return {
     ...tally(loads),
-    flow: caneFlow(loads),
+    flow,
     avgTonnes: Math.round((sum(loads, (l) => l.kg) / 1000 / loads.length) * 10) / 10,
     units: new Set(loads.map((l) => l.unitPlate).filter(Boolean)).size,
     // Weighed at the mill itself rather than only at an outstation
