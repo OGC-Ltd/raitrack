@@ -329,7 +329,7 @@ function overview(rep) {
 
   // 2 ── the weighbridges, for the organisations that run them
   if (wb?.flow && !rep.group) {
-    out.push(caneSentence(wb.flow, rep.period.label, num));
+    out.push(caneSentence(wb.flow, num));
   } else if (wb) {
     const named = wb.byGroup.filter((g) => g.key && g.tonnes > 0).slice(0, 3);
     const off = wb.byGroup.find((g) => !g.key);
@@ -388,11 +388,11 @@ const pointName = (s) => esc(String(s).toLowerCase().replace(/(^|[^a-z'])([a-z])
 
 /**
  * What the weighbridges took in and sent on, never added together. The operator's wording (31 Dec 2026):
- *   "The weighbridges received 151,913 tonnes of sugarcane in December 2026: 110,930 at the
+ *   "The weighbridges received 151,912 tonnes of sugarcane throughout the month: 110,929 at the
  *    outstations and 40,983 at Naitiri. The outstations sent 97,969 tonnes on to the factory.
  *    Misikhu Yard was the busiest, with 20,021 tonnes in and 20,516 tonnes out."
  */
-function caneSentence(flow, month, num) {
+function caneSentence(flow, num) {
   const { received, transferred, outstations, factories, busiest } = flow;
   const place = (p) => (/factory|mill/i.test(p.label) ? 'the factory' : pointName(p.label).replace(/ Yard$/, ''));
   const atFactories = factories.map((p) => ({ at: place(p), tonnes: p.received.tonnes }));
@@ -400,7 +400,7 @@ function caneSentence(flow, month, num) {
   const split = parts.length > 1
     ? `: ${listWords(parts.map((p) => `${num(n0(p.tonnes))} at ${p.at}`))}`
     : parts.length ? `, all at ${parts[0].at}` : '';
-  const out = [`The weighbridges received ${num(`${n0(received.tonnes)} tonnes`)} of sugarcane in ${esc(month)}${split}.`];
+  const out = [`The weighbridges received ${num(`${n0(received.tonnes)} tonnes`)} of sugarcane throughout the month${split}.`];
   if (transferred.tonnes > 0) out.push(`The outstations sent ${num(`${n0(transferred.tonnes)} tonnes`)} on to the factory.`);
   if (busiest) {
     out.push(`${pointName(busiest.label)} was the busiest${transferred.tonnes > 0 ? '' : ' outstation'}, with ${num(`${n0(busiest.received.tonnes)} tonnes`)} in${busiest.transferred.tonnes > 0 ? ` and ${num(`${n0(busiest.transferred.tonnes)} tonnes`)} out` : ''}.`);
