@@ -649,14 +649,17 @@ function p4(rep) {
       top ? `${F(`${key}.topUnit.days`, n0(top.days))} days (${F(`${key}.topUnit.share`, pct(top.share))})` : '–',
     ];
   });
+  // In service + these + no data = units in platform, so the cards add up (operator, 31 Dec 2026)
+  const idleReporting = u.glance?.idleReporting ?? 0;
   return `<h1 class="sm">Fleet utilization</h1>
 <div class="kpis" style="--n:5">
 ${kpi('Units in platform', F('use.units', n0(u.units)), rep.group ? esc(rep.group.label) : `${n0(rep.groups.length)} fleet ${plural(rep.groups.length, 'group')}`, 'truck')}
-${kpi('Units in service', F('use.worked', n0(u.worked)), 'moved, or ran their engine', 'wheel')}
+${kpi('Units in service', F('use.worked', n0(u.worked)), idleReporting > 0 ? `${F('use.glance.idleReporting', n0(idleReporting))} ${plural(idleReporting, 'other')} reported but did not work` : 'moved, or ran their engine', 'wheel')}
 ${kpi('Share of serviceable units', pct(avg), 'of the units reporting telemetry', 'bars')}
 ${kpi('Distance covered', `${F('use.km', n0(u.km))} <span>km</span>`, u.kmPerWorkingDay != null ? `${n0(u.kmPerWorkingDay)} km per working unit a day` : '', 'road')}
 ${kpi('No data received', F('use.glance.idleSilent', n0(u.noData ?? 0)), 'tracker silent for the period', 'nosignal')}
 </div>
+${idleReporting > 0 ? '<p class="note">In service: the unit moved, or ran its engine, during the month.</p>' : ''}
 ${secTitle('Active days by unit')}
 ${table(bandCols, bandRows, null, 'day-band-table')}
 ${!bandsCurrent ? '<p class="note">This saved report predates the current cumulative day bands. Run the report again to refresh these figures.</p>' : ''}

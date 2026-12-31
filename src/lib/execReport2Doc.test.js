@@ -95,6 +95,28 @@ describe('Monthly report 2, the document', () => {
     expect(html).toContain('During the month, <span class="num">3</span> of the <span class="num">4</span> units integrated into the platform reported telemetry, with <span class="num">3</span> in active service');
   });
 
+  it('fleet utilization cards add up: in service + reported but did not work + no data = platform', () => {
+    // v4 sent data and never moved; v3 sent nothing all month
+    const input = base();
+    input.usage.delete('v3');
+    const report = buildExecReport(input);
+    const { use } = report;
+    expect([use.worked, use.glance.idleReporting, use.noData, use.units]).toEqual([2, 1, 1, 4]);
+    expect(use.worked + use.glance.idleReporting + use.noData).toBe(use.units);
+    const { html } = docOf(report);
+    expect(html).toContain('<span class="fig" data-fig="use.glance.idleReporting">1</span> other reported but did not work');
+    expect(html).toContain('In service: the unit moved, or ran its engine, during the month.');
+  });
+
+  it('keeps the plain in-service wording when every reporting unit worked', () => {
+    const input = base();
+    input.usage.delete('v4');
+    const { html } = docOf(buildExecReport(input));
+    expect(html).toContain('<div class="sub">moved, or ran their engine</div>');
+    expect(html).not.toContain('reported but did not work');
+    expect(html).not.toContain('In service: the unit moved');
+  });
+
   it('shows editable moved-day bands on the non-split utilization page', () => {
     const report = buildExecReport(base());
     const { html } = docOf(report);
