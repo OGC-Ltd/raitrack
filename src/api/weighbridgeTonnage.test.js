@@ -47,7 +47,7 @@ describe('loadWeighbridgeCredit', () => {
     const c = await loadWeighbridgeCredit({ orgId: 'o', drivers, days: 15 });
     expect(getWeighmentDay).toHaveBeenCalledTimes(4);           // today and the 3 days before it
     expect(c.byDriver.get('d1').kg).toBe(21500);               // read back from the cache
-    expect(store.get('ft-wb-day3:o:2026-10-20')).toContain('KDL715E');
+    expect(store.get('ft-wb-day4:o:2026-10-20')).toContain('KDL715E');
   });
   it('lists the days oldest first, ending today', () => {
     expect(fleetDays(3, '2026-10-31')).toEqual(['2026-10-29', '2026-10-30', '2026-10-31']);

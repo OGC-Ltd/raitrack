@@ -234,6 +234,7 @@ export function unitFigures(period, units, input) {
     const camWeek = weeks.map((w) => sum(Object.entries(c?.days ?? {}).filter(([d]) => weekOf(d) === w.index), ([, x]) => x.dashcam));
     // No seatbelt alone, week by week: the monthly report's trend follows this breach by itself
     const beltWeek = weeks.map((w) => sum(Object.entries(c?.days ?? {}).filter(([d]) => weekOf(d) === w.index), ([, x]) => x.belt ?? 0));
+    const phoneWeek = weeks.map((w) => sum(Object.entries(c?.days ?? {}).filter(([d]) => weekOf(d) === w.index), ([, x]) => x.phone ?? 0));
     const o = overRows.get(u.key);
     const overWeek = overWeeks.map((m) => m.get(u.key) ?? 0);
     const harsh = (c?.accel ?? 0) + (c?.brake ?? 0) + (c?.corner ?? 0);
@@ -253,7 +254,9 @@ export function unitFigures(period, units, input) {
       // Engine-on minutes a day: machinery is judged on hours, not distance
       engineDays: Object.fromEntries(days.map(([d, x]) => [d, x.engineOnMin || 0])),
       movedDays: days.filter(([, d]) => d.km >= MOVED_KM).length,
-      moved: km >= MOVED_KM,
+      // Active: a day of 1 km or more, not a month of creeping (West Kenya: three units adding up to
+      // 1–4 km in thirty days were counted, user 31 Dec 2026)
+      moved: days.some(([, d]) => d.km >= MOVED_KM),
       movingMin: sum(days, ([, d]) => d.movingMin), idleMin: sum(days, ([, d]) => d.idleMin), engineOnMin: sum(days, ([, d]) => d.engineOnMin),
       dayShiftKm: sum(days, ([, d]) => d.dayShiftKm), nightShiftKm: Math.max(0, km - sum(days, ([, d]) => d.dayShiftKm)),
       reportingWeek: weeks.map((w) => days.some(([d, x]) => weekOf(d) === w.index && x.readings > 0)),
@@ -262,7 +265,7 @@ export function unitFigures(period, units, input) {
       overspeed: o?.count ?? 0, overSeconds: o?.seconds ?? 0, overWeek,
       accel: c?.accel ?? 0, brake: c?.brake ?? 0, corner: c?.corner ?? 0,
       seatbelt: c?.seatbelt ?? 0, phone: c?.phone ?? 0, covered: c?.covered ?? 0,
-      harsh, dashcam, harshWeek, camWeek, beltWeek,
+      harsh, dashcam, harshWeek, camWeek, beltWeek, phoneWeek,
       night, nightKm: nightUnit ? nightKm : 0, nightWeek: nightUnit ? nightWeek : [0, 0, 0, 0],
       passengers: pass,
       breaches: (o?.count ?? 0) + harsh + dashcam + night + pass,

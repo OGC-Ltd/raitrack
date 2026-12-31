@@ -20,6 +20,7 @@ import { tripsOf } from './tankerTrips';
 import { ticketLoadForMonthReport } from './weighbridgeTonnage';
 import { monthPeriod, monthWeeks, weekOf, monthUnits, unitFinder, unitFigures, per1000, drainKind, drainLitres, MOVED_KM } from './monthlyReport';
 import { refuelsOf } from './fuelFilledReport';
+import { unreliableProbes } from './fuelProbeIssues';
 
 const sum = (list, f) => list.reduce((s, x) => s + (Number(f(x)) || 0), 0);
 
@@ -164,7 +165,12 @@ export function buildExecReport(o) {
   // and the odd move on a lowbed (the November review: a generator's 776 km, 27 of its night trips)
   const measured = unitFigures(period, units, { usage: o.usage, overspeeds: o.overspeeds, conduct, thefts: o.thefts, probes: o.probes });
   const rows = register == null ? measured : measured.map((r) => (HOUR_KINDS.has(r.kind) ? withoutDistance(r) : r));
-  const filled = o.fills ? filledByUnit(o.fills, find, period) : null;
+  // Probes that cannot be believed this month, left out of the fuel total (Monthly report 2 asks)
+  const inMonth = (f) => { const at = Date.parse(f.filledAt); return at >= period.from && at < period.to; };
+  const badProbes = o.fills && o.checkProbes ? unreliableProbes(o.fills.filter(inMonth), find) : new Map();
+  const allFilled = o.fills ? filledByUnit(o.fills, find, period) : null;
+  const filled = allFilled ? new Map([...allFilled].filter(([key]) => !badProbes.has(key))) : null;
+  const goodFills = badProbes.size ? o.fills.filter((f) => !badProbes.has(find({ vehicleId: f.vehicleId })?.key)) : o.fills;
   const total = (f) => sum(rows, f);
   const inGroup = (kind) => rows.filter((r) => r.kind === kind);
   const byHours = (r) => register != null && (HOUR_KINDS.has(r.kind) || r.unit.vehicles.some((v) => register.has(v.vehicleId)));
@@ -214,7 +220,7 @@ export function buildExecReport(o) {
     }),
     // `moved`: how many units moved in that week, for the week-by-week page of Monthly report 2
     // (3 Dec 2026). A machine judged by its engine has no distance, so it is not counted here.
-    weeks: weeks.map((w, i) => ({ label: w.label, km: total((r) => r.kmWeek[i]), moved: rows.filter((r) => r.kmWeek[i] > 0).length, byGroup: Object.fromEntries(groups.map((g) => [g.kind, sum(inGroup(g.kind), (r) => r.kmWeek[i])])) })),
+    weeks: weeks.map((w, i) => ({ label: w.label, km: total((r) => r.kmWeek[i]), moved: rows.filter((r) => Object.entries(r.kmDays).some(([d, k]) => weekOf(d) === w.index && k >= MOVED_KM)).length, byGroup: Object.fromEntries(groups.map((g) => [g.kind, sum(inGroup(g.kind), (r) => r.kmWeek[i])])) })),
     // The fleet in three: worked, did not work (its tracker sent data), no data all month
     glance: { worked: worked.length, idleReporting: rows.filter((r) => !didWork(r) && sentData(r)).length, idleSilent: noData },
     idle: rows.filter((r) => !didWork(r))
@@ -236,6 +242,8 @@ export function buildExecReport(o) {
     seatbelt: beltFrom == null ? null : {
       total: total((r) => r.seatbelt), units: rows.filter((r) => r.seatbelt > 0).length,
       from: beltFrom, whole: beltFrom <= period.from,
+      // When the cameras stopped sending this alarm, null where they did not (lib/fleetReports seatbeltStop)
+      stoppedAt: o.dashcam?.beltStop ?? null,
       top: rows.filter((r) => r.seatbelt > 0).sort((a, b) => b.seatbelt - a.seatbelt).slice(0, 5)
         .map((r) => ({ plate: r.unit.plate, group: fleetTypeLabel(r.kind), alerts: r.seatbelt })),
     },
@@ -277,7 +285,8 @@ export function buildExecReport(o) {
       // Null, not zero, for a week the dashcams had not reached: a week nothing could be seen in is
       // not a week without breaches (Monthly report 2's trend analysis, 3 Dec 2026)
       return { label: w.label, events: e, per1000: per1000(e, total((r) => r.kmWeek[i])), night: total((r) => r.nightWeek[i]),
-        seatbelt: beltFrom == null || w.to <= beltFrom ? null : total((r) => r.beltWeek?.[i] ?? 0) };
+        seatbelt: beltFrom == null || w.to <= beltFrom ? null : total((r) => r.beltWeek?.[i] ?? 0),
+        phone: beltFrom == null || w.to <= beltFrom ? null : total((r) => r.phoneWeek?.[i] ?? 0) };
     }),
     top: [...topRows].sort((a, b) => b.count - a.count || b.seconds - a.seconds).slice(0, 10).map((r) => ({
       plate: r.unit.plate, group: fleetTypeLabel(kindOf.get(r.unit.key)), driver: r.driver ?? null,
@@ -302,12 +311,16 @@ export function buildExecReport(o) {
   }
   cases.sort((a, b) => a.at - b.at);
   const probeRows = rows.filter((r) => r.probe);
-  const filledWeeks = o.fills ? filledByWeek(o.fills, period) : null;
+  const filledWeeks = o.fills ? filledByWeek(goodFills, period) : null;
   const fuel = {
     theftL: sum(cases, (c) => c.litres), cases, theftUnits: rows.filter((r) => r.confirmedL > 0).length,
     theftByGroup: groups.map((g) => ({ kind: g.kind, label: g.label, value: sum(inGroup(g.kind), (r) => r.confirmedL) })),
     weeks: weeks.map((w, i) => ({ label: w.label, theftL: sum(cases.filter((c) => weekOf(c.at) === i), (c) => c.litres), filledL: filledWeeks ? filledWeeks[i] : null })),
-    filled: filled ? { total: [...filled.values()].reduce((s, x) => s + x, 0), byGroup: groups.map((g) => ({ kind: g.kind, label: g.label, value: sum(inGroup(g.kind), (r) => filled.get(r.unit.key)) })) } : null,
+    filled: filled ? { total: [...filled.values()].reduce((s, x) => s + x, 0), units: [...filled.values()].filter((x) => x > 0).length, byGroup: groups.map((g) => ({ kind: g.kind, label: g.label, value: sum(inGroup(g.kind), (r) => filled.get(r.unit.key)) })) } : null,
+    // The units left out of `filled`, the most litres first, with what their probes read
+    leftOut: rows.filter((r) => badProbes.has(r.unit.key))
+      .map((r) => ({ plate: r.unit.plate, group: fleetTypeLabel(r.kind), litres: allFilled.get(r.unit.key) ?? 0, ...badProbes.get(r.unit.key) }))
+      .sort((a, b) => b.litres - a.litres),
     probes: {
       working: probeRows.filter((r) => r.probe === 'working').length,
       notReporting: probeRows.filter((r) => r.probe === 'notReporting').length,
@@ -403,6 +416,34 @@ export function trendMonths(current, saved) {
 
 // ── Weighbridge ─────────────────────────────────────────────────────────────
 
+/** The weighing points at a factory, where cane arrives for good; every other point is an outstation. */
+const AT_FACTORY = /factory|mill|naitiri/i;
+
+/**
+ * Cane received and cane sent on, each on its own (operator, 31 Dec 2026): a transfer is cane
+ * already weighed into the yard, so adding the two counted it twice (West Kenya, December 2026:
+ * 151,913 t received and 97,969 t transferred read as 249,882 t). Null where the tickets do not
+ * say which they are.
+ */
+function caneFlow(loads) {
+  if (!loads.length || loads.some((l) => l.transfer == null)) return null;
+  const add = (list) => ({ loads: list.length, tonnes: sum(list, (l) => l.kg) / 1000 });
+  const received = loads.filter((l) => !l.transfer);
+  if (!received.length) return null;
+  const isFactory = (l) => AT_FACTORY.test(String(l.where ?? ''));
+  const points = [...new Set(loads.map((l) => l.where ?? 'Not recorded'))].map((label) => {
+    const mine = loads.filter((l) => (l.where ?? 'Not recorded') === label);
+    return { label, atFactory: isFactory(mine[0]), received: add(mine.filter((l) => !l.transfer)), transferred: add(mine.filter((l) => l.transfer)) };
+  }).sort((a, b) => b.received.tonnes - a.received.tonnes);
+  return {
+    received: add(received), transferred: add(loads.filter((l) => l.transfer)),
+    outstations: add(received.filter((l) => !isFactory(l))),
+    points,
+    factories: points.filter((p) => p.atFactory && p.received.tonnes > 0),
+    busiest: points.find((p) => !p.atFactory && p.received.tonnes > 0) ?? null,
+  };
+}
+
 /**
  * The month's weighed loads, for the organisations that have scales (operator, 3 Dec 2026: "can we
  * add weighbridge data for the organizations that do have"). Null where there are none, or where the
@@ -429,9 +470,9 @@ export function weighbridgeMonth(tickets, find, groups, period, weeks) {
   if (!loads.length) return null;
   const t1 = (kg) => Math.round((kg / 1000) * 10) / 10;
   const tally = (list) => ({ loads: list.length, tonnes: t1(sum(list, (x) => x.kg)) });
-  const bucket = (keyOf, labelOf) => {
+  const bucket = (keyOf, labelOf, from = loads) => {
     const m = new Map();
-    for (const l of loads) {
+    for (const l of from) {
       const k = keyOf(l);
       if (!m.has(k)) m.set(k, []);
       m.get(k).push(l);
@@ -440,8 +481,20 @@ export function weighbridgeMonth(tickets, find, groups, period, weeks) {
   };
   const days = new Set(loads.map((l) => l.day));
   const groupLabel = new Map(groups.map((g) => [g.kind, g.label]));
+  const flow = caneFlow(loads);
+  if (flow) {
+    // The same breakdowns for cane received and cane sent on, each on its own
+    const received = loads.filter((l) => !l.transfer);
+    const groupsOf = (list) => bucket((l) => l.kind ?? '', (k) => (k ? groupLabel.get(k) ?? fleetTypeLabel(k) : 'Other vehicles'), list);
+    flow.byWeek = weeks.map((w) => ({ label: w.label, ...tally(received.filter((l) => l.week === w.index)) }));
+    flow.busiestWeek = flow.byWeek.reduce((b, w) => (w.tonnes > b.tonnes ? w : b));
+    flow.days = new Set(received.map((l) => l.day)).size;
+    flow.byGroup = groupsOf(received);
+    flow.transferredByGroup = groupsOf(loads.filter((l) => l.transfer));
+  }
   return {
     ...tally(loads),
+    flow,
     avgTonnes: Math.round((sum(loads, (l) => l.kg) / 1000 / loads.length) * 10) / 10,
     units: new Set(loads.map((l) => l.unitPlate).filter(Boolean)).size,
     // Weighed at the mill itself rather than only at an outstation

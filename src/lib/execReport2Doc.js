@@ -21,6 +21,7 @@
  * Pure: figures in, HTML out.
  */
 
+import { SENSOR_MAX } from './fuelProbeIssues';
 import { esc } from './letterhead';
 import { reportNumber } from './reportLetterhead';
 import { C, n0, n1, pct, icon } from './monthlyReportDoc';
@@ -135,6 +136,9 @@ tr.all td { font-weight:700; background:#f4f6f9 }
 .trend-card-title i { width:2.2mm; height:2.2mm; flex:none }
 .wkrow { display:flex; align-items:flex-end; gap:1.6mm; height:20mm }
 .wk { flex:1; display:flex; flex-direction:column; justify-content:flex-end; align-items:center; height:100% }
+/* The bar's own space, above its two labels: the height is a share of this, so 100% never has to
+   shrink to fit them (which drew every bar above about 82% of the top at one height). */
+.wkz { flex:1; width:100%; min-height:0; display:flex; align-items:flex-end }
 .wkb { width:100%; border-radius:.6mm .6mm 0 0; min-height:.6mm }
 .wk span { font-size:6.8pt; font-weight:700; color:${P.navy}; margin-top:.6mm }
 .wk em { font-size:6pt; color:${P.soft}; font-style:normal }
@@ -188,6 +192,7 @@ table { font-size:8.2pt } td { padding:1.3mm 1.6mm } th { padding:1.4mm 1.6mm }
 .report-body-executive-summary .wk span { font-size:6pt; margin-top:.4mm }
 .report-body-executive-summary .wk em { font-size:5.5pt }
 .report-body-executive-summary > .tight > .narrative { font-size:7.8pt; line-height:1.3; margin:0 }
+.report-body-executive-summary > .tight > .trend-line { margin-top:2.5mm }
 .report-body-safety-performance .kpis, .report-body-fleet-utilization .kpis { gap:1.5mm; margin-bottom:1.5mm }
 .report-body-safety-performance .kpi, .report-body-fleet-utilization .kpi { min-height:16mm; padding:1.8mm 2mm }
 .report-body-safety-performance .kpi .lbl, .report-body-fleet-utilization .kpi .lbl { font-size:6.2pt; padding-right:6mm }
@@ -319,12 +324,14 @@ function overview(rep) {
     + `with ${num(n0(u.worked))} in active service (moved or ran their engine), `
     + `covering ${num(`${n0(u.km)} km`)}`
     + `${litres != null
-      ? ` and drawing ${num(`${n0(litres)} litres`)} of fuel, estimated to be ${num(`KSh ${n0(litres * KES_PER_LITRE)}`)} at a standard rate of KSh ${n0(KES_PER_LITRE)} per litre (figures estimated as per the fuel probes). `
-        + 'This represents fuel dispensed into tanks rather than fuel consumed.'
+      ? ` and drawing ${num(`${n0(litres)} litres`)} of fuel${f.filled.units > 0 ? ` across ${num(n0(f.filled.units))} ${plural(f.filled.units, 'unit')}` : ''}, estimated to be ${num(`KSh ${n0(litres * KES_PER_LITRE)}`)} at a standard rate of KSh ${n0(KES_PER_LITRE)} per litre (figures estimated as per the fuel probes). `
+        + `This represents fuel dispensed into tanks rather than fuel consumed.${leftOutNote(f.leftOut)}`
       : '. Fuel dispensing was not recorded for the period.'}`);
 
   // 2 ── the weighbridges, for the organisations that run them
-  if (wb) {
+  if (wb?.flow && !rep.group) {
+    out.push(caneSentence(wb.flow, num));
+  } else if (wb) {
     const named = wb.byGroup.filter((g) => g.key && g.tonnes > 0).slice(0, 3);
     const off = wb.byGroup.find((g) => !g.key);
     // "Tractors delivered 32,837 tonnes across 276 units and trucks 22,711 tonnes across 35 units"
@@ -351,6 +358,7 @@ function overview(rep) {
       ? `, alongside ${num(n0(total))} policy ${plural(total, 'breach', 'breaches')}. `
         + `${upper(esc(ranked[0].words))} represented the largest share of policy breaches at ${num(pct(ranked[0].value / total))}`
         + `${ranked.length > 1 ? `, followed by ${listWords(ranked.slice(1).map(share))}` : ''}.`
+        + `${s.seatbelt?.stoppedAt != null ? ` Seatbelt alarms were received up to ${beltDay(s.seatbelt.stoppedAt)} only, so the total is incomplete.` : ''}`
       : ', and no policy breach was recorded.'}`);
 
   // 4 ── current fuel coverage beside the selected month's Wialon sensor health
@@ -361,7 +369,7 @@ function overview(rep) {
   const hasWialonSummary = Number.isFinite(w?.insights?.episodes) && Number.isFinite(w?.insights?.units);
   const wialonSummary = !hasWialonSummary
     ? `Wialon fault data was unavailable for ${esc(rep.period.label)}.`
-    : `Wialon recorded ${num(n0(w.insights.episodes))} fault ${plural(w.insights.episodes, 'episode')} across ${num(n0(w.insights.units))} ${plural(w.insights.units, 'unit')} during ${esc(rep.period.label)}`
+    : `${num(n0(w.insights.episodes))} fault ${plural(w.insights.episodes, 'episode')} ${w.insights.episodes === 1 ? 'was' : 'were'} active across ${num(n0(w.insights.units))} ${plural(w.insights.units, 'unit')} during ${esc(rep.period.label)}`
       + (statusesAvailable
         ? `; ${num(n0(resolvedEpisodes))} were resolved and ${num(n0(unresolvedEpisodes))} ${unresolvedEpisodes === 1 ? 'remains' : 'remain'} open.`
         : '; resolved/open status is unavailable.');
@@ -375,6 +383,51 @@ function overview(rep) {
   // The weighbridge card is only present for organisations that have scales.
   const heads = ['Overall', ...(wb ? ['Weighbridge activities'] : []), 'Incidents', 'Tracking system and hardware'];
   return `<div class="overview story-grid">${out.map((html, i) => `<article class="story-card"><div class="hd">${esc(heads[i])}</div><div class="bd">${W(`n2.over.${i}`, html)}</div></article>`).join('')}</div>`;
+}
+
+/** "NAITIRI YARD" as a sentence writes it: "Naitiri Yard". */
+const pointName = (s) => esc(String(s).toLowerCase().replace(/(^|[^a-z'])([a-z])/g, (m, a, b) => a + b.toUpperCase()));
+
+/**
+ * What the weighbridges took in and sent on, never added together. The operator's wording (31 Dec 2026):
+ *   "The weighbridges received 151,912 tonnes of sugarcane throughout the month: 110,929 at the
+ *    outstations and 40,983 at Naitiri. The outstations sent 97,969 tonnes on to the factory.
+ *    Misikhu Yard was the busiest, with 20,021 tonnes in and 20,516 tonnes out."
+ */
+function caneSentence(flow, num) {
+  const { received, transferred, outstations, factories, busiest } = flow;
+  const place = (p) => (factoryName(p) === 'Factory' ? 'the factory' : factoryName(p));
+  const atFactories = factories.map((p) => ({ at: place(p), tonnes: p.received.tonnes }));
+  const parts = [...(outstations.tonnes > 0 ? [{ at: 'the outstations', tonnes: outstations.tonnes }] : []), ...atFactories];
+  const split = parts.length > 1
+    ? `: ${listWords(parts.map((p) => `${num(n0(p.tonnes))} at ${p.at}`))}`
+    : parts.length ? `, all at ${parts[0].at}` : '';
+  const out = [`The weighbridges received ${num(`${n0(received.tonnes)} tonnes`)} of sugarcane throughout the month${split}.`];
+  if (transferred.tonnes > 0) out.push(`The outstations sent ${num(`${n0(transferred.tonnes)} tonnes`)} on to the factory.`);
+  if (busiest) {
+    out.push(`${pointName(busiest.label)} was the busiest${transferred.tonnes > 0 ? '' : ' outstation'}, with ${num(`${n0(busiest.received.tonnes)} tonnes`)} in${busiest.transferred.tonnes > 0 ? ` and ${num(`${n0(busiest.transferred.tonnes)} tonnes`)} out` : ''}.`);
+  }
+  return out.join(' ');
+}
+
+/** "Factory" for a factory's own yard, else the yard's name: "Naitiri". */
+const factoryName = (p) => (/factory|mill/i.test(p.label) ? 'Factory' : pointName(p.label).replace(/ Yard$/, ''));
+
+/** Where the cane received came in, adding up to the card's figure; the loads where there is one yard only. */
+function caneFrom(flow) {
+  const parts = [
+    ...(flow.outstations.tonnes > 0 ? [`Outstations ${n0(flow.outstations.tonnes)} t`] : []),
+    ...flow.factories.map((p) => `${factoryName(p)} ${n0(p.received.tonnes)} t`),
+  ];
+  return parts.length > 1 ? parts.map((x) => x.replace(/ /g, '&nbsp;')).join(' · ') : `${n0(flow.received.loads)} ${plural(flow.received.loads, 'load')}`;
+}
+
+/** The fuel sentence's last words: the units its litres leave out, by name up to six. */
+function leftOutNote(list) {
+  const n = list?.length ?? 0;
+  if (!n) return '';
+  const who = n <= 6 ? listWords(list.map((x) => esc(x.plate))) : `${n0(n)} units, listed on the Fuel page`;
+  return ` Fuel excludes ${who}, whose probe readings were not reliable during the month.`;
 }
 
 /**
@@ -400,6 +453,9 @@ function listWords(list) {
 }
 
 /** The three policy breaches, with the words the overview uses for each. */
+/** "18 December", in the fleet's own time. */
+const beltDay = (ms) => new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'Africa/Nairobi' });
+
 function breachMix(s) {
   return [
     { key: 'seatbelt', words: 'seatbelt non-compliance', short: 'No seatbelt', value: s.seatbelt?.total ?? 0, colour: P.amber },
@@ -420,47 +476,60 @@ function trendAnalysis(rep) {
   // `label` heads the chart column, `name` is what the sentence calls it (the narrative uses the
   // formal term, the chart the short one, as on the Safety page)
   const series = [
-    { label: 'No seatbelt', name: 'seatbelt non-compliance', colour: P.amber, values: s.weeks.map((w) => w.seatbelt) },
+    { label: 'No seatbelt', name: 'seatbelt non-compliance', camera: true, untold: s.seatbelt?.stoppedAt != null, colour: P.amber, values: s.weeks.map((w) => w.seatbelt) },
     { label: 'Overspeeding', name: 'overspeeding', colour: '#7b2d26', values: s.weeks.map((w) => w.events) },
     { label: 'Night driving', name: 'night driving', colour: P.navy, values: s.weeks.map((w) => w.night) },
+    { label: 'Phone use', name: 'phone use at the wheel', camera: true, untold: true, colour: '#7a6a9e', values: s.weeks.map((w) => w.phone) },
     { label: 'Confirmed theft, L', name: 'confirmed fuel theft', unit: 'litres', colour: P.red, values: f.weeks.map((w) => w.theftL) },
   ].filter((x) => x.values.some((v) => Number.isFinite(v) && v > 0));
   if (!series.length) return '<p class="none">No policy breach and no confirmed theft was recorded in any week, so there is no trend to report.</p>';
 
-  // The sentence the operator approved on 3 Dec 2026:
-  //   "Between the first and last weeks of the period, seatbelt non-compliance increased by 132%
-  //    (188 to 436), night driving by 33% (260 to 346) and confirmed fuel theft from nil to
-  //    26 litres; overspeeding remained broadly unchanged."
+  // The sentence the operator approved on 3 Dec 2026, on daily averages since 31 Dec 2026, because
+  // the last week has 8 to 10 days (or the few a running month has had) against the first's seven:
+  //   "On a daily average, overspeeding declined by 48% (24.9 to 13.0 a day) and night driving by
+  //    68% (13.0 to 4.2 a day)."
+  // Seatbelt is left out of it where the cameras stopped sending that alarm, and the line says so.
+  // Phone use has its chart only: few of its alarms reach the platform and the cameras sending
+  // them change, so its percentage does not tell how the driving went (operator, 31 Dec 2026).
   // A measure that moved carries its percentage and both figures, so a large percentage off a
   // small base can be checked at once. The verb is said once per direction and not repeated.
   const steady = []; const movers = [];
-  const amount = (x, v) => `${n0(v)}${x.unit ? ` ${x.unit}` : ''}`;
+  const amount = (x, v) => `${n1(v)}${x.unit ? ` ${x.unit}` : ''}`;
+  // The days a week's figure covers: none it has not reached, and none before the cameras' first
+  const camFrom = s.seatbelt?.from ?? s.phone?.from ?? null;
+  const daysIn = (x, w) => Math.ceil((Math.min(w.to, rep.period.to) - (x.camera && camFrom != null ? Math.max(w.from, camFrom) : w.from)) / 86_400_000);
   let saidUp = false; let saidDown = false;
-  for (const x of series) {
-    const read = x.values.filter(Number.isFinite);
+  const told = series.filter((x) => !x.untold);
+  for (const x of told) {
+    const read = x.values.map((v, i) => (Number.isFinite(v) && daysIn(x, rep.weeks[i]) > 0 ? v / daysIn(x, rep.weeks[i]) : null)).filter(Number.isFinite);
+    if (!read.length) continue;
     const first = read[0]; const last = read[read.length - 1];
     const d = direction(first, last);
-    if (!d) { movers.push(`${x.name} from nil to ${amount(x, last)}`); continue; }
+    if (!d) { movers.push(`${x.name} from nil to ${amount(x, last)} a day`); continue; }
     if (d.word.startsWith('about the same')) { steady.push(x.name); continue; }
     const said = d.down ? saidDown : saidUp;
     if (d.down) saidDown = true; else saidUp = true;
-    movers.push(`${x.name}${said ? '' : d.down ? ' declined' : ' increased'} by ${pct(Math.abs((last - first) / first))} (${amount(x, first)} to ${amount(x, last)})`);
+    movers.push(`${x.name}${said ? '' : d.down ? ' declined' : ' increased'} by ${pct(Math.abs((last - first) / first))} (${amount(x, first)} to ${amount(x, last)} a day)`);
   }
   const sentence = movers.length
-    ? `Between the first and last weeks of the period, ${listWords(movers)}`
+    ? `On a daily average, ${listWords(movers)}`
       + `${steady.length ? `; ${listWords(steady)} remained broadly unchanged.` : '.'}`
-    : `${countWords(series.length).replace(/^\w/, (c) => c.toUpperCase())} ${plural(series.length, 'measure')} closed the period broadly where ${series.length === 1 ? 'it' : 'they'} opened.`;
+    : told.length
+      ? `${countWords(told.length).replace(/^\w/, (c) => c.toUpperCase())} ${plural(told.length, 'measure')} closed the period broadly where ${told.length === 1 ? 'it' : 'they'} opened.`
+      : '';
+  const stopped = s.seatbelt?.stoppedAt != null
+    ? `Seatbelt alarms were not received from the cameras after ${beltDay(s.seatbelt.stoppedAt)}.` : '';
 
   const cards = series.map((x) => {
     const top = Math.max(...x.values.filter(Number.isFinite), 0) || 1;
     const cells = x.values.map((value, i) => {
       const height = Number.isFinite(value) ? Math.max(value > 0 ? 6 : 1.5, (value / top) * 100) : 0;
-      return `<div class="wk"><div class="wkb" style="height:${height.toFixed(0)}%;background:${x.colour}"></div><span>${Number.isFinite(value) ? n0(value) : '–'}</span><em>${esc(weeks[i])}</em></div>`;
+      return `<div class="wk"><div class="wkz"><div class="wkb" style="height:${height.toFixed(1)}%;background:${x.colour}"></div></div><span>${Number.isFinite(value) ? n0(value) : '–'}</span><em>${esc(weeks[i])}</em></div>`;
     }).join('');
     return `<article class="trend-card"><div class="trend-card-title"><i style="background:${x.colour}"></i>${esc(x.label)}</div><div class="wkrow">${cells}</div></article>`;
   }).join('');
   return `<div class="trend-cards" style="--n:${series.length}">${cards}</div>
-<p class="narrative">${W('n2.trend', esc(sentence))}</p>`;
+<p class="narrative trend-line">${W('n2.trend', esc([sentence, stopped].filter(Boolean).join(' ')))}</p>`;
 }
 
 function p1(rep, ctx) {
@@ -469,8 +538,12 @@ function p1(rep, ctx) {
   const reporting = u.reporting ?? u.units;
   const days = Math.round((rep.period.to - rep.period.from) / 86_400_000);
   const wb = rep.weighbridge;
-  const fifth = wb
-    ? kpi('Cargo weighed', `${F('wb.tonnes', n0(wb.tonnes))} <span>t</span>`, `across ${n0(wb.loads)} loads`, 'box')
+  const platformShare = wb?.tonnes > 0 ? wb.byGroup.filter((g) => g.key).reduce((t, g) => t + g.tonnes, 0) / wb.tonnes : null;
+  const cane = rep.group ? null : wb?.flow;
+  const fifth = cane
+    ? kpi('Sugarcane received', `${n0(cane.received.tonnes)} <span>t</span>`, caneFrom(cane), 'box')
+    : wb
+    ? kpi('Cargo weighed', `${F('wb.tonnes', n0(wb.tonnes))} <span>t</span>`, `${n0(wb.loads)} loads${platformShare != null ? ` · ${pct(platformShare)} on platform vehicles` : ''}`, 'box')
     : rep.ops
       ? kpi('Tanker trips', F('ops.trips', n0(rep.ops.trips)), rep.ops.avgHours != null ? `${n1(rep.ops.avgHours)} h average, depot to MORL` : 'Depot to MORL', 'drop')
       : kpi('Trackers reporting', F('mon.reportingAll', pct(rep.monitoring.reportingAll)), 'every week of the month', 'bars');
@@ -480,7 +553,7 @@ function p1(rep, ctx) {
 ${kpi('Units in platform', F('use.units', n0(u.units)), `${n0(u.worked)} active · ${rep.group ? esc(rep.group.label) : `${n0(rep.groups.length)} fleet ${plural(rep.groups.length, 'group')}`}`, 'truck')}
 ${kpi('Distance covered', `${F('use.km', n0(u.km))} <span>km</span>`, u.kmPerWorkingDay != null ? `${n0(u.kmPerWorkingDay)} km per unit per working day` : 'No unit moved', 'road')}
 ${kpi('Overspeed events', F('safety.events', n0(s.events)), `${F('safety.units', n0(s.units))} ${plural(s.units, 'unit')} · ${F('safety.hours', timeWords(s.hours))} above limit`, 'gauge')}
-${kpi('Confirmed fuel theft', `${F('fuel.theftL', n0(f.theftL))} <span>L</span>`, `${n0(theftCases.length)} ${plural(theftCases.length, 'case')} across ${F('use.units', n0(u.units))} ${plural(u.units, 'unit')}`, 'warning')}
+${kpi('Confirmed fuel theft', `${F('fuel.theftL', n0(f.theftL))} <span>L</span>`, `${n0(theftCases.length)} ${plural(theftCases.length, 'case')} · ${f.probes.fitted > 0 ? `${n0(f.probes.working)} of ${n0(u.units)} ${plural(u.units, 'unit')} with a working probe` : 'no fuel probes fitted'}`, 'warning')}
 ${fifth}
 </div>
 ${secTitle('Overview of the month')}
@@ -516,6 +589,31 @@ ${rows.join('')}
 </tbody></table>`;
 }
 
+/** Rows the Fuel page has room for beside the rings and the theft cases. */
+const LEFT_OUT_ROWS = 10;
+
+/** What a unit's probe got wrong, in words. */
+function probeIssue(x) {
+  const out = [];
+  if (x.reasons.includes('overTank')) out.push(`${n0(x.overTank)} ${plural(x.overTank, 'refill')} larger than the tank, the largest ${n0(x.largestL)} litres`);
+  if (x.reasons.includes('level')) out.push(x.topLevelL >= SENSOR_MAX ? 'The probe read 4,095, the highest value the sensor can send' : `The probe read up to ${n0(x.topLevelL)} litres, more than the unit can hold`);
+  if (x.reasons.includes('fromEmpty')) out.push(`The level fell to zero and returned ${n0(x.fromEmpty)} times, each return recorded as a refill`);
+  return `${out.join('. ')}.`;
+}
+
+/** The units left out of the fuel total and why (operator, 31 Dec 2026). Nothing where there are none. */
+function leftOutTable(list) {
+  if (!list?.length) return '';
+  const rows = list.slice(0, LEFT_OUT_ROWS).map((x) => `<tr><td>${esc(x.plate)}</td><td class="r">${n0(x.litres)}</td><td class="r">${x.capacityL ? n0(x.capacityL) : 'Not recorded'}</td><td>${esc(probeIssue(x))}</td></tr>`);
+  const total = list.reduce((t, x) => t + x.litres, 0);
+  return `${secTitle('Units with fuel reading issues', `${n0(list.length)} ${plural(list.length, 'unit')}, excluded from the fuel total`)}
+<table><thead><tr><th>Unit</th><th class="r">Litres recorded</th><th class="r">Tank capacity, L</th><th>Issue</th></tr></thead><tbody>
+${rows.join('')}
+<tr class="all"><td>${list.length > LEFT_OUT_ROWS ? `All ${n0(list.length)}, the ${n0(LEFT_OUT_ROWS)} largest shown` : 'Total'}</td><td class="r">${n0(total)}</td><td></td><td></td></tr>
+</tbody></table>
+`;
+}
+
 // ── Page 2 ─────────────────────────────────────────────────────────────────
 
 function p2(rep) {
@@ -530,6 +628,7 @@ ${ring(p.notReporting / p.fitted, P.red, 'No data received', `${n0(p.notReportin
 ${ring(p.uncalibrated / p.fitted, P.amber, 'Needs calibration', `${n0(p.uncalibrated)} probes`)}
 </div><p class="note">A probe that is not reporting cannot raise a drain, so theft on those units would not appear in this report at all.</p></div>`
     : '<p class="none">No fuel probes are fitted on this fleet, so no drain can be detected.</p>'}
+${leftOutTable(f.leftOut)}
 ${secTitle('Confirmed theft cases', f.theftL > 0 ? `${n0(f.theftL)} L in total` : '')}
 ${casesTable(f)}
 
@@ -682,8 +781,41 @@ ${takeaway('n2.take.use',
 
 // ── Page 5: Cargo and weighbridge ───────────────────────────────────────────
 
+/** Cane received and cane sent on, each with its own total: the two are the same cane weighed twice. */
+function caneWeighed(w) {
+  const f = w.flow;
+  const sent = f.transferred.tonnes > 0;
+  const avg = (x) => (x.loads ? x.tonnes / x.loads : null);
+  const split = (groups) => splitBar([
+    ...groups.filter((g) => g.key).slice(0, 4).map((g, i) => ({ label: g.label, value: g.tonnes, colour: [P.navy, P.teal, '#5a7c9e', P.amber][i], text: `${n0(g.tonnes)} t` })),
+    ...groups.filter((g) => !g.key).map((g) => ({ label: g.label, value: g.tonnes, colour: P.track, light: true, text: `${n0(g.tonnes)} t` })),
+  ]);
+  return `<h1 class="sm">Cargo and weighbridge</h1>
+<div class="kpis" style="--n:${sent ? 5 : 4}">
+${kpi('Cane received', `${n0(f.received.tonnes)} <span>t</span>`, 'net weight this month', 'box')}
+${sent ? kpi('Sent to the factory', `${n0(f.transferred.tonnes)} <span>t</span>`, `${n0(f.transferred.loads)} loads from the outstations`, 'box') : ''}
+${kpi('Loads received', n0(f.received.loads), `over ${n0(f.days)} ${plural(f.days, 'day')}`, 'truck')}
+${kpi('Average load', `${n1(avg(f.received))} <span>t</span>`, 'per load received', 'bars')}
+${kpi('Vehicles weighed', n0(w.units), 'at least one load', 'wheel')}
+</div>
+<div${sent ? ' class="two"' : ''}><div>${secTitle('Cane received by group', `${n0(f.received.tonnes)} t in total`)}
+<div class="chart">${split(f.byGroup)}</div></div>
+${sent ? `<div>${secTitle('Cane sent to the factory by group', `${n0(f.transferred.tonnes)} t in total`)}
+<div class="chart">${split(f.transferredByGroup)}</div></div>` : ''}</div>
+<div class="wide2"><div>${secTitle('Cane received by week')}
+<div class="chart">${bars(f.byWeek.map((x) => ({ label: x.label, value: x.tonnes, text: `${n0(x.tonnes)} t` })), { colour: P.navy })}</div></div>
+<div>${secTitle('Cane by weighing point', 'busiest first')}
+${table([['Weighing point'], ['Loads received', 1], ['Received, t', 1], ['Average load, t', 1], ...(sent ? [['Sent on, t', 1]] : [])],
+    f.points.slice(0, 8).map((c) => [esc(c.label), n0(c.received.loads), n0(c.received.tonnes), n1(avg(c.received)), ...(sent ? [n0(c.transferred.tonnes)] : [])]),
+    ['All points', n0(f.received.loads), n0(f.received.tonnes), n1(avg(f.received)), ...(sent ? [n0(f.transferred.tonnes)] : [])])}</div></div>
+${takeaway('n2.take.wb',
+    `<b>${n0(f.received.tonnes)} t</b> of sugarcane was received over ${n0(f.received.loads)} loads, an average of ${n1(avg(f.received))} t a load${f.busiestWeek ? `, busiest in ${esc(f.busiestWeek.label)} with ${n0(f.busiestWeek.tonnes)} t` : ''}.`
+    + `${sent ? ` The outstations sent <b>${n0(f.transferred.tonnes)} t</b> on to the factory.` : ''}`)}`;
+}
+
 function pW(rep) {
   const w = rep.weighbridge;
+  if (w.flow?.byWeek && !rep.group) return caneWeighed(w);
   const off = w.byGroup.find((g) => !g.key);
   const ours = w.byGroup.filter((g) => g.key);
   const parts = [
@@ -813,8 +945,11 @@ function p7(rep, ctx) {
   const intro = ctx.history?.length
     ? 'This month against the ones before it is on page 1. The charts below break it down by week, so a change inside the month is not lost in its total.'
     : `No previous reporting period is available for ${esc(ctx.companyName)}, so there is no historical data for comparison. The charts provide a weekly breakdown of this month's performance and will establish the baseline for comparison in subsequent reports.`;
+  const cane = rep.group ? null : wb?.flow?.byWeek;
   const charts = [
-    wb
+    cane
+      ? weekChart('Cane received', cane.map((w) => ({ label: w.label, value: w.tonnes, text: `${n0(w.tonnes)} t` })), P.navy, 'up')
+      : wb
       ? weekChart('Tonnage weighed', wb.byWeek.map((w) => ({ label: w.label, value: w.tonnes, text: `${n0(w.tonnes)} t` })), P.navy, 'up')
       : weekChart('Distance covered', u.weeks.map((w) => ({ label: w.label, value: w.km, text: `${n0(w.km)} km` })), P.navy, 'up'),
     weekChart('Units that moved', u.weeks.map((w) => ({ label: w.label, value: w.moved ?? null })), P.teal, 'up'),
