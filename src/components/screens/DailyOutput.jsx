@@ -16,6 +16,7 @@ import { addDays } from '../../lib/dayRange';
 import { burnRate, dayUnits, departments, groupName, machinesIn, plannedVsActual, PROBE_GROUPS, probeGroups, readAmount, readClock, reportChoices, withSaved } from '../../lib/dailyOutput';
 import { createLineSaver } from '../../lib/lineSaver';
 import { periodWords, plannedVsActualHtml, reportFileName } from '../../lib/plannedVsActualDoc';
+import { unitMessage } from '../../lib/unitMessage';
 import DateRangePicker from '../layout/DateRangePicker';
 import PdfPreview from '../shared/PdfPreview';
 import './DailyOutput.css';
@@ -277,7 +278,7 @@ function UnitRow({ u, sub, reading, save, onSave, onNext }) {
   const who = u.source === 'excel' ? 'From the Excel log' : u.savedBy ? `Saved by ${u.savedBy}, ${new Date(u.savedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : undefined;
   return (
     <tr>
-      <td className="l dop-unit"><b>{u.name}</b><span title={u.activity ?? undefined}>{sub ?? ''}</span></td>
+      <td className="l dop-unit"><b>{u.name}<CopyButton u={u} off={measuring || Boolean(save?.body || save?.sent) || (reading && u.hours == null)} /></b><span title={u.activity ?? undefined}>{sub ?? ''}</span></td>
       <td className="l dop-op"><b title={words(u.operator) || undefined}>{words(u.operator) || <span className="dop-mut">–</span>}</b>{u.supervisor && <span title={`Supervisor: ${words(u.supervisor)}`}>Supervisor: {words(u.supervisor)}</span>}</td>
       <td className="l">
         {u.planStart && <div className="dop-was">Planned {u.planStart}–{u.planEnd}{changed && <button type="button" onClick={() => onSave(u.lineId, { start: null, end: null })}>Reset</button>}</div>}
@@ -295,6 +296,25 @@ function UnitRow({ u, sub, reading, save, onSave, onNext }) {
           )}
       </td>
     </tr>
+  );
+}
+
+/** Copies the unit's details as the WhatsApp message; off while its figures are read or saved, so none go out half filled. */
+function CopyButton({ u, off }) {
+  const [done, setDone] = useState(null);
+  useEffect(() => {
+    if (!done) return undefined;
+    const t = setTimeout(() => setDone(null), 2000);
+    return () => clearTimeout(t);
+  }, [done]);
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(unitMessage(u)); setDone('ok'); } catch { setDone('bad'); }
+  };
+  const title = done === 'ok' ? 'Copied' : done === 'bad' ? 'Could not copy, try again' : 'Copy for WhatsApp';
+  return (
+    <button type="button" className={`dop-copy ${done ?? ''}`} disabled={off} title={title} aria-label={`${title}: ${u.name}`} onClick={copy}>
+      <i className={`ti ${done === 'ok' ? 'ti-check' : done === 'bad' ? 'ti-alert-circle' : 'ti-copy'}`} aria-hidden="true" />{done === 'ok' && <em role="status">Copied</em>}
+    </button>
   );
 }
 

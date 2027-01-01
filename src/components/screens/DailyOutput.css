@@ -60,6 +60,10 @@
 .dop-by { margin-left: 8px; font-size: 13px; color: var(--sp4-text-3); }
 .dop-unit b { display: block; font-weight: 600; }
 .dop-unit span { display: block; max-width: 210px; overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: var(--sp4-text-3); }
+.dop-copy { position: relative; margin-left: 5px; padding: 2px 3px; border: 0; border-radius: 5px; background: none; color: var(--sp4-accent); font-size: 14px; line-height: 1; vertical-align: -1px; cursor: pointer; }
+.dop-copy:hover:not(:disabled), .dop-copy:focus-visible { background: color-mix(in srgb, var(--sp4-accent) 12%, transparent); } .dop-copy:disabled { color: var(--sp4-text-4); cursor: default; }
+.dop-copy.ok { color: var(--dop-ok); } .dop-copy.bad { color: var(--dop-low); }
+.dop-copy em { position: absolute; left: 100%; top: 50%; z-index: 2; transform: translateY(-50%); padding: 4px 8px; border-radius: 5px; background: var(--dop-ok); color: #fff; font-size: 12px; font-style: normal; font-weight: 500; }
 .dop-op b, .dop-op > span { display: block; max-width: 170px; overflow: hidden; text-overflow: ellipsis; font-weight: 400; }
 .dop-op > span { font-size: 12px; color: var(--sp4-text-3); }
 .dop-mut { color: var(--sp4-text-4); } .dop-new { color: var(--sp4-accent); font-weight: 600; }
@@ -68,7 +72,7 @@
 .dop-time input { width: 56px; height: 30px; border: 1px solid var(--sp4-line-hi); border-radius: 6px; background: var(--sp4-surface); color: var(--sp4-text-1); font: inherit; text-align: center; }
 .dop-time.ch input { border-color: var(--sp4-accent); background: color-mix(in srgb, var(--sp4-accent) 7%, var(--sp4-surface)); }
 .dop-was { margin: 5px 0 3px; font-size: 12px; color: var(--sp4-text-3); }
-.dop-box { display: inline-flex; align-items: center; width: 122px; height: 34px; padding-right: 9px; border: 1px solid var(--sp4-line-hi); border-radius: 6px; background: var(--sp4-surface); }
+.dop-box { display: inline-flex; align-items: center; width: 116px; height: 34px; padding-right: 9px; border: 1px solid var(--sp4-line-hi); border-radius: 6px; background: var(--sp4-surface); }
 .dop-box input { flex: 1; min-width: 0; height: 100%; padding: 0 7px 0 9px; border: 0; outline: 0; background: none; color: var(--sp4-text-1); font: inherit; font-size: 14px; font-weight: 600; text-align: right; }
 .dop-box em { width: 30px; font-style: normal; font-size: 12px; text-align: left; color: var(--sp4-text-3); }
 .dop-box:focus-within, .dop-time input:focus { outline: 0; border-color: var(--sp4-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--sp4-accent) 22%, transparent); }

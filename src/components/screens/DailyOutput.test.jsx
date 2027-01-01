@@ -29,6 +29,14 @@ describe('the Daily Output page', () => {
     expect(text({ data: d })).toContain('|15|–|–|');
     expect(show({ data: d })).toContain('title="Engine hours above the shift"');
   });
+  it('has a copy button on each unit, off while its figures are read or saved', () => {
+    const one = { lines: [line('a', 'MTR-10')], uploaded: [] };
+    const button = (o) => show({ data: one, ...o }).match(/<button[^>]*dop-copy[^>]*>/)[0];
+    expect(button()).toContain('title="Copy for WhatsApp"');
+    expect(button()).not.toContain('disabled');
+    expect(button({ states: { a: { state: 'waiting', body: { actual: 7 } } } })).toContain('disabled');
+    expect(button({ data: { lines: [line('a', 'MTR-10', { hours: null })], uploaded: [] }, figures: 'reading' })).toContain('disabled');
+  });
   it('lists by the probe alone while the burn rates are not read', () => {
     const t = text({ data: { lines: [line('a', 'MTR-10', { probe: true })], uploaded: [] }, figures: 'reading' });
     expect(t).toContain('|With fuel probe|1 unit|MTR 10');
