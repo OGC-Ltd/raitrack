@@ -837,6 +837,17 @@ describe('Monthly report 2, the January 2027 review', () => {
     expect(page(false).match(/<th[^>]*>Last moved/g)).toHaveLength(1);
   });
 
+  it('an overspeed dismissed on review is not counted; an undecided or escalated one is', () => {
+    const e = (day, reviewStatus) => ({ startedAt: `2026-10-${day}T06:00:00Z`, durationSec: 30, distanceM: 500, peakKmh: 95, limitKmh: 80, reviewStatus });
+    const { safety } = buildExecReport(base({ overspeeds: new Map([
+      ['v1', [e('01', 'DEESCALATED'), e('02', null), e('03', 'ESCALATED')]],
+      ['v2', [e('04', 'DEESCALATED')]],
+    ]) }));
+    expect(safety).toMatchObject({ events: 2, units: 1, limitKmh: 80 });
+    expect(safety.weeks.reduce((n, w) => n + w.events, 0)).toBe(2);
+    expect(safety.top.map((t) => t.plate)).toEqual(['KCH 012A']);
+  });
+
   it('a battery disconnection is one fault type, whatever its supply voltage', () => {
     const c = (vehicleId, v) => ({ kind: 'power_cut', vehicleId, detail: `Vehicle battery disconnected (supply ${v} V)` });
     const rows = faultDetailRows([c('a', '0.00'), c('a', '3.40'), c('b', '4.10')]);

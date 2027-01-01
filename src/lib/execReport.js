@@ -126,6 +126,14 @@ export function faultDetailRows(cases) {
 }
 
 /**
+ * The overspeeds without those an administrator dismissed on the Alerts page: an ambulance on a call,
+ * an authorised run (user, 1 Jan 2027). One nobody has decided on, or escalated, still counts.
+ */
+export function standingOverspeeds(byVehicle) {
+  return new Map([...(byVehicle ?? [])].map(([id, list]) => [id, (list ?? []).filter((e) => e?.reviewStatus !== 'DEESCALATED')]));
+}
+
+/**
  * The limit the month's overspeeds were judged against, where it is one figure for all but a few of
  * them (95%); null where the fleet has several. It is the limit set for the fleet, not the road sign.
  */
@@ -178,7 +186,8 @@ export function buildExecReport(o) {
   const register = o.plans?.fuel?.factory ? new Set((o.plans.fuel.machines ?? []).filter((m) => m.vehicleId).map((m) => m.vehicleId)) : null;
   // And there a standing machine has no distance and no night trip: what its tracker adds up is drift
   // and the odd move on a lowbed (the November review: a generator's 776 km, 27 of its night trips)
-  const measured = unitFigures(period, units, { usage: o.usage, overspeeds: o.overspeeds, conduct, thefts: o.thefts, probes: o.probes });
+  const overspeeds = standingOverspeeds(o.overspeeds);
+  const measured = unitFigures(period, units, { usage: o.usage, overspeeds, conduct, thefts: o.thefts, probes: o.probes });
   const rows = register == null ? measured : measured.map((r) => (HOUR_KINDS.has(r.kind) ? withoutDistance(r) : r));
   // Probes that cannot be believed this month, left out of the fuel total (Monthly report 2 asks)
   const inMonth = (f) => { const at = Date.parse(f.filledAt); return at >= period.from && at < period.to; };
@@ -257,11 +266,11 @@ export function buildExecReport(o) {
 
   // ── Safety ───────────────────────────────────────────────────────────────
   const over = total((r) => r.overspeed);
-  const topRows = overspeedRows(units, o.overspeeds ?? new Map());
+  const topRows = overspeedRows(units, overspeeds);
   const driverOf = new Map(topRows.filter((r) => r.driver).map((r) => [r.unit.key, r.driver]));
   const kindOf = new Map(rows.map((r) => [r.unit.key, r.kind]));
   const safety = {
-    limitKmh: usualLimit(o.overspeeds),
+    limitKmh: usualLimit(overspeeds),
     events: over, per1000: per1000(over, km), hours: total((r) => r.overSeconds) / 3600,
     units: rows.filter((r) => r.overspeed > 0).length,
     night: total((r) => r.night), nightUnits: rows.filter((r) => r.night > 0).length,
