@@ -82,7 +82,7 @@ function cards(r) {
     out.push(card(CARD[m.unit] ?? esc(m.unit ?? 'Output'), n2(m.actual), `of ${n2(m.planned)}${m.unit === 'trips' ? '' : ` ${esc(m.unit ?? '')}`}`, `${pct1(m.share)} of plan, ${m.units.length} ${s(m.units.length, 'unit')}`, m.share, tone(m.share)));
   }
   const t = r.fuelTotal?.tank;
-  if (t) out.push(card('Fuel used vs available', n0(t.used), `of ${n0(t.available)} L`, `${pct1(t.share)} of tank plus added, ${t.units} ${s(t.units, 'unit')}`, t.share, NAVY));
+  if (t) out.push(card('Fuel used vs available', n0(t.used), `of ${n0(t.available)} L`, `${pct1(t.share)} of tank plus added`, t.share, NAVY));
   return `<div class="cards" style="grid-template-columns:repeat(${out.length},1fr)">${out.join('')}</div>`;
 }
 
