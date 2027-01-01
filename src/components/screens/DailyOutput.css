@@ -1,5 +1,5 @@
 /* Reports › Daily Output: the day's units as a sheet to fill in (user's approved picture, 1 Jan 2027), on the page's sp4 tokens. */
-.dop { --dop-navy: #1e3a5f; --dop-soft: var(--sp4-raised); --dop-ok: #2b8a5b; --dop-mid: #c98a1f; --dop-low: #c03a3a; color: var(--sp4-text-1); background: var(--sp4-surface); container: dop / inline-size; flex: 1; min-height: 0; overflow: auto; padding-bottom: 28px; }
+.dop { --vdp-navy: var(--sp4-accent-fill); --dop-soft: var(--sp4-raised); --dop-ok: #2b8a5b; --dop-mid: #c98a1f; --dop-low: #c03a3a; color: var(--sp4-text-1); background: var(--sp4-surface); container: dop / inline-size; flex: 1; min-height: 0; overflow: auto; padding-bottom: 28px; }
 .dop button { font: inherit; cursor: pointer; }
 .dop-top { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 16px; padding: 16px var(--sp4-gutter) 14px; }
 .dop-top > div:first-child { margin-right: auto; }
@@ -8,8 +8,8 @@
 .dop-day { display: flex; align-items: center; gap: 4px; }
 .dop-day > button { width: 32px; height: 32px; border: 1px solid var(--sp4-line-hi); border-radius: 6px; background: var(--sp4-surface); color: var(--sp4-text-2, inherit); }
 .dop-day > button:disabled { opacity: .4; cursor: default; }
-.dop-gen .drp-field, .dop-go { border: 1px solid var(--dop-navy); border-radius: 6px; background: var(--dop-navy); color: #fff; }
-.dop-gen .drp-field * { color: #fff; }
+.dop-gen .drp-field, .dop-go { border: 1px solid var(--sp4-accent-fill); border-radius: 6px; background: var(--sp4-accent-fill); color: var(--sp4-on-accent); }
+.dop-gen .drp-field * { color: var(--sp4-on-accent); }
 .dop-go { height: 32px; padding: 0 16px; font-weight: 600; font-size: 13px; }
 .dop-go:disabled { opacity: .5; cursor: default; }
 .dop-gen__foot { padding: 12px 4px 4px; border-top: 1px solid var(--sp4-line); display: grid; gap: 8px; }
@@ -43,13 +43,13 @@
 .dop-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
 .dop-table th, .dop-table td { padding: 0 10px; text-align: right; white-space: nowrap; }
 .dop-table .l { text-align: left; }
-.dop-table th { height: 38px; background: var(--dop-navy); color: #fff; font-size: 12px; font-weight: 500; }
+.dop-table th { height: 38px; background: var(--sp4-raised); color: var(--sp4-text-3); font-size: 12px; font-weight: 600; }
 .dop-table td { height: 52px; border-top: 1px solid var(--sp4-line); font-variant-numeric: tabular-nums; }
 /* The headings stay in view down a long day; on a narrow screen the table scrolls sideways instead */
 .dop-table th { position: sticky; top: 0; z-index: 1; }
 .dop-table th:first-child { border-top-left-radius: 9px; } .dop-table th:last-child { border-top-right-radius: 9px; }
 @container dop (max-width: 1480px) { .dop-scroll { overflow-x: auto; } }
-.dop-table .dop-g td { height: 34px; background: var(--dop-soft); font-weight: 600; }
+.dop-table .dop-g td { height: 34px; background: color-mix(in srgb, var(--sp4-accent) 7%, var(--sp4-surface)); font-weight: 600; }
 .dop-unit b { display: block; font-weight: 600; }
 .dop-unit span { display: block; max-width: 210px; overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: var(--sp4-text-3); }
 .dop-op { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
