@@ -284,3 +284,12 @@ describe('summary rules', () => {
 it('fleet days start at Nairobi midnight', () => {
   expect(dayStart('2026-10-01')).toBe(at('2026-10-01T00:00:00'));
 });
+
+describe('a Mahindra on a road registration', () => {
+  it('is the pickup, under Others; on a tractor registration it is a tractor', async () => {
+    const { reportClass } = await import('./monthlyReport');
+    expect(reportClass({ id: 'KDW 634X', name: 'West Sugar-Mahindra-KDW 634X-11km/l', regPlate: 'KDW 634X' })).toBe('rc:Others');
+    expect(reportClass({ id: 'KTCC 100G', name: 'Mahindra Haulmaster 4WD KTCC 100G', regPlate: 'KTCC 100G' })).toBe('rc:Tractors');
+    expect(reportClass({ id: 'KTCB 044X', name: 'Mahindra 9200 4WD KTCB 044X' })).toBe('rc:Tractors');
+  });
+});

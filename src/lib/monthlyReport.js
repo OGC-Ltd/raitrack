@@ -97,10 +97,17 @@ const REPORT_CLASSES = ['Trucks', 'Tractors', 'Others'].map((label) => ({ kind: 
 /** Drawn as trucks on the map for want of a sprite, but not haulage trucks: Others (user, 31 Dec 2026). */
 const TRUCK_PLANT = /\b(CRANE|HYDRACRANE|HYDRAUKLIC|GRADER)\b/;
 
+/**
+ * A Mahindra on a road registration ("KDW 634X") is the pickup, not the tractor: theirs are KTC
+ * plates, and the one the provider typed (Kabras's KCF 057J) is a light vehicle (1 Jan 2027).
+ */
+const ROAD_PLATE = /\bK[A-D][A-Z]\s*\d{3}\s*[A-Z]\b/;
+const isPickup = (text) => /\bMAHINDRA\b/.test(text) && ROAD_PLATE.test(text);
+
 /** Trucks, Tractors or Others: the map's type of the unit, all but trucks and tractors under Others. */
 export function reportClass(vehicle) {
   const type = fleetType(vehicle);
-  if (type === 'mtr') return 'rc:Tractors';
+  if (type === 'mtr') return isPickup(`${vehicle?.name ?? ''} ${vehicle?.id ?? ''} ${vehicle?.regPlate ?? ''}`.toUpperCase()) ? 'rc:Others' : 'rc:Tractors';
   return type === 'truck' && !TRUCK_PLANT.test(`${vehicle?.name ?? ''} ${vehicle?.id ?? ''}`.toUpperCase()) ? 'rc:Trucks' : 'rc:Others';
 }
 

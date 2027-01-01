@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { buildExecReport } from './execReport';
-import { execReport2Html, direction } from './execReport2Doc';
+import { execReport2Html, direction, roundParts, fewUnits } from './execReport2Doc';
 import { applyEdits } from './execEdits';
 import { monthUnits } from './monthlyReport';
 
@@ -223,7 +223,7 @@ describe('Monthly report 2, the document', () => {
     }));
     const { html } = docOf(rep);
     expect(html).toContain('<span class="num">5</span> fault episodes were active across <span class="num">2</span> units during October 2026; <span class="num">4</span> were resolved and <span class="num">1</span> remains open.');
-    expect(html).toContain('Current fuel-probe coverage: <span class="num">1</span> of <span class="num">2</span> probes reporting normally, <span class="num">1</span> with no data, and <span class="num">0</span> needing calibration; <span class="num">2</span> units have no probe fitted.');
+    expect(html).toContain('Current fuel-probe coverage: <span class="num">1</span> of <span class="num">2</span> probes sending readings, <span class="num">1</span> with no data, and <span class="num">0</span> needing calibration; <span class="num">2</span> units have no probe fitted.');
   });
 
   it('neither the focus table nor the cards are on the page: the paragraphs carry it', () => {
@@ -745,6 +745,108 @@ describe('Monthly report 2, the document', () => {
   });
 });
 
+describe('Monthly report 2, the January 2027 review', () => {
+  const text = (html) => html.replace(/<style>[\s\S]*?<\/style>/, '').replace(/<[^>]+>/g, '');
+  const pagesOf = (html) => html.split('<div class="page">').slice(1);
+  const belts = (seatbelt, days) => [{ unit: unit('KCH 012A'), accel: 0, brake: 0, corner: 0, seatbelt, phone: 0, covered: 0, days }];
 
+  it('parts are rounded to add up to their total', () => {
+    expect(roundParts([39.04, 8.46, 37.07, 15.42], 100)).toEqual([39, 9, 37, 15]);
+    expect(roundParts([10.4, 10.4, 10.4])).toEqual([11, 10, 10]);
+    // not the whole of the total (a figure typed over): each as it rounds
+    expect(roundParts([10.4, 10.6], 50)).toEqual([10, 11]);
+  });
 
+  it('breach shares add up to 100% on both pages that print them', () => {
+    const rep = buildExecReport(base({ conduct: belts(1, {}), dashcam: { from: at('2026-10-01T00:00:00') } }));
+    rep.safety.events = 714; rep.safety.night = 297; rep.safety.seatbelt.total = 752; rep.safety.phone.total = 163;
+    const { html } = docOf(rep);
+    const bars = [...pagesOf(html)[2].matchAll(/class="vl">(\d+)%/g)].map((m) => Number(m[1]));
+    expect(bars.reduce((a, b) => a + b, 0)).toBe(100);
+    for (const b of bars) expect(pagesOf(html)[0]).toContain(`<span class="num">${b}%</span>`);
+  });
 
+  it('says the limit the overspeeds were judged against, and nights rather than trips', () => {
+    const html = docOf(buildExecReport(base())).html;
+    expect(html).toContain('above the 80 km/h limit');
+    expect(html).not.toContain('posted limit');
+    expect(html).toContain('22:00 to 04:00, on 0 units');
+    expect(text(html)).not.toMatch(/night trips/i);
+    const e = (limitKmh) => ({ startedAt: '2026-10-01T06:00:00Z', durationSec: 30, distanceM: 500, peakKmh: 120, limitKmh });
+    const two = buildExecReport(base({ overspeeds: new Map([['v1', [e(80), e(110)]]]) }));
+    expect(two.safety.limitKmh).toBeNull();
+    expect(docOf(two).html).toContain('above the set speed limit');
+  });
+
+  it('the seatbelt card says when the alarms stopped; a group no camera reported on has a dash', () => {
+    const dashcam = { from: at('2026-10-01T00:00:00'), beltStop: at('2026-10-18T20:00:00') };
+    const page = pagesOf(docOf(buildExecReport(base({ conduct: belts(5, {}), dashcam }))).html)[2];
+    expect(page).toContain('on 1 unit, alarms stopped on 18 October');
+    expect(page).toMatch(/<td>Tankers<\/td>.*?<td class="r">5<\/td><td class="r">0<\/td><\/tr>/);
+    expect(page).toMatch(/<td>Finished Goods<\/td>.*?<td class="r">–<\/td><td class="r">–<\/td><\/tr>/);
+  });
+
+  it('names the few units most of the overspeeding is on', () => {
+    const top = [125, 124, 122, 84, 78, 20].map((events, i) => ({ plate: `KA${i} 00${i}A`, events, hours: 2.498 }));
+    const s = { events: 714, hours: 14.68, units: 37, top };
+    expect(fewUnits(s)).toHaveLength(5);
+    expect(fewUnits({ ...s, events: 2000 })).toBeNull();
+    const rep = buildExecReport(base());
+    Object.assign(rep.safety, s);
+    const said = text(docOf(rep).html);
+    expect(said).toContain('Five units account for 75% of overspeed events and 85% of the time above the limit: KA0 000A, KA1 001A, KA2 002A, KA3 003A and KA4 004A. Action should begin with these units.');
+    expect(said).not.toContain('rather than a few');
+  });
+
+  it('card figures are not drawn in the small style of their unit', () => {
+    expect(docOf(buildExecReport(base())).html).toContain('.kpi .val span:not(.fig) {');
+  });
+
+  it('many faults and open cases run on to further pages, every row once and the insight last', () => {
+    const rows = (n, f) => Array.from({ length: n }, (_, i) => f(i));
+    const wialon = {
+      insights: { episodes: 788, units: 109, openNow: 60, byKind: [{ kind: 'gnss_fault', episodes: 117, units: 8, seconds: 0 }] }, probeUnits: 69,
+      openDetails: rows(18, (i) => ({ kind: 'power_cut', detail: `open ${i}.`, episodes: 1, units: 1 })),
+      resolvedDetails: rows(25, (i) => ({ kind: 'power_cut', detail: `done ${i}.`, episodes: 2, units: 1 })),
+      openCases: rows(60, (i) => ({ plate: `KZA ${100 + i}B`, kind: 'power_cut', detail: 'x', startedAt: '2026-10-05T08:00:00Z' })),
+    };
+    for (const landscape of [true, false]) {
+      const { html } = docOf(buildExecReport(base({ wialon })), { landscape });
+      const health = pagesOf(html).filter((p) => p.includes('report-body-system-health'));
+      expect(health.length).toBeGreaterThan(1);
+      const all = health.join('');
+      for (let i = 0; i < 60; i++) expect(all.split(`KZA ${100 + i}B`)).toHaveLength(2);
+      for (let i = 0; i < 25; i++) expect(all.split(`done ${i}.`)).toHaveLength(2);
+      expect(health.map((p) => p.includes('Key insight'))).toEqual(health.map((_, i) => i === health.length - 1));
+      expect(html).toContain(`Page ${pagesOf(html).length} of ${pagesOf(html).length}`);
+    }
+  });
+
+  it('weighing points past the eighth are added up on one line', () => {
+    const t = (id, where, kg) => ({ id, token: id, tokenAt: '2026-10-02T08:00:00Z', vehiclePlate: `K${id}`, netWeightKg: kg, centerName: where, category: 'CANE_DELIVERY' });
+    const tickets = Array.from({ length: 10 }, (_, i) => t(i + 1, `YARD ${String.fromCharCode(65 + i)}`, 20_400 - i * 1000));
+    const page = pagesOf(docOf(buildExecReport(base({ weighbridge: tickets }))).html).find((p) => p.includes('Cane by weighing point'));
+    const body = page.slice(page.indexOf('Cane by weighing point'));
+    const rows = [...body.matchAll(/<tr[^>]*>(.*?)<\/tr>/g)].map((m) => [...m[1].matchAll(/<td[^>]*>(.*?)<\/td>/g)].map((c) => c[1])).filter((r) => r.length);
+    expect(rows).toHaveLength(10);
+    expect(rows[8][0]).toBe('2 other points');
+    expect(rows.slice(0, 9).reduce((n, r) => n + Number(r[2]), 0)).toBe(Number(rows[9][2]));
+  });
+
+  it('does not send the reader to page 1 for earlier months', () => {
+    expect(docOf(buildExecReport(base()), { history: [{ period: '2026-09' }] }).html).not.toContain('is on page 1');
+  });
+
+  it('a week the cameras reached for a day is not compared', () => {
+    const conduct = belts(30, { '2026-10-07': { harsh: 0, dashcam: 2, belt: 2 }, '2026-10-10': { harsh: 0, dashcam: 14, belt: 14 }, '2026-10-28': { harsh: 0, dashcam: 14, belt: 14 } });
+    const said = text(docOf(buildExecReport(base({ conduct, dashcam: { from: at('2026-10-07T00:00:00') } }))).html);
+    expect(said).toContain('(2.0 to 1.4 a day)');
+    expect(said).not.toContain('from nil');
+  });
+
+  it('a running month is judged on the days it has had', () => {
+    const rep = buildExecReport(base({ now: at('2026-10-10T00:00:00') }));
+    expect(rep.use.dayGroups[0].topUnit.daysInPeriod).toBe(9);
+    expect(docOf(rep).html).toContain('days in the month so far');
+  });
+});

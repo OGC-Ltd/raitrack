@@ -14,7 +14,7 @@
  */
 
 import { fleetTypeLabel } from './vehicleMap';
-import { overspeedRows, fleetDay } from './fleetReports';
+import { overspeedRows, overspeedEvents, fleetDay } from './fleetReports';
 import { sectionOf } from './offlineReport';
 import { tripsOf } from './tankerTrips';
 import { ticketLoadForMonthReport } from './weighbridgeTonnage';
@@ -125,6 +125,21 @@ export function faultDetailRows(cases) {
     .sort((a, b) => b.units - a.units || b.episodes - a.episodes || a.detail.localeCompare(b.detail));
 }
 
+/**
+ * The limit the month's overspeeds were judged against, where it is one figure for all but a few of
+ * them (95%); null where the fleet has several. It is the limit set for the fleet, not the road sign.
+ */
+export function usualLimit(byVehicle) {
+  const counts = new Map(); let all = 0;
+  for (const e of overspeedEvents([...(byVehicle?.values() ?? [])].map((l) => l ?? []))) {
+    if (e.limitKmh == null) continue;
+    all += 1;
+    counts.set(e.limitKmh, (counts.get(e.limitKmh) ?? 0) + 1);
+  }
+  const top = [...counts].sort((a, b) => b[1] - a[1])[0];
+  return top && top[1] / all >= 0.95 ? Math.round(top[0]) : null;
+}
+
 /** The last fleet day in the month the unit moved, or null. */
 const lastMovedDay = (r) => Object.entries(r.kmDays).filter(([, km]) => km >= MOVED_KM).map(([d]) => d).sort().pop() ?? null;
 
@@ -184,6 +199,8 @@ export function buildExecReport(o) {
   const activeDaysOf = (r) => (byHours(r)
     ? Object.values(r.engineDays ?? {}).filter((min) => min >= NOT_RUN_HOURS * 60).length
     : r.movedDays);
+  // A running month is judged on the days it has had: 27 of 27, not 27 of 31
+  const daysSoFar = Math.min(period.days, Math.max(1, Math.ceil((period.to - period.from) / 86_400_000)));
   const dayGroups = groups.map((g) => {
     const mine = inGroup(g.kind);
     const units25Plus = mine.filter((r) => activeDaysOf(r) >= 25).length;
@@ -193,7 +210,7 @@ export function buildExecReport(o) {
     return {
       kind: g.kind, label: g.label, units: mine.length, units25Plus,
       share25Plus: mine.length ? units25Plus / mine.length : null,
-      topUnit: top ? { plate: top.row.unit.plate, days: top.days, share: top.days / period.days, daysInPeriod: period.days } : null,
+      topUnit: top ? { plate: top.row.unit.plate, days: top.days, share: top.days / daysSoFar, daysInPeriod: daysSoFar } : null,
     };
   }).filter((g) => g.units > 0);
   const asAt = period.to - 1;
@@ -236,6 +253,7 @@ export function buildExecReport(o) {
   const driverOf = new Map(topRows.filter((r) => r.driver).map((r) => [r.unit.key, r.driver]));
   const kindOf = new Map(rows.map((r) => [r.unit.key, r.kind]));
   const safety = {
+    limitKmh: usualLimit(o.overspeeds),
     events: over, per1000: per1000(over, km), hours: total((r) => r.overSeconds) / 3600,
     units: rows.filter((r) => r.overspeed > 0).length,
     night: total((r) => r.night), nightUnits: rows.filter((r) => r.night > 0).length,
@@ -257,7 +275,7 @@ export function buildExecReport(o) {
       const mine = inGroup(g.kind);
       const k = sum(mine, (r) => r.km);
       const e = sum(mine, (r) => r.overspeed);
-      return { kind: g.kind, label: g.label, km: k, events: e, units: mine.filter((r) => r.overspeed > 0).length, hours: sum(mine, (r) => r.overSeconds) / 3600, per1000: per1000(e, k), night: sum(mine, (r) => r.night), seatbelt: beltFrom == null ? null : sum(mine, (r) => r.seatbelt), phone: beltFrom == null ? null : sum(mine, (r) => r.phone), noDistance: mine.length > 0 && mine.every((r) => r.noDistance) };
+      return { kind: g.kind, label: g.label, km: k, events: e, units: mine.filter((r) => r.overspeed > 0).length, hours: sum(mine, (r) => r.overSeconds) / 3600, per1000: per1000(e, k), night: sum(mine, (r) => r.night), seatbelt: beltFrom == null ? null : sum(mine, (r) => r.seatbelt), phone: beltFrom == null ? null : sum(mine, (r) => r.phone), camera: beltFrom == null ? null : mine.some((r) => r.dashcam > 0), noDistance: mine.length > 0 && mine.every((r) => r.noDistance) };
     }),
     /**
      * The units with most against them over the month, counted across every policy breach the

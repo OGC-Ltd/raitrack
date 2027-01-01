@@ -38,6 +38,19 @@ const P = {
 const dmy = (ms) => { if (!Number.isFinite(ms)) return '–'; const s = new Date(ms + 3 * 3_600_000).toISOString(); return `${s.slice(8, 10)}/${s.slice(5, 7)}`; };
 const dayWords = (key) => (key ? `${key.slice(8, 10)}/${key.slice(5, 7)}` : 'Before the month');
 const plural = (n, one, many = `${one}s`) => (n === 1 ? one : many);
+/** A number plate, never broken over two lines. */
+const plate = (p) => `<span class="pl">${esc(p)}</span>`;
+/**
+ * Parts rounded so that they add up to the rounded total: whole numbers down, then the units still
+ * missing to the largest remainders. Left as they round where the parts are not the whole of it.
+ */
+export function roundParts(values, total = values.reduce((t, v) => t + v, 0)) {
+  const out = values.map(Math.floor);
+  const short = Math.round(total) - out.reduce((t, v) => t + v, 0);
+  if (short < 0 || short > values.length) return values.map(Math.round);
+  [...values.keys()].sort((a, b) => (values[b] - out[b]) - (values[a] - out[a])).slice(0, short).forEach((i) => { out[i] += 1; });
+  return out;
+}
 const visibleTheftCases = (fuel) => fuel.cases.filter((c) => !c.hidden);
 /**
  * How many of a group's units did not work, counted only over the units that sent data — the
@@ -73,7 +86,7 @@ h1.sm { font-size:19pt; margin-bottom:4mm }
 .kpi-ic { position:absolute; right:2.6mm; top:2.6mm; width:7.6mm; height:7.6mm; border-radius:50%; background:rgba(255,255,255,.13); display:flex; align-items:center; justify-content:center }
 .kpi .lbl { font-size:6.9pt; letter-spacing:.08em; text-transform:uppercase; color:rgba(255,255,255,.82); font-weight:700; margin-bottom:1mm; padding-right:9mm }
 .kpi .val { font-size:15pt; font-weight:800; color:#fff; white-space:nowrap }
-.kpi .val span { font-size:9pt; color:rgba(255,255,255,.7); font-weight:500 }
+.kpi .val span:not(.fig) { font-size:9pt; color:rgba(255,255,255,.7); font-weight:500 }
 .kpi .sub { font-size:7.3pt; color:rgba(255,255,255,.78); margin-top:.8mm; line-height:1.3 }
 .sec-title { font-size:11pt; font-weight:700; color:${P.navy}; border-bottom:.8pt solid ${P.navy}; padding-bottom:1.4mm; margin:5mm 0 3mm; display:flex; justify-content:space-between; align-items:flex-end }
 .sec-title:first-child { margin-top:0 }
@@ -98,6 +111,7 @@ tr.all td { font-weight:700; background:#f4f6f9 }
 .group-day-table th:nth-child(4) { width:35mm }
 .group-top-unit { color:${P.navy}; font-weight:700 }
 .r { text-align:right }
+.pl { white-space:nowrap }
 .advisory th { background:${P.navy}; color:#fff; border-bottom:0 }
 .advisory td { font-size:8.4pt; vertical-align:top; padding:2mm }
 .tag { display:inline-block; padding:.7mm 1.8mm; border-radius:2mm; font-size:7.1pt; font-weight:700; text-transform:uppercase; letter-spacing:.3pt; white-space:nowrap }
@@ -166,6 +180,8 @@ h1 { font-size:22pt } h1.sm { font-size:17pt; margin-bottom:3mm }
 table { font-size:8.2pt } td { padding:1.3mm 1.6mm } th { padding:1.4mm 1.6mm }
 .row { margin-bottom:1.8mm }
 .trio { grid-template-columns:1fr 1fr 1fr; gap:7mm }
+.two { align-items:start }
+.report-body-cargo-and-weighbridge td { padding:1.1mm 1.6mm }
 .wide2 { grid-template-columns:1fr 1fr; gap:7mm }
 .ring svg { width:78px; height:78px }
 .trend-cards { grid-template-columns:repeat(var(--n,4),minmax(0,1fr)); gap:2mm }
@@ -215,6 +231,7 @@ table { font-size:8.2pt } td { padding:1.3mm 1.6mm } th { padding:1.4mm 1.6mm }
 .report-body-system-health .sec-title { margin:2.2mm 0 1.2mm; padding-bottom:1mm }
 .report-body-system-health table { font-size:7pt; line-height:1.2 }
 .report-body-system-health th, .report-body-system-health td { padding:.75mm 1.1mm }
+.report-body-system-health th { white-space:nowrap }
 .report-body-system-health .chart { padding:1.7mm 2.2mm; margin-bottom:1.2mm }
 .report-body-system-health .row { font-size:7.2pt; margin-bottom:1.1mm }
 .report-body-system-health .row .tr { height:3mm }
@@ -332,8 +349,9 @@ function overview(rep) {
   if (wb?.flow && !rep.group) {
     out.push(caneSentence(wb.flow, num));
   } else if (wb) {
-    const named = wb.byGroup.filter((g) => g.key && g.tonnes > 0).slice(0, 3);
-    const off = wb.byGroup.find((g) => !g.key);
+    const groups = wholeTonnes(wb.byGroup, wb.tonnes);
+    const named = groups.filter((g) => g.key && g.tonnes > 0).slice(0, 3);
+    const off = groups.find((g) => !g.key);
     // "Tractors delivered 32,837 tonnes across 276 units and trucks 22,711 tonnes across 35 units"
     const delivered = named.map((g, i) => `${i === 0 ? esc(g.label) : esc(String(g.label).toLowerCase())}${i === 0 ? ' delivered' : ''} ${num(`${n0(g.tonnes)} tonnes`)} across ${num(n0(g.units))} units`);
     out.push(`Weighbridge activity accounted for ${num(n0(wb.loads))} loads totalling ${num(`${n0(wb.tonnes)} tonnes`)}, `
@@ -348,7 +366,7 @@ function overview(rep) {
   const total = breaches.reduce((t, b) => t + b.value, 0);
   const ranked = [...breaches].filter((b) => b.value > 0).sort((a, b) => b.value - a.value);
   const upper = (w) => w.charAt(0).toUpperCase() + w.slice(1);
-  const share = (b) => `${esc(b.words)} at ${num(pct(b.value / total))}`;
+  const share = (b) => `${esc(b.words)} at ${num(b.share)}`;
   const theftCases = visibleTheftCases(f);
   out.push(`${theftCases.length
     ? `${upper(countWords(theftCases.length))} confirmed ${plural(theftCases.length, 'case')} of fuel theft ${theftCases.length === 1 ? 'was' : 'were'} recorded during the period, `
@@ -356,7 +374,7 @@ function overview(rep) {
     : 'No confirmed case of fuel theft was recorded during the period'}`
     + `${total
       ? `, alongside ${num(n0(total))} policy ${plural(total, 'breach', 'breaches')}. `
-        + `${upper(esc(ranked[0].words))} represented the largest share of policy breaches at ${num(pct(ranked[0].value / total))}`
+        + `${upper(esc(ranked[0].words))} represented the largest share of policy breaches at ${num(ranked[0].share)}`
         + `${ranked.length > 1 ? `, followed by ${listWords(ranked.slice(1).map(share))}` : ''}.`
         + `${s.seatbelt?.stoppedAt != null ? ` Seatbelt alarms were received up to ${beltDay(s.seatbelt.stoppedAt)} only, so the total is incomplete.` : ''}`
       : ', and no policy breach was recorded.'}`);
@@ -374,7 +392,7 @@ function overview(rep) {
         ? `; ${num(n0(resolvedEpisodes))} were resolved and ${num(n0(unresolvedEpisodes))} ${unresolvedEpisodes === 1 ? 'remains' : 'remain'} open.`
         : '; resolved/open status is unavailable.');
   const probeCoverage = f.probes.fitted > 0
-    ? `Current fuel-probe coverage: ${num(n0(f.probes.working))} of ${num(n0(f.probes.fitted))} probes reporting normally, ${num(n0(f.probes.notReporting))} with no data, and ${num(n0(f.probes.uncalibrated))} needing calibration; ${num(n0(f.probes.none))} ${plural(f.probes.none, 'unit')} have no probe fitted.`
+    ? `Current fuel-probe coverage: ${num(n0(f.probes.working))} of ${num(n0(f.probes.fitted))} probes sending readings, ${num(n0(f.probes.notReporting))} with no data, and ${num(n0(f.probes.uncalibrated))} needing calibration; ${num(n0(f.probes.none))} ${plural(f.probes.none, 'unit')} have no probe fitted.`
     : f.probes.none > 0
       ? `No fuel probes are recorded as fitted; ${num(n0(f.probes.none))} ${plural(f.probes.none, 'unit')} have no probe fitted.`
       : 'Current fuel-probe coverage data is unavailable.';
@@ -412,6 +430,12 @@ function caneSentence(flow, num) {
 
 /** "Factory" for a factory's own yard, else the yard's name: "Naitiri". */
 const factoryName = (p) => (/factory|mill/i.test(p.label) ? 'Factory' : pointName(p.label).replace(/ Yard$/, ''));
+
+/** Groups with their tonnes in whole figures that add up to the total printed beside them. */
+function wholeTonnes(groups, total) {
+  const whole = roundParts(groups.map((g) => g.tonnes), total);
+  return groups.map((g, i) => ({ ...g, tonnes: whole[i] }));
+}
 
 /** Where the cane received came in, adding up to the card's figure; the loads where there is one yard only. */
 function caneFrom(flow) {
@@ -452,18 +476,24 @@ function listWords(list) {
   return `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`;
 }
 
-/** The three policy breaches, with the words the overview uses for each. */
 /** "18 December", in the fleet's own time. */
 const beltDay = (ms) => new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'Africa/Nairobi' });
 
+/** The policy breaches, with the words the overview uses for each and shares that add up to 100%. */
 function breachMix(s) {
-  return [
+  const mix = [
     { key: 'seatbelt', words: 'seatbelt non-compliance', short: 'No seatbelt', value: s.seatbelt?.total ?? 0, colour: P.amber },
     { key: 'phone', words: 'phone use at the wheel', short: 'Phone use', value: s.phone?.total ?? 0, colour: '#7a6a9e' },
     { key: 'overspeed', words: 'overspeeding', short: 'Overspeeding', value: s.events, colour: P.red },
     { key: 'night', words: 'night driving', short: 'Night driving', value: s.night, colour: P.navy },
   ];
+  const total = mix.reduce((t, b) => t + b.value, 0);
+  const shares = total ? roundParts(mix.map((b) => (b.value / total) * 100), 100) : null;
+  return mix.map((b, i) => ({ ...b, share: shares ? `${shares[i]}%` : '–' }));
 }
+
+/** The days of a week the cameras must have covered for it to be compared with another. */
+const CAMERA_MIN_DAYS = 3;
 
 /**
  * Trend analysis: how the month went from its first week to its last, for the breaches and the
@@ -498,11 +528,14 @@ function trendAnalysis(rep) {
   // The days a week's figure covers: none it has not reached, and none before the cameras' first
   const camFrom = s.seatbelt?.from ?? s.phone?.from ?? null;
   const daysIn = (x, w) => Math.ceil((Math.min(w.to, rep.period.to) - (x.camera && camFrom != null ? Math.max(w.from, camFrom) : w.from)) / 86_400_000);
+  // A week the cameras reached for a day or two says little of it, so it is not compared (Mufindi's
+  // first: 13 alarms in one day read as the start of an 869% rise)
+  const enough = (x, w) => daysIn(x, w) >= (x.camera && camFrom != null && camFrom > w.from ? CAMERA_MIN_DAYS : 1);
   let saidUp = false; let saidDown = false;
   const told = series.filter((x) => !x.untold);
   for (const x of told) {
-    const read = x.values.map((v, i) => (Number.isFinite(v) && daysIn(x, rep.weeks[i]) > 0 ? v / daysIn(x, rep.weeks[i]) : null)).filter(Number.isFinite);
-    if (!read.length) continue;
+    const read = x.values.map((v, i) => (Number.isFinite(v) && enough(x, rep.weeks[i]) ? v / daysIn(x, rep.weeks[i]) : null)).filter(Number.isFinite);
+    if (!read.length || (x.camera && read.length < 2)) continue;
     const first = read[0]; const last = read[read.length - 1];
     const d = direction(first, last);
     if (!d) { movers.push(`${x.name} from nil to ${amount(x, last)} a day`); continue; }
@@ -535,7 +568,6 @@ function trendAnalysis(rep) {
 function p1(rep, ctx) {
   const u = rep.use; const s = rep.safety; const f = rep.fuel;
   const theftCases = visibleTheftCases(f);
-  const reporting = u.reporting ?? u.units;
   const days = Math.round((rep.period.to - rep.period.from) / 86_400_000);
   const wb = rep.weighbridge;
   const platformShare = wb?.tonnes > 0 ? wb.byGroup.filter((g) => g.key).reduce((t, g) => t + g.tonnes, 0) / wb.tonnes : null;
@@ -578,7 +610,7 @@ function casesTable(f) {
   const rows = shown.map(({ c, i }) => {
     const value = `KSh ${n0(c.litres * KES_PER_LITRE)}`;
     const remove = MARK.marks ? `<button type="button" class="del-case" data-del-case="${i}" title="Remove from report" aria-label="Remove ${esc(c.plate)} theft case">×</button> ` : '';
-    return `<tr class="case"><td>${remove}${esc(dmy(c.at))}</td><td>${esc(c.plate)}</td><td>${c.driver ? esc(c.driver) : 'Not recorded'}</td><td>${esc(c.group)}</td><td>${c.where ? esc(c.where) : 'Not recorded'}</td><td class="r">${n0(c.litres)}</td></tr>
+    return `<tr class="case"><td>${remove}${esc(dmy(c.at))}</td><td>${plate(c.plate)}</td><td>${c.driver ? esc(c.driver) : 'Not recorded'}</td><td>${esc(c.group)}</td><td>${c.where ? esc(c.where) : 'Not recorded'}</td><td class="r">${n0(c.litres)}</td></tr>
 <tr class="fb"><td colspan="5"><b>Feedback and action taken:</b> ${W(`fuel.case.${i}.feedback`, c.note ? esc(c.note) : '<i>to be recorded</i>')}</td><td class="r">${esc(value)}</td></tr>`;
   });
   rows.push(...removed.map(({ c, i }) => `<tr class="case case-hidden"><td colspan="5"><em>${esc(c.plate)} — removed from report</em></td><td class="r"><button type="button" class="del-case" data-restore-case="${i}" title="Restore case">Restore</button></td></tr>`));
@@ -604,7 +636,7 @@ function probeIssue(x) {
 /** The units left out of the fuel total and why (operator, 31 Dec 2026). Nothing where there are none. */
 function leftOutTable(list) {
   if (!list?.length) return '';
-  const rows = list.slice(0, LEFT_OUT_ROWS).map((x) => `<tr><td>${esc(x.plate)}</td><td class="r">${n0(x.litres)}</td><td class="r">${x.capacityL ? n0(x.capacityL) : 'Not recorded'}</td><td>${esc(probeIssue(x))}</td></tr>`);
+  const rows = list.slice(0, LEFT_OUT_ROWS).map((x) => `<tr><td>${plate(x.plate)}</td><td class="r">${n0(x.litres)}</td><td class="r">${x.capacityL ? n0(x.capacityL) : 'Not recorded'}</td><td>${esc(probeIssue(x))}</td></tr>`);
   const total = list.reduce((t, x) => t + x.litres, 0);
   return `${secTitle('Units with fuel reading issues', `${n0(list.length)} ${plural(list.length, 'unit')}, excluded from the fuel total`)}
 <table><thead><tr><th>Unit</th><th class="r">Litres recorded</th><th class="r">Tank capacity, L</th><th>Issue</th></tr></thead><tbody>
@@ -623,7 +655,7 @@ function p2(rep) {
   return `${secTitle('Fuel probe coverage', p.fitted ? `${n0(p.fitted)} probes fitted, ${n0(p.none)} units without one` : '')}
 ${p.fitted
     ? `<div class="chart"><div class="rings">
-${ring(p.working / p.fitted, P.teal, 'Reporting normally', `${n0(p.working)} probes`)}
+${ring(p.working / p.fitted, P.teal, 'Sending readings', `${n0(p.working)} probes`)}
 ${ring(p.notReporting / p.fitted, P.red, 'No data received', `${n0(p.notReporting)} probes`)}
 ${ring(p.uncalibrated / p.fitted, P.amber, 'Needs calibration', `${n0(p.uncalibrated)} probes`)}
 </div><p class="note">A probe that is not reporting cannot raise a drain, so theft on those units would not appear in this report at all.</p></div>`
@@ -643,36 +675,69 @@ ${takeaway('n2.take.fuel',
 
 // ── Page 3: Safety ──────────────────────────────────────────────────────────
 
+/** At most this many units are named as the ones to act on. */
+const FEW_UNITS = 5;
+
+/**
+ * The few units most of the overspeeding is on: the fewest that hold 70% of the events, or the first
+ * five where those hold half. Null where it is spread over the fleet.
+ */
+export function fewUnits(s) {
+  const top = (s.top ?? []).slice(0, FEW_UNITS);
+  let sum = 0;
+  for (let i = 0; i < top.length; i++) {
+    sum += top[i].events;
+    if (sum / s.events >= 0.7) return top.slice(0, i + 1);
+  }
+  return top.length === FEW_UNITS && sum / s.events >= 0.5 ? top : null;
+}
+
+/** "Five units account for 75% of overspeed events and 85% of the time above the limit: …". */
+function fewUnitsSentence(s, few) {
+  const events = few.reduce((t, x) => t + x.events, 0);
+  const hours = few.reduce((t, x) => t + x.hours, 0);
+  const n = few.length;
+  const names = listWords(few.map((x) => plate(x.plate)));
+  const word = countWords(n);
+  return `<b>${n === 1 ? `${names} accounts` : `${word.charAt(0).toUpperCase()}${word.slice(1)} units account`} for ${pct(events / s.events)} of overspeed events</b>`
+    + `${s.hours > 0 ? ` and ${pct(Math.min(1, hours / s.hours))} of the time above the limit` : ''}${n === 1 ? '' : `: ${names}`}. `
+    + `Action should begin with ${n === 1 ? 'this unit' : 'these units'}.`;
+}
+
 function p3(rep) {
   const s = rep.safety;
   const belt = s.seatbelt; const ph = s.phone;
   const groups = s.byGroup.filter((g) => g.km > 0 || g.events > 0 || g.night > 0 || (g.seatbelt ?? 0) > 0 || (g.phone ?? 0) > 0);
   const breaches = breachMix(s).filter((b) => b.value > 0 || b.key === 'overspeed');
   const total = breaches.reduce((x, b) => x + b.value, 0);
-  const worst = s.top?.[0] ?? null;
+  const few = s.events > 0 ? fewUnits(s) : null;
+  const beltOn = belt ? `${belt.whole ? '' : `from ${dmy(belt.from)}, `}on ${n0(belt.units)} ${plural(belt.units, 'unit')}${belt.stoppedAt != null ? `, alarms stopped on ${beltDay(belt.stoppedAt)}` : ''}` : '';
+  // A group no camera alarm of any kind came from has no count to give, which is not a nought
+  const seenByCamera = (g) => g.camera || (g.seatbelt ?? 0) + (g.phone ?? 0) > 0;
+  const cam = (g, x) => (seenByCamera(g) ? n0(x ?? 0) : '–');
   return `<h1 class="sm">Safety and driver conduct</h1>
 <div class="kpis" style="--n:${ph ? 6 : 5}">
-${kpi('Overspeed events', F('safety.events', n0(s.events)), 'over the posted limit', 'gauge')}
+${kpi('Overspeed events', F('safety.events', n0(s.events)), s.limitKmh ? `above the ${n0(s.limitKmh)} km/h limit` : 'above the set speed limit', 'gauge')}
 ${kpi('Time above limit', F('safety.hours', timeWords(s.hours)), 'cumulative over the period', 'clock')}
 ${kpi('Units affected', F('safety.units', n0(s.units)), `of ${n0(rep.use.units)} monitored`, 'truck')}
-${kpi('Night trips', F('safety.night', n0(s.night)), `on ${n0(s.nightUnits)} ${plural(s.nightUnits, 'unit')}`, 'moon')}
+${kpi('Nights driven', F('safety.night', n0(s.night)), `22:00 to 04:00, on ${n0(s.nightUnits)} ${plural(s.nightUnits, 'unit')}`, 'moon')}
 ${belt
-    ? kpi('Seatbelt alerts', F('safety.seatbelt', n0(belt.total)), belt.whole ? `on ${n0(belt.units)} ${plural(belt.units, 'unit')}` : `from ${dmy(belt.from)}, on ${n0(belt.units)} ${plural(belt.units, 'unit')}`, 'bell')
+    ? kpi('Seatbelt alerts', F('safety.seatbelt', n0(belt.total)), beltOn, 'bell')
     : kpi('Seatbelt alerts', '–', 'no dashcam alarms could be read', 'bell')}
 ${ph ? kpi('Phone use', n0(ph.total), ph.whole ? `on ${n0(ph.units)} ${plural(ph.units, 'unit')}` : `from ${dmy(ph.from)}, on ${n0(ph.units)} ${plural(ph.units, 'unit')}`, 'bell') : ''}
 </div>
 ${rep.group ? '' : `${secTitle('By fleet group')}
-${table([['Group'], ['Distance, km', 1], ['Overspeeds', 1], ['Units', 1], ['Time over', 1], ['Night trips', 1], ...(belt ? [['Seatbelt', 1]] : []), ...(ph ? [['Phone use', 1]] : [])],
-    groups.map((g) => [esc(g.label), g.noDistance ? '–' : F(`use.g.${g.kind}.km`, n0(g.km)), F(`safety.g.${g.kind}.events`, n0(g.events)), n0(g.units), timeWords(g.hours), g.noDistance ? '–' : n0(g.night), ...(belt ? [n0(g.seatbelt ?? 0)] : []), ...(ph ? [n0(g.phone ?? 0)] : [])]),
+${table([['Group'], ['Distance, km', 1], ['Overspeeds', 1], ['Units', 1], ['Time over', 1], ['Nights driven', 1], ...(belt ? [['Seatbelt', 1]] : []), ...(ph ? [['Phone use', 1]] : [])],
+    groups.map((g) => [esc(g.label), g.noDistance ? '–' : F(`use.g.${g.kind}.km`, n0(g.km)), F(`safety.g.${g.kind}.events`, n0(g.events)), n0(g.units), timeWords(g.hours), g.noDistance ? '–' : n0(g.night), ...(belt ? [cam(g, g.seatbelt)] : []), ...(ph ? [cam(g, g.phone)] : [])]),
     ['All groups', n0(rep.use.km), n0(s.events), n0(s.units), timeWords(s.hours), n0(s.night), ...(belt ? [n0(belt.total)] : []), ...(ph ? [n0(ph.total)] : [])])}`}
 ${secTitle('Policy breaches', total ? `${n0(total)} in total` : '')}
-<div class="chart">${total ? bars(breaches.map((b) => ({ ...b, label: b.short, text: pct(b.value / total) })), { max: total }) : '<p class="none">No breach was recorded this month.</p>'}
+<div class="chart">${total ? bars(breaches.map((b) => ({ ...b, label: b.short, text: b.share })), { max: total }) : '<p class="none">No breach was recorded this month.</p>'}
 </div>
 ${takeaway('n2.take.safety',
     s.events === 0
-      ? `No overspeeding was recorded on any unit during the period.${s.night ? ` Night driving is the only breach the figures show, at ${n0(s.night)} ${plural(s.night, 'trip')}.` : ''}`
-      : worst && worst.events / s.events >= 0.3
-        ? `Exposure is concentrated rather than general: <b>${esc(worst.plate)} accounts for ${pct(worst.events / s.events)} of all ${n0(s.events)} overspeed events</b> and ${timeWords(worst.hours)} of the ${timeWords(s.hours)} recorded above the limit.`
+      ? `No overspeeding was recorded on any unit during the period.${s.night ? ` Night driving is the only breach the figures show, at ${n0(s.night)} ${plural(s.night, 'night')}.` : ''}`
+      : few
+        ? fewUnitsSentence(s, few)
         : `Exposure is spread across <b>${n0(s.units)} units</b> rather than a few, at ${n0(s.events)} events and ${timeWords(s.hours)} above the limit. A fleet-wide reminder, with route checks where limits are low, will achieve more here than action on individual drivers.`)}`;
 }
 
@@ -682,9 +747,9 @@ ${takeaway('n2.take.safety',
  */
 function offendersTable(off, belt, phone) {
   if (!off.length) return '<p class="none">No unit recorded a policy breach during the period.</p>';
-  const cols = ['Unit', 'Driver', 'Group', 'Overspeeds', 'Time over', 'Night trips', ...(belt ? ['Seatbelt'] : []), ...(phone ? ['Phone use'] : []), 'Total'];
+  const cols = ['Unit', 'Driver', 'Group', 'Overspeeds', 'Time over', 'Nights driven', ...(belt ? ['Seatbelt'] : []), ...(phone ? ['Phone use'] : []), 'Total'];
   const span = cols.length - 1;
-  const row = (r, i) => `<tr class="case"><td>${esc(r.plate)}</td><td>${r.driver ? esc(r.driver) : 'Not assigned'}</td><td>${esc(r.group)}</td><td class="r">${n0(r.overspeed)}</td><td class="r">${timeWords(r.hours)}</td><td class="r">${n0(r.night)}</td>`
+  const row = (r, i) => `<tr class="case"><td>${plate(r.plate)}</td><td>${r.driver ? esc(r.driver) : 'Not assigned'}</td><td>${esc(r.group)}</td><td class="r">${n0(r.overspeed)}</td><td class="r">${timeWords(r.hours)}</td><td class="r">${n0(r.night)}</td>`
     + `${belt ? `<td class="r">${n0(r.seatbelt ?? 0)}</td>` : ''}${phone ? `<td class="r">${n0(r.phone ?? 0)}</td>` : ''}<td class="r"><b>${n0(r.total)}</b></td></tr>`
     + `<tr class="fb"><td colspan="${span}"><b>Action taken:</b> ${W(`safety.off.${i}.action`, '<i>to be recorded</i>')}</td><td class="r"></td></tr>`;
   return `<table><thead><tr>${cols.map((c, i) => `<th${i > 2 ? ' class="r"' : ''}>${esc(c)}</th>`).join('')}</tr></thead><tbody>${off.map(row).join('')}</tbody></table>`;
@@ -708,7 +773,7 @@ ${takeaway('n2.take.off', off.length
 
 // ── Page 4: Fleet utilization ───────────────────────────────────────────────
 
-function p4(rep) {
+function p4(rep, ctx) {
   const u = rep.use;
   const reporting = u.reporting ?? u.units;
   // Every share on this page is of the units that sent data, the fleet's and each group's alike:
@@ -750,7 +815,19 @@ function p4(rep) {
   });
   // In service + these + no data = units in platform, so the cards add up (operator, 31 Dec 2026)
   const idleReporting = u.glance?.idleReporting ?? 0;
-  return `<h1 class="sm">Fleet utilization</h1>
+  const byDays = rep.group ? '' : `${secTitle('Units worked more than 25 days', 'group share; each group’s most-worked unit')}
+${u.dayGroups ? table(dayGroupCols, dayGroupRows, null, 'group-day-table') : '<p class="none">Run the report again to calculate group activity.</p>'}
+<p class="note">Group % is units reaching 25+ days ÷ group size; top-unit % is qualifying days ÷ ${rep.period.complete ? 'calendar days in the month' : 'days in the month so far'}.</p>`;
+  // What the page holds, in table rows: where the groups are many, the 25+ days table and the
+  // insight go on a page of their own rather than off the foot of this one
+  const chartRows = rep.group ? 0 : ctx.wide ? groups.length + 2.5 : groups.length + groups.filter((g) => !g.noDistance).length + 5;
+  const rowsUsed = bandRows.length + 3 + chartRows + (idleReporting > 0 ? 1 : 0) + shown.length + 3 + (byDays ? dayGroupRows.length + 4 : 0);
+  const splits = Boolean(byDays) && rowsUsed > (ctx.wide ? 30 : 46);
+  const insight = takeaway('n2.take.use',
+    avg >= 0.6
+      ? `<b>${n0(u.worked)} of the ${n0(reporting)} units with data worked this month (${pct(avg)})</b>${u.km > 0 ? `, covering ${n0(u.km)} km` : ''}.${worstGroup && notWorking(worstGroup) ? ` ${esc(worstGroup.label)} is the weakest group, ${n0(notWorking(worstGroup))} of the ${n0(seen(worstGroup))} units it reported on standing.` : ''}`
+      : `<b>${n0(Math.max(0, reporting - u.worked))} of the ${n0(reporting)} units with data did not work at all this month</b>${worstGroup && notWorking(worstGroup) ? `, ${n0(notWorking(worstGroup))} of them ${esc(worstGroup.label)}` : ''}. The ${splits ? 'table on the previous page' : 'table above'} starts that list, with the day each last moved. Whether that is repair, season, or simply no work asked of them is not something the trackers can say, and the ${n0(u.noData ?? 0)} units whose trackers sent nothing all month cannot be judged either way until the hardware is fixed.`);
+  const first = `<h1 class="sm">Fleet utilization</h1>
 <div class="kpis" style="--n:5">
 ${kpi('Units in platform', F('use.units', n0(u.units)), rep.group ? esc(rep.group.label) : `${n0(rep.groups.length)} fleet ${plural(rep.groups.length, 'group')}`, 'truck')}
 ${kpi('Units in service', F('use.worked', n0(u.worked)), idleReporting > 0 ? `${F('use.glance.idleReporting', n0(idleReporting))} ${plural(idleReporting, 'other')} reported but did not work` : 'moved, or ran their engine', 'wheel')}
@@ -769,14 +846,12 @@ ${groups.some((g) => !seen(g)) ? `<p class="note">${esc(groups.filter((g) => !se
 <div>${secTitle('Distance by group', 'km this month')}
 <div class="chart">${bars(groups.filter((g) => !g.noDistance).map((g) => ({ label: g.label, value: g.km, text: `${n0(g.km)} km` })), { colour: P.navy })}</div></div></div>`}
 ${secTitle('Units that did not work')}
-${table([['Unit'], ['Group'], ['Last moved'], ['Tracker']], shown.map((r) => [esc(r.plate), esc(r.group), dayWords(r.lastMoved), r.silent ? 'Silent' : 'Reporting']))}
-${rep.group ? '' : `${secTitle('Units worked more than 25 days', 'group share; each group’s most-worked unit')}
-${u.dayGroups ? table(dayGroupCols, dayGroupRows, null, 'group-day-table') : '<p class="none">Run the report again to calculate group activity.</p>'}
-<p class="note">Group % is units reaching 25+ days ÷ group size; top-unit % is qualifying days ÷ calendar days in the month.</p>`}
-${takeaway('n2.take.use',
-    avg >= 0.6
-      ? `<b>${n0(u.worked)} of the ${n0(reporting)} units with data worked this month (${pct(avg)})</b>${u.km > 0 ? `, covering ${n0(u.km)} km` : ''}.${worstGroup && notWorking(worstGroup) ? ` ${esc(worstGroup.label)} is the weakest group, ${n0(notWorking(worstGroup))} of the ${n0(seen(worstGroup))} units it reported on standing.` : ''}`
-      : `<b>${n0(Math.max(0, reporting - u.worked))} of the ${n0(reporting)} units with data did not work at all this month</b>${worstGroup && notWorking(worstGroup) ? `, ${n0(notWorking(worstGroup))} of them ${esc(worstGroup.label)}` : ''}. The table above starts that list, with the day each last moved. Whether that is repair, season, or simply no work asked of them is not something the trackers can say, and the ${n0(u.noData ?? 0)} units whose trackers sent nothing all month cannot be judged either way until the hardware is fixed.`)}`;
+${table([['Unit'], ['Group'], ['Last moved'], ['Tracker']], shown.map((r) => [plate(r.plate), esc(r.group), dayWords(r.lastMoved), r.silent ? 'Silent' : 'Reporting']))}
+${splits ? '' : `${byDays}
+${insight}`}`;
+  return splits ? [first, `<h1 class="sm">Fleet utilization (continued)</h1>
+${byDays}
+${insight}`] : first;
 }
 
 // ── Page 5: Cargo and weighbridge ───────────────────────────────────────────
@@ -786,10 +861,16 @@ function caneWeighed(w) {
   const f = w.flow;
   const sent = f.transferred.tonnes > 0;
   const avg = (x) => (x.loads ? x.tonnes / x.loads : null);
-  const split = (groups) => splitBar([
+  // The busiest points by name and the rest on one line, so that the rows add up to the total
+  const points = f.points.slice(0, 8);
+  const rest = f.points.slice(8);
+  const restOf = (kind, x) => rest.reduce((t, c) => t + c[kind][x], 0);
+  const leftOver = (kind, x) => n0(Math.round(f[kind][x]) - points.reduce((t, c) => t + Math.round(c[kind][x]), 0));
+  const restRow = rest.length ? [[`${n0(rest.length)} other ${plural(rest.length, 'point')}`, leftOver('received', 'loads'), leftOver('received', 'tonnes'), n1(avg({ loads: restOf('received', 'loads'), tonnes: restOf('received', 'tonnes') })), ...(sent ? [leftOver('transferred', 'tonnes')] : [])]] : [];
+  const split = (list, total) => { const groups = wholeTonnes(list, total); return splitBar([
     ...groups.filter((g) => g.key).slice(0, 4).map((g, i) => ({ label: g.label, value: g.tonnes, colour: [P.navy, P.teal, '#5a7c9e', P.amber][i], text: `${n0(g.tonnes)} t` })),
     ...groups.filter((g) => !g.key).map((g) => ({ label: g.label, value: g.tonnes, colour: P.track, light: true, text: `${n0(g.tonnes)} t` })),
-  ]);
+  ]); };
   return `<h1 class="sm">Cargo and weighbridge</h1>
 <div class="kpis" style="--n:${sent ? 5 : 4}">
 ${kpi('Cane received', `${n0(f.received.tonnes)} <span>t</span>`, 'net weight this month', 'box')}
@@ -799,14 +880,14 @@ ${kpi('Average load', `${n1(avg(f.received))} <span>t</span>`, 'per load receive
 ${kpi('Vehicles weighed', n0(w.units), 'at least one load', 'wheel')}
 </div>
 <div${sent ? ' class="two"' : ''}><div>${secTitle('Cane received by group', `${n0(f.received.tonnes)} t in total`)}
-<div class="chart">${split(f.byGroup)}</div></div>
+<div class="chart">${split(f.byGroup, f.received.tonnes)}</div></div>
 ${sent ? `<div>${secTitle('Cane sent to the factory by group', `${n0(f.transferred.tonnes)} t in total`)}
-<div class="chart">${split(f.transferredByGroup)}</div></div>` : ''}</div>
+<div class="chart">${split(f.transferredByGroup, f.transferred.tonnes)}</div></div>` : ''}</div>
 <div class="wide2"><div>${secTitle('Cane received by week')}
 <div class="chart">${bars(f.byWeek.map((x) => ({ label: x.label, value: x.tonnes, text: `${n0(x.tonnes)} t` })), { colour: P.navy })}</div></div>
 <div>${secTitle('Cane by weighing point', 'busiest first')}
 ${table([['Weighing point'], ['Loads received', 1], ['Received, t', 1], ['Average load, t', 1], ...(sent ? [['Sent on, t', 1]] : [])],
-    f.points.slice(0, 8).map((c) => [esc(c.label), n0(c.received.loads), n0(c.received.tonnes), n1(avg(c.received)), ...(sent ? [n0(c.transferred.tonnes)] : [])]),
+    [...points.map((c) => [esc(c.label), n0(c.received.loads), n0(c.received.tonnes), n1(avg(c.received)), ...(sent ? [n0(c.transferred.tonnes)] : [])]), ...restRow],
     ['All points', n0(f.received.loads), n0(f.received.tonnes), n1(avg(f.received)), ...(sent ? [n0(f.transferred.tonnes)] : [])])}</div></div>
 ${takeaway('n2.take.wb',
     `<b>${n0(f.received.tonnes)} t</b> of sugarcane was received over ${n0(f.received.loads)} loads, an average of ${n1(avg(f.received))} t a load${f.busiestWeek ? `, busiest in ${esc(f.busiestWeek.label)} with ${n0(f.busiestWeek.tonnes)} t` : ''}.`
@@ -816,8 +897,13 @@ ${takeaway('n2.take.wb',
 function pW(rep) {
   const w = rep.weighbridge;
   if (w.flow?.byWeek && !rep.group) return caneWeighed(w);
-  const off = w.byGroup.find((g) => !g.key);
-  const ours = w.byGroup.filter((g) => g.key);
+  const byGroup = wholeTonnes(w.byGroup, w.tonnes);
+  const off = byGroup.find((g) => !g.key);
+  const ours = byGroup.filter((g) => g.key);
+  const points = w.byCentre.slice(0, 8);
+  const rest = w.byCentre.slice(8);
+  const restLoads = rest.reduce((t, c) => t + c.loads, 0);
+  const restRow = rest.length ? [[`${n0(rest.length)} other ${plural(rest.length, 'point')}`, n0(restLoads), n0(Math.round(w.tonnes) - points.reduce((t, c) => t + Math.round(c.tonnes), 0)), n1(restLoads ? rest.reduce((t, c) => t + c.tonnes, 0) / restLoads : null)]] : [];
   const parts = [
     ...ours.slice(0, 4).map((g, i) => ({ label: g.label, value: g.tonnes, colour: [P.navy, P.teal, '#5a7c9e', P.amber][i], text: `${n0(g.tonnes)} t` })),
     ...(off ? [{ label: 'Not on the platform', value: off.tonnes, colour: P.track, light: true, text: `${n0(off.tonnes)} t` }] : []),
@@ -835,7 +921,7 @@ ${rep.group ? '' : `${secTitle('Tonnage by group', `${n0(w.tonnes)} t in total`)
 <div class="chart">${bars(w.byWeek.map((x) => ({ label: x.label, value: x.tonnes, text: `${n0(x.tonnes)} t` })), { colour: P.navy })}</div></div>
 <div>${secTitle('Tonnage by weighing point', 'busiest first')}
 ${table([['Weighing point'], ['Loads', 1], ['Tonnage, t', 1], ['Average load, t', 1]],
-    w.byCentre.slice(0, 8).map((c) => [esc(c.label), n0(c.loads), n0(c.tonnes), n1(c.loads ? c.tonnes / c.loads : null)]),
+    [...points.map((c) => [esc(c.label), n0(c.loads), n0(c.tonnes), n1(c.loads ? c.tonnes / c.loads : null)]), ...restRow],
     ['All points', n0(w.loads), n0(w.tonnes), n1(w.avgTonnes)])}</div></div>
 ${takeaway('n2.take.wb',
     `<b>${n0(w.tonnes)} t</b> was weighed over ${n0(w.loads)} loads this month, an average of ${n1(w.avgTonnes)} t a load${w.busiestWeek ? `, busiest in ${esc(w.busiestWeek.label)} with ${n0(w.busiestWeek.tonnes)} t` : ''}. `
@@ -854,7 +940,37 @@ const FAULT_KIND_LABELS = {
 };
 const faultKindLabel = (kind) => FAULT_KIND_LABELS[kind] ?? kind;
 
-function pH(rep) {
+/** Table rows a System health page has room for: under the cards and the chart, and on a page of its own. */
+const HEALTH_ROWS = { wide: { first: 21, next: 31, columns: 2 }, tall: { first: 39, next: 49, columns: 1 } };
+
+/**
+ * The page's tables dealt over as many pages as they need, the insight closing the last: a fleet with
+ * many faults had its last rows, its open cases and the insight cut off at the foot (December 2026).
+ * @param {{ title: string, cols: any[], rows: any[], none: string }[]} blocks
+ */
+function healthPages(head, blocks, insight, room) {
+  const pages = [head]; let left = room.first;
+  const turn = () => { pages.push('<h1 class="sm">System health and maintenance (continued)</h1>'); left = room.next; };
+  const add = (html, rows) => { pages[pages.length - 1] += html; left -= rows; };
+  for (const b of blocks) {
+    if (!b.rows.length) { if (left < 3) turn(); add(`<div>${secTitle(b.title)}${b.none}</div>`, 3); continue; }
+    for (let i = 0; i < b.rows.length;) {
+      if (left < 3 + Math.min(3, b.rows.length - i)) turn();
+      // On the wide page a long list runs in two columns, which halves its pages
+      const columns = room.columns > 1 && b.rows.length - i > left - 3 ? room.columns : 1;
+      const some = b.rows.slice(i, i + (left - 3) * columns);
+      const deep = Math.ceil(some.length / columns);
+      const body = columns === 1 ? table(b.cols, some) : `<div class="two">${table(b.cols, some.slice(0, deep))}${table(b.cols, some.slice(deep))}</div>`;
+      add(`<div>${secTitle(i ? `${b.title} (continued)` : b.title)}${body}</div>`, deep + 3);
+      i += some.length;
+    }
+  }
+  if (left < 4) turn();
+  add(insight, 4);
+  return pages;
+}
+
+function pH(rep, ctx) {
   const w = rep.wialon;
   const s = w?.insights;
   const available = Boolean(s && Array.isArray(s.byKind));
@@ -878,7 +994,7 @@ function pH(rep) {
     n0(row.units),
   ]);
   const openCaseRows = (w?.openCases ?? []).map((row) => [
-    esc(row.plate),
+    plate(row.plate),
     esc(`${faultKindLabel(row.kind)}${row.detail ? ` — ${row.detail}` : ''}`),
     esc(whenLabel(row.startedAt)),
   ]);
@@ -894,27 +1010,25 @@ function pH(rep) {
       : openNow === 0
       ? `All tracker faults recorded in ${esc(rep.period.label)} are resolved. ${n0(s.episodes)} episodes across ${n0(s.units)} ${plural(s.units, 'unit')}.`
       : `<b>${n0(openNow)} tracker ${plural(openNow, 'fault')} still open.</b> ${n0(s.episodes)} recorded in ${esc(rep.period.label)} across ${n0(s.units)} ${plural(s.units, 'unit')}.`;
-  let faultTable;
-  if (!available) faultTable = '<p class="none">Wialon fault data is unavailable for this report.</p>';
-  else if (!statusesAvailable) faultTable = '<p class="none">Run the report again to include resolved fault statuses.</p>';
-  else if (faultRows.length) faultTable = table([['Error type'], ['Status'], ['Episodes', 1], ['Units affected', 1]], faultRows);
-  else faultTable = '<p class="none">No fault cases recorded this month.</p>';
-  let openCasesTable;
-  if (!available) openCasesTable = '<p class="none">Wialon fault data is unavailable for this report.</p>';
-  else if (!openCasesAvailable) openCasesTable = '<p class="none">Run the report again to load unit-level open cases.</p>';
-  else if (openCaseRows.length) openCasesTable = table([['Unit'], ['Error type'], ['Opened (EAT)']], openCaseRows);
-  else openCasesTable = '<p class="none">No open cases.</p>';
-  return `<h1 class="sm">System health and maintenance</h1>
+  const unavailable = '<p class="none">Wialon fault data is unavailable for this report.</p>';
+  const blocks = [
+    { title: 'Faults by error type and status', cols: [['Error type'], ['Status'], ['Episodes', 1], ['Units affected', 1]],
+      rows: available && statusesAvailable ? faultRows : [],
+      none: !available ? unavailable : !statusesAvailable ? '<p class="none">Run the report again to include resolved fault statuses.</p>' : '<p class="none">No fault cases recorded this month.</p>' },
+    { title: 'Open cases by unit', cols: [['Unit'], ['Error type'], ['Opened (EAT)']],
+      rows: available && openCasesAvailable ? openCaseRows : [],
+      none: !available ? unavailable : !openCasesAvailable ? '<p class="none">Run the report again to load unit-level open cases.</p>' : '<p class="none">No open cases.</p>' },
+  ];
+  const head = `<h1 class="sm">System health and maintenance</h1>
     <div class="kpis" style="--n:3">
     ${kpi('Tracker faults', available ? F('wialon.insights.units', n0(s.units)) : '–', available ? `${F('wialon.insights.episodes', n0(s.episodes))} episodes${statusesAvailable ? `, <b>${F('wialon.resolvedEpisodes', n0(resolvedEpisodes))} resolved</b>, <b>${F('wialon.unresolvedEpisodes', n0(unresolvedEpisodes))} unresolved</b>` : ', fault status unavailable'}` : 'Wialon data unavailable', 'nosignal')}
 ${kpi('GNSS faults', available ? F('wialon.gnssEpisodes', n0(gnssEpisodes)) : '–', available ? `${F('wialon.gnssHours', n0(gnssHours))} ${plural(gnssHours, 'hour')} total` : 'Wialon data unavailable', 'gauge')}
 ${kpi('Probe faults', available ? F('wialon.probeEpisodes', n0(probeEpisodes)) : '–', available ? probeUnits == null ? 'Unit count unavailable' : `${F('wialon.probeUnits', n0(probeUnits))} ${plural(probeUnits, 'unit')} affected` : 'Wialon data unavailable', 'drop')}
 </div>
     <div>${secTitle('Fault episodes by type')}
-    <div class="chart">${available ? bars(byKind.map((row) => ({ label: faultKindLabel(row.kind), value: row.episodes, text: n0(row.episodes) }))) : '<p class="none">Wialon fault data is unavailable for this report.</p>'}</div></div>
-    <div>${secTitle('Faults by error type and status')}${faultTable}</div>
-    <div>${secTitle('Open cases by unit')}${openCasesTable}</div>
-${takeaway('n2.take.health', takeawayText)}`;
+    <div class="chart">${available ? bars(byKind.map((row) => ({ label: faultKindLabel(row.kind), value: row.episodes, text: n0(row.episodes) }))) : '<p class="none">Wialon fault data is unavailable for this report.</p>'}</div></div>`;
+  const room = HEALTH_ROWS[ctx.wide ? 'wide' : 'tall'];
+  return healthPages(head, blocks, takeaway('n2.take.health', takeawayText), { ...room, first: room.first - Math.max(0, byKind.length - 5) });
 }
 
 // ── Page 7: The month week by week ──────────────────────────────────────────
@@ -943,7 +1057,7 @@ function p7(rep, ctx) {
   const wb = rep.weighbridge;
   const r = m.repairs;
   const intro = ctx.history?.length
-    ? 'This month against the ones before it is on page 1. The charts below break it down by week, so a change inside the month is not lost in its total.'
+    ? 'The charts below break the month down by week, so a change inside the month is not lost in its total.'
     : `No previous reporting period is available for ${esc(ctx.companyName)}, so there is no historical data for comparison. The charts provide a weekly breakdown of this month's performance and will establish the baseline for comparison in subsequent reports.`;
   const cane = rep.group ? null : wb?.flow?.byWeek;
   const charts = [
@@ -991,8 +1105,10 @@ export function execReport2Html(rep, { companyName, orgCode, logos, now = Date.n
     ['System health', pH],
     ['The month in detail', p7],
   ].filter(Boolean);
-  const total = main.length;
-  const pages = main.map(([section, build], i) => pageHtml({ n: i + 1, total, section, body: build(rep, ctx), ctx }));
+  // A theme with more rows than a page holds comes back as several
+  const bodies = main.flatMap(([section, build]) => [build(rep, ctx)].flat().map((body) => ({ section, body })));
+  const total = bodies.length;
+  const pages = bodies.map(({ section, body }, i) => pageHtml({ n: i + 1, total, section, body, ctx }));
   return {
     reportNo: ctx.reportNo,
     filename: `Monthly-Report-2-${String(orgCode ?? 'fleet').toUpperCase()}${groupSlug ? `-${groupSlug}` : ''}-${rep.period.key}.pdf`,
