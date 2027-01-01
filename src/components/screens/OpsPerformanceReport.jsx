@@ -24,6 +24,7 @@ import SaveToReportsConfirm from './SaveToReportsConfirm';
 import { loadUsage, loadActiveTrackers, loadOverspeeds, loadConductPeriod } from '../../api/fleetReports';
 import { getFactoryFuel, getKeptShifts } from '../../api/factoryFuel';
 import { getFactoryOps } from '../../api/factoryOps';
+import { getOutputLog } from '../../api/outputLog';
 import { getPerformanceReview } from '../../api/fuelReview';
 import { loadTankState } from '../../hooks/useFuelDay';
 import { loadTickets } from '../../api/weighbridgeTonnage';
@@ -38,10 +39,11 @@ import { taskClear, taskEnd, taskUpdate } from '../../lib/backgroundTasks';
 import './MonthlyReport.css';
 import './OpsPerformanceReport.css';
 import ReportStrip from './ReportStrip';
+import OutputLogUpload from './OutputLogUpload';
 
 /** The report's kind for saved reports (fleet-server report-files: kept under reports/operations/). */
 const KIND = 'opsperf';
-/** The kept report's version: 13 from 31 Dec 2026 (Fuel by machine carries each tank's opening and closing balance and the fuel issued). 10 from 18 Dec 2026 (Section 1's fuel table is one row per hour-rated planned machine:
+/** The kept report's version: 14 from 1 Jan 2027 (planned and actual output, from the output log). 13 from 31 Dec 2026 (Fuel by machine carries each tank's opening and closing balance and the fuel issued). 10 from 18 Dec 2026 (Section 1's fuel table is one row per hour-rated planned machine:
  *  shifts, hours worked of planned, issued split into work and idle, L/h against its rate). 9 from 5 Dec 2026 (fuel and location totals include all monthly fills; Control Room work
  *  plans remain excluded). 8 from 4 Dec 2026 (Section 1's department chart gives the probes' actual burn in place of
  *  the expected burn, eyes-closing alarms are no longer breaches, and the machines judged on their refills are counted),
@@ -51,7 +53,7 @@ const KIND = 'opsperf';
  *  department. 5: a shift also ran when its machine moved 1 km, planned output judged line by line, what the register
  *  and pumps record of each never-started machine. 4: a full tank of unknown size counts as requested at what it drew;
  *  3 put full tanks of known size back in requested. */
-const KEPT_V = 13;
+const KEPT_V = 14;
 /** The months offered: this one (to date) and the eleven before it. */
 const MONTHS_BACK = 12;
 
@@ -249,6 +251,11 @@ export default function OpsPerformanceReport({ orgId, orgCode, companyName, vehi
         if (!signal.aborted) missed.push('The tank levels could not be read, so the opening and closing balances are blank');
         return null;
       });
+      // The actual output, from the daily output log. Never stops the report: without it the output pages are left out
+      const outputRead = opsRead.then(async (ops) => (ops ? (await getOutputLog({ orgId, from: firstDay, to: lastDay, signal })).entries : null)).catch(() => {
+        if (!signal.aborted) missed.push('The output log could not be read, so planned and actual output is left out');
+        return null;
+      });
       const drawingWait = kasulu ? estateDrawing() : Promise.resolve(null);
       // A failure in these must not go unheard before it is awaited, nor wait for the steps below:
       // the first to fail stops the run there
@@ -284,7 +291,7 @@ export default function OpsPerformanceReport({ orgId, orgCode, companyName, vehi
           return null;
         }
       }).catch(() => null);
-      const [usage, ops, plans, review, drawing, tanks] = await Promise.all([...alongside, drawingWait, tanksRead]);
+      const [usage, ops, plans, review, drawing, tanks, outputLog] = await Promise.all([...alongside, drawingWait, tanksRead, outputRead]);
       if (!live()) return;
       // Shown as "Not available" rather than a tick: the step did run, it just
       // found no factory to read.
@@ -294,7 +301,7 @@ export default function OpsPerformanceReport({ orgId, orgCode, companyName, vehi
 
       const report = buildOpsReport({
         month, now: at, vehicles, units, usage, overspeeds, harsh: conduct.harsh, cam: conduct.cam, conduct: conduct.rows,
-        fuel: plans.fuel, kept: plans.kept, review, ops, weighbridge, tanks,
+        fuel: plans.fuel, kept: plans.kept, review, ops, weighbridge, tanks, outputLog,
       });
       over = true;
       setRun({ status: 'done', report, missed, made: Date.now(), drawing });
@@ -445,6 +452,7 @@ export default function OpsPerformanceReport({ orgId, orgCode, companyName, vehi
   // The two months most runs want, one click each; the picker holds the year
   const lastKey = lastCompleteMonth(now);
   const quick = [options.find((o) => o.value === lastKey), options[0].value !== lastKey ? options[0] : null].filter(Boolean);
+  const logDays = monthDays(month, now);
   const pick = (v) => { if (!busy) setMonth(v); };
 
   // While running: the steps being read, and how far the longest of them has got
@@ -485,6 +493,11 @@ export default function OpsPerformanceReport({ orgId, orgCode, companyName, vehi
           {busy ? 'Stop' : done ? 'Run again' : 'Run report'}
         </button>
       </div>
+
+      {kasulu && orgId && (
+        <OutputLogUpload key={month} orgId={orgId} from={logDays.firstDay} to={logDays.lastDay} monthLabel={monthPeriod(month, now).label}
+                         held={done && run.report.period.key === month ? run.report.output?.held : null} />
+      )}
 
       <div className="sp4-body rpt-body mr-body">
         {run.status === 'error' ? (
