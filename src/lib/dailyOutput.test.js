@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { burnBand, dayUnits, departments, fuelUsed, plannedVsActual, probeGroups, readAmount, readClock, reportChoices, withSaved } from './dailyOutput';
+import { burnBand, dayUnits, departments, expectedFuel, plannedVsActual, probeGroups, readAmount, readClock, reportChoices, withSaved } from './dailyOutput';
 import { matchOutput } from './opsOutput';
 import { periodWords, plannedVsActualHtml, reportFileName } from './plannedVsActualDoc';
 
@@ -62,7 +62,7 @@ describe('the Planned vs actual report', () => {
     expect(r.measures[0]).toMatchObject({ unit: 'trips', actual: 6, planned: 8 });
     expect(r.measures[0].rows[0]).toMatchObject({ hours: 5, span: 8, engineOff: 3, short: 4 });
     expect(r.fuel[0]).toMatchObject({ tank: 60, added: 10, used: 30, left: 40, average: 3.75, band: 'Low' });
-    expect(r.fuelTotal).toMatchObject({ units: 2, used: 60, tank: { units: 2, available: 140, left: 80 } });
+    expect(r.fuelTotal).toMatchObject({ units: 2, used: 60, available: 140 });
   });
   it('lists a day’s two shifts apart, and adds a longer period’s together', () => {
     const two = [typed('a', 'MTR-03', 3), typed('b', 'MTR-03', 1, { planStart: '14:00' })];
@@ -72,7 +72,7 @@ describe('the Planned vs actual report', () => {
     const r = plannedVsActual({ lines: [...two, typed('c', 'MTR-03', 4, { day: '2026-12-31' })], uploaded: [] }, { from: WHOLE.from, to: '2026-12-31T23:59' });
     expect(r.measures[0].rows).toHaveLength(1);
     expect(r.measures[0].rows[0]).toMatchObject({ actual: 8, planned: 12, hours: 15, shiftHours: 36 });
-    expect(r.fuel[0]).toMatchObject({ shifts: 3, tank: 60, added: 30, used: 90, left: 0 });
+    expect(r.fuel[0]).toMatchObject({ shifts: 3, tank: 60, added: 30, used: 90, left: 40 });
   });
   it('takes the shifts that start inside the hours picked', () => {
     const lines = [typed('a', 'MTR-03', 3), typed('b', 'MTR-04', 1, { planStart: '18:00' })];
@@ -85,12 +85,12 @@ describe('the Planned vs actual report', () => {
     expect(r.fuel[0].used).toBe(30);
   });
   it('does not print a still counter as no work, and names one above its shift', () => {
-    const r = plannedVsActual({ lines: [typed('a', 'MTR-10', 4, { hours: 0 }), typed('b', 'BH-02', 4, { hours: 109.5 })], uploaded: [] }, WHOLE);
+    const r = plannedVsActual({ lines: [typed('a', 'MTR-10', 4, { hours: 0 }), typed('b', 'BH-02', 4, { hours: 109.5, usedL: null })], uploaded: [] }, WHOLE);
     expect(r.measures[0].rows.map((x) => [x.name, x.hours, x.engineOff])).toEqual([['BH 02', 109.5, null], ['MTR 10', null, null]]);
     expect(r.over).toEqual(['BH 02']);
-    expect(r.fuel.map((f) => [f.name, f.read])).toEqual([['BH 02', false], ['MTR 10', false]]);
+    expect(r.fuel[1]).toEqual(expect.objectContaining({ name: 'BH 02', read: false }));
     const html = plannedVsActualHtml(r, { ogc: 'x.png' });
-    for (const s of ['BH 02: engine hours are above the scheduled shift', 'N/A of 12h', 'Engine hours above the shift', 'Engine hours not counted', '2 units have no fuel figure']) expect(html).toContain(s);
+    for (const s of ['BH 02: engine hours are above the scheduled shift', 'N/A of 12h', 'No tank reading', '1 unit has no tank reading']) expect(html).toContain(s);
   });
   it('bands an average against the unit’s burn rate as the daily reports do', () => {
     expect([[8, 8], [3.72, 6], [16.45, 24], [5.98, 20], [8.22, 6], [37.99, 50], [17, 6]].map(([a, b]) => burnBand(a, b))).toEqual(['Within', 'Low', 'Very low', 'Extremely low', 'High', 'Extremely low', 'Extremely high']);
@@ -142,26 +142,26 @@ describe('the Planned vs actual report', () => {
   });
 });
 
-describe('fuel used, burn rate × engine hours', () => {
-  const of = (o) => fuelUsed(line('a', 'MTR-10', { engineFrom: undefined, engineTo: undefined, ...o }));
-  it('is hours × L/h, or the distance ÷ km/L, and never the tank', () => {
-    expect(of({ hours: 3, usedL: 99 })).toEqual({ used: 18, why: null });
-    expect(of({ basis: 'KM_PER_LITRE', rate: 4, km: 40, hours: null }).used).toBe(10);
-    expect(of({ hours: 0, km: 1 }).used).toBe(0);
-    expect(dayUnits({ lines: [line('a', 'MTR-10', { usedL: null, tankL: null })], uploaded: [] }).units[0]).toMatchObject({ usedL: 30, usedWhy: null });
+describe('expected fuel', () => {
+  const of = (o) => expectedFuel(line('a', 'MTR-10', { engineFrom: undefined, engineTo: undefined, ...o }));
+  it('is engine hours × L/h, or the distance ÷ km/L', () => {
+    expect(of({ hours: 3 })).toEqual({ expected: 18, why: null });
+    expect(of({ basis: 'KM_PER_LITRE', rate: 4, km: 40, hours: null }).expected).toBe(10);
+    expect(of({ hours: 0, km: 1 }).expected).toBe(0);
+    expect(dayUnits({ lines: [line('a', 'MTR-10', { usedL: 20 }), line('b', 'MTR-11', { usedL: null })], uploaded: [] }).units.map((u) => [u.usedL, u.expectedL, u.fuelGap])).toEqual([[20, 30, -10], [null, 30, null]]);
   });
   it('has no figure where the burn rate or usable hours are missing, and says which', () => {
     expect([{ rate: null }, { rate: 0 }, { hours: null }, { hours: 0, km: 103 }, { hours: 20 }, { basis: 'KM_PER_LITRE', km: null }, { rate: undefined }].map((o) => of(o)))
-      .toEqual(['No burn rate', 'No burn rate', 'No engine hours', 'Engine hours not counted', 'Engine hours above the shift', 'No distance', null].map((why) => ({ used: null, why })));
+      .toEqual(['No burn rate', 'No burn rate', 'No engine hours', 'Engine hours not counted', 'Engine hours above the shift', 'No distance', null].map((why) => ({ expected: null, why })));
   });
   const typed = (id, m, o) => line(id, m, { typed: true, actual: 4, ...o });
-  it('estimates a unit without a tank reading, and keeps it out of the share of fuel available', () => {
-    const r = plannedVsActual({ lines: [typed('a', 'MTR-10'), typed('b', 'MTR-11', { tankL: null, usedL: null, leftL: null, hours: 2 }), typed('c', 'MTR-12', { tankL: 5, hours: 10 })], uploaded: [] }, WHOLE);
-    expect(r.fuel.find((f) => f.name === 'MTR 11')).toMatchObject({ read: true, tank: null, used: 12, left: null, share: null });
-    expect(r.fuel.find((f) => f.name === 'MTR 12')).toMatchObject({ used: 60, left: null, above: true });
-    expect(r.fuelTotal).toMatchObject({ units: 3, used: 102, tank: { units: 1, used: 30, available: 70, left: 40 } });
-    const html = plannedVsActualHtml(r, { ogc: 'x.png' });
-    for (const s of ['It is an estimate, not measured', 'Estimated fuel use was 102 L for 3 units. The 1 with a usable tank reading used 30 of 70 L', 'MTR 12: the estimate is above what the tank held', 'With tank (1)', 'Total (3)']) expect(html).toContain(s);
+  const html = (r) => plannedVsActualHtml(r, { ogc: 'x.png' });
+  it('is in the report beside what was used, for the shifts that have both', () => {
+    const r = plannedVsActual({ lines: [typed('a', 'MTR-10', { usedL: 20 }), typed('b', 'MTR-10', { usedL: 50, hours: 40, planStart: '07:00' }), typed('c', 'MTR-11', { tankL: null, usedL: null, leftL: null })], uploaded: [] }, WHOLE);
+    expect(r.fuel).toMatchObject([{ name: 'MTR 10', used: 70, expected: 30, gap: -10, part: true }, { name: 'MTR 11', read: false, expected: 30 }]);
+    expect(r.fuelTotal).toMatchObject({ units: 1, used: 70, expected: 30, gap: -10, part: true });
+    for (const s of ['Where both are known, 30 L was expected, so 10 L less was used.', '<td>70.00</td><td>30.00</td><td>−10.00</td>', 'the difference is for the shifts that have both']) expect(html(r)).toContain(s);
+    expect(html(plannedVsActual({ lines: [typed('a', 'MTR-10', { usedL: 35 })], uploaded: [] }, WHOLE))).toContain('with a tank reading. 30 L was expected, so 5 L more was used.');
   });
 });
 
