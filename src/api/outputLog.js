@@ -19,9 +19,10 @@ export async function saveOutputLog(orgId, { fileName, entries }) {
 
 const daily = (orgId) => `/api/v1/organisations/${orgId}/planner/daily-output`;
 
-/** The Daily Output page's units of from..to; with `spans`, what the Planned vs actual report prints (fleet-server planner/daily-output). */
-export async function getDailyOutput({ orgId, from, to, spans = false, signal }) {
-  const res = await apiFetch(`${daily(orgId)}?${new URLSearchParams({ from, to, ...(spans ? { spans: '1' } : {}) })}`, { signal });
+/** The Daily Output page's units of from..to; with `spans`, what the Planned vs actual report prints; with `ready`, only what
+ * is there without waiting for FactorySuite, `complete: false` when figures are still to be read (fleet-server planner/daily-output). */
+export async function getDailyOutput({ orgId, from, to, spans = false, ready = false, signal }) {
+  const res = await apiFetch(`${daily(orgId)}?${new URLSearchParams({ from, to, ...(spans ? { spans: '1' } : {}), ...(ready ? { ready: '1' } : {}) })}`, { signal });
   return res.data;
 }
 

@@ -35,7 +35,8 @@
 .dop-seg .on { background: var(--sp4-surface); color: var(--sp4-text-1); font-weight: 500; box-shadow: 0 1px 2px rgb(20 32 46 / .15); }
 .dop-saved { margin-left: auto; font-size: 13px; color: var(--sp4-text-3); }
 .dop-saved.ok { color: var(--dop-ok); } .dop-saved.bad, .dop-bad { color: var(--dop-low); }
-.dop-saved button, .dop-was button { margin-left: 6px; padding: 0; border: 0; background: none; color: var(--sp4-accent); text-decoration: underline; font-size: inherit; }
+.dop-figs { font-size: 13px; color: var(--sp4-text-3); }
+.dop-saved button, .dop-was button, .dop-figs button { margin-left: 6px; padding: 0; border: 0; background: none; color: var(--sp4-accent); text-decoration: underline; font-size: inherit; }
 .dop-bad { margin: 0; font-size: 12.5px; white-space: normal; }
 
 .dop-scroll { margin: 0 var(--sp4-gutter); border: 1px solid var(--sp4-line); border-radius: 10px; }

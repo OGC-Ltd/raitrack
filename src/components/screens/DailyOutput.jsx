@@ -11,7 +11,7 @@ import { getDailyOutput, saveDailyOutput } from '../../api/outputLog';
 import { letterheadLogos, makeFittedPdf } from '../../api/letterheadPdf';
 import { usePdfPreview } from '../../hooks/usePdfPreview';
 import { addDays } from '../../lib/dayRange';
-import { dayUnits, departments, plannedVsActual, readAmount, readClock } from '../../lib/dailyOutput';
+import { dayUnits, departments, plannedVsActual, readAmount, readClock, withSaved } from '../../lib/dailyOutput';
 import { createLineSaver } from '../../lib/lineSaver';
 import { periodWords, plannedVsActualHtml, reportFileName } from '../../lib/plannedVsActualDoc';
 import DateRangePicker from '../layout/DateRangePicker';
@@ -39,9 +39,24 @@ export default function DailyOutput({ orgId }) {
   const client = useQueryClient();
   const keyOf = useCallback((d) => ['daily-output', orgId, d], [orgId]);
 
+  const savedHere = useRef(new Map());
+  const readDay = useCallback(async (d, opts) => {
+    const askedAt = Date.now();
+    return withSaved(await getDailyOutput({ orgId, from: d, to: d, ...opts }), savedHere.current, askedAt);
+  }, [orgId]);
+  // Today's fuel comes from FactorySuite, which can take ten seconds or more: the units show first and can be filled in
+  const first = useQuery({
+    queryKey: [...keyOf(day), 'ready'], enabled: Boolean(orgId), staleTime: Infinity,
+    queryFn: async ({ signal }) => {
+      const got = await readDay(day, { ready: true, signal });
+      // a past day is whole already: no second read
+      if (got.complete) client.setQueryData(keyOf(day), got);
+      return got;
+    },
+  });
   const read = useQuery({
-    queryKey: keyOf(day), queryFn: ({ signal }) => getDailyOutput({ orgId, from: day, to: day, signal }),
-    enabled: Boolean(orgId), staleTime: 30_000,
+    queryKey: keyOf(day), queryFn: ({ signal }) => readDay(day, { signal }),
+    enabled: Boolean(orgId) && first.isFetched, staleTime: 30_000,
     // someone else may be filling in the same day
     refetchInterval: REREAD_MS,
   });
@@ -50,9 +65,10 @@ export default function DailyOutput({ orgId }) {
     send: (id, body) => saveDailyOutput(orgId, id, body),
     onSaved: (id, line) => {
       const put = (had) => had && { ...had, lines: had.lines.map((l) => (l.lineId === id ? { ...l, ...line } : l)) };
-      // a read that left before this save would put the old figure back
-      client.cancelQueries({ queryKey: keyOf(line.day) });
+      // a read still out may have left before this save: withSaved puts the save over it when it lands
+      savedHere.current.set(id, { at: Date.now(), line });
       client.setQueryData(keyOf(line.day), put);
+      client.setQueryData([...keyOf(line.day), 'ready'], put);
     },
     onChange: setStates,
   }), [orgId, client, keyOf]);
@@ -73,12 +89,14 @@ export default function DailyOutput({ orgId }) {
     if (!r) throw new Error('No output has been filled in for this period.');
     return makeFittedPdf(plannedVsActualHtml(r, letterheadLogos()), { filename: reportFileName(r) });
   });
+  const data = read.data ?? first.data ?? null;
+  const figures = read.data || !data ? null : read.isError ? 'failed' : 'reading';
   const generate = (from, to) => { report.current = { from, to }; preview.open(); };
 
   return (
     <>
       <DailyOutputView
-        day={day} today={today} onDay={(d) => { setDay(d); setDept(null); }} data={read.data ?? null} error={read.error && !read.data ? read.error.message : null} onRetry={() => read.refetch()}
+        day={day} today={today} onDay={(d) => { setDay(d); setDept(null); }} data={data} figures={figures} error={read.error && !data ? read.error.message : null} onRetry={() => read.refetch()}
         states={states} onSave={saver.save} onSaveAgain={saver.retry}
         dept={dept} onDept={setDept} find={find} onFind={setFind} show={show} onShow={setShow}
         report={<ReportButton key={day} day={day} today={today} onGenerate={generate} />}
@@ -124,7 +142,7 @@ function ReportButton({ day, today, onGenerate }) {
 }
 
 /** What is shown for each state of the day. */
-export function DailyOutputView({ day, today, onDay, data, error = null, onRetry, states = {}, onSave, onSaveAgain, dept = null, onDept, find = '', onFind, show = 'all', onShow, report = null }) {
+export function DailyOutputView({ day, today, onDay, data, figures = null, error = null, onRetry, states = {}, onSave, onSaveAgain, dept = null, onDept, find = '', onFind, show = 'all', onShow, report = null }) {
   const { units, held } = useMemo(() => dayUnits(data), [data]);
   const depts = useMemo(() => departments(units), [units]);
   const word = find.trim().toLowerCase().replace(/[\s-]+/g, '');
@@ -172,6 +190,7 @@ export function DailyOutputView({ day, today, onDay, data, error = null, onRetry
             <div className="dop-seg" role="group" aria-label="Show">
               {[['all', 'All'], ['blank', 'Not filled in'], ['filled', 'Filled in']].map(([k, t]) => <button type="button" key={k} className={show === k ? 'on' : ''} aria-pressed={show === k} onClick={() => onShow(k)}>{t}</button>)}
             </div>
+            {figures && <span className="dop-figs" role="status">{figures === 'reading' ? 'Reading hours, distance and fuel…' : <>Hours, distance and fuel could not be read <button type="button" onClick={onRetry}>Try again</button></>}</span>}
             {saved && <span className={`dop-saved ${saved[0]}`} role="status"><i className={`ti ${saved[1]}`} aria-hidden="true" /> {saved[2]}{saved[0] === 'bad' && <button type="button" onClick={onSaveAgain}>Try now</button>}</span>}
           </div>
           <div className="dop-scroll">
@@ -180,7 +199,7 @@ export function DailyOutputView({ day, today, onDay, data, error = null, onRetry
               <tbody ref={body}>
                 {seen.length ? seen.map((u, i) => [
                   (i === 0 || seen[i - 1].dept !== u.dept) && <tr className="dop-g" key={`g:${u.dept}`}><td className="l" colSpan={10}>{u.dept}</td></tr>,
-                  <UnitRow key={u.lineId} u={u} save={states[u.lineId]} onSave={onSave} onNext={next} />,
+                  <UnitRow key={u.lineId} u={u} reading={figures === 'reading'} save={states[u.lineId]} onSave={onSave} onNext={next} />,
                 ]) : <tr><td className="l dop-none" colSpan={10}>No unit matches.</td></tr>}
               </tbody>
             </table>
@@ -200,14 +219,14 @@ export function DailyOutputView({ day, today, onDay, data, error = null, onRetry
 
 const RESULT = { met: ['met', 'Met plan'], short: ['short', 'Below plan'], none: ['none', 'No output'], 'no-plan': ['plain', 'No planned output'] };
 
-function UnitRow({ u, save, onSave, onNext }) {
+function UnitRow({ u, reading, save, onSave, onNext }) {
   // what was typed and is not saved yet stands over what was read
   const pending = { ...(save?.sent ?? {}), ...(save?.body ?? {}) };
   const start = pending.start !== undefined ? pending.start ?? u.planStart : u.start;
   const end = pending.end !== undefined ? pending.end ?? u.planEnd : u.end;
   const measuring = pending.start !== undefined && save?.state === 'saving';
   const changed = start !== u.planStart || end !== u.planEnd;
-  const fig = (x, d) => (measuring ? <span className="dop-mut">…</span> : x == null ? <span className="dop-mut">–</span> : <span className={u.changed ? 'dop-new' : ''}>{num(x, d)}</span>);
+  const fig = (x, d) => (measuring || (reading && x == null) ? <span className="dop-mut">…</span> : x == null ? <span className="dop-mut">–</span> : <span className={u.changed ? 'dop-new' : ''}>{num(x, d)}</span>);
   const [cls, label] = RESULT[u.state] ?? [];
   const off = u.planned != null && u.actual != null ? Math.round(Math.abs(u.actual - u.planned) * 100) / 100 : 0;
   const who = u.source === 'excel' ? 'From the Excel log' : u.savedBy ? `Saved by ${u.savedBy}, ${new Date(u.savedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : undefined;

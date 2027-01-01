@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { burnBand, dayUnits, departments, plannedVsActual, readAmount, readClock } from './dailyOutput';
+import { burnBand, dayUnits, departments, plannedVsActual, readAmount, readClock, withSaved } from './dailyOutput';
 import { matchOutput } from './opsOutput';
 import { periodWords, plannedVsActualHtml, reportFileName } from './plannedVsActualDoc';
 
@@ -108,5 +108,15 @@ describe('the Planned vs actual report', () => {
     expect(html.match(/class="page"/g)).toHaveLength(3);
     for (const i of [100, 145, 189]) expect(html.match(new RegExp(`<b>EX ${i}</b>`, 'g'))).toHaveLength(2);
     expect(html).not.toContain('<b>X');
+  });
+});
+
+describe('a read that was out while something was saved', () => {
+  it('keeps the save, takes the figures, and leaves a read asked for after it alone', () => {
+    const data = { lines: [line('a', 'MTR-10', { hours: 5 }), line('b', 'MTR-11')] };
+    const saved = new Map([['a', { at: 100, line: { lineId: 'a', typed: true, actual: 3 } }]]);
+    expect(withSaved(data, saved, 50).lines[0]).toMatchObject({ actual: 3, typed: true, hours: 5 });
+    expect(withSaved(data, saved, 50).lines[1]).toBe(data.lines[1]);
+    expect(withSaved(data, saved, 101).lines[0].actual).toBeNull();
   });
 });
