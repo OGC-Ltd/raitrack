@@ -235,6 +235,7 @@ table.t tr.band th small { display: block; font-weight: 400; font-size: 7.8pt }
 table.t tr.band th.gap { border-left: 2mm solid #fff }
 table.t tr.band th.b0 { background: #fff; padding: 0 } table.t tr.band th.b1 { background: #5b7f99 } table.t tr.band th.b2 { background: #4a4a4a }
 table.t th.sh, table.t td.sh, table.t tr.all td.sh { background: #eef3f7 }
+table.t.banded td:first-child { white-space: nowrap }
 table.t th.gap, table.t td.gap { border-left: 2mm solid #fff }
 table.t td { padding: 1.15mm 1.2mm 1.15mm 0; border-bottom: .4pt solid #e2e2e2; vertical-align: top }
 table.t td + td, table.t th + th { padding-left: 1.8mm }
@@ -410,7 +411,7 @@ const cls = (a) => (a === 'r' ? 'r' : a === 'c' ? 'c' : '');
 export function table(head, rows, { total = null, align = null, widths = null, split = false, over = null, bands = null, marks = {} } = {}) {
   const cl = (...x) => x.filter(Boolean).join(' ');
   const al = align ?? ['l', ...Array(head.length - 1).fill('r')];
-  const klass = `t${head.length >= 10 ? ' dense' : ''}${split ? ' split' : ''}`;
+  const klass = `t${head.length >= 10 ? ' dense' : ''}${split ? ' split' : ''}${bands ? ' banded' : ''}`;
   const cols = widths ? `<colgroup>${widths.map((w) => `<col style="width:${w}">`).join('')}</colgroup>` : '';
   const th = head.map((h, i) => `<th class="${cl(cls(al[i]), marks[i])}">${h}</th>`).join('');
   const body = rows.map((r) => (!Array.isArray(r)
