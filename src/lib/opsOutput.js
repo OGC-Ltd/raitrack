@@ -161,6 +161,6 @@ export function outputFigures(log, outputLines, firstDay, lastDay) {
       .map(([, xs]) => ({ machine: xs[0].machine, unit: xs[0].unit, ...tally(xs), ...amounts(xs) })).sort((a, b) => b.share - a.share || byName(a.machine, b.machine)),
     nil: machines.map(([machine, xs]) => ({ machine, ...tally(xs) })).filter((x) => x.none >= NIL_SHIFTS)
       .sort((a, b) => b.none - a.none || b.none / b.shifts - a.none / a.shifts || byName(a.machine, b.machine)),
-    held: held.map(({ row, day, machine, actual, unit, why, plan }) => ({ row, day, machine, actual, unit, why, plan })),
+    held: held.map(({ sheet, row, day, machine, actual, unit, why, plan }) => ({ sheet: sheet ?? null, row, day, machine, actual, unit, why, plan })),
   };
 }
