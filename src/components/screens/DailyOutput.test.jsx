@@ -5,7 +5,7 @@ import { DailyOutputView } from './DailyOutput';
 import ReportPicker from '../shared/ReportPicker';
 
 const DAY = '2026-12-30';
-const line = (lineId, machine, o = {}) => ({ lineId, day: DAY, machine, department: 'ROADS', activity: 'Hauling', operator: 'JOHN DOE', planned: 4, unit: 'Trips', planStart: '06:00', planEnd: '18:00', start: '06:00', end: '18:00', hours: 5.5, km: 40, issuedL: 10, usedL: null, typed: false, actual: null, ...o });
+const line = (lineId, machine, o = {}) => ({ lineId, day: DAY, machine, department: 'ROADS', activity: 'Hauling', operator: 'JOHN DOE', supervisor: 'MARY AMRI', planned: 4, unit: 'Trips', planStart: '06:00', planEnd: '18:00', start: '06:00', end: '18:00', hours: 5.5, km: 40, issuedL: 10, usedL: null, typed: false, actual: null, ...o });
 const data = { lines: [line('a', 'MTR-10', { typed: true, actual: 3, savedBy: 'Ann', savedAt: `${DAY}T10:00:00Z` }), line('b', 'EX-01', { start: '07:00', changed: true }), line('c', 'FT-01', { typed: true, actual: 0 })],
   uploaded: [{ day: DAY, machine: 'MTR 99', actual: 2, unit: 'TRIPS', row: 12 }] };
 const show = (o = {}) => renderToStaticMarkup(<DailyOutputView day={DAY} today="2027-01-01" data={data} onDay={() => {}} onSave={() => {}} {...o} />);
@@ -14,7 +14,7 @@ const text = (o) => show(o).replace(/<[^>]+>/g, '|').replace(/\|+/g, '|');
 describe('the Daily Output page', () => {
   it('lists the units with what the system knows and how each stands', () => {
     const t = text({ group: 'department' });
-    for (const w of ['All departments|2 |of 3', 'MTR 10|Hauling|John Doe', 'Below plan|1 trip short', 'No output|4 trips short', 'Not filled in', 'Plan 06:00 to 18:00 |Reset', 'Saved', 'Excel entries not placed (1)', 'MTR 99|2 TRIPS|No approved work plan for this unit on this day, row 12']) expect(t).toContain(w);
+    for (const w of ['All departments|2 |of 3', 'MTR 10|Hauling|John Doe|Supervisor: Mary Amri|Planned 06:00–18:00|', 'Below plan|1 trip short', 'No output|4 trips short', 'Not filled in', 'Planned 06:00–18:00|Reset', 'Saved', 'Excel entries not placed (1)', 'MTR 99|2 TRIPS|No approved work plan for this unit on this day, row 12']) expect(t).toContain(w);
     expect(show()).toContain('value="3"');
   });
   it('lists the units by fuel probe and burn rate, and says which section is empty', () => {

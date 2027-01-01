@@ -278,10 +278,10 @@ function UnitRow({ u, sub, reading, save, onSave, onNext }) {
   return (
     <tr>
       <td className="l dop-unit"><b>{u.name}</b><span title={u.activity ?? undefined}>{sub ?? ''}</span></td>
-      <td className="l dop-op">{words(u.operator) || <span className="dop-mut">–</span>}</td>
+      <td className="l dop-op"><b title={words(u.operator) || undefined}>{words(u.operator) || <span className="dop-mut">–</span>}</b>{u.supervisor && <span title={`Supervisor: ${words(u.supervisor)}`}>Supervisor: {words(u.supervisor)}</span>}</td>
       <td className="l">
+        {u.planStart && <div className="dop-was">Planned {u.planStart}–{u.planEnd}{changed && <button type="button" onClick={() => onSave(u.lineId, { start: null, end: null })}>Reset</button>}</div>}
         <TimeBoxes key={`${start}|${end}`} start={start} end={end} changed={changed} name={u.name} onSave={(s, e) => onSave(u.lineId, { start: s, end: e })} />
-        {changed && u.planStart && <div className="dop-was">Plan {u.planStart} to {u.planEnd} <button type="button" onClick={() => onSave(u.lineId, { start: null, end: null })}>Reset</button></div>}
       </td>
       <td>{burnRate(u) ?? <span className="dop-mut">{u.rate !== undefined ? 'Not set' : reading ? '…' : '–'}</span>}</td>
       <td>{fig(u.hours)}</td><td>{fig(u.km, 0)}</td><td>{fig(u.issuedL)}</td><td>{fig(u.usedL)}</td><td title={u.expectedWhy ?? undefined}>{fig(u.expectedL)}</td><td>{fig(u.fuelGap, 1, true)}</td>
