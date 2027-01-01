@@ -125,6 +125,22 @@ describe('driver conduct', () => {
     expect(seatbeltStop([...belts.slice(0, 5), phone], to)).toBeNull();                          // too few to tell
   });
 
+  it('finds the days no seatbelt alarm came, also where they came back before the end', async () => {
+    const { seatbeltGap } = await import('./fleetReports');
+    const to = at('2026-12-01T00:00:00');
+    const belts = Array.from({ length: 40 }, (_, i) => alarm('v1', `2026-11-${String(i % 18 + 1).padStart(2, '0')}T20:00:00`, 125));
+    const phone = alarm('v1', '2026-11-25T09:00:00', 116);
+    const back = alarm('v1', '2026-11-30T21:13:00', 125);
+    expect(seatbeltGap([...belts, phone], to)).toEqual({ from: at('2026-11-18T20:00:00'), to: null });
+    expect(seatbeltGap([...belts, phone, back], to)).toEqual({ from: at('2026-11-18T20:00:00'), to: at('2026-11-30T21:13:00') });
+    expect(seatbeltGap([...belts, back], to)).toBeNull();                                        // nothing at all in between: the cameras were off
+    expect(seatbeltGap([...belts.slice(0, 5), phone, back], to)).toBeNull();                     // too few to tell
+    expect(seatbeltGap([...belts, alarm('v1', '2026-11-20T09:00:00', 116), alarm('v1', '2026-11-22T09:00:00', 125)], at('2026-11-23T00:00:00'))).toBeNull();
+    // a fleet with an alarm a day is often quiet for a week
+    const few = Array.from({ length: 22 }, (_, i) => alarm('v1', `2026-11-${String(i + 1).padStart(2, '0')}T20:00:00`, 125));
+    expect(seatbeltGap([...few, phone, alarm('v1', '2026-11-29T20:00:00', 125)], to)).toBeNull();
+  });
+
   it('counts no seatbelt by day as its own figure, inside the dashcam count', () => {
     // The monthly report follows this one breach week by week (3 Dec 2026), so it is counted apart
     const two = { from: at('2026-11-01T00:00:00'), to: at('2026-11-03T00:00:00') };

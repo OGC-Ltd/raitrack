@@ -28,8 +28,10 @@ import { getFaultDetails, getFaultEpisodes, getFaultSummary } from '../../api/in
 import { listAllRepairItems } from '../../api/repairs';
 import { fetchJobCardsBetween } from '../../api/repairWorkflow';
 import * as conductApi from '../../api/driverConduct';
+import { fetchExcludedAlarmIds } from '../../api/vssAlarms';
+import { excludeFakeAlarms } from '../../lib/followUp';
 import { letterheadLogos, saveLetterheadPdf } from '../../api/letterheadPdf';
-import { behaviourRows, seatbeltStop, fleetDay, daysCovering } from '../../lib/fleetReports';
+import { behaviourRows, seatbeltGap, fleetDay, daysCovering } from '../../lib/fleetReports';
 import { monthPeriod, monthUnits, lastCompleteMonth, previousMonth } from '../../lib/monthlyReport';
 import { buildExecReport, trendPoint, TREND_FROM, TREND_MONTHS, reportGroups, groupVehicles, reportTitle, titleOfGroup, scopeReads, faultDetailRows } from '../../lib/execReport';
 import { templateFor } from '../../lib/reportTemplates';
@@ -501,13 +503,16 @@ export default function MonthlyReport({ orgId, orgCode, companyName, vehicles, c
       // No seatbelt: from when the dashcams' alarms reach in the month (null: no dashcams, or not read)
       let dashcam = null;
       const conduct = await attempt('conduct', async () => {
-        const [{ harsh, cam }, logged] = await Promise.all([
+        const [{ harsh, cam }, logged, falseIds] = await Promise.all([
           loadConductPeriod({ orgId, from, to, signal, reachDays: DASHCAM_MONTH_DAYS, onHarsh: progress('conduct'), onDashcam: progress('conduct') }),
           conductApi.listIncidents(orgId).catch(() => []),
+          fetchExcludedAlarmIds(orgId),
         ]);
-        dashcam = cam.cameras > 0 && !cam.failed ? { from: Number.isFinite(cam.reach) ? Math.max(from, cam.reach) : from, beltStop: seatbeltStop(cam.alarms, Math.min(to, Date.now())) } : null;
+        const gap = seatbeltGap(cam.alarms, Math.min(to, Date.now()));
+        dashcam = cam.cameras > 0 && !cam.failed ? { from: Number.isFinite(cam.reach) ? Math.max(from, cam.reach) : from, beltStop: gap?.from ?? null, beltResumed: gap?.to ?? null } : null;
         // Harsh cornering is not counted over more than a day (Driver conduct's own rule, #155)
-        return behaviourRows(units, harsh.events, cam.alarms, { from, to, dashcams: cam.cameras > 0 && !cam.failed, logged, runs: null });
+        // An alarm marked "False alarm" on the Dashcam Alarms page is not a breach, as on Driver conduct
+        return behaviourRows(units, harsh.events, excludeFakeAlarms(cam.alarms, falseIds), { from, to, dashcams: cam.cameras > 0 && !cam.failed, logged, runs: null });
       }, []);
       const thefts = await attempt('thefts', () => loadFuelDrains({ orgId, from, to, signal, onProgress: progress('thefts') }), []);
       const fills = await attempt('fills', async () => {

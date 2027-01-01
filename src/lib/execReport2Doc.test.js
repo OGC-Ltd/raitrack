@@ -347,8 +347,40 @@ describe('Monthly report 2, the document', () => {
     const rep = buildExecReport(base({ conduct, dashcam: { from: at('2026-10-01T00:00:00'), beltStop: at('2026-10-18T20:29:00') } }));
     const { html } = docOf(rep);
     expect(html).toContain('Seatbelt alarms were not received from the cameras after 18 October.');
-    expect(html).toContain('Seatbelt alarms were received up to 18 October only, so the total is incomplete.');
+    expect(html).toContain('Seatbelt alarms were not received after 18 October, so the total is incomplete.');
     expect(html).not.toContain('seatbelt non-compliance declined');
+  });
+
+  it('says between which days no seatbelt alarm came, where they came back before the end', () => {
+    const conduct = [{ unit: unit('KCH 012A'), accel: 0, brake: 0, corner: 0, seatbelt: 41, phone: 0, covered: 0,
+      days: { '2026-10-02': { harsh: 0, dashcam: 40, belt: 40 }, '2026-10-31': { harsh: 0, dashcam: 1, belt: 1 } } }];
+    const { html } = docOf(buildExecReport(base({ conduct, dashcam: { from: at('2026-10-01T00:00:00'), beltStop: at('2026-10-19T08:30:00'), beltResumed: at('2026-10-31T21:13:00') } })));
+    expect(html).toContain('Seatbelt alarms were not received from the cameras between 19 and 31 October.');
+    expect(html).toContain('Seatbelt alarms were not received between 19 and 31 October, so the total is incomplete.');
+    expect(html).toContain('on 1 unit, none received between 19 and 31 October');
+    expect(html).not.toContain('seatbelt non-compliance declined');
+  });
+
+  it('a theft in the middle of the month is not said to have moved from nil to nil', () => {
+    const { html } = docOf(buildExecReport(base({ thefts: [
+      { vehicleId: 'v1', beganAt: '2026-10-12T10:00:00Z', reviewStatus: 'CONFIRMED_THEFT', verdict: 'DRAIN', stolenMl: 26_000, cleanDropMl: 26_000 },
+    ] })));
+    expect(html).toContain('Confirmed theft, L');
+    expect(html).not.toContain('confirmed fuel theft from nil');
+  });
+
+  it('counts the fuel drops nobody has reviewed, and prints no phone number from a note', () => {
+    const drop = (vehicleId, o = {}) => ({ vehicleId, beganAt: '2026-10-12T10:00:00Z', verdict: 'DRAIN', stolenMl: 9_000, reviewStatus: null, ...o });
+    const rep = buildExecReport(base({ thefts: [
+      drop('v1'), drop('v1'), drop('v2'), drop('v2', { verdict: 'REDISTRIBUTION' }), drop('v2', { reviewStatus: 'NOT_THEFT' }),
+      drop('v2', { beganAt: '2026-11-02T10:00:00Z' }),
+      drop('v1', { reviewStatus: 'CONFIRMED_THEFT', reviewNote: 'Closed at 0930hrs on 12/10/2026 (Site Manager +254 700 000000). Driver warned.' }),
+    ] }));
+    expect(rep.fuel.unreviewed).toEqual({ drops: 3, units: 2 });
+    const { html } = docOf(rep);
+    expect(html).toContain('A further <span class="num">3 fuel drops</span> on 2 units have not been reviewed.');
+    expect(html).toContain('Closed at 0930hrs on 12/10/2026 (Site Manager). Driver warned.');
+    expect(docOf(buildExecReport(base())).html).not.toContain('not been reviewed');
   });
 
   it('a week before the dashcams reach is drawn as a dash, not a zero', () => {
@@ -705,7 +737,7 @@ describe('Monthly report 2, the document', () => {
     expect(html).toContain('Top 10 units with most policy breaches');
     expect(html).toContain('<th>Driver</th>');
     expect(html).toContain('<b>Action taken:</b>');
-    expect(html).toContain('violations recorded in the period');
+    expect(html).toContain('policy breaches recorded in the period');
     expect(html).toContain('<i>to be recorded</i>');
     // and what is typed there stands in its place
     expect(docOf(rep, { texts: { 'safety.off.0.action': 'Driver stood down for retraining' } }).html).toContain('Driver stood down for retraining');
@@ -897,7 +929,7 @@ describe('Monthly report 2, the January 2027 review', () => {
   it('the seatbelt card says when the alarms stopped; a group no camera reported on has a dash', () => {
     const dashcam = { from: at('2026-10-01T00:00:00'), beltStop: at('2026-10-18T20:00:00') };
     const page = pagesOf(docOf(buildExecReport(base({ conduct: belts(5, {}), dashcam }))).html)[2];
-    expect(page).toContain('on 1 unit, alarms stopped on 18 October');
+    expect(page).toContain('on 1 unit, none received after 18 October');
     expect(page).toMatch(/<td>Tankers<\/td>.*?<td class="r">5<\/td><td class="r">0<\/td><\/tr>/);
     expect(page).toMatch(/<td>Finished Goods<\/td>.*?<td class="r">–<\/td><td class="r">–<\/td><\/tr>/);
   });

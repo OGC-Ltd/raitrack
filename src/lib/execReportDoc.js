@@ -8,7 +8,7 @@
  * Pure: figures in, HTML out.
  */
 
-import { esc } from './letterhead';
+import { esc, withoutPhones } from './letterhead';
 import { reportNumber } from './reportLetterhead';
 import { C, n0, n1, icon } from './monthlyReportDoc';
 import { dayMonth, trendPoint, trendMonths } from './execReport';
@@ -736,7 +736,7 @@ function casesTable(f, rep, col) {
   const rows = shown.map(({ c, i }) => {
     const delBtn = editing ? `<button class="del-case" data-del-case="${i}" title="Remove from report">×</button> ` : '';
     return `<tr class="case"><td>${delBtn}${dmy(c.at)}</td><td>${esc(c.plate)}</td><td>${named(c.group, colourOfLabel(rep, col, c.group))}</td><td>${esc(c.where ?? '–')}</td><td class="r">${F(`fuel.case.${i}.litres`, n0(c.litres))}</td></tr>`
-      + `<tr class="fb"><td></td><td colspan="4">Feedback: ${TS(`fuel.case.${i}.feedback`, c.feedback)}</td></tr>`;
+      + `<tr class="fb"><td></td><td colspan="4">Feedback: ${TS(`fuel.case.${i}.feedback`, withoutPhones(c.feedback))}</td></tr>`;
   });
   rows.push(...removed.map(({ c, i }) => `<tr class="case case-hidden"><td colspan="4"><em>${esc(c.plate)} – removed from report</em></td><td class="r"><button class="del-case" data-restore-case="${i}" title="Restore case">Restore</button></td></tr>`));
   const totalLabel = visible.length > shown.length

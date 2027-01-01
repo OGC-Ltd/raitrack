@@ -14,6 +14,13 @@
 export const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 /**
+ * A note without the phone numbers typed in it: a report goes to people the number was not given to
+ * (1 Jan 2027). Dates, times and litres stay.
+ */
+const PHONE = /[\s,:]*(?:\+\d(?:[\s-]?\d){8,13}|\b0[1-9]\d{2}[\s-]?\d{3}[\s-]?\d{3}|\b25[456](?:[\s-]?\d){9})(?!\d)/g;
+export const withoutPhones = (s) => String(s ?? '').replace(PHONE, '').replace(/\s*\(\s*\)/g, '').trim();
+
+/**
  * A list table. `cols` = [{ h, w, r?, c? }] (w in mm or %, r = right-aligned, c = centred);
  * each row an array of cell HTML, already escaped.
  */
