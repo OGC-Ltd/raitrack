@@ -487,17 +487,16 @@ export default function OpsPerformanceReport({ orgId, orgCode, companyName, vehi
         )}
         <ChoicePicker icon="ti-calendar-month" label="Month" value={month}
                       options={options} onChange={(v) => pick(v ?? lastKey)} />
+        {kasulu && orgId && (
+          <OutputLogUpload key={month} orgId={orgId} from={logDays.firstDay} to={logDays.lastDay} monthLabel={monthPeriod(month, now).label}
+                           held={done && run.report.period.key === month ? run.report.output?.held : null} />
+        )}
         <button type="button" className="sp4-submit-btn frp-run rpt-run"
                 onClick={busy ? halt : execute}
                 disabled={!orgId || !vehicles.length}>
           {busy ? 'Stop' : done ? 'Run again' : 'Run report'}
         </button>
       </div>
-
-      {kasulu && orgId && (
-        <OutputLogUpload key={month} orgId={orgId} from={logDays.firstDay} to={logDays.lastDay} monthLabel={monthPeriod(month, now).label}
-                         held={done && run.report.period.key === month ? run.report.output?.held : null} />
-      )}
 
       <div className="sp4-body rpt-body mr-body">
         {run.status === 'error' ? (

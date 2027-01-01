@@ -1,5 +1,6 @@
 /*
- * The daily output log on Reports › Operations performance (user, 1 Jan 2027): the Excel workbook is uploaded here, what
+ * The daily output log on Reports › Operations performance (user, 1 Jan 2027), as one button on the filter bar whose
+ * panel holds everything about it (user, same day: "presentable"): the Excel workbook is uploaded here, what
  * it holds is shown before anything is saved, and after a run the entries the report could not use are listed with the
  * reason, to be corrected in the workbook and uploaded again. Shown to the Offgrid group only (the server's `maySave`).
  */
@@ -8,7 +9,6 @@ import { useEffect, useRef, useState } from 'react';
 import { getOutputLog, saveOutputLog } from '../../api/outputLog';
 import { MAX_OUTPUT_ENTRIES, readOutputWorkbook } from '../../lib/outputLogFile';
 import { dayWords, qty } from '../../lib/opsOutputDoc';
-import './SaveToReportsConfirm.css';
 import './OutputLogUpload.css';
 
 const MAX_MB = 15;
@@ -25,6 +25,8 @@ const WHY = {
 export default function OutputLogUpload({ orgId, from, to, monthLabel, held = null }) {
   const [log, setLog] = useState(null);
   const [reads, setReads] = useState(0);
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef(null);
   const [file, setFile] = useState(null);       // { name, entries, blank, undated, days } read, not yet saved
   const [note, setNote] = useState(null);       // { busy } | { error } | { words }
 
@@ -34,6 +36,19 @@ export default function OutputLogUpload({ orgId, from, to, monthLabel, held = nu
     getOutputLog({ orgId, from, to, signal: ac.signal }).then(setLog, () => {});
     return () => ac.abort();
   }, [orgId, from, to, reads]);
+
+  // A press outside or Escape closes it, as the lists beside it
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDown = (e) => { if (!rootRef.current?.contains(e.target)) setOpen(false); };
+    const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); } };
+    document.addEventListener('pointerdown', onDown, true);
+    document.addEventListener('keydown', onKey, true);
+    return () => {
+      document.removeEventListener('pointerdown', onDown, true);
+      document.removeEventListener('keydown', onKey, true);
+    };
+  }, [open]);
 
   const take = async (picked) => {
     if (!picked) return;
@@ -63,68 +78,89 @@ export default function OutputLogUpload({ orgId, from, to, monthLabel, held = nu
     }
   };
 
-  return <OutputLogView log={log} file={file} note={note} held={held} monthLabel={monthLabel} onPick={take} onCancel={() => setFile(null)} onSave={save} />;
+  return <OutputLogView open={open} onOpen={setOpen} rootRef={rootRef} log={log} file={file} note={note} held={held} monthLabel={monthLabel} onPick={take} onCancel={() => setFile(null)} onSave={save} />;
 }
 
 /** What is shown for each state; nothing at all to a person who may not save the log. */
-export function OutputLogView({ log, file = null, note = null, held = null, monthLabel, onPick, onCancel, onSave }) {
+export function OutputLogView({ open = false, onOpen, rootRef, log, file = null, note = null, held = null, monthLabel, onPick, onCancel, onSave }) {
   const input = useRef(null);
   if (!log?.maySave && !file && !note) return null;
   const savedDays = log ? daysOf(log.entries) : [];
+  const busy = Boolean(note?.busy);
+  const choose = (label, quiet) => (
+    <button type="button" className={`olp-btn${quiet ? '' : ' olp-btn--go'}`} onClick={() => input.current?.click()} disabled={busy}>
+      <i className={`ti ${busy ? 'ti-loader-2' : 'ti-upload'}`} aria-hidden="true" /> {note?.busy ?? label}
+    </button>
+  );
   return (
-    <section className="olu" aria-label="Output log">
-      <div className="olu__bar">
-        <input ref={input} type="file" hidden tabIndex={-1} accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-               onChange={(ev) => { const picked = ev.target.files?.[0]; ev.target.value = ''; onPick(picked); }} />
-        <button type="button" className="sp4-ghost-btn" onClick={() => input.current?.click()} disabled={Boolean(note?.busy)}>
-          <i className="ti ti-upload" aria-hidden="true" /> {note?.busy ?? 'Upload output log'}
-        </button>
-        <span className="rpt-sub">
-          {!log ? 'Reading the output log…' : savedDays.length
-            ? `${monthLabel}: ${count(log.entries.length, 'entry', 'entries')} on ${dayWords(savedDays)}. Last upload ${log.lastSaved.fileName}${log.lastSaved.by ? ` by ${log.lastSaved.by}` : ''}, ${new Date(log.lastSaved.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}.`
-            : `No output log for ${monthLabel}.`}
-        </span>
-        {note?.error && <span className="rpt-warn" role="alert">{note.error}</span>}
-        {note?.words && <span className="rpt-sub" role="status">{note.words}</span>}
-      </div>
+    <div className="drp drp--left olp" ref={rootRef}>
+      <input ref={input} type="file" hidden tabIndex={-1} accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+             onChange={(ev) => { const picked = ev.target.files?.[0]; ev.target.value = ''; onPick(picked); }} />
+      <button type="button" className={`drp-field${open ? ' drp-field--open' : ''}`} onClick={() => onOpen(!open)} aria-haspopup="dialog" aria-expanded={open}>
+        <i className="ti ti-file-spreadsheet" aria-hidden="true" />
+        <span className="drp-text">Output log</span>
+        <span className="olp-state">{savedDays.length ? count(savedDays.length, 'day') : 'None'}</span>
+        <i className="ti ti-chevron-down drp-caret" aria-hidden="true" />
+      </button>
+      {open && (
+        <div className="drp-pop olp-pop" role="dialog" aria-label={`Output log, ${monthLabel}`}>
+          <header className="olp-head">
+            <p className="olp-title">Output log</p>
+            <p className="olp-sub">{file ? 'Check before saving' : monthLabel}</p>
+          </header>
 
-      {file && (
-        <div className="stc" role="alertdialog" aria-labelledby="olu-title" aria-describedby="olu-what">
-          <i className="ti ti-file-spreadsheet stc__icon" aria-hidden="true" />
-          <div className="stc__body">
-            <p className="stc__title" id="olu-title">Save the output log from {file.name}?</p>
-            <ul className="stc__facts" id="olu-what">
-              <li>{count(file.entries.length, 'entry', 'entries')} with an actual output on {count(file.days.length, 'day')}, {dayName(file.days[0])} to {dayName(file.days[file.days.length - 1])}.</li>
-              {file.blank > 0 && <li>{count(file.blank, 'row has', 'rows have')} no actual output and will not be saved.</li>}
-              {file.undated > 0 && <li>{count(file.undated, 'row has', 'rows have')} no readable date and will not be saved.</li>}
-              <li>Entries already saved for these days will be replaced.</li>
-            </ul>
-          </div>
-          <div className="stc__actions">
-            <button type="button" className="sp4-ghost-btn stc__btn" onClick={onCancel} disabled={Boolean(note?.busy)}>Cancel</button>
-            <button type="button" className="sp4-submit-btn stc__btn" onClick={onSave} disabled={Boolean(note?.busy)}>Save</button>
-          </div>
+          {note?.error && <p className="olp-note olp-note--bad" role="alert"><i className="ti ti-alert-triangle" aria-hidden="true" /> {note.error}</p>}
+          {note?.words && <p className="olp-note olp-note--ok" role="status"><i className="ti ti-check" aria-hidden="true" /> {note.words}</p>}
+
+          {file ? (
+            <>
+              <p className="olp-file"><i className="ti ti-file-spreadsheet" aria-hidden="true" /> {file.name}</p>
+              <Figures cells={[['Entries', file.entries.length], ['Days', file.days.length], ['Output blank', file.blank], ...(file.undated ? [['Date missing', file.undated]] : [])]} />
+              <p className="olp-text">{dayName(file.days[0])} to {dayName(file.days[file.days.length - 1])}. Entries already saved for these days will be replaced.</p>
+              <div className="olp-foot">
+                <button type="button" className="olp-btn" onClick={onCancel} disabled={busy}>Cancel</button>
+                <button type="button" className="olp-btn olp-btn--go" onClick={onSave} disabled={busy}>{note?.busy ?? 'Save'}</button>
+              </div>
+            </>
+          ) : savedDays.length ? (
+            <>
+              <Figures cells={[['Entries', log.entries.length], ['Days', savedDays.length], ...(held ? [['Left out of report', held.length]] : [])]} />
+              <dl className="olp-facts">
+                <div><dt>Days</dt><dd>{dayWords(savedDays)}</dd></div>
+                <div><dt>File</dt><dd>{log.lastSaved.fileName}</dd></div>
+                <div><dt>Uploaded</dt><dd>{[log.lastSaved.by, new Date(log.lastSaved.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })].filter(Boolean).join(', ')}</dd></div>
+              </dl>
+              {held?.length > 0 && (
+                <section className="olp-held" aria-label="Left out of the report">
+                  <p className="olp-held__h">Left out of the report</p>
+                  <ul>
+                    {held.map((h, i) => (
+                      <li key={`${h.sheet ?? ''}|${h.row}|${i}`}>
+                        <span className="olp-held__unit">{h.machine}</span>
+                        <span className="olp-held__out">{qty(h.actual)} {h.unit ?? ''}</span>
+                        <span className="olp-held__why">{WHY[h.why](h)}</span>
+                        <span className="olp-held__at">{dayName(h.day).replace(/ \d{4}$/, '')}{h.row ? `, row ${h.row}` : ''}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+              <div className="olp-foot">{choose('Upload updated file', true)}</div>
+            </>
+          ) : (
+            <>
+              <p className="olp-text">{log ? 'No output log has been uploaded for this month. Upload the Excel file to add planned and actual output to the report.' : 'Reading the output log…'}</p>
+              <div className="olp-foot">{choose('Upload Excel file')}</div>
+            </>
+          )}
         </div>
       )}
-
-      {held?.length > 0 && (
-        <details className="olu__held">
-          <summary>{count(held.length, 'log entry was', 'log entries were')} left out of this report</summary>
-          <div className="olu__scroll">
-            <table className="sp4-table rpt-table">
-              <thead><tr><th scope="col">Date</th><th scope="col">Unit</th><th scope="col" className="rpt-num">Actual output</th><th scope="col">Reason</th><th scope="col">Excel row</th></tr></thead>
-              <tbody>
-                {held.map((h, i) => (
-                  <tr key={`${h.sheet ?? ''}|${h.row}|${i}`} className="sp4-tr">
-                    <td>{dayName(h.day)}</td><td>{h.machine}</td><td className="rpt-num">{qty(h.actual)} {h.unit ?? ''}</td>
-                    <td>{WHY[h.why](h)}</td><td>{h.sheet ? `${h.sheet}, ` : ''}{h.row ?? '-'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </details>
-      )}
-    </section>
+    </div>
   );
 }
+
+const Figures = ({ cells }) => (
+  <dl className="olp-figs">
+    {cells.map(([label, n]) => <div key={label}><dt>{label}</dt><dd>{n.toLocaleString('en-GB')}</dd></div>)}
+  </dl>
+);
