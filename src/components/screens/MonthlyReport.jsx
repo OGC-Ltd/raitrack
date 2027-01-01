@@ -154,6 +154,9 @@ async function loadWialonFaultData({ orgId, from, to, signal, only = null }) {
     kind,
     episodes: rows.reduce((sum, row) => sum + row.episodes, 0),
     seconds: rows.reduce((sum, row) => sum + row.totalSeconds, 0),
+    units: rows.length,
+    // The unit with most of them, which the report names where it has the better part
+    top: rows.reduce((best, row) => (row.episodes > (best?.episodes ?? 0) ? { plate: row.plate, episodes: row.episodes } : best), null),
   })).filter((row) => row.episodes > 0)
     .sort((a, b) => b.episodes - a.episodes || a.kind.localeCompare(b.kind));
 

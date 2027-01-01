@@ -28,6 +28,7 @@ import { C, n0, n1, pct, icon } from './monthlyReportDoc';
 import { timeWords } from './execReportDoc';
 import { KES_PER_LITRE } from '../api/analytics';
 import { whenLabel } from '../api/incidents';
+import { weekDays } from './execReport';
 
 /** The design's palette (3 December 2026 sample), on our letterhead. */
 const P = {
@@ -773,6 +774,11 @@ ${takeaway('n2.take.off', off.length
 
 // ── Page 4: Fleet utilization ───────────────────────────────────────────────
 
+/** Units listed as not having worked. */
+const IDLE_ROWS = 15;
+/** A group is called the weakest when this far below the fleet's share. */
+const CLEARLY_BEHIND = 0.05;
+
 function p4(rep, ctx) {
   const u = rep.use;
   const reporting = u.reporting ?? u.units;
@@ -781,9 +787,13 @@ function p4(rep, ctx) {
   const shareOf = workedShareOf;
   const groups = [...u.byGroup].filter((g) => g.units > 0).sort((x, y) => (shareOf(y) ?? -1) - (shareOf(x) ?? -1));
   const avg = reporting ? u.worked / reporting : 0;
-  const idle = u.idle ?? [];
-  const shown = idle.slice(0, 8);
+  // Only the units that sent data: nothing can be said of the work of one that did not (a report
+  // saved before 1 Jan 2027 does not say which those are, and keeps its list)
+  const idle = (u.idle ?? []).filter((r) => !r.noData);
+  const shown = idle.slice(0, IDLE_ROWS);
   const worstGroup = [...groups].sort((a, b) => notWorking(b) - notWorking(a))[0];
+  const weakest = groups.filter((g) => shareOf(g) != null).pop();
+  const behind = weakest && avg - shareOf(weakest) >= CLEARLY_BEHIND ? weakest : null;
   const bandCols = [['Activity'], ['25+ days', true], ['21+ days', true], ['15+ days', true]];
   const bandDataCurrent = (bands) => ['twentyFivePlus', 'twentyOnePlus', 'fifteenPlus'].every((key) => Number.isFinite(bands?.[key]));
   const bandsCurrent = u.split
@@ -800,7 +810,7 @@ function p4(rep, ctx) {
       bandRow('Machinery and equipment (engine days)', u.split.dayBands?.machinery, 'use.split.dayBands.machinery'),
       bandRow('Other vehicles (moved days)', u.split.dayBands?.vehicles, 'use.split.dayBands.vehicles'),
     ]
-    : [bandRow('Units (moved days)', u.dayBands, 'use.bands')];
+    : [bandRow('Units (active days)', u.dayBands, 'use.bands')];
   const dayGroupCols = [['Group'], ['Units reaching 25+ days', true], ['Most worked unit'], ['Days active / month', true]];
   const dayGroupRows = (u.dayGroups ?? []).map((g) => {
     const key = `use.dayGroups.${g.kind}`;
@@ -808,7 +818,7 @@ function p4(rep, ctx) {
     const top = g.topUnit;
     return [
       esc(g.label),
-      `${F(`${key}.units25Plus`, n0(g.units25Plus))} / ${n0(g.units)} (${share})`,
+      `${F(`${key}.units25Plus`, n0(g.units25Plus))} / ${n0(g.reporting ?? g.units)} (${share})`,
       top ? `<span class="group-top-unit">${esc(top.plate)}</span>` : '–',
       top ? `${F(`${key}.topUnit.days`, n0(top.days))} days (${F(`${key}.topUnit.share`, pct(top.share))})` : '–',
     ];
@@ -817,16 +827,20 @@ function p4(rep, ctx) {
   const idleReporting = u.glance?.idleReporting ?? 0;
   const byDays = rep.group ? '' : `${secTitle('Units worked more than 25 days', 'group share; each group’s most-worked unit')}
 ${u.dayGroups ? table(dayGroupCols, dayGroupRows, null, 'group-day-table') : '<p class="none">Run the report again to calculate group activity.</p>'}
-<p class="note">Group % is units reaching 25+ days ÷ group size; top-unit % is qualifying days ÷ ${rep.period.complete ? 'calendar days in the month' : 'days in the month so far'}.</p>`;
+<p class="note">Group % is units reaching 25+ days ÷ the group’s units with data; top-unit % is qualifying days ÷ ${rep.period.complete ? 'calendar days in the month' : 'days in the month so far'}.</p>`;
   // What the page holds, in table rows: where the groups are many, the 25+ days table and the
   // insight go on a page of their own rather than off the foot of this one
   const chartRows = rep.group ? 0 : ctx.wide ? groups.length + 2.5 : groups.length + groups.filter((g) => !g.noDistance).length + 5;
-  const rowsUsed = bandRows.length + 3 + chartRows + (idleReporting > 0 ? 1 : 0) + shown.length + 3 + (byDays ? dayGroupRows.length + 4 : 0);
+  // On the wide page a longer list stands in two columns, so the page need not turn for it
+  const idleCols = ctx.wide && shown.length > 6 ? 2 : 1;
+  const idleDeep = Math.ceil(shown.length / idleCols);
+  const rowsUsed = bandRows.length + 3 + chartRows + (idleReporting > 0 ? 1 : 0) + idleDeep + 3 + (byDays ? dayGroupRows.length + 4 : 0);
   const splits = Boolean(byDays) && rowsUsed > (ctx.wide ? 30 : 46);
   const insight = takeaway('n2.take.use',
     avg >= 0.6
-      ? `<b>${n0(u.worked)} of the ${n0(reporting)} units with data worked this month (${pct(avg)})</b>${u.km > 0 ? `, covering ${n0(u.km)} km` : ''}.${worstGroup && notWorking(worstGroup) ? ` ${esc(worstGroup.label)} is the weakest group, ${n0(notWorking(worstGroup))} of the ${n0(seen(worstGroup))} units it reported on standing.` : ''}`
+      ? `<b>${n0(u.worked)} of the ${n0(reporting)} units with data worked this month (${pct(avg)})</b>${u.km > 0 ? `, covering ${n0(u.km)} km` : ''}.${behind ? ` ${esc(behind.label)} is the weakest group: ${n0(notWorking(behind))} of its ${n0(seen(behind))} units with data did not work.` : ''}`
       : `<b>${n0(Math.max(0, reporting - u.worked))} of the ${n0(reporting)} units with data did not work at all this month</b>${worstGroup && notWorking(worstGroup) ? `, ${n0(notWorking(worstGroup))} of them ${esc(worstGroup.label)}` : ''}. The ${splits ? 'table on the previous page' : 'table above'} starts that list, with the day each last moved. Whether that is repair, season, or simply no work asked of them is not something the trackers can say, and the ${n0(u.noData ?? 0)} units whose trackers sent nothing all month cannot be judged either way until the hardware is fixed.`);
+  const idleTable = (list) => table([['Unit'], ['Group'], ['Last moved'], ['Tracker']], list.map((r) => [plate(r.plate), esc(r.group), dayWords(r.lastMoved), r.silent ? 'Silent' : 'Reporting']));
   const first = `<h1 class="sm">Fleet utilization</h1>
 <div class="kpis" style="--n:5">
 ${kpi('Units in platform', F('use.units', n0(u.units)), rep.group ? esc(rep.group.label) : `${n0(rep.groups.length)} fleet ${plural(rep.groups.length, 'group')}`, 'truck')}
@@ -835,7 +849,7 @@ ${kpi('Share of serviceable units', pct(avg), 'of the units reporting telemetry'
 ${kpi('Distance covered', `${F('use.km', n0(u.km))} <span>km</span>`, u.kmPerWorkingDay != null ? `${n0(u.kmPerWorkingDay)} km per working unit a day` : '', 'road')}
 ${kpi('No data received', F('use.glance.idleSilent', n0(u.noData ?? 0)), 'tracker silent for the period', 'nosignal')}
 </div>
-${idleReporting > 0 ? '<p class="note">In service: the unit moved, or ran its engine, during the month.</p>' : ''}
+${idleReporting > 0 ? '<p class="note">In service: a vehicle moved 1 km or more in a day, or a machine ran its engine.</p>' : ''}
 ${secTitle('Active days by unit')}
 ${table(bandCols, bandRows, null, 'day-band-table')}
 ${!bandsCurrent ? '<p class="note">This saved report predates the current cumulative day bands. Run the report again to refresh these figures.</p>' : ''}
@@ -845,8 +859,8 @@ ${groups.some((g) => !seen(g)) ? `<p class="note">${esc(groups.filter((g) => !se
 </div>
 <div>${secTitle('Distance by group', 'km this month')}
 <div class="chart">${bars(groups.filter((g) => !g.noDistance).map((g) => ({ label: g.label, value: g.km, text: `${n0(g.km)} km` })), { colour: P.navy })}</div></div></div>`}
-${secTitle('Units that did not work')}
-${table([['Unit'], ['Group'], ['Last moved'], ['Tracker']], shown.map((r) => [plate(r.plate), esc(r.group), dayWords(r.lastMoved), r.silent ? 'Silent' : 'Reporting']))}
+${secTitle('Units that did not work', idle.length > shown.length ? `${n0(shown.length)} of ${n0(idle.length)} units that sent data` : idle.length ? `${n0(idle.length)} ${plural(idle.length, 'unit')} that sent data` : '')}
+${!idle.length ? '<p class="none">Every unit that sent data worked.</p>' : idleCols === 1 ? idleTable(shown) : `<div class="two">${idleTable(shown.slice(0, idleDeep))}${idleTable(shown.slice(idleDeep))}</div>`}
 ${splits ? '' : `${byDays}
 ${insight}`}`;
   return splits ? [first, `<h1 class="sm">Fleet utilization (continued)</h1>
@@ -939,9 +953,17 @@ const FAULT_KIND_LABELS = {
   fuel_probe_fault: 'Probe fault',
 };
 const faultKindLabel = (kind) => FAULT_KIND_LABELS[kind] ?? kind;
+/** The kind and its message, said once where the message opens with the kind's own words. */
+const faultText = ({ kind, detail }) => (!detail ? faultKindLabel(kind) : detail.startsWith(faultKindLabel(kind)) ? detail : `${faultKindLabel(kind)} — ${detail}`);
 
 /** Table rows a System health page has room for: under the cards and the chart, and on a page of its own. */
 const HEALTH_ROWS = { wide: { first: 21, next: 31, columns: 2 }, tall: { first: 39, next: 49, columns: 1 } };
+
+/** A row's height in lines of the table: a long error type folds, sooner in a half-width column. */
+const rowLines = (row, half) => {
+  const longest = Math.max(...row.map((c) => String(c).replace(/<[^>]*>/g, '').length));
+  return 1 + 0.65 * (Math.ceil(longest / (half ? 73 : 120)) - 1);
+};
 
 /**
  * The page's tables dealt over as many pages as they need, the insight closing the last: a fleet with
@@ -958,11 +980,15 @@ function healthPages(head, blocks, insight, room) {
       if (left < 3 + Math.min(3, b.rows.length - i)) turn();
       // On the wide page a long list runs in two columns, which halves its pages
       const columns = room.columns > 1 && b.rows.length - i > left - 3 ? room.columns : 1;
-      const some = b.rows.slice(i, i + (left - 3) * columns);
-      const deep = Math.ceil(some.length / columns);
-      const body = columns === 1 ? table(b.cols, some) : `<div class="two">${table(b.cols, some.slice(0, deep))}${table(b.cols, some.slice(deep))}</div>`;
-      add(`<div>${secTitle(i ? `${b.title} (continued)` : b.title)}${body}</div>`, deep + 3);
-      i += some.length;
+      const lines = (list) => list.reduce((n, row) => n + rowLines(row, columns > 1), 0);
+      // The first column takes its rows up to the foot, or half of what is left where all of it fits
+      const fit = (from, most) => { let n = from, used = 0; while (n < b.rows.length && (n === from || used + rowLines(b.rows[n], columns > 1) <= most)) used += rowLines(b.rows[n++], columns > 1); return n; };
+      const mid = fit(i, columns > 1 ? Math.min(left - 3, lines(b.rows.slice(i)) / 2 + 1) : left - 3);
+      const end = columns > 1 ? fit(mid, left - 3) : mid;
+      const one = b.rows.slice(i, mid), two = b.rows.slice(mid, end);
+      const body = columns === 1 ? table(b.cols, one) : `<div class="two">${table(b.cols, one)}${table(b.cols, two)}</div>`;
+      add(`<div>${secTitle(i ? `${b.title} (continued)` : b.title)}${body}</div>`, Math.max(lines(one), lines(two)) + 3);
+      i = end;
     }
   }
   if (left < 4) turn();
@@ -978,6 +1004,8 @@ function pH(rep, ctx) {
   const probeFaults = byKind.filter((row) => row.kind.startsWith('fuel_probe'));
   const gnss = byKind.find((row) => row.kind === 'gnss_fault');
   const gnssEpisodes = w?.gnssEpisodes ?? gnss?.episodes ?? 0;
+  // One unit with half the GNSS faults or more is named: it is one repair, not a fleet's problem
+  const gnssTop = gnss?.top && gnss.units > 1 && gnss.top.episodes / gnss.episodes >= 0.5 ? `, ${n0(gnss.top.episodes)} of the faults on ${plate(gnss.top.plate)}` : '';
   const gnssHours = w?.gnssHours ?? Math.round((gnss?.seconds ?? 0) / 3600);
   const probeEpisodes = w?.probeEpisodes ?? probeFaults.reduce((sum, row) => sum + row.episodes, 0);
   const probeUnits = Number.isFinite(w?.probeUnits) ? w.probeUnits : null;
@@ -988,14 +1016,14 @@ function pH(rep, ctx) {
     ...(w?.openDetails ?? []).map((row) => ({ ...row, status: 'Open' })),
     ...(w?.resolvedDetails ?? []).map((row) => ({ ...row, status: 'Resolved' })),
   ].map((row) => [
-    esc(`${faultKindLabel(row.kind)}${row.detail ? ` — ${row.detail}` : ''}`),
+    esc(faultText(row)),
     row.status,
     n0(row.episodes),
     n0(row.units),
   ]);
   const openCaseRows = (w?.openCases ?? []).map((row) => [
     plate(row.plate),
-    esc(`${faultKindLabel(row.kind)}${row.detail ? ` — ${row.detail}` : ''}`),
+    esc(faultText(row)),
     esc(whenLabel(row.startedAt)),
   ]);
   const openCasesAvailable = Array.isArray(w?.openCases);
@@ -1021,8 +1049,8 @@ function pH(rep, ctx) {
   ];
   const head = `<h1 class="sm">System health and maintenance</h1>
     <div class="kpis" style="--n:3">
-    ${kpi('Tracker faults', available ? F('wialon.insights.units', n0(s.units)) : '–', available ? `${F('wialon.insights.episodes', n0(s.episodes))} episodes${statusesAvailable ? `, <b>${F('wialon.resolvedEpisodes', n0(resolvedEpisodes))} resolved</b>, <b>${F('wialon.unresolvedEpisodes', n0(unresolvedEpisodes))} unresolved</b>` : ', fault status unavailable'}` : 'Wialon data unavailable', 'nosignal')}
-${kpi('GNSS faults', available ? F('wialon.gnssEpisodes', n0(gnssEpisodes)) : '–', available ? `${F('wialon.gnssHours', n0(gnssHours))} ${plural(gnssHours, 'hour')} total` : 'Wialon data unavailable', 'gauge')}
+    ${kpi('Units with faults', available ? F('wialon.insights.units', n0(s.units)) : '–', available ? `${F('wialon.insights.episodes', n0(s.episodes))} episodes${statusesAvailable ? `, <b>${F('wialon.resolvedEpisodes', n0(resolvedEpisodes))} resolved</b>, <b>${F('wialon.unresolvedEpisodes', n0(unresolvedEpisodes))} unresolved</b>` : ', fault status unavailable'}` : 'Wialon data unavailable', 'nosignal')}
+${kpi('GNSS faults', available ? F('wialon.gnssEpisodes', n0(gnssEpisodes)) : '–', available ? `${F('wialon.gnssHours', n0(gnssHours))} ${plural(gnssHours, 'hour')} total${gnssTop}` : 'Wialon data unavailable', 'gauge')}
 ${kpi('Probe faults', available ? F('wialon.probeEpisodes', n0(probeEpisodes)) : '–', available ? probeUnits == null ? 'Unit count unavailable' : `${F('wialon.probeUnits', n0(probeUnits))} ${plural(probeUnits, 'unit')} affected` : 'Wialon data unavailable', 'drop')}
 </div>
     <div>${secTitle('Fault episodes by type')}
@@ -1041,15 +1069,22 @@ export function direction(first, last) {
   return d > 0 ? { word: `up ${pct(d)} on the first`, down: false } : { word: `down ${pct(-d)} on the first`, down: true };
 }
 
-/** One week chart: the bars, and whether the last week stands above or below the first. */
-function weekChart(title, items, colour, better = 'down') {
-  const list = items.filter((x) => Number.isFinite(x.value));
-  const dir = direction(list[0]?.value, list[list.length - 1]?.value);
+/**
+ * One week chart: the bars, and whether the last week stands above or below the first. The two are
+ * compared on a daily average, as on page 1: the last week has 8 to 10 days against the first's
+ * seven. `perDay`: an item's own daily figure, where its value over its days is not one.
+ */
+function weekChart(rep, title, items, colour, better = 'down', what = 'per day, ') {
+  const list = items.map((x, i) => {
+    const days = weekDays(rep.weeks[i], rep.period);
+    return 'perDay' in x ? x.perDay : Number.isFinite(x.value) && days > 0 ? x.value / days : null;
+  }).filter(Number.isFinite);
+  const dir = direction(list[0], list[list.length - 1]);
   const good = dir && dir.down != null ? (better === 'down') === dir.down : null;
   const tone = good == null ? P.mut : good ? P.teal : P.red;
   const mark = good == null ? '' : dir.down ? '▼ ' : '▲ ';
   return `<div>${secTitle(title)}<div class="chart">${bars(items, { colour })}
-${dir ? `<div class="trend" style="color:${tone}">${mark}${esc(`last week ${dir.word}`)}</div>` : ''}</div></div>`;
+${dir ? `<div class="trend" style="color:${tone}">${mark}${esc(`${what}last week ${dir.word}`)}</div>` : ''}</div></div>`;
 }
 
 function p7(rep, ctx) {
@@ -1062,15 +1097,15 @@ function p7(rep, ctx) {
   const cane = rep.group ? null : wb?.flow?.byWeek;
   const charts = [
     cane
-      ? weekChart('Cane received', cane.map((w) => ({ label: w.label, value: w.tonnes, text: `${n0(w.tonnes)} t` })), P.navy, 'up')
+      ? weekChart(rep, 'Cane received', cane.map((w) => ({ label: w.label, value: w.tonnes, text: `${n0(w.tonnes)} t` })), P.navy, 'up')
       : wb
-      ? weekChart('Tonnage weighed', wb.byWeek.map((w) => ({ label: w.label, value: w.tonnes, text: `${n0(w.tonnes)} t` })), P.navy, 'up')
-      : weekChart('Distance covered', u.weeks.map((w) => ({ label: w.label, value: w.km, text: `${n0(w.km)} km` })), P.navy, 'up'),
-    weekChart('Units that moved', u.weeks.map((w) => ({ label: w.label, value: w.moved ?? null })), P.teal, 'up'),
-    weekChart('Overspeeds', s.weeks.map((w) => ({ label: w.label, value: w.events })), P.red, 'down'),
+      ? weekChart(rep, 'Tonnage weighed', wb.byWeek.map((w) => ({ label: w.label, value: w.tonnes, text: `${n0(w.tonnes)} t` })), P.navy, 'up')
+      : weekChart(rep, 'Distance covered', u.weeks.map((w) => ({ label: w.label, value: w.km, text: `${n0(w.km)} km` })), P.navy, 'up'),
+    weekChart(rep, 'Units that moved', u.weeks.map((w) => ({ label: w.label, value: w.moved ?? null, perDay: w.movedPerDay ?? null })), P.teal, 'up', 'units moving per day, '),
+    weekChart(rep, 'Overspeeds', s.weeks.map((w) => ({ label: w.label, value: w.events })), P.red, 'down'),
     r?.weeks
-      ? weekChart('Repairs opened', r.weeks.map((w) => ({ label: w.label, value: w.opened, text: `${n0(w.opened)} in, ${n0(w.released)} out` })), P.amber, 'down')
-      : weekChart('Confirmed theft, litres', f.weeks.map((w) => ({ label: w.label, value: w.theftL, text: `${n0(w.theftL)} L` })), P.amber, 'down'),
+      ? weekChart(rep, 'Repairs opened', r.weeks.map((w) => ({ label: w.label, value: w.opened, text: `${n0(w.opened)} in, ${n0(w.released)} out` })), P.amber, 'down')
+      : weekChart(rep, 'Confirmed theft, litres', f.weeks.map((w) => ({ label: w.label, value: w.theftL, text: `${n0(w.theftL)} L` })), P.amber, 'down'),
   ];
   return `<h1 class="sm">The month in detail</h1>
 <div class="narrative">${W('n2.weeks.intro', intro)}</div>

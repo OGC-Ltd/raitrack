@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { buildExecReport } from './execReport';
+import { buildExecReport, weekDays, faultDetailRows } from './execReport';
 import { execReport2Html, direction, roundParts, fewUnits } from './execReport2Doc';
 import { applyEdits } from './execEdits';
-import { monthUnits } from './monthlyReport';
+import { monthUnits, monthWeeks, monthPeriod, isMachine } from './monthlyReport';
 
 const at = (s) => Date.parse(`${s}+03:00`);
 const NOW = at('2026-11-27T12:00:00');
@@ -105,7 +105,7 @@ describe('Monthly report 2, the document', () => {
     expect(use.worked + use.glance.idleReporting + use.noData).toBe(use.units);
     const { html } = docOf(report);
     expect(html).toContain('<span class="fig" data-fig="use.glance.idleReporting">1</span> other reported but did not work');
-    expect(html).toContain('In service: the unit moved, or ran its engine, during the month.');
+    expect(html).toContain('In service: a vehicle moved 1 km or more in a day, or a machine ran its engine.');
   });
 
   it('keeps the plain in-service wording when every reporting unit worked', () => {
@@ -114,7 +114,7 @@ describe('Monthly report 2, the document', () => {
     const { html } = docOf(buildExecReport(input));
     expect(html).toContain('<div class="sub">moved, or ran their engine</div>');
     expect(html).not.toContain('reported but did not work');
-    expect(html).not.toContain('In service: the unit moved');
+    expect(html).not.toContain('In service: a vehicle moved');
   });
 
   it('shows editable moved-day bands on the non-split utilization page', () => {
@@ -557,7 +557,7 @@ describe('Monthly report 2, the document', () => {
     expect(html).toContain('<div class="kpis" style="--n:3">');
     expect(html).not.toContain('Repairs outstanding');
     expect(html).not.toContain('Repairs this month');
-    expect(html).toContain('<div class="lbl">Tracker faults</div><div class="val"><span class="fig" data-fig="wialon.insights.units">9</span></div>');
+    expect(html).toContain('<div class="lbl">Units with faults</div><div class="val"><span class="fig" data-fig="wialon.insights.units">9</span></div>');
     expect(html).toContain('data-fig="wialon.insights.episodes">14</span> episodes, <b><span class="fig" data-fig="wialon.resolvedEpisodes">11</span> resolved</b>, <b><span class="fig" data-fig="wialon.unresolvedEpisodes">3</span> unresolved</b>');
     expect(html).toContain('data-fig="wialon.resolvedEpisodes">11</span> resolved;');
     expect(html).toContain('data-fig="wialon.unresolvedEpisodes">3</span> remain open.');
@@ -746,6 +746,111 @@ describe('Monthly report 2, the document', () => {
 });
 
 describe('Monthly report 2, the January 2027 review', () => {
+  const SITE = [
+    { id: 'KHMA 919M', name: 'KHMA 919M', vehicleId: 'm1', regPlate: 'KHMA 919M', vehicleType: 'TRUCK' },
+    { id: 'KBU 735P', name: 'KBU 735P', vehicleId: 't1', regPlate: 'KBU 735P', vehicleType: 'TRUCK' },
+    { id: 'KTCB 497Z', name: 'KTCB 497Z', vehicleId: 't2', regPlate: 'KTCB 497Z', vehicleType: 'TRUCK' },
+    { id: 'KCA 001A', name: 'KCA 001A', vehicleId: 't3', regPlate: 'KCA 001A', vehicleType: 'TRUCK' },
+    { id: 'KCA 002A', name: 'KCA 002A', vehicleId: 't4', regPlate: 'KCA 002A', vehicleType: 'TRUCK' },
+  ];
+  const still = (count) => usageOf(Object.fromEntries(Array.from({ length: count }, (_, i) => [i + 1, 0])));
+  const driven = (count) => usageOf(Object.fromEntries(Array.from({ length: count }, (_, i) => [i + 1, 20])));
+
+  it('a machine works by its engine; a truck or a tractor that only idles does not', () => {
+    // all three stand still with the engine on an hour a day; KCA 001A drives; KCA 002A sends nothing
+    const report = buildExecReport(base({ vehicles: SITE, overspeeds: new Map(), usage: new Map([['m1', still(26)], ['t1', still(26)], ['t2', still(26)], ['t3', driven(26)]]) }));
+    expect(report.use).toMatchObject({ units: 5, worked: 2, reporting: 4 });
+    expect(report.use.dayBands).toEqual({ twentyFivePlus: 2, twentyOnePlus: 2, fifteenPlus: 2 });
+    expect(report.use.idle.filter((u) => !u.noData).map((u) => u.plate).sort()).toEqual(['KBU 735P', 'KTCB 497Z']);
+    const { html } = docOf(report);
+    expect(html).toContain('Units (active days)');
+    expect(html).toContain('2 units that sent data');
+    const list = html.slice(html.indexOf('Units that did not work'), html.indexOf('Units worked more than 25 days'));
+    expect(list).toContain('KBU 735P');
+    expect(list).not.toContain('KCA 002A');      // nothing can be said of a silent unit's work
+  });
+
+  it('a machine that moved one day and ran its engine on others is active on all of them', () => {
+    const usage = still(14);
+    usage.days['2026-10-15'] = { ...dayRec(5, '15'), engineOnMin: 0 };
+    const report = buildExecReport(base({ vehicles: SITE, overspeeds: new Map(), usage: new Map([['m1', usage]]) }));
+    expect(report.use.dayBands.fifteenPlus).toBe(1);
+  });
+
+  it('isMachine: by type, by name and by heavy machinery plate, never a tractor or a truck', () => {
+    const named = (name, vehicleType = 'TRUCK') => isMachine({ id: name, name, regPlate: name, vehicleType });
+    for (const n of ['KHMA 520K', 'SEM 919', 'CAT 214B', 'OLD PONTOON 322', 'BACKHOE N3192768', 'D6KXPC 00668', 'SHOVEL-SEM 665K', 'West Sugar-CH27112', 'ZPBE02572']) expect([n, named(n)]).toEqual([n, true]);
+    for (const n of ['KTCB 497Z', 'KCE 805Z', 'KBU 735P']) expect([n, named(n)]).toEqual([n, false]);
+    expect(isMachine({ id: 'SAME 9358', name: 'SAME 9358', regPlate: 'KMHA 326X', vehicleType: 'TRACTOR' })).toBe(false);
+  });
+
+  it('a group’s 25+ share is of its units with data', () => {
+    const report = buildExecReport(base({ vehicles: SITE.slice(3), overspeeds: new Map(), usage: new Map([['t3', driven(26)]]) }));
+    const [group] = report.use.dayGroups;
+    expect(group).toMatchObject({ units: 2, reporting: 1, units25Plus: 1, share25Plus: 1 });
+    expect(docOf(report).html).toContain(`.units25Plus">1</span> / 1`);
+    expect(docOf(report).html).toContain('the group’s units with data');
+  });
+
+  it('names a weakest group only when it is clearly behind', () => {
+    const r = buildExecReport(base());
+    r.use = { ...r.use, units: 200, reporting: 200, worked: 180, byGroup: [
+      { kind: 'a', label: 'Trucks', units: 100, reporting: 100, worked: 91, share: 0.91, km: 1, idle: 9 },
+      { kind: 'b', label: 'Tractors', units: 100, reporting: 100, worked: 89, share: 0.89, km: 1, idle: 11 },
+    ] };
+    expect(docOf(r).html).not.toContain('weakest group');
+    r.use.worked = 160;
+    r.use.byGroup[1] = { ...r.use.byGroup[1], worked: 69, share: 0.69, idle: 31 };
+    expect(docOf(r).html).toContain('Tractors is the weakest group: 31 of its 100 units with data did not work.');
+  });
+
+  it('compares weeks by the day: ten days of the same pace are no increase', () => {
+    const report = buildExecReport(base());
+    report.safety.weeks = report.safety.weeks.map((w, i) => ({ ...w, events: [70, 70, 70, 100][i] }));
+    expect(docOf(report).html).toContain('per day, last week about the same as the first');
+    // v1 to v4 by unit-days: 3 in the first 7 days, 2 in the last 10
+    expect(report.use.weeks.map((w) => w.movedPerDay)).toEqual([3 / 7, 1 / 7, 1 / 7, 2 / 10]);
+    expect(docOf(report).html).toContain('units moving per day, last week down 53% on the first');
+  });
+
+  it('the GNSS card names the unit that has most of the faults, and only then', () => {
+    const withTop = (episodes) => docOf(buildExecReport(base({ wialon: { insights: { episodes: 117, units: 8, openNow: 0, byKind: [{ kind: 'gnss_fault', episodes: 117, units: 8, seconds: 3600, top: { plate: 'KHMA 403U', episodes } }] }, probeUnits: 0, openDetails: [], resolvedDetails: [], openCases: [] } }))).html;
+    expect(withTop(106)).toContain('106 of the faults on');
+    expect(withTop(40)).not.toContain('of the faults on');
+  });
+
+  it('a fault whose message repeats its kind is said once', () => {
+    const wialon = { insights: { episodes: 1, units: 1, openNow: 1, byKind: [{ kind: 'power_cut', episodes: 1, units: 1, seconds: 0 }] }, probeUnits: 0, resolvedDetails: [],
+      openDetails: [{ kind: 'power_cut', detail: 'Vehicle battery disconnected', episodes: 1, units: 1 }],
+      openCases: [{ plate: 'KCH 012A', kind: 'power_cut', detail: 'Vehicle battery disconnected (supply 0.00 V)', startedAt: '2026-10-05T08:00:00Z' }] };
+    const { html } = docOf(buildExecReport(base({ wialon })));
+    expect(html).not.toContain('Vehicle battery disconnected — ');
+    expect(html).toContain('Vehicle battery disconnected (supply 0.00 V)');
+  });
+
+  it('a list of standing units too long for one column stands in two on the wide page', () => {
+    const report = buildExecReport(base());
+    report.use.idle = Array.from({ length: 11 }, (_, i) => ({ plate: `KZB ${100 + i}C`, group: 'Trucks', lastMoved: null, silent: false, noData: false }));
+    const page = (landscape) => pagesOf(docOf(report, { landscape }).html).find((p) => p.includes('Units that did not work'));
+    for (const landscape of [true, false]) for (let i = 0; i < 11; i++) expect(page(landscape).split(`KZB ${100 + i}C`)).toHaveLength(2);
+    expect(page(true).match(/<th[^>]*>Last moved/g)).toHaveLength(2);
+    expect(page(false).match(/<th[^>]*>Last moved/g)).toHaveLength(1);
+  });
+
+  it('a battery disconnection is one fault type, whatever its supply voltage', () => {
+    const c = (vehicleId, v) => ({ kind: 'power_cut', vehicleId, detail: `Vehicle battery disconnected (supply ${v} V)` });
+    const rows = faultDetailRows([c('a', '0.00'), c('a', '3.40'), c('b', '4.10')]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ detail: 'Vehicle battery disconnected', episodes: 3, units: 2 });
+  });
+
+  it('a running month’s last week is taken over the days it has had', () => {
+    const [, , , last] = monthWeeks(monthPeriod('2026-10', NOW));
+    expect(weekDays(last, { to: last.to })).toBe(10);
+    expect(weekDays(last, { to: last.from + 3 * 86_400_000 })).toBe(3);
+    expect(weekDays(last, { to: last.from - 1 })).toBe(0);
+  });
+
   const text = (html) => html.replace(/<style>[\s\S]*?<\/style>/, '').replace(/<[^>]+>/g, '');
   const pagesOf = (html) => html.split('<div class="page">').slice(1);
   const belts = (seatbelt, days) => [{ unit: unit('KCH 012A'), accel: 0, brake: 0, corner: 0, seatbelt, phone: 0, covered: 0, days }];

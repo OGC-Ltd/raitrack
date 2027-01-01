@@ -84,7 +84,8 @@ export function applyEdits(base, edits = {}) {
     const key = `use.dayGroups.${g.kind}`;
     g.units = u.byGroup.find((x) => x.kind === g.kind)?.units ?? g.units;
     g.units25Plus = v(`${key}.units25Plus`, g.units25Plus);
-    g.share25Plus = v(`${key}.share25Plus`, g.units ? g.units25Plus / g.units : null);
+    const of = g.reporting ?? g.units;
+    g.share25Plus = v(`${key}.share25Plus`, of ? g.units25Plus / of : null);
     if (g.topUnit) {
       g.topUnit.days = v(`${key}.topUnit.days`, g.topUnit.days);
       g.topUnit.share = v(`${key}.topUnit.share`, g.topUnit.daysInPeriod ? g.topUnit.days / g.topUnit.daysInPeriod : null);

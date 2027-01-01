@@ -18,7 +18,7 @@ import { overspeedRows, overspeedEvents, fleetDay } from './fleetReports';
 import { sectionOf } from './offlineReport';
 import { tripsOf } from './tankerTrips';
 import { ticketLoadForMonthReport } from './weighbridgeTonnage';
-import { monthPeriod, monthWeeks, weekOf, monthUnits, unitFinder, unitFigures, per1000, drainKind, drainLitres, MOVED_KM } from './monthlyReport';
+import { monthPeriod, monthWeeks, weekOf, monthUnits, unitFinder, unitFigures, isMachine, per1000, drainKind, drainLitres, MOVED_KM } from './monthlyReport';
 import { refuelsOf } from './fuelFilledReport';
 import { unreliableProbes } from './fuelProbeIssues';
 
@@ -114,7 +114,7 @@ export function scopeReads(reads, vehicles) {
 export function faultDetailRows(cases) {
   const m = new Map();
   for (const c of cases ?? []) {
-    const detail = String(c.detail ?? '').replace(/ \([0-9.]+ ?V\)$/, '');
+    const detail = String(c.detail ?? '').replace(/ \((supply )?[0-9.]+ ?V\)$/, '');
     const k = `${c.kind}|${detail}`;
     const e = m.get(k) ?? { kind: c.kind, detail, episodes: 0, who: new Set() };
     e.episodes += 1;
@@ -189,27 +189,32 @@ export function buildExecReport(o) {
   const total = (f) => sum(rows, f);
   const inGroup = (kind) => rows.filter((r) => r.kind === kind);
   const byHours = (r) => register != null && (HOUR_KINDS.has(r.kind) || r.unit.vehicles.some((v) => register.has(v.vehicleId)));
-  const didWork = (r) => (byHours(r) ? engineRan(r) : r.moved);
+  // Elsewhere a machine worked when its engine ran or it moved; every other unit when it moved
+  const machine = (r) => register == null && r.unit.vehicles.some(isMachine);
+  const didWork = (r) => (byHours(r) ? engineRan(r) : r.moved || (machine(r) && engineRan(r)));
 
   // ── Fleet use ────────────────────────────────────────────────────────────
   const km = total((r) => r.km);
   const worked = rows.filter(didWork);
   const moved = rows.filter((r) => r.moved);
   const unitDays = total((r) => r.movedDays);
-  const activeDaysOf = (r) => (byHours(r)
-    ? Object.values(r.engineDays ?? {}).filter((min) => min >= NOT_RUN_HOURS * 60).length
-    : r.movedDays);
+  const ranOn = (r) => Object.entries(r.engineDays ?? {}).filter(([, min]) => min >= NOT_RUN_HOURS * 60).map(([d]) => d);
+  const activeDaysOf = (r) => (byHours(r) ? ranOn(r).length
+    : machine(r) ? new Set([...ranOn(r), ...Object.entries(r.kmDays).filter(([, k]) => k >= MOVED_KM).map(([d]) => d)]).size
+      : r.movedDays);
   // A running month is judged on the days it has had: 27 of 27, not 27 of 31
   const daysSoFar = Math.min(period.days, Math.max(1, Math.ceil((period.to - period.from) / 86_400_000)));
   const dayGroups = groups.map((g) => {
     const mine = inGroup(g.kind);
     const units25Plus = mine.filter((r) => activeDaysOf(r) >= 25).length;
+    // Of the units that sent data, as every share on the page: a silent one cannot be seen to work
+    const reporting = mine.filter((r) => r.readings > 0).length;
     const top = mine.map((r) => ({ row: r, days: activeDaysOf(r) }))
       .filter((r) => r.days > 0)
       .sort((a, b) => b.days - a.days || b.row.km - a.row.km || a.row.unit.plate.localeCompare(b.row.unit.plate, 'en', { numeric: true }))[0];
     return {
-      kind: g.kind, label: g.label, units: mine.length, units25Plus,
-      share25Plus: mine.length ? units25Plus / mine.length : null,
+      kind: g.kind, label: g.label, units: mine.length, reporting, units25Plus,
+      share25Plus: reporting ? units25Plus / reporting : null,
       topUnit: top ? { plate: top.row.unit.plate, days: top.days, share: top.days / daysSoFar, daysInPeriod: daysSoFar } : null,
     };
   }).filter((g) => g.units > 0);
@@ -223,7 +228,7 @@ export function buildExecReport(o) {
   const use = {
     units: rows.length, worked: worked.length, workedShare: rows.length ? worked.length / rows.length : null,
     noData, reporting: rows.length - noData,
-    dayBands: movedDayBands(rows),
+    dayBands: register == null ? dayBands(rows, activeDaysOf) : movedDayBands(rows),
     dayGroups,
     km, kmPerWorkingDay: unitDays ? km / unitDays : null, workDays: unitDays, silent: silentRows.length,
     byGroup: groups.map((g) => {
@@ -237,11 +242,14 @@ export function buildExecReport(o) {
     }),
     // `moved`: how many units moved in that week, for the week-by-week page of Monthly report 2
     // (3 Dec 2026). A machine judged by its engine has no distance, so it is not counted here.
-    weeks: weeks.map((w, i) => ({ label: w.label, km: total((r) => r.kmWeek[i]), moved: rows.filter((r) => Object.entries(r.kmDays).some(([d, k]) => weekOf(d) === w.index && k >= MOVED_KM)).length, byGroup: Object.fromEntries(groups.map((g) => [g.kind, sum(inGroup(g.kind), (r) => r.kmWeek[i])])) })),
+    weeks: weeks.map((w, i) => ({ label: w.label, km: total((r) => r.kmWeek[i]), moved: rows.filter((r) => Object.entries(r.kmDays).some(([d, k]) => weekOf(d) === w.index && k >= MOVED_KM)).length,
+      // Units moving on an average day, for a fair comparison of weeks of different lengths
+      movedPerDay: weekDays(w, period) ? sum(rows, (r) => Object.entries(r.kmDays).filter(([d, k]) => weekOf(d) === w.index && k >= MOVED_KM).length) / weekDays(w, period) : null,
+      byGroup: Object.fromEntries(groups.map((g) => [g.kind, sum(inGroup(g.kind), (r) => r.kmWeek[i])])) })),
     // The fleet in three: worked, did not work (its tracker sent data), no data all month
     glance: { worked: worked.length, idleReporting: rows.filter((r) => !didWork(r) && sentData(r)).length, idleSilent: noData },
     idle: rows.filter((r) => !didWork(r))
-      .map((r) => ({ plate: r.unit.plate, group: fleetTypeLabel(r.kind), lastMoved: lastMovedDay(r), silent: silentKeys.has(r.unit.key) }))
+      .map((r) => ({ plate: r.unit.plate, group: fleetTypeLabel(r.kind), lastMoved: lastMovedDay(r), silent: silentKeys.has(r.unit.key), noData: !sentData(r) }))
       .sort((a, b) => (a.lastMoved ?? '').localeCompare(b.lastMoved ?? '') || a.plate.localeCompare(b.plate, 'en', { numeric: true })),
     most: [...moved].sort((a, b) => b.km - a.km).slice(0, 5).map((r) => ({ plate: r.unit.plate, group: fleetTypeLabel(r.kind), km: r.km })),
     least: [...moved].sort((a, b) => a.km - b.km).slice(0, 5).map((r) => ({ plate: r.unit.plate, group: fleetTypeLabel(r.kind), km: r.km })),
@@ -778,6 +786,9 @@ function withoutDistance(r) {
     breachWeek: r.breachWeek.map((b, i) => b - (r.nightWeek[i] ?? 0)), noDistance: true,
   };
 }
+/** The days of a week the period has reached: seven, more in the last, fewer in a running month. */
+export const weekDays = (w, period) => Math.max(0, Math.ceil((Math.min(w.to, period.to) - w.from) / 86_400_000));
+
 /** The engine ran NOT_RUN_HOURS or more on at least one day of the month. */
 const engineRan = (r) => Object.values(r.engineDays ?? {}).some((min) => min >= NOT_RUN_HOURS * 60);
 const dayBands = (list, daysFor) => {

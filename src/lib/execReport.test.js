@@ -382,8 +382,8 @@ describe('Monthly report 2', () => {
     // Page 1's "units that worked" counts by the same rule: four of five, not the two that moved
     expect(r.use).toMatchObject({ units: 5, worked: 4 });
     expect(applyEdits(r, {}).use.worked).toBe(4);
-    // Without FactorySuite every unit is judged on distance, as before
-    expect(buildExecReport(base({ vehicles: MUFINDI, usage, overspeeds: new Map() })).use.worked).toBe(2);
+    // Without FactorySuite too: a machine by its engine, a vehicle by distance (user, 1 Jan 2027)
+    expect(buildExecReport(base({ vehicles: MUFINDI, usage, overspeeds: new Map() })).use.worked).toBe(4);
 
     const { html } = execReportHtml(r, { companyName: 'Test', orgCode: 'KASULU', logos: { rai: '', ogc: '' }, now: NOW });
     expect(html).toContain('Other machines, engine hours');
