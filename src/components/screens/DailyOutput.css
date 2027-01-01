@@ -47,7 +47,7 @@
 
 .dop-scroll { margin: 0 var(--sp4-gutter); border: 1px solid var(--sp4-line); border-radius: 10px; }
 .dop-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
-.dop-table th, .dop-table td { padding: 0 10px; text-align: right; white-space: nowrap; }
+.dop-table th, .dop-table td { padding: 0 8px; text-align: right; white-space: nowrap; }
 .dop-table .l { text-align: left; }
 .dop-table th { height: 38px; background: var(--sp4-raised); color: var(--sp4-text-3); font-size: 12px; font-weight: 600; }
 .dop-table td { height: 52px; border-top: 1px solid var(--sp4-line); font-variant-numeric: tabular-nums; }

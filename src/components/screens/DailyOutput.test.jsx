@@ -23,6 +23,12 @@ describe('the Daily Output page', () => {
     for (const w of ['With fuel probe · Burn rate set|1 unit|MTR 10|Roads', '|6 L/h|', 'With fuel probe · No burn rate|None on this day|Without fuel probe · Burn rate set|1 unit|T393CVU', '|7 km/L|', 'Without fuel probe · No burn rate|1 unit|DG 19', '|Not set|']) expect(t).toContain(w);
     expect(text({ data: d, find: 'dg' })).not.toContain('None on this day');
   });
+  it('holds the fuel used against what the burn rate expects', () => {
+    const d = { lines: [line('a', 'EX-12', { rate: 16, basis: 'HOUR', hours: 7, usedL: 94.8 }), line('b', 'EX-26', { rate: 14, basis: 'HOUR', hours: 20, shiftHours: 9, usedL: 15 })], uploaded: [] };
+    expect(text({ data: d })).toContain('|94.8|112|−17.2|');
+    expect(text({ data: d })).toContain('|15|–|–|');
+    expect(show({ data: d })).toContain('title="Engine hours above the shift"');
+  });
   it('lists by the probe alone while the burn rates are not read', () => {
     const t = text({ data: { lines: [line('a', 'MTR-10', { probe: true })], uploaded: [] }, figures: 'reading' });
     expect(t).toContain('|With fuel probe|1 unit|MTR 10');
@@ -46,9 +52,9 @@ describe('the Daily Output page', () => {
   it('can be filled in while today’s figures are still being read', () => {
     const d = { lines: [line('a', 'MTR-10', { hours: null, km: null, issuedL: null, typed: true, actual: 3 })], uploaded: [] };
     expect(text({ data: d, figures: 'reading' })).toContain('Reading hours, distance and fuel…');
-    expect(text({ data: d, figures: 'reading' })).toContain('|…|…|…|…|4 trips');
+    expect(text({ data: d, figures: 'reading' })).toContain('|…|…|…|…|…|…|4 trips');
     expect(show({ data: d, figures: 'reading' })).toContain('value="3"');
-    expect(text({ data: d, figures: 'failed' })).toMatch(/could not be read \|Try again.*\|–\|–\|–\|–\|4 trips/);
+    expect(text({ data: d, figures: 'failed' })).toMatch(/could not be read \|Try again.*\|–\|–\|–\|–\|–\|–\|4 trips/);
     expect(text({ data: d })).not.toContain('…');
   });
   it('says when there is nothing to fill in, and when the day could not be read', () => {

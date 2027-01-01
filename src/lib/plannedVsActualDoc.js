@@ -54,18 +54,19 @@ const SAID = {
   trips: (m) => `trip units made ${n2(m.actual)} of ${n2(m.planned)} trips`, ha: (m) => `hectare units covered ${n2(m.actual)} of ${n2(m.planned)} ha`,
   kWh: (m) => `generators produced ${n2(m.actual)} of ${n2(m.planned)} kWh`,
 };
-function fuelSaid(t) {
-  if (!t) return '';
-  if (!t.tank) return `Estimated fuel use was ${n0(t.used)} L for ${t.units} ${s(t.units, 'unit')}.`;
-  const of = `${n0(t.tank.used)} of ${n0(t.tank.available)} L available (${pct1(t.tank.share)})`;
-  return t.tank.units === t.units ? `Estimated fuel use was ${of}.` : `Estimated fuel use was ${n0(t.used)} L for ${t.units} units. The ${t.tank.units} with a usable tank reading used ${of}.`;
+const signed = (x, f) => (Math.abs(x) < 0.005 ? f(0) : `${x < 0 ? '−' : '+'}${f(Math.abs(x))}`);
+function expectedSaid(t) {
+  if (t.expected == null) return '';
+  const by = Math.round(Math.abs(t.gap));
+  const so = `${n0(t.expected)} L was expected${by ? `, so ${n0(by)} L ${t.gap < 0 ? 'less' : 'more'} was used` : ''}`;
+  return t.part ? ` Where both are known, ${so}.` : ` ${so}.`;
 }
 function summary(r) {
   const when = r.oneDay ? `On ${date(r.from.slice(0, 10), { weekday: 'long' })}` : `From ${periodWords(r)}`;
   const said = list(r.measures.map((m) => `${(SAID[m.unit] ?? ((x) => `units measured in ${(WORD[x.unit] ?? x.unit ?? 'other').toLowerCase()} did ${n2(x.actual)} of ${amount(x.planned, x.unit)}`))(m)} (${pct1(m.share)})`));
   const last = [
     r.missed.length ? `The units that did not work account for a further ${list(r.missed.map((m) => amount(m.planned, m.unit)))}.` : '',
-    fuelSaid(r.fuelTotal),
+    r.fuelTotal ? `Fuel use was ${n0(r.fuelTotal.used)} of ${n0(r.fuelTotal.available)} L available (${pct1(r.fuelTotal.share)}), for the ${r.fuelTotal.units} ${s(r.fuelTotal.units, 'unit')} with a tank reading.${expectedSaid(r.fuelTotal)}` : '',
   ].filter(Boolean).join(' ');
   return `<p>${when}, ${r.reviewed} of ${r.onPlan} planned units${r.selection ? ' in this selection' : ''} were analysed: ${r.worked} worked and ${r.idle.length} did not work.</p>`
     + (r.worked ? `<p><b class="red">${r.met} of the ${r.worked} units that worked met plan.</b> ${said.replace(/^./, (c) => c.toUpperCase())}.</p>` : '') + (last ? `<p>${last}</p>` : '');
@@ -81,8 +82,7 @@ function cards(r) {
   for (const m of r.measures.slice(0, CARD_MEASURES)) {
     out.push(card(CARD[m.unit] ?? esc(m.unit ?? 'Output'), n2(m.actual), `of ${n2(m.planned)}${m.unit === 'trips' ? '' : ` ${esc(m.unit ?? '')}`}`, `${pct1(m.share)} of plan, ${m.units.length} ${s(m.units.length, 'unit')}`, m.share, tone(m.share)));
   }
-  const t = r.fuelTotal?.tank;
-  if (t) out.push(card('Fuel used vs available', n0(t.used), `of ${n0(t.available)} L`, `${pct1(t.share)} of tank plus added`, t.share, NAVY));
+  if (r.fuelTotal) out.push(card('Fuel used vs available', n0(r.fuelTotal.used), `of ${n0(r.fuelTotal.available)} L`, `${pct1(r.fuelTotal.share)} of tank plus added`, r.fuelTotal.share, NAVY));
   return `<div class="cards" style="grid-template-columns:repeat(${out.length},1fr)">${out.join('')}</div>`;
 }
 
@@ -95,18 +95,14 @@ const outRow = (r, oneDay) => {
 };
 const BAND = { Within: 'ok', Low: 'b1', High: 'b1', 'Very low': 'b2', 'Very high': 'b2', 'Extremely low': 'b3', 'Extremely high': 'b3' };
 const litres = (x) => (x == null ? '—' : typeof x === 'string' ? x : n2(x));
+const against = (f) => `<td>${f.expected == null ? '—' : f2(f.expected)}</td><td>${f.gap == null ? '—' : signed(f.gap, f2)}</td>`;
 const fuelRow = (f) => (f.read
-  ? `<tr><td><b>${esc(f.name)}</b></td><td>${litres(f.planned)}</td><td>${litres(f.tank)}</td><td>${n2(f.added)}</td><td>${f2(f.used)}</td><td>${f.left == null ? '—' : f2(f.left)}</td><td>${f.share == null ? '—' : pct1(f.share)}</td>`
+  ? `<tr><td><b>${esc(f.name)}</b></td><td>${litres(f.planned)}</td><td>${n2(f.tank)}</td><td>${n2(f.added)}</td><td>${f2(f.used)}</td>${against(f)}<td>${f2(f.left)}</td><td>${f.share == null ? '—' : pct1(f.share)}</td>`
     + `<td class="${BAND[f.band] ?? 'nb'}">${f.average == null ? '—' : `${f2(f.average)} L/hr${f.band ? ` · ${f.band}` : ''}`}</td></tr>`
-  : `<tr><td><b>${esc(f.name)}</b></td><td>${litres(f.planned)}</td><td>${litres(f.tank)}</td><td>${n2(f.added)}</td><td>—</td><td>—</td><td>—</td><td class="nb">${f.why}</td></tr>`);
-const fuelTotals = (t) => {
-  const row = (name, x, share) => `<tr class="t"><td>${name}</td><td>${n2(x.planned)}</td><td>${litres(x.tank)}</td><td>${n2(x.added)}</td><td>${f2(x.used)}</td><td>${x.left == null ? '—' : f2(x.left)}</td><td>${share == null ? '—' : pct1(share)}</td><td></td></tr>`;
-  if (t.tank?.units === t.units) return [row(`Total (${t.units})`, t.tank, t.tank.share)];
-  return [...(t.tank ? [row(`With tank (${t.tank.units})`, t.tank, t.tank.share)] : []), row(`Total (${t.units})`, { ...t, tank: null }, null)];
-};
+  : `<tr><td><b>${esc(f.name)}</b></td><td>${litres(f.planned)}</td><td>—</td><td>—</td><td>—</td><td>${f.expected == null ? '—' : f2(f.expected)}</td><td>—</td><td>—</td><td>—</td><td class="nb">No tank reading</td></tr>`);
 
 const OUT_HEAD = ['Unit', 'Output vs plan', 'Actual / plan', 'Gap', 'Achieved', 'Engine on of shift', 'Start to stop', 'Engine off*', 'Short of shift'];
-const FUEL_HEAD = ['Unit', 'Planned (L)', 'Tank (L)', 'Added (L)', 'Used (L)', 'Left (L)', 'Used %', 'Average L/hr and range'];
+const FUEL_HEAD = ['Unit', 'Planned', 'Tank', 'Added', 'Used', 'Expected', 'Difference', 'Left', 'Used %', 'Average L/hr and range'];
 const tableOf = (head, rows, cls, right = []) => `<table class="${cls}"><thead><tr>${head.map((h, i) => `<th${right.includes(i) ? ' class="r"' : ''}>${h}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table>`;
 
 /** A table's rows dealt over the pages; a group's heading is never the last row of a page. */
@@ -129,7 +125,7 @@ const CSS = `*{box-sizing:border-box;margin:0;padding:0}html,body{background:#ff
 .cards{display:grid;gap:9px;margin-bottom:11px}.card{border:1px solid #dcdee5;padding:7px 10px 6px}.card.bad{background:#fdeaea;border-color:#dc8580}.card span{display:block;font-size:10px}.card .big{font-size:10.5px;white-space:nowrap}.card .big b{font-size:23px;line-height:1.1}.card.bad .big b{color:${RED}}.card em{display:block;font-style:normal;color:#555}
 .bar{width:48px;height:6px;background:#e3e4ea}.bar i{display:block;height:6px}.bar.wide{width:100%;margin-top:5px}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:17px;align-items:start}.box{border:1px solid #dcdee5;padding:9px 10px 8px}.box.bad{border-color:#dc8580;margin-top:12px}.box.bad h2{color:${RED}}
-table{width:100%;border-collapse:collapse;font-size:9.5px}th{background:#eceff5;text-align:left;font-weight:700;height:20px;padding:0 3px;white-space:nowrap}td{height:20px;padding:0 3px;border-bottom:1px solid #e3e4ea;white-space:nowrap}.r{text-align:right}.fuel th,.fuel td,.idle th,.idle td{font-size:9.9px}.fuel td:last-child{padding-left:5px}
+table{width:100%;border-collapse:collapse;font-size:9.5px}th{background:#eceff5;text-align:left;font-weight:700;height:20px;padding:0 3px;white-space:nowrap}td{height:20px;padding:0 3px;border-bottom:1px solid #e3e4ea;white-space:nowrap}.r{text-align:right}.idle th,.idle td{font-size:9.9px}.fuel td:last-child{padding-left:5px}
 tr.g td{background:${NAVY};color:#fff;font-weight:700}tr.t td{font-weight:700}.ok{background:#dbefe2}.b1{background:#dae6f8}.b2{background:#9dbfec}.b3{background:#244f8c;color:#fff}.nb{background:#eef0f4;color:#555}
 .note{font-style:italic;color:#666;font-size:10.1px;padding-top:6px;line-height:1.5}.foot{font-style:italic;color:#666;padding-top:6px}`;
 
@@ -140,7 +136,7 @@ export function plannedVsActualHtml(r, logos) {
     ...m.rows.map((x) => ({ html: outRow(x, r.oneDay) }))]);
   const t = r.fuelTotal;
   const fuelRows = [...r.fuel.map((f) => ({ html: fuelRow(f) })),
-    ...(t ? fuelTotals(t).map((html) => ({ html })) : [])];
+    ...(t ? [{ html: `<tr class="t"><td>Total (${t.units})</td><td>${n2(t.planned)}</td><td>${n2(t.tank)}</td><td>${n2(t.added)}</td><td>${f2(t.used)}</td>${against(t)}<td>${f2(t.left)}</td><td>${pct1(t.share)}</td><td></td></tr>` }] : [])];
   const again = r.measures.some((m) => m.rows.some((x) => x.again));
   const outNote = ['Engine on = recorded engine hours, shown against the scheduled shift length.', '* Engine off = recorded start to stop, less engine on time. — means it cannot be measured.', 'Short of shift = scheduled shift length, less recorded start to stop. Start and stop are read within the shift.',
     ...(r.oneDay ? [] : ['Each unit’s shifts in the period are added together.']),
@@ -148,20 +144,17 @@ export function plannedVsActualHtml(r, logos) {
     ...(r.over.length ? [`${esc(list(r.over))}: engine hours are above the scheduled shift and need confirmation.`] : []),
     ...(r.held.length ? [`${r.held.length} ${r.held.length === 1 ? 'entry is' : 'entries are'} not included: no matching plan, entered twice, or a figure to be confirmed.`] : [])];
   const unread = r.fuel.filter((f) => !f.read).length;
-  const above = known(r).filter((f) => f.above).map((f) => f.name);
-  const part = known(r).filter((f) => f.missing).map((f) => f.name);
-  const fuelNote = ['Average L/hr = estimated fuel ÷ hours from start to stop. Bands against the unit burn rate: Within ±2 · Low/High 2–5 · Very 5–10 · Extremely over 10. Units rated per km are not banded.',
-    `Fuel used = burn rate × engine time${known(r).some((f) => !f.hourly) ? ', or distance ÷ km per litre for units rated per km' : ''}. It is an estimate, not measured. Left = tank plus added, less fuel used.`,
-    ...(known(r).some((f) => f.tank == null) ? ['— under Tank means there was no tank reading.'] : []),
-    ...(above.length ? [`${esc(list(above))}: the estimate is above what the tank held, so Left is not shown.`] : []),
-    ...(part.length ? [`${esc(list(part))}: some shifts have no usable engine hours and are not in Fuel used.`] : []),
-    ...(unread ? [`${unread} ${unread === 1 ? 'unit has' : 'units have'} no fuel figure and ${unread === 1 ? 'is' : 'are'} not in the total.`] : []),
-    ...(known(r).some((f) => f.shifts > 1) ? ['For a unit with several shifts, Tank is at the start of the first.'] : [])];
+  const fuelNote = ['Average L/hr = fuel used ÷ hours from start to stop. Bands against the unit burn rate: Within ±2 · Low/High 2–5 · Very 5–10 · Extremely over 10. Units rated per km are not banded.',
+    'Fuel used is measured: the tank at the start, plus fuel added, less the tank at the end.',
+    'Expected = burn rate × engine hours, or distance ÷ km per litre for units rated per km. Difference = used less expected.',
+    ...(r.fuel.some((f) => f.expected == null || f.part) ? ['No expected figure is given without a burn rate, or where the engine hours or distance are missing or cannot be right; the difference is for the shifts that have both.'] : []),
+    ...(unread ? [`${unread} ${unread === 1 ? 'unit has' : 'units have'} no tank reading and ${unread === 1 ? 'is' : 'are'} not in the total.`] : []),
+    ...(known(r).some((f) => f.shifts > 1) ? ['For a unit with several shifts, Tank is at the start of the first and Left at the end of the last; fuel used between shifts is not counted.'] : [])];
   const A = deal(outRows); const B = deal(fuelRows);
   const pages = Math.max(A.length, B.length);
   const box = (title, table, note) => `<div class="box"><h2>${title}</h2>${table}${note.length ? `<div class="note">${note.join('<br>')}</div>` : ''}</div>`;
   const tables = (i) => `<div class="two"><div>${A[i] ? box(`Output by measure · ${r.worked} ${s(r.worked, 'unit')} that worked`, tableOf(OUT_HEAD, A[i], 'out', [3, 4]), i === A.length - 1 ? outNote : []) : ''}</div>`
-    + `<div>${B[i] ? box(`Fuel analysis · ${r.fuel.length} ${s(r.fuel.length, 'unit')} that worked`, tableOf(FUEL_HEAD, B[i], 'fuel'), i === B.length - 1 ? fuelNote : []) : ''}</div></div>`;
+    + `<div>${B[i] ? box(`Fuel analysis, litres · ${r.fuel.length} ${s(r.fuel.length, 'unit')} that worked`, tableOf(FUEL_HEAD, B[i], 'fuel'), i === B.length - 1 ? fuelNote : []) : ''}</div></div>`;
   const words = periodWords(r);
   const band = `<div class="band"><img src="${esc(logos.ogc)}" alt="OGC Monitoring"></div>`;
   const idleNames = list(r.idle.map((u) => u.name)).replace(/ and /, ', ');

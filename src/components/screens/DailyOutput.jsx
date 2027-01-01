@@ -3,7 +3,7 @@
  * where the Offgrid group types what it produced. Every figure saves as the person leaves the box (lib/lineSaver). A
  * working time typed here measures the hours, distance and fuel again over that time; the work plan is not changed. Past
  * days show what was uploaded from Excel. The units are listed by fuel probe and burn rate, or by department. Fuel used is
- * burn rate × engine hours (lib/dailyOutput fuelUsed), not the tank. Generate report
+ * the tank's; beside it is what the burn rate expects (lib/dailyOutput expectedFuel). Generate report
  * makes the Planned vs actual work PDF for the days and hours picked, of all units or the sections and department chosen.
  */
 
@@ -24,6 +24,8 @@ const MAX_DAYS = 31;
 const REREAD_MS = 60_000;
 const todayEat = () => new Date(Date.now() + 3 * 3_600_000).toISOString().slice(0, 10);
 const num = (x, d = 1) => x.toLocaleString('en-GB', { maximumFractionDigits: d });
+/** "−18", "+2.5", "0" */
+const signed = (x, d) => { const s = num(Math.abs(x), d); return s === '0' ? s : `${x < 0 ? '−' : '+'}${s}`; };
 const words = (s) => String(s ?? '').toLowerCase().replace(/(^|[\s'-])\p{L}/gu, (c) => c.toUpperCase());
 const dayTitle = (day) => new Date(`${day}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 const WHY = {
@@ -238,12 +240,12 @@ export function DailyOutputView({ day, today, onDay, data, figures = null, error
           </div>
           <div className="dop-scroll">
             <table className="dop-table">
-              <thead><tr><th className="l">Unit</th><th className="l">Operator</th><th className="l">Working time</th><th>Burn rate</th><th>Engine hours</th><th>Distance (km)</th><th>Fuel issued (L)</th><th>Fuel used (L)</th><th>Planned output</th><th>Actual output</th><th className="l">Result</th></tr></thead>
+              <thead><tr><th className="l">Unit</th><th className="l">Operator</th><th className="l">Working time</th><th>Burn rate</th><th>Engine hours</th><th>Distance (km)</th><th>Fuel issued (L)</th><th>Fuel used (L)</th><th>Expected (L)</th><th>Difference (L)</th><th>Planned output</th><th>Actual output</th><th className="l">Result</th></tr></thead>
               <tbody ref={body}>
                 {seen.length ? sections.flatMap((g) => [
-                  <tr className="dop-g" key={`g:${g.key}`}><td className="l" colSpan={11}>{g.title}{g.count && <small>{g.count}</small>}</td></tr>,
+                  <tr className="dop-g" key={`g:${g.key}`}><td className="l" colSpan={13}>{g.title}{g.count && <small>{g.count}</small>}</td></tr>,
                   ...g.units.map((u) => <UnitRow key={u.lineId} u={u} sub={group === 'probe' ? u.dept : u.activity} reading={figures === 'reading'} save={states[u.lineId]} onSave={onSave} onNext={next} />),
-                ]) : <tr><td className="l dop-none" colSpan={11}>No unit matches.</td></tr>}
+                ]) : <tr><td className="l dop-none" colSpan={13}>No unit matches.</td></tr>}
               </tbody>
             </table>
           </div>
@@ -269,7 +271,7 @@ function UnitRow({ u, sub, reading, save, onSave, onNext }) {
   const end = pending.end !== undefined ? pending.end ?? u.planEnd : u.end;
   const measuring = pending.start !== undefined && save?.state === 'saving';
   const changed = start !== u.planStart || end !== u.planEnd;
-  const fig = (x, d) => (measuring || (reading && x == null) ? <span className="dop-mut">…</span> : x == null ? <span className="dop-mut">–</span> : <span className={u.changed ? 'dop-new' : ''}>{num(x, d)}</span>);
+  const fig = (x, d, sign) => (measuring || (reading && x == null) ? <span className="dop-mut">…</span> : x == null ? <span className="dop-mut">–</span> : <span className={u.changed ? 'dop-new' : ''}>{sign ? signed(x, d) : num(x, d)}</span>);
   const [cls, label] = RESULT[u.state] ?? [];
   const off = u.planned != null && u.actual != null ? Math.round(Math.abs(u.actual - u.planned) * 100) / 100 : 0;
   const who = u.source === 'excel' ? 'From the Excel log' : u.savedBy ? `Saved by ${u.savedBy}, ${new Date(u.savedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : undefined;
@@ -282,7 +284,7 @@ function UnitRow({ u, sub, reading, save, onSave, onNext }) {
         {changed && u.planStart && <div className="dop-was">Plan {u.planStart} to {u.planEnd} <button type="button" onClick={() => onSave(u.lineId, { start: null, end: null })}>Reset</button></div>}
       </td>
       <td>{burnRate(u) ?? <span className="dop-mut">{u.rate !== undefined ? 'Not set' : reading ? '…' : '–'}</span>}</td>
-      <td>{fig(u.hours)}</td><td>{fig(u.km, 0)}</td><td>{fig(u.issuedL)}</td><td title={u.usedWhy ?? undefined}>{fig(u.usedL)}</td>
+      <td>{fig(u.hours)}</td><td>{fig(u.km, 0)}</td><td>{fig(u.issuedL)}</td><td>{fig(u.usedL)}</td><td title={u.expectedWhy ?? undefined}>{fig(u.expectedL)}</td><td>{fig(u.fuelGap, 1, true)}</td>
       <td>{u.planned == null ? <span className="dop-mut">–</span> : `${num(u.planned, 2)} ${u.unit ?? ''}`}</td>
       <td title={who}><AmountBox value={pending.actual !== undefined ? pending.actual : u.actual} unit={u.unit} name={u.name} onSave={(actual) => onSave(u.lineId, { actual })} onNext={onNext} /></td>
       <td className="l">
