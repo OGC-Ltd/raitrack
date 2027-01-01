@@ -54,12 +54,18 @@ const SAID = {
   trips: (m) => `trip units made ${n2(m.actual)} of ${n2(m.planned)} trips`, ha: (m) => `hectare units covered ${n2(m.actual)} of ${n2(m.planned)} ha`,
   kWh: (m) => `generators produced ${n2(m.actual)} of ${n2(m.planned)} kWh`,
 };
+function fuelSaid(t) {
+  if (!t) return '';
+  if (!t.tank) return `Estimated fuel use was ${n0(t.used)} L for ${t.units} ${s(t.units, 'unit')}.`;
+  const of = `${n0(t.tank.used)} of ${n0(t.tank.available)} L available (${pct1(t.tank.share)})`;
+  return t.tank.units === t.units ? `Estimated fuel use was ${of}.` : `Estimated fuel use was ${n0(t.used)} L for ${t.units} units. The ${t.tank.units} with a usable tank reading used ${of}.`;
+}
 function summary(r) {
   const when = r.oneDay ? `On ${date(r.from.slice(0, 10), { weekday: 'long' })}` : `From ${periodWords(r)}`;
   const said = list(r.measures.map((m) => `${(SAID[m.unit] ?? ((x) => `units measured in ${(WORD[x.unit] ?? x.unit ?? 'other').toLowerCase()} did ${n2(x.actual)} of ${amount(x.planned, x.unit)}`))(m)} (${pct1(m.share)})`));
   const last = [
     r.missed.length ? `The units that did not work account for a further ${list(r.missed.map((m) => amount(m.planned, m.unit)))}.` : '',
-    r.fuelTotal ? `Fuel use was ${n0(r.fuelTotal.used)} of ${n0(r.fuelTotal.available)} L available (${pct1(r.fuelTotal.share)}), for the ${r.fuelTotal.units} ${s(r.fuelTotal.units, 'unit')} with a tank reading.` : '',
+    fuelSaid(r.fuelTotal),
   ].filter(Boolean).join(' ');
   return `<p>${when}, ${r.reviewed} of ${r.onPlan} planned units${r.selection ? ' in this selection' : ''} were analysed: ${r.worked} worked and ${r.idle.length} did not work.</p>`
     + (r.worked ? `<p><b class="red">${r.met} of the ${r.worked} units that worked met plan.</b> ${said.replace(/^./, (c) => c.toUpperCase())}.</p>` : '') + (last ? `<p>${last}</p>` : '');
@@ -75,7 +81,8 @@ function cards(r) {
   for (const m of r.measures.slice(0, CARD_MEASURES)) {
     out.push(card(CARD[m.unit] ?? esc(m.unit ?? 'Output'), n2(m.actual), `of ${n2(m.planned)}${m.unit === 'trips' ? '' : ` ${esc(m.unit ?? '')}`}`, `${pct1(m.share)} of plan, ${m.units.length} ${s(m.units.length, 'unit')}`, m.share, tone(m.share)));
   }
-  if (r.fuelTotal) out.push(card('Fuel used vs available', n0(r.fuelTotal.used), `of ${n0(r.fuelTotal.available)} L`, `${pct1(r.fuelTotal.share)} of tank plus added`, r.fuelTotal.share, NAVY));
+  const t = r.fuelTotal?.tank;
+  if (t) out.push(card('Fuel used vs available', n0(t.used), `of ${n0(t.available)} L`, `${pct1(t.share)} of tank plus added`, t.share, NAVY));
   return `<div class="cards" style="grid-template-columns:repeat(${out.length},1fr)">${out.join('')}</div>`;
 }
 
@@ -89,9 +96,14 @@ const outRow = (r, oneDay) => {
 const BAND = { Within: 'ok', Low: 'b1', High: 'b1', 'Very low': 'b2', 'Very high': 'b2', 'Extremely low': 'b3', 'Extremely high': 'b3' };
 const litres = (x) => (x == null ? '—' : typeof x === 'string' ? x : n2(x));
 const fuelRow = (f) => (f.read
-  ? `<tr><td><b>${esc(f.name)}</b></td><td>${litres(f.planned)}</td><td>${n2(f.tank)}</td><td>${n2(f.added)}</td><td>${f2(f.used)}</td><td>${f2(f.left)}</td><td>${f.share == null ? '—' : pct1(f.share)}</td>`
+  ? `<tr><td><b>${esc(f.name)}</b></td><td>${litres(f.planned)}</td><td>${litres(f.tank)}</td><td>${n2(f.added)}</td><td>${f2(f.used)}</td><td>${f.left == null ? '—' : f2(f.left)}</td><td>${f.share == null ? '—' : pct1(f.share)}</td>`
     + `<td class="${BAND[f.band] ?? 'nb'}">${f.average == null ? '—' : `${f2(f.average)} L/hr${f.band ? ` · ${f.band}` : ''}`}</td></tr>`
-  : `<tr><td><b>${esc(f.name)}</b></td><td>${litres(f.planned)}</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td class="nb">No tank reading</td></tr>`);
+  : `<tr><td><b>${esc(f.name)}</b></td><td>${litres(f.planned)}</td><td>${litres(f.tank)}</td><td>${n2(f.added)}</td><td>—</td><td>—</td><td>—</td><td class="nb">${f.why}</td></tr>`);
+const fuelTotals = (t) => {
+  const row = (name, x, share) => `<tr class="t"><td>${name}</td><td>${n2(x.planned)}</td><td>${litres(x.tank)}</td><td>${n2(x.added)}</td><td>${f2(x.used)}</td><td>${x.left == null ? '—' : f2(x.left)}</td><td>${share == null ? '—' : pct1(share)}</td><td></td></tr>`;
+  if (t.tank?.units === t.units) return [row(`Total (${t.units})`, t.tank, t.tank.share)];
+  return [...(t.tank ? [row(`With tank (${t.tank.units})`, t.tank, t.tank.share)] : []), row(`Total (${t.units})`, { ...t, tank: null }, null)];
+};
 
 const OUT_HEAD = ['Unit', 'Output vs plan', 'Actual / plan', 'Gap', 'Achieved', 'Engine on of shift', 'Start to stop', 'Engine off*', 'Short of shift'];
 const FUEL_HEAD = ['Unit', 'Planned (L)', 'Tank (L)', 'Added (L)', 'Used (L)', 'Left (L)', 'Used %', 'Average L/hr and range'];
@@ -128,7 +140,7 @@ export function plannedVsActualHtml(r, logos) {
     ...m.rows.map((x) => ({ html: outRow(x, r.oneDay) }))]);
   const t = r.fuelTotal;
   const fuelRows = [...r.fuel.map((f) => ({ html: fuelRow(f) })),
-    ...(t ? [{ html: `<tr class="t"><td>Total (${t.units})</td><td>${n2(t.planned)}</td><td>${n2(t.tank)}</td><td>${n2(t.added)}</td><td>${f2(t.used)}</td><td>${f2(t.left)}</td><td>${pct1(t.share)}</td><td></td></tr>` }] : [])];
+    ...(t ? fuelTotals(t).map((html) => ({ html })) : [])];
   const again = r.measures.some((m) => m.rows.some((x) => x.again));
   const outNote = ['Engine on = recorded engine hours, shown against the scheduled shift length.', '* Engine off = recorded start to stop, less engine on time. — means it cannot be measured.', 'Short of shift = scheduled shift length, less recorded start to stop. Start and stop are read within the shift.',
     ...(r.oneDay ? [] : ['Each unit’s shifts in the period are added together.']),
@@ -136,10 +148,15 @@ export function plannedVsActualHtml(r, logos) {
     ...(r.over.length ? [`${esc(list(r.over))}: engine hours are above the scheduled shift and need confirmation.`] : []),
     ...(r.held.length ? [`${r.held.length} ${r.held.length === 1 ? 'entry is' : 'entries are'} not included: no matching plan, entered twice, or a figure to be confirmed.`] : [])];
   const unread = r.fuel.filter((f) => !f.read).length;
-  const fuelNote = ['Average L/hr = fuel used ÷ hours from start to stop. Bands against the unit burn rate: Within ±2 · Low/High 2–5 · Very 5–10 · Extremely over 10. Units rated per km are not banded.',
-    'Fuel used is measured: the tank at the start, plus fuel added, less the tank at the end.',
-    ...(unread ? [`${unread} ${unread === 1 ? 'unit has' : 'units have'} no tank reading and ${unread === 1 ? 'is' : 'are'} not in the total.`] : []),
-    ...(known(r).some((f) => f.shifts > 1) ? ['For a unit with several shifts, Tank is at the start of the first and Left at the end of the last; fuel used between shifts is not counted.'] : [])];
+  const above = known(r).filter((f) => f.above).map((f) => f.name);
+  const part = known(r).filter((f) => f.missing).map((f) => f.name);
+  const fuelNote = ['Average L/hr = estimated fuel ÷ hours from start to stop. Bands against the unit burn rate: Within ±2 · Low/High 2–5 · Very 5–10 · Extremely over 10. Units rated per km are not banded.',
+    `Fuel used = burn rate × engine time${known(r).some((f) => !f.hourly) ? ', or distance ÷ km per litre for units rated per km' : ''}. It is an estimate, not measured. Left = tank plus added, less fuel used.`,
+    ...(known(r).some((f) => f.tank == null) ? ['— under Tank means there was no tank reading.'] : []),
+    ...(above.length ? [`${esc(list(above))}: the estimate is above what the tank held, so Left is not shown.`] : []),
+    ...(part.length ? [`${esc(list(part))}: some shifts have no usable engine hours and are not in Fuel used.`] : []),
+    ...(unread ? [`${unread} ${unread === 1 ? 'unit has' : 'units have'} no fuel figure and ${unread === 1 ? 'is' : 'are'} not in the total.`] : []),
+    ...(known(r).some((f) => f.shifts > 1) ? ['For a unit with several shifts, Tank is at the start of the first.'] : [])];
   const A = deal(outRows); const B = deal(fuelRows);
   const pages = Math.max(A.length, B.length);
   const box = (title, table, note) => `<div class="box"><h2>${title}</h2>${table}${note.length ? `<div class="note">${note.join('<br>')}</div>` : ''}</div>`;

@@ -57,8 +57,9 @@ export function dayUnits(data) {
     const up = l.typed ? null : uploaded.get(l.lineId);
     const actual = l.typed ? l.actual : up?.actual ?? null;
     const planned = Number(l.planned) > 0 ? Number(l.planned) : null;
+    const { used, why } = fuelUsed(l);
     return {
-      ...l, name: machineName(l.machine), dept: dept(l.department), unit: up?.unit ?? outputUnit(l.unit), planned, actual,
+      ...l, usedL: used, usedWhy: why, name: machineName(l.machine), dept: dept(l.department), unit: up?.unit ?? outputUnit(l.unit), planned, actual,
       source: actual == null ? null : l.typed ? 'typed' : 'excel',
       state: actual == null ? null : planned == null ? 'no-plan' : stateOf(actual, planned),
       high: typedHigh.has(l.lineId),
@@ -84,6 +85,23 @@ export const groupName = (g) => `${g.probe}${g.rate ? `, ${g.rate.toLowerCase()}
 const keyOf = (probe, rated) => `${probe ? 'probe' : 'bare'}-${rated ? 'rate' : 'none'}`;
 /** "6 L/h", "2.6 km/L"; null without one. */
 export const burnRate = (u) => (u.rate > 0 ? `${u.rate.toLocaleString('en-GB', { maximumFractionDigits: 2 })} ${hourly(u.basis) ? 'L/h' : 'km/L'}` : null);
+
+/** Hours this far above the shift are a counter that jumped (EX 26, 30 Dec 2026: 20 h in a 9 h shift). */
+const OVER_SHIFT = 1.05;
+/** Driving this far on a counter at 0 h is a counter that stood still (MTR 10, 30 Dec 2026: 0 h over 103 km); less is a parked unit's position moving. */
+const STILL_KM = 5;
+/**
+ * Fuel used, estimated (user, 1 Jan 2027: burn rate × engine hours, as the daily PDFs have it): engine hours × L/h, or the
+ * distance ÷ km/L on a unit rated per km. `why` says what is missing where there is no figure.
+ */
+export function fuelUsed(l) {
+  if (!(l.rate > 0)) return { used: null, why: l.rate === undefined ? null : 'No burn rate' };
+  if (!hourly(l.basis)) return l.km == null ? { used: null, why: 'No distance' } : { used: l.km / l.rate, why: null };
+  if (l.hours == null) return { used: null, why: 'No engine hours' };
+  if (!(l.hours > 0) && (l.km >= STILL_KM || span(l) > 0.25)) return { used: null, why: 'Engine hours not counted' };
+  if (l.shiftHours > 0 && l.hours > l.shiftHours * OVER_SHIFT) return { used: null, why: 'Engine hours above the shift' };
+  return { used: l.hours * l.rate, why: null };
+}
 
 /** The sections with their units, the empty ones too. */
 export function probeGroups(units) {
@@ -182,22 +200,36 @@ export function plannedVsActual(data, { from, to, groups = null, department = nu
   const workedNames = new Set(worked.map((u) => u.machine));
   const fuel = [...groupBy(shifts.filter((s) => workedNames.has(s.machine)), (s) => s.machine)].map(([name, all]) => {
     const xs = all.filter((x) => !x.again);
-    const read = xs.filter((x) => x.l.usedL != null && x.l.tankL != null);
+    const worth = xs.map((x) => ({ ...x, ...fuelUsed(x.l) }));
+    const read = worth.filter((x) => x.used != null);
     const planned = all.some((x) => x.l.fullTank) ? 'Full tank' : sumKnown(all, (x) => x.l.plannedFuelL);
     const base = { name, planned, rate: xs[0].l.rate ?? null, hourly: hourly(xs[0].l.basis) };
-    if (!read.length) return { ...base, read: false };
-    const tank = read[0].l.tankL; const added = sum(read, (x) => x.l.addedL); const used = sum(read, (x) => x.l.usedL);
+    // the tank as the first shift began: what went in before that reading is in it already, all that came later was added
+    const tank = xs[0].l.tankL ?? null;
+    const added = sum(xs, (x) => (x === xs[0] && tank != null ? x.l.addedL : x.l.issuedL));
+    if (!read.length) return { ...base, read: false, tank, added, why: worth.find((x) => x.why)?.why ?? 'No engine hours' };
+    const used = sum(read, (x) => x.used);
     const timed = read.filter((x) => x.span > 0);
-    const average = timed.length ? sum(timed, (x) => x.l.usedL) / sum(timed, (x) => x.span) : null;
+    const average = timed.length ? sum(timed, (x) => x.used) / sum(timed, (x) => x.span) : null;
+    // what is left is worked out as the daily PDFs do, so the row adds up; an estimate above what the tank held leaves nothing to show
+    const left = tank == null || tank + added - used < 0 ? null : tank + added - used;
     return {
-      ...base, read: true, shifts: read.length, tank, added, used, left: read[read.length - 1].l.leftL, share: tank + added > 0 ? used / (tank + added) : null, average,
+      ...base, read: true, shifts: xs.length, missing: xs.length - read.length, tank, added, used, left, above: tank != null && left == null,
+      share: tank != null && tank + added > 0 ? used / (tank + added) : null, average,
       band: average == null ? null : !base.hourly ? 'rated per km' : base.rate ? burnBand(average, base.rate) : null,
     };
   }).sort((a, b) => Number(b.read) - Number(a.read) || (b.share ?? 0) - (a.share ?? 0) || byName(a.name, b.name));
   const known = fuel.filter((f) => f.read);
   const litres = (f) => (typeof f.planned === 'number' ? f.planned : null);
+  // the share of the fuel available is of the units whose tank was read and held what was used
+  const inTank = known.filter((f) => f.left != null);
+  const available = sum(inTank, (f) => f.tank + f.added);
   const fuelTotal = known.length ? {
-    units: known.length, planned: sum(known, litres), tank: sum(known, (f) => f.tank), added: sum(known, (f) => f.added), used: sum(known, (f) => f.used), left: sum(known, (f) => f.left),
+    units: known.length, planned: sum(known, litres), added: sum(known, (f) => f.added), used: sum(known, (f) => f.used),
+    tank: available > 0 ? {
+      units: inTank.length, planned: sum(inTank, litres), tank: sum(inTank, (f) => f.tank), added: sum(inTank, (f) => f.added), used: sum(inTank, (f) => f.used), left: sum(inTank, (f) => f.left),
+      available, share: sum(inTank, (f) => f.used) / available,
+    } : null,
   } : null;
 
   const plans = (data?.planned ?? []).filter((p) => inside(p.at));
@@ -217,8 +249,8 @@ export function plannedVsActual(data, { from, to, groups = null, department = nu
     units: units.length, worked: worked.length, idle, met: worked.filter((u) => u.state === 'met').length, measures,
     // what the units that did not work had planned, by measure
     missed: [...groupBy(idle, (u) => u.unit)].map(([unit, us]) => ({ unit, planned: sum(us, (u) => u.planned) })),
-    fuel, fuelTotal: fuelTotal && { ...fuelTotal, available: fuelTotal.tank + fuelTotal.added, share: fuelTotal.used / (fuelTotal.tank + fuelTotal.added) },
-    over: measures.flatMap((m) => m.rows).filter((r) => r.hours != null && r.hours > r.shiftHours * 1.05).map((r) => r.name),
+    fuel, fuelTotal,
+    over: measures.flatMap((m) => m.rows).filter((r) => r.hours != null && r.hours > r.shiftHours * OVER_SHIFT).map((r) => r.name),
     held: held.filter((h) => wanted(h.machine, lineOf.get(h.lineId)?.department ?? h.department)).filter((h) => inside(startOf(h.day, lineOf.get(h.lineId))) || (!h.lineId && h.day >= from.slice(0, 10) && h.day <= to.slice(0, 10))),
   };
 }

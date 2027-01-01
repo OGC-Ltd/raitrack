@@ -2,7 +2,8 @@
  * Reports › Daily Output (user, 1 Jan 2027): each unit on a day's approved work plans with what the system already knows,
  * where the Offgrid group types what it produced. Every figure saves as the person leaves the box (lib/lineSaver). A
  * working time typed here measures the hours, distance and fuel again over that time; the work plan is not changed. Past
- * days show what was uploaded from Excel. The units are listed by fuel probe and burn rate, or by department. Generate report
+ * days show what was uploaded from Excel. The units are listed by fuel probe and burn rate, or by department. Fuel used is
+ * burn rate × engine hours (lib/dailyOutput fuelUsed), not the tank. Generate report
  * makes the Planned vs actual work PDF for the days and hours picked, of all units or the sections and department chosen.
  */
 
@@ -281,7 +282,7 @@ function UnitRow({ u, sub, reading, save, onSave, onNext }) {
         {changed && u.planStart && <div className="dop-was">Plan {u.planStart} to {u.planEnd} <button type="button" onClick={() => onSave(u.lineId, { start: null, end: null })}>Reset</button></div>}
       </td>
       <td>{burnRate(u) ?? <span className="dop-mut">{u.rate !== undefined ? 'Not set' : reading ? '…' : '–'}</span>}</td>
-      <td>{fig(u.hours)}</td><td>{fig(u.km, 0)}</td><td>{fig(u.issuedL)}</td><td>{fig(u.usedL)}</td>
+      <td>{fig(u.hours)}</td><td>{fig(u.km, 0)}</td><td>{fig(u.issuedL)}</td><td title={u.usedWhy ?? undefined}>{fig(u.usedL)}</td>
       <td>{u.planned == null ? <span className="dop-mut">–</span> : `${num(u.planned, 2)} ${u.unit ?? ''}`}</td>
       <td title={who}><AmountBox value={pending.actual !== undefined ? pending.actual : u.actual} unit={u.unit} name={u.name} onSave={(actual) => onSave(u.lineId, { actual })} onNext={onNext} /></td>
       <td className="l">
