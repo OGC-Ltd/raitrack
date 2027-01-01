@@ -1055,8 +1055,10 @@ Confirm ${esc(top.ref)}’s rating with a dip test${loose ? ', and re-rate the c
     const bal = (l) => (l == null ? '–' : n0(l));
     // worked from the litres printed, so the four add up on the page
     const monthUsed = (r) => (r.openingL == null || r.closingL == null ? null : whole(r.openingL) + whole(r.issuedL ?? 0) - whole(r.closingL));
+    // the month's fuel not measured on a shift, so on and off shift add up to the month on the page (user, 1 Jan 2027)
+    const offShift = (r) => { const m = monthUsed(r); return m == null ? null : m - whole(r.consumedL); };
     const rows = t.rows.map((r) => [esc(r.machine), bal(r.openingL), bal(whole(r.issuedL ?? 0)), `<b>${bal(monthUsed(r))}</b>`, bal(r.closingL), `${n0(r.shifts)} of ${n0(r.planned)}`, km ? n0(r.work) : n1(r.work), n1(r.rate),
-      n0(r.standardL), `<b>${n0(r.consumedL)}</b>`, actOf(r) == null ? '–' : toFixedEven(actOf(r), 1), against(r)]);
+      n0(r.standardL), `<b>${n0(r.consumedL)}</b>`, bal(offShift(r)), actOf(r) == null ? '–' : toFixedEven(actOf(r), 1), against(r)]);
     const tot = (k) => t.rows.reduce((s, r) => s + (r[k] ?? 0), 0);
     const [shiftsT, plannedT, workT] = [tot('shifts'), tot('planned'), tot('work')];
     // the Total row's litres rounded as the cards give them, so the percentage is worked from the printed figures
@@ -1110,17 +1112,17 @@ Confirm ${esc(top.ref)}’s rating with a dip test${loose ? ', and re-rate the c
       ? 'Machines rated in km per litre, on their planned shifts with tank readings at the start and end and distance travelled. Distance is the km the tracker recorded within each shift. Expected on shifts is that distance ÷ the standard km per litre; used on shifts is the fuel the tank sensors measured.'
       : 'Machines rated in litres an hour, on their planned shifts with tank readings at the start and end. Hours are the engine hours the tracker logged within each shift. Expected on shifts is the standard rate × those hours; used on shifts is the fuel the tank sensors measured.';
     tblk('s1', title, `<h2>${title}</h2><div class="sub">${sub}</div><div class="cards" style="--n:3;margin-bottom:3mm">${cards}</div>`,
-      ['Machine', `Opening<br>balance${lf}(L)`, `Fuel${lf}issued${landscape ? '<br>' : lf}(L)`, `Used in${landscape ? ' the<br>' : '<br>the<br>'}month (L)`, `Closing<br>balance${lf}(L)`, landscape ? 'Shifts measured<br>of planned' : 'Shifts<br>measured<br>of planned', km ? 'Distance<br>(km)' : 'Hours', `Standard<br>rate${lf}(${unit})`, `Expected<br>on shifts${lf}(L)`, `Used on<br>shifts${lf}(L)`, `Actual<br>${unit}`, `Against${lf}expected`], rows,
-      { align: ['l', ...Array(11).fill('r')],
+      ['Machine', `Opening<br>balance${lf}(L)`, `Fuel${lf}issued${landscape ? '<br>' : lf}(L)`, `Used in${landscape ? ' the<br>' : '<br>the<br>'}month (L)`, `Closing<br>balance${lf}(L)`, landscape ? 'Shifts measured<br>of planned' : 'Shifts<br>measured<br>of planned', km ? 'Distance<br>(km)' : 'Hours', `Standard<br>rate${lf}(${unit})`, `Expected<br>on shifts${lf}(L)`, `Used on<br>shifts${lf}(L)`, `Used off<br>shift${lf}(L)`, `Actual<br>${unit}`, `Against${lf}expected`], rows,
+      { align: ['l', ...Array(12).fill('r')],
         // the machine's short name takes no more than its share (user, 31 Dec 2026: "this column has a big space for nothing")
         even: true,
         // the month's fuel and the monitored shifts' in a block each (user, 31 Dec 2026, mock-up: "i like this")
-        bands: [['', '', 1, 'b0'], ['WHOLE MONTH', 'all fuel in and out of the tank', 4, 'b1'], ['MONITORED SHIFTS ONLY', 'compared with the standard', 7, 'b2 gap']],
+        bands: [['', '', 1, 'b0'], ['WHOLE MONTH', 'all fuel in and out of the tank', 4, 'b1'], ['MONITORED SHIFTS ONLY', 'compared with the standard', 8, 'b2 gap']],
         marks: { 1: 'sh', 2: 'sh', 3: 'sh', 4: 'sh', 5: 'gap' },
-        over: [['', 1], ['', 4], ['', 1], ['What should have been used', 3], ['What was actually used', 3]],
+        over: [['', 1], ['', 4], ['', 1], ['What should have been used', 3], ['What was actually used', 4]],
         // no total of the balances: a machine with no reading would leave it short (user, 31 Dec 2026)
-        total: ['Total', '–', n0(t.rows.reduce((s, r) => s + whole(r.issuedL ?? 0), 0)), '–', '–', `${n0(shiftsT)}${lf}of ${n0(plannedT)}`, km ? n0(workT) : n0(workT), '–', n0(expT), n0(usedT), '–', share != null ? `${pct(share)}${lf}of expected` : '–'],
-        post: `<div class="note"><b>Note:</b> ${note} Used in the month = opening balance + fuel issued − closing balance. It includes work outside the monitored shifts, so it is normally higher than used on shifts. Tank sensor readings can vary by a few litres, so small differences between the two blocks are normal. Balances are tank sensor readings; fuel issued is the pump litres recorded in FactorySuite. “–” means no tank reading on that day.</div>`,
+        total: ['Total', '–', n0(t.rows.reduce((s, r) => s + whole(r.issuedL ?? 0), 0)), '–', '–', `${n0(shiftsT)}${lf}of ${n0(plannedT)}`, km ? n0(workT) : n0(workT), '–', n0(expT), n0(usedT), '–', '–', share != null ? `${pct(share)}${lf}of expected` : '–'],
+        post: `<div class="note"><b>Note:</b> ${note} Used in the month = opening balance + fuel issued − closing balance. Used off shift = used in the month − used on shifts; it includes planned shifts that could not be measured. Tank sensor readings can vary by a few litres, so small differences between the two blocks are normal. Balances are tank sensor readings; fuel issued is the pump litres recorded in FactorySuite. “–” means no tank reading on that day.</div>`,
         // the km per litre table on a page of its own (user, 30 Dec 2026: "this should start in a different page")
         brk: km });
   };
