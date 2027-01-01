@@ -148,3 +148,16 @@
   .rpk__list { right: 0; }
   .rpk__opt { height: 40px; }
 }
+
+/* A page beside the list (Daily Output): the field's height and corner, filled while it is the page showing. */
+.rpk__tab {
+  display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 14px;
+  border: 1px solid var(--rpk-edge); border-radius: 5px; background: var(--rpk-field);
+  font: inherit; font-size: 13px; font-weight: 600; color: var(--rpk-ink); cursor: pointer; white-space: nowrap;
+  transition: border-color .12s ease, background-color .12s ease;
+}
+.rpk__tab .ti { font-size: 15px; color: var(--rpk-accent); }
+.rpk__tab:hover { border-color: var(--rpk-edge-hover); }
+.rpk__tab:focus-visible { outline: 2px solid var(--rpk-accent); outline-offset: 1px; }
+.rpk__tab--on { border-color: var(--rpk-accent); background: var(--rpk-tint-hi); color: var(--rpk-accent); }
+.rpk__btn--off { font-weight: 500; color: var(--rpk-quiet); }

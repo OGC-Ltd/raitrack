@@ -1308,6 +1308,7 @@ export function pumpDays(ops, month, now = Date.now()) {
  * @param {object} o.ops  planner/factory-ops: the vouchers, plan headers, output, field records, places
  * @param {{ opening: Map, closing: Map, running: boolean }|null} [o.tanks]  the tanks at the month's two ends (tankBalances)
  * @param {object[]|null} [o.outputLog]  the month's actual output from the daily output log (opsOutput readOutputLog entries); null without one
+ * @param {string[]} [o.outputCleared]  plan lines whose output was emptied on the Daily Output page
  * @param {object[]|null} [o.weighbridge]  the month's weighbridge tickets (api/weighbridgeTonnage loadTickets); null without scales or rights
  */
 export function buildOpsReport(o) {
@@ -1411,7 +1412,7 @@ export function buildOpsReport(o) {
     weighbridge: weighbridgeFigures(o.weighbridge, firstDay, lastDay),
     fuel, standard, points, plans, work,
     // planned against actual output, where the month has an output log (user, 1 Jan 2027); null leaves the report as it was
-    output: o.ops && o.outputLog?.length ? outputFigures(o.outputLog, (o.ops.outputLines ?? []).filter((l) => !isControlRoomDept(l.department)), firstDay, lastDay) : null,
+    output: o.ops && o.outputLog?.length ? outputFigures(o.outputLog, (o.ops.outputLines ?? []).filter((l) => !isControlRoomDept(l.department)), firstDay, lastDay, o.outputCleared ?? []) : null,
     breaches: tm.breaches, operators: tm.operators, groups: tm.groups, fleet: tm.fleet, machinesFuel: tm.machinesFuel,
     seatbeltTop: seatbeltTop(o.conduct),
     field: o.ops?.field ?? null,

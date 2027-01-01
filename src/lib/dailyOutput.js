@@ -1,0 +1,164 @@
+/**
+ * Daily Output (user, 1 Jan 2027): a day's units on the approved work plans with what the system knows of them, and the
+ * Planned vs actual work report made from what staff filled in. Each unit's output is the figure typed on the page, else the
+ * one uploaded from the Excel log for it (opsOutput matchOutput), as the monthly report takes them.
+ *
+ * Pure: no reads, no dates from the clock.
+ */
+
+import { deptName, outputUnit } from './opsReport';
+import { machineKey, machineName, matchOutput, stateOf } from './opsOutput';
+
+const byName = (a, b) => a.localeCompare(b, 'en', { numeric: true });
+const sum = (xs, f) => xs.reduce((t, x) => t + (f(x) ?? 0), 0);
+/** The sum of what was read; null when nothing was. */
+const sumKnown = (xs, f) => (xs.some((x) => f(x) != null) ? sum(xs, f) : null);
+const groupBy = (list, f) => { const m = new Map(); for (const x of list) { const k = f(x); if (!m.has(k)) m.set(k, []); m.get(k).push(x); } return m; };
+const dept = (s) => deptName(String(s ?? '').trim().toUpperCase());
+
+/** What was typed as a figure: null for an empty box, undefined for what is not a figure. */
+export function readAmount(text) {
+  const s = String(text ?? '').replace(/,/g, '').trim();
+  if (!s) return null;
+  return /^\d+(\.\d+)?$|^\.\d+$/.test(s) && Number(s) <= 100_000_000 ? Number(s) : undefined;
+}
+/** "7", "730", "7:30", "07.30" → "07:30"; null for what is not a time. */
+export function readClock(text) {
+  const m = /^(\d{1,2})(?:[:.h ]?(\d{2}))?$/.exec(String(text ?? '').trim());
+  if (!m || Number(m[1]) > 23 || Number(m[2] ?? 0) > 59) return null;
+  return `${m[1].padStart(2, '0')}:${m[2] ?? '00'}`;
+}
+
+function match(data) {
+  const lines = data?.lines ?? [];
+  const typed = lines.filter((l) => l.typed && l.actual != null).map((l) => ({ lineId: l.lineId, day: l.day, machine: l.machine, actual: l.actual, unit: l.unit }));
+  const cleared = lines.filter((l) => l.typed && l.actual == null).map((l) => l.lineId);
+  return matchOutput([...(data?.uploaded ?? []), ...typed],
+    lines.map((l) => ({ lineId: l.lineId, day: l.day, machine: l.machine, department: l.department, unit: l.unit, quantity: l.planned })), cleared);
+}
+
+/**
+ * The page's units, and the uploaded entries no unit could take, each with its reason.
+ * A unit's `actual` is null until it is filled in, which is not 0; `source` says where the figure came from.
+ */
+export function dayUnits(data) {
+  const { kept, held } = match(data);
+  const uploaded = new Map(kept.filter((k) => k.row != null).map((k) => [k.lineId, k]));
+  const typedHigh = new Set(held.filter((h) => h.lineId && h.why === 'high').map((h) => h.lineId));
+  const units = (data?.lines ?? []).map((l) => {
+    const up = l.typed ? null : uploaded.get(l.lineId);
+    const actual = l.typed ? l.actual : up?.actual ?? null;
+    const planned = Number(l.planned) > 0 ? Number(l.planned) : null;
+    return {
+      ...l, name: machineName(l.machine), dept: dept(l.department), unit: up?.unit ?? outputUnit(l.unit), planned, actual,
+      source: actual == null ? null : l.typed ? 'typed' : 'excel',
+      state: actual == null ? null : planned == null ? 'no-plan' : stateOf(actual, planned),
+      high: typedHigh.has(l.lineId),
+    };
+  }).sort((a, b) => byName(a.dept, b.dept) || byName(a.name, b.name) || String(a.planStart).localeCompare(String(b.planStart)));
+  return { units, held: held.filter((h) => !h.lineId) };
+}
+
+export function departments(units) {
+  return [...groupBy(units, (u) => u.dept)].map(([name, xs]) => ({ name, all: xs.length, filled: xs.filter((x) => x.actual != null).length }));
+}
+
+// ── The report ──────────────────────────────────────────────────────────────
+
+/** The register's rate for a machine rated by the hour; others are rated by the kilometre. */
+const hourly = (basis) => /^hours?$/i.test(String(basis ?? '').trim());
+/** The daily report's bands, in L/h either side of the unit's burn rate. */
+export function burnBand(average, rate) {
+  const d = Math.abs(average - rate);
+  if (d <= 2) return 'Within';
+  return `${d > 10 ? 'Extremely ' : d > 5 ? 'Very ' : ''}${average < rate ? 'low' : 'high'}`.replace(/^./, (c) => c.toUpperCase());
+}
+const span = (l) => (l.engineFrom && l.engineTo ? (Date.parse(l.engineTo) - Date.parse(l.engineFrom)) / 3_600_000 : null);
+
+/**
+ * The Planned vs actual work report over the shifts that start from `from` to `to` ("2026-12-30T00:00", wall clock), or null
+ * when nothing was filled in for them. One day lists each shift; a longer period adds a unit's shifts together. A unit's
+ * hours and fuel are counted once where two plan lines share one stretch of work (`shared`). Fuel is by unit.
+ */
+export function plannedVsActual(data, { from, to }) {
+  const inside = (at) => at >= from && at <= to;
+  const lineOf = new Map((data?.lines ?? []).map((l) => [l.lineId, l]));
+  const { kept, held } = match(data);
+  const startOf = (day, line) => `${day}T${line?.planStart ?? '06:00'}`;
+  const seen = new Set();
+  const shifts = kept.filter((k) => inside(startOf(k.day, lineOf.get(k.lineId))))
+    .sort((a, b) => startOf(a.day, lineOf.get(a.lineId)).localeCompare(startOf(b.day, lineOf.get(b.lineId))))
+    .map((k) => {
+      const l = lineOf.get(k.lineId);
+      const again = seen.has(l.shared);
+      seen.add(l.shared);
+      const on = again ? null : span(l);
+      // a counter that stood still while the engine ran says nothing (MTR 10, 30 Dec 2026: 0 h over 57 km)
+      return { ...k, l, again, hours: again || (!(l.hours > 0) && on > 0.25) ? null : l.hours, span: on };
+    });
+  if (!shifts.length) return null;
+  const oneDay = from.slice(0, 10) === to.slice(0, 10);
+
+  const rowOf = (xs, name) => {
+    const planned = sum(xs, (x) => x.planned); const actual = sum(xs, (x) => x.actual);
+    const ran = xs.filter((x) => x.hours != null);
+    const timed = xs.filter((x) => x.span != null);
+    const hours = sumKnown(xs, (x) => x.hours);
+    const spanH = sumKnown(xs, (x) => x.span);
+    const both = xs.filter((x) => x.hours != null && x.span != null);
+    const off = both.length ? sum(both, (x) => x.span - x.hours) : null;
+    return {
+      name, machine: xs[0].machine, unit: xs[0].unit, dept: [...new Set(xs.map((x) => x.dept))].join(', '), shifts: xs.length, planned, actual,
+      share: actual / planned, state: stateOf(actual, planned), again: xs.every((x) => x.again),
+      hours, shiftHours: sum(ran.length ? ran : xs, (x) => x.l.shiftHours), span: spanH,
+      engineFrom: xs.length === 1 && !xs[0].again ? xs[0].l.engineFrom ?? null : null, engineTo: xs.length === 1 && !xs[0].again ? xs[0].l.engineTo ?? null : null,
+      // the engine cannot run longer than start to stop: a counter that says so has nothing to subtract
+      engineOff: off == null || off < -0.1 ? null : Math.max(0, off),
+      short: timed.length ? Math.max(0, sum(timed, (x) => x.l.shiftHours - x.span)) : null,
+    };
+  };
+  const units = [...groupBy(shifts, (s) => `${s.machine}|${s.unit}`).values()].map((xs) => ({ ...rowOf(xs, xs[0].machine), xs }));
+  const worked = units.filter((u) => u.actual > 0);
+  const idle = units.filter((u) => !(u.actual > 0)).sort((a, b) => byName(a.name, b.name));
+  const size = (g) => g.units.length;
+  const measures = [...groupBy(worked, (u) => u.unit)].map(([unit, us]) => ({
+    unit, units: us, planned: sum(us, (u) => u.planned), actual: sum(us, (u) => u.actual), share: sum(us, (u) => u.actual) / sum(us, (u) => u.planned),
+    rows: us.flatMap((u) => (oneDay && u.xs.length > 1 ? u.xs.map((x, i) => rowOf([x], `${u.name} · S${i + 1}`)) : [u])).sort((a, b) => byName(a.name, b.name)),
+  })).sort((a, b) => size(b) - size(a) || byName(a.unit ?? '', b.unit ?? ''));
+
+  // Fuel by unit, each stretch of work once
+  const workedNames = new Set(worked.map((u) => u.machine));
+  const fuel = [...groupBy(shifts.filter((s) => workedNames.has(s.machine)), (s) => s.machine)].map(([name, all]) => {
+    const xs = all.filter((x) => !x.again);
+    const read = xs.filter((x) => x.l.usedL != null && x.l.tankL != null);
+    const planned = all.some((x) => x.l.fullTank) ? 'Full tank' : sumKnown(all, (x) => x.l.plannedFuelL);
+    const base = { name, planned, rate: xs[0].l.rate ?? null, hourly: hourly(xs[0].l.basis) };
+    if (!read.length) return { ...base, read: false };
+    const tank = read[0].l.tankL; const added = sum(read, (x) => x.l.addedL); const used = sum(read, (x) => x.l.usedL);
+    const timed = read.filter((x) => x.span > 0);
+    const average = timed.length ? sum(timed, (x) => x.l.usedL) / sum(timed, (x) => x.span) : null;
+    return {
+      ...base, read: true, shifts: read.length, tank, added, used, left: read[read.length - 1].l.leftL, share: tank + added > 0 ? used / (tank + added) : null, average,
+      band: average == null ? null : !base.hourly ? 'rated per km' : base.rate ? burnBand(average, base.rate) : null,
+    };
+  }).sort((a, b) => Number(b.read) - Number(a.read) || (b.share ?? 0) - (a.share ?? 0) || byName(a.name, b.name));
+  const known = fuel.filter((f) => f.read);
+  const litres = (f) => (typeof f.planned === 'number' ? f.planned : null);
+  const fuelTotal = known.length ? {
+    units: known.length, planned: sum(known, litres), tank: sum(known, (f) => f.tank), added: sum(known, (f) => f.added), used: sum(known, (f) => f.used), left: sum(known, (f) => f.left),
+  } : null;
+
+  return {
+    from, to, oneDay,
+    days: [...new Set(shifts.map((s) => s.day))].sort(), shifts: shifts.length,
+    reviewed: new Set(units.map((u) => machineKey(u.machine))).size,
+    onPlan: new Set((data?.planned ?? []).filter((p) => inside(p.at)).map((p) => p.machine)).size,
+    depts: [...new Set(shifts.map((s) => s.dept))].sort(byName),
+    units: units.length, worked: worked.length, idle, met: worked.filter((u) => u.state === 'met').length, measures,
+    // what the units that did not work had planned, by measure
+    missed: [...groupBy(idle, (u) => u.unit)].map(([unit, us]) => ({ unit, planned: sum(us, (u) => u.planned) })),
+    fuel, fuelTotal: fuelTotal && { ...fuelTotal, available: fuelTotal.tank + fuelTotal.added, share: fuelTotal.used / (fuelTotal.tank + fuelTotal.added) },
+    over: measures.flatMap((m) => m.rows).filter((r) => r.hours != null && r.hours > r.shiftHours * 1.05).map((r) => r.name),
+    held: held.filter((h) => inside(startOf(h.day, lineOf.get(h.lineId))) || (!h.lineId && h.day >= from.slice(0, 10) && h.day <= to.slice(0, 10))),
+  };
+}

@@ -16,3 +16,17 @@ export async function saveOutputLog(orgId, { fileName, entries }) {
   const res = await apiFetch(path(orgId), { method: 'POST', body: JSON.stringify({ fileName, entries }) });
   return res.data;
 }
+
+const daily = (orgId) => `/api/v1/organisations/${orgId}/planner/daily-output`;
+
+/** The Daily Output page's units of from..to; with `spans`, what the Planned vs actual report prints (fleet-server planner/daily-output). */
+export async function getDailyOutput({ orgId, from, to, spans = false, signal }) {
+  const res = await apiFetch(`${daily(orgId)}?${new URLSearchParams({ from, to, ...(spans ? { spans: '1' } : {}) })}`, { signal });
+  return res.data;
+}
+
+/** Saves one unit's output (`{ actual }`), its working time (`{ start, end }`), or both; answers with the unit's line. */
+export async function saveDailyOutput(orgId, lineId, body) {
+  const res = await apiFetch(`${daily(orgId)}/${encodeURIComponent(lineId)}`, { method: 'PUT', body: JSON.stringify(body) });
+  return res.data;
+}

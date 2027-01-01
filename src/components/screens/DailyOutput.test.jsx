@@ -1,0 +1,49 @@
+/** What the Daily Output page shows in each state. Tests run in node (no jsdom), so typing is not driven here. */
+import { describe, it, expect } from 'vitest';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { DailyOutputView } from './DailyOutput';
+import ReportPicker from '../shared/ReportPicker';
+
+const DAY = '2026-12-30';
+const line = (lineId, machine, o = {}) => ({ lineId, day: DAY, machine, department: 'ROADS', activity: 'Hauling', operator: 'JOHN DOE', planned: 4, unit: 'Trips', planStart: '06:00', planEnd: '18:00', start: '06:00', end: '18:00', hours: 5.5, km: 40, issuedL: 10, usedL: null, typed: false, actual: null, ...o });
+const data = { lines: [line('a', 'MTR-10', { typed: true, actual: 3, savedBy: 'Ann', savedAt: `${DAY}T10:00:00Z` }), line('b', 'EX-01', { start: '07:00', changed: true }), line('c', 'FT-01', { typed: true, actual: 0 })],
+  uploaded: [{ day: DAY, machine: 'MTR 99', actual: 2, unit: 'TRIPS', row: 12 }] };
+const show = (o = {}) => renderToStaticMarkup(<DailyOutputView day={DAY} today="2027-01-01" data={data} onDay={() => {}} onSave={() => {}} {...o} />);
+const text = (o) => show(o).replace(/<[^>]+>/g, '|').replace(/\|+/g, '|');
+
+describe('the Daily Output page', () => {
+  it('lists the units with what the system knows and how each stands', () => {
+    const t = text();
+    for (const w of ['All departments|2 |of 3', 'MTR 10|Hauling|John Doe', 'Below plan|1 trip short', 'No output|4 trips short', 'Not filled in', 'Plan 06:00 to 18:00 |Reset', 'Saved', 'Excel entries not placed (1)', 'MTR 99|2 TRIPS|No approved work plan for this unit on this day, row 12']) expect(t).toContain(w);
+    expect(show()).toContain('value="3"');
+  });
+  it('takes a 24-hour shift, 06:00 to 06:00, as the plan has it', () => {
+    expect(show({ data: { lines: [line('a', 'CTR-18', { planEnd: '06:00', end: '06:00' })], uploaded: [] } })).not.toMatch(/aria-invalid="true"|Reset/);
+  });
+  it('finds a unit or an operator, and shows what is left to fill in', () => {
+    expect(text({ find: 'mtr10' })).not.toContain('EX 01');
+    expect(text({ find: 'john' })).toContain('EX 01');
+    expect(text({ show: 'blank' })).not.toContain('MTR 10|');
+    expect(text({ find: 'zz' })).toContain('No unit matches.');
+  });
+  it('keeps what was typed on screen while it is not saved, and says so', () => {
+    const waiting = { a: { state: 'waiting', body: { actual: 7 } } };
+    expect(show({ states: waiting })).toContain('value="7"');
+    expect(text({ states: waiting })).toContain('Not saved, trying again');
+    expect(text({ states: { a: { state: 'refused', body: { actual: 7 }, message: 'No access' } } })).toContain('Not saved: No access');
+  });
+  it('says when there is nothing to fill in, and when the day could not be read', () => {
+    expect(text({ data: { lines: [], uploaded: [] } })).toContain('No approved work plans for Wednesday');
+    expect(text({ data: null })).toContain('Reading the work plans');
+    expect(text({ data: null, error: 'HTTP 500' })).toContain('The day could not be read: HTTP 500');
+  });
+});
+
+describe('its tab beside the report type', () => {
+  const options = [{ key: 'opsperf', label: 'Operations performance' }];
+  const pick = (tab) => renderToStaticMarkup(<ReportPicker value="opsperf" options={options} onChange={() => {}} tab={tab} />);
+  it('is there only for those who have it', () => {
+    expect(pick(null)).not.toContain('Daily Output');
+    expect(pick({ label: 'Daily Output', icon: 'ti-clipboard-check', on: true, onPick: () => {} })).toMatch(/aria-pressed="true"[^>]*>.*Daily Output/);
+  });
+});

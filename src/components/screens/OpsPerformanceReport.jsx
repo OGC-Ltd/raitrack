@@ -252,7 +252,7 @@ export default function OpsPerformanceReport({ orgId, orgCode, companyName, vehi
         return null;
       });
       // The actual output, from the daily output log. Never stops the report: without it the output pages are left out
-      const outputRead = opsRead.then(async (ops) => (ops ? (await getOutputLog({ orgId, from: firstDay, to: lastDay, signal })).entries : null)).catch(() => {
+      const outputRead = opsRead.then(async (ops) => (ops ? await getOutputLog({ orgId, from: firstDay, to: lastDay, signal }) : null)).catch(() => {
         if (!signal.aborted) missed.push('The output log could not be read, so planned and actual output is left out');
         return null;
       });
@@ -301,7 +301,7 @@ export default function OpsPerformanceReport({ orgId, orgCode, companyName, vehi
 
       const report = buildOpsReport({
         month, now: at, vehicles, units, usage, overspeeds, harsh: conduct.harsh, cam: conduct.cam, conduct: conduct.rows,
-        fuel: plans.fuel, kept: plans.kept, review, ops, weighbridge, tanks, outputLog,
+        fuel: plans.fuel, kept: plans.kept, review, ops, weighbridge, tanks, outputLog: outputLog?.entries ?? null, outputCleared: outputLog?.cleared ?? [],
       });
       over = true;
       setRun({ status: 'done', report, missed, made: Date.now(), drawing });

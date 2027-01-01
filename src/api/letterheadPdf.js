@@ -118,6 +118,25 @@ export async function saveLetterheadPdf(html, { filename, landscape = false, onP
 }
 
 /**
+ * A report whose pages are as long as what they hold, as the daily Planned vs actual work PDFs are: each page of the PDF
+ * takes its page's own size, 1 CSS px to 0.75 pt. Hands back `{ blob, filename }` for a preview.
+ */
+export async function makeFittedPdf(html, { filename, onProgress }) {
+  const pages = await drawPages(html, { landscape: true, scale: PDF_SCALE, onProgress });
+  const { jsPDF } = await import('jspdf');
+  let pdf = null;
+  for (const page of pages) {
+    const size = [page.width / PDF_SCALE * 0.75, page.height / PDF_SCALE * 0.75];
+    const way = size[0] >= size[1] ? 'landscape' : 'portrait';
+    if (pdf) pdf.addPage(size, way); else pdf = new jsPDF({ unit: 'pt', format: size, orientation: way, compress: true });
+    pdf.addImage(await jpegBytes(page, 0.92), 'JPEG', 0, 0, ...size);
+    page.width = 0;
+    await breathe();
+  }
+  return { blob: pdf.output('blob'), filename };
+}
+
+/**
  * The same report as a JPEG: the pages drawn once, at JPEG_SCALE, never
  * through the PDF. `continuous`: the html is one long page
  * (renderLetterheadHtml continuous), drawn as one image.

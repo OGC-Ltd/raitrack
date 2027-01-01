@@ -176,7 +176,12 @@ export const groupOfTab = (groups, tabKey) => groups.find((g) => g.tabs.some((t)
 
 /** The report a load opens on: Shift, where the grants allow it, though it is no longer first. */
 export const firstReport = (keys) => (keys.includes('shift') ? 'shift' : keys[0]);
-const KEYS = new Set(REPORT_NODES.map((n) => n.key));
+/**
+ * Daily Output, a tab beside the report type rather than a report in the list (user, 1 Jan 2027): where the Offgrid group
+ * fills in what each planned unit produced. Its right is usePermissions' DAILY_OUTPUT.
+ */
+export const DAILY_OUTPUT_TAB = 'dailyOutput';
+const KEYS = new Set([...REPORT_NODES.map((n) => n.key), DAILY_OUTPUT_TAB]);
 
 /**
  * The reports this user may open: the server needs analytics and weighbridge
@@ -194,14 +199,18 @@ export function reportKeysFor(can, orgCode = null) {
 }
 
 let current = null;
+let lastReport = null;
 const listeners = new Set();
 
 /** The report last picked, on the page or in the sidebar; null before any (the first the grants allow shows). */
 export const currentReport = () => current;
+/** The report to go back to from the Daily Output tab. */
+export const previousReport = () => lastReport;
 
 export function chooseReport(key) {
   if (!KEYS.has(key) || key === current) return;
   current = key;
+  if (key !== DAILY_OUTPUT_TAB) lastReport = key;
   listeners.forEach((fn) => fn());
 }
 

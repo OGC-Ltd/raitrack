@@ -1,0 +1,112 @@
+import { describe, it, expect } from 'vitest';
+import { burnBand, dayUnits, departments, plannedVsActual, readAmount, readClock } from './dailyOutput';
+import { matchOutput } from './opsOutput';
+import { periodWords, plannedVsActualHtml, reportFileName } from './plannedVsActualDoc';
+
+const DAY = '2026-12-30';
+const line = (lineId, machine, o = {}) => ({
+  lineId, day: DAY, machine, department: 'IRRIGATION', activity: 'Hauling', operator: 'A B', planned: 4, unit: 'Trips', plannedFuelL: 72, fullTank: false,
+  planStart: '06:00', planEnd: '18:00', start: '06:00', end: '18:00', shiftHours: 12, changed: false, hours: 5, km: 40, issuedL: 10, addedL: 10, tankL: 60, usedL: 30, leftL: 40,
+  shared: lineId, typed: false, actual: null, basis: 'HOUR', rate: 6, engineFrom: `${DAY}T04:00:00Z`, engineTo: `${DAY}T12:00:00Z`, ...o });
+const up = (machine, actual, o = {}) => ({ day: DAY, machine, department: null, planned: 4, actual, unit: 'TRIPS', sheet: 'S', row: 9, ...o });
+const WHOLE = { from: `${DAY}T00:00`, to: `${DAY}T23:59` };
+const planned = (...ms) => ms.map((machine) => ({ machine, at: `${DAY}T06:00` }));
+
+describe('what is typed', () => {
+  it('reads figures and times as people write them, and nothing else', () => {
+    expect(['', ' 12 ', '1,250.5', '0', '.5', '-1', '12t', '1e5'].map(readAmount)).toEqual([null, 12, 1250.5, 0, 0.5, undefined, undefined, undefined]);
+    expect(['7', '730', '0730', '7:30', '23.59', '24:00', '7:75', ''].map(readClock)).toEqual(['07:00', '07:30', '07:30', '07:30', '23:59', null, null, null]);
+  });
+});
+
+describe('the day’s units', () => {
+  it('shows the uploaded figure against its unit, a typed one over it, and an emptied one as not filled in', () => {
+    const data = { lines: [line('a', 'MTR-10'), line('b', 'MTR-11', { typed: true, actual: 0 }), line('c', 'MTR-12', { typed: true, actual: null }), line('d', 'MTR-13')],
+      uploaded: [up('MTR 10', 3), up('MTR 11', 4), up('MTR 12', 4), up('MTR 99', 4)] };
+    const { units, held } = dayUnits(data);
+    expect(units.map((u) => [u.name, u.actual, u.source, u.state])).toEqual([['MTR 10', 3, 'excel', 'short'], ['MTR 11', 0, 'typed', 'none'], ['MTR 12', null, null, null], ['MTR 13', null, null, null]]);
+    expect(held.map((h) => [h.machine, h.why])).toEqual([['MTR 99', 'no-plan']]);
+    expect(departments(units)).toEqual([{ name: 'Irrigation', all: 4, filled: 2 }]);
+  });
+  it('drops an entry that was not placed once its unit is filled in on the page', () => {
+    const wrong = up('MTR 10', 9, { unit: 'HA' });
+    expect(dayUnits({ lines: [line('a', 'MTR-10')], uploaded: [wrong] }).held.map((h) => h.why)).toEqual(['unit']);
+    expect(dayUnits({ lines: [line('a', 'MTR-10', { typed: true, actual: 4 })], uploaded: [wrong] }).held).toEqual([]);
+  });
+  it('keeps a typed figure far above its plan on the page, marked, and out of the reports', () => {
+    const data = { lines: [line('a', 'MTR-10', { typed: true, actual: 400 })], uploaded: [] };
+    expect(dayUnits(data).units[0]).toMatchObject({ actual: 400, high: true });
+    expect(plannedVsActual(data, WHOLE)).toBeNull();
+  });
+});
+
+describe('the monthly report’s matching', () => {
+  const plan = (lineId, o = {}) => ({ lineId, day: DAY, machine: 'MTR-10', department: 'ROADS', unit: 'Trips', quantity: 4, ...o });
+  it('leaves the other shift’s uploaded figure alone when one shift is typed', () => {
+    const { kept, held } = matchOutput([up('MTR 10', 1), up('MTR 10', 2, { planned: 6 }), { lineId: 'a', day: DAY, machine: 'MTR-10', actual: 4, unit: 'Trips' }], [plan('a'), plan('b', { quantity: 6 })]);
+    expect(kept.map((k) => [k.lineId, k.actual])).toEqual([['b', 2], ['a', 4]]);
+    expect(held).toEqual([]);
+  });
+  it('does not bring back an uploaded figure emptied on the page, and names a typed one whose plan was withdrawn', () => {
+    expect(matchOutput([up('MTR 10', 1)], [plan('a')], ['a'])).toEqual({ kept: [], held: [] });
+    expect(matchOutput([{ lineId: 'x', day: DAY, machine: 'MTR-10', actual: 4 }], [plan('a')]).held.map((h) => h.why)).toEqual(['no-plan']);
+  });
+});
+
+describe('the Planned vs actual report', () => {
+  const typed = (id, m, actual, o) => line(id, m, { typed: true, actual, ...o });
+  it('is the day’s units that worked and those that did not, with hours and fuel', () => {
+    const r = plannedVsActual({ lines: [typed('a', 'MTR-10', 4), typed('b', 'MTR-11', 2), typed('c', 'WL-06', 0, { planned: 400, unit: 'Mtrs' })], uploaded: [], planned: planned('MTR10', 'MTR11', 'WL6', 'EX1') }, WHOLE);
+    expect(r).toMatchObject({ reviewed: 3, onPlan: 4, units: 3, worked: 2, met: 1, missed: [{ unit: 'm', planned: 400 }] });
+    expect(r.idle.map((u) => u.name)).toEqual(['WL 06']);
+    expect(r.measures[0]).toMatchObject({ unit: 'trips', actual: 6, planned: 8 });
+    expect(r.measures[0].rows[0]).toMatchObject({ hours: 5, span: 8, engineOff: 3, short: 4 });
+    expect(r.fuel[0]).toMatchObject({ tank: 60, added: 10, used: 30, left: 40, average: 3.75, band: 'Low' });
+    expect(r.fuelTotal).toMatchObject({ units: 2, used: 60, available: 140 });
+  });
+  it('lists a day’s two shifts apart, and adds a longer period’s together', () => {
+    const two = [typed('a', 'MTR-03', 3), typed('b', 'MTR-03', 1, { planStart: '14:00' })];
+    const one = plannedVsActual({ lines: two, uploaded: [] }, WHOLE);
+    expect(one.measures[0].rows.map((x) => [x.name, x.actual])).toEqual([['MTR 03 · S1', 3], ['MTR 03 · S2', 1]]);
+    expect(one).toMatchObject({ units: 1, worked: 1, met: 0 });
+    const r = plannedVsActual({ lines: [...two, typed('c', 'MTR-03', 4, { day: '2026-12-31' })], uploaded: [] }, { from: WHOLE.from, to: '2026-12-31T23:59' });
+    expect(r.measures[0].rows).toHaveLength(1);
+    expect(r.measures[0].rows[0]).toMatchObject({ actual: 8, planned: 12, hours: 15, shiftHours: 36 });
+    expect(r.fuel[0]).toMatchObject({ shifts: 3, tank: 60, added: 30, used: 90, left: 40 });
+  });
+  it('takes the shifts that start inside the hours picked', () => {
+    const lines = [typed('a', 'MTR-03', 3), typed('b', 'MTR-04', 1, { planStart: '18:00' })];
+    expect(plannedVsActual({ lines, uploaded: [] }, { from: `${DAY}T12:00`, to: `${DAY}T23:59` }).measures[0].rows.map((x) => x.name)).toEqual(['MTR 04']);
+    expect(plannedVsActual({ lines, uploaded: [] }, { from: `${DAY}T20:00`, to: `${DAY}T23:59` })).toBeNull();
+  });
+  it('counts a stretch two plan lines share once', () => {
+    const r = plannedVsActual({ lines: [typed('a', 'EX-03', 3, { shared: 's' }), typed('b', 'EX-03', 1, { shared: 's' })], uploaded: [] }, WHOLE);
+    expect(r.measures[0].rows.map((x) => x.hours)).toEqual([5, null]);
+    expect(r.fuel[0].used).toBe(30);
+  });
+  it('does not print a still counter as no work, and names one above its shift', () => {
+    const r = plannedVsActual({ lines: [typed('a', 'MTR-10', 4, { hours: 0 }), typed('b', 'BH-02', 4, { hours: 109.5, usedL: null })], uploaded: [] }, WHOLE);
+    expect(r.measures[0].rows.map((x) => [x.name, x.hours, x.engineOff])).toEqual([['BH 02', 109.5, null], ['MTR 10', null, null]]);
+    expect(r.over).toEqual(['BH 02']);
+    expect(r.fuel[1]).toEqual(expect.objectContaining({ name: 'BH 02', read: false }));
+    const html = plannedVsActualHtml(r, { ogc: 'x.png' });
+    for (const s of ['BH 02: engine hours are above the scheduled shift', 'N/A of 12h', 'No tank reading', '1 unit has no tank reading']) expect(html).toContain(s);
+  });
+  it('bands an average against the unit’s burn rate as the daily reports do', () => {
+    expect([[8, 8], [3.72, 6], [16.45, 24], [5.98, 20], [8.22, 6], [37.99, 50], [17, 6]].map(([a, b]) => burnBand(a, b))).toEqual(['Within', 'Low', 'Very low', 'Extremely low', 'High', 'Extremely low', 'Extremely high']);
+  });
+  it('says the period, and names the file for it', () => {
+    expect(periodWords(WHOLE)).toBe('Wednesday 30 December 2026');
+    expect(periodWords({ from: '2026-12-27T00:00', to: '2026-12-30T23:59' })).toBe('27 to 30 December 2026');
+    expect(periodWords({ from: '2026-12-27T00:00', to: '2027-01-02T23:59' })).toBe('27 December 2026 to 2 January 2027');
+    expect(periodWords({ from: '2026-12-27T06:00', to: '2026-12-30T18:00' })).toBe('27 December 2026 06:00 to 30 December 2026 18:00');
+    expect([reportFileName(WHOLE), reportFileName({ from: '2026-12-27T00:00', to: WHOLE.to })]).toEqual(['Planned_vs_Actual_30_Dec_2026.pdf', 'Planned_vs_Actual_27_Dec_2026_to_30_Dec_2026.pdf']);
+  });
+  it('runs a long period over several pages with every unit once, and escapes what was entered', () => {
+    const lines = Array.from({ length: 90 }, (_, i) => typed(`l${i}`, `EX-${i + 100}`, 4, { department: '<b>X' }));
+    const html = plannedVsActualHtml(plannedVsActual({ lines, uploaded: [], planned: [] }, WHOLE), { ogc: 'x.png' });
+    expect(html.match(/class="page"/g)).toHaveLength(3);
+    for (const i of [100, 145, 189]) expect(html.match(new RegExp(`<b>EX ${i}</b>`, 'g'))).toHaveLength(2);
+    expect(html).not.toContain('<b>X');
+  });
+});

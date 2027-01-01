@@ -18,7 +18,8 @@ import { useEffect, useId, useRef, useState } from 'react';
 import ReportIcon from './ReportIcon';
 import './ReportPicker.css';
 
-export default function ReportPicker({ value, options, onChange, label = 'Report type' }) {
+/** `tab` is a page beside the list, `{ label, icon, on, onPick }`; while it is on, any report picked leaves it. */
+export default function ReportPicker({ value, options, onChange, label = 'Report type', tab = null }) {
   const [open, setOpen] = useState(false);
   // Which row the keyboard is on. Only meaningful while open, and it starts
   // on the chosen report rather than the top, so Enter straight after opening
@@ -47,7 +48,7 @@ export default function ReportPicker({ value, options, onChange, label = 'Report
 
   const show = () => { setCursor(index); setOpen(true); };
   const hide = ({ focus = true } = {}) => { setOpen(false); if (focus) btnRef.current?.focus(); };
-  const pick = (key) => { if (key !== value) onChange(key); hide(); };
+  const pick = (key) => { if (key !== value || tab?.on) onChange(key); hide(); };
 
   const onKeyDown = (e) => {
     if (!open) {
@@ -75,7 +76,7 @@ export default function ReportPicker({ value, options, onChange, label = 'Report
       <button
         type="button"
         ref={btnRef}
-        className={`rpk__btn${open ? ' rpk__btn--open' : ''}`}
+        className={`rpk__btn${open ? ' rpk__btn--open' : ''}${tab?.on ? ' rpk__btn--off' : ''}`}
         onClick={() => (open ? hide() : show())}
         onKeyDown={onKeyDown}
         aria-haspopup="listbox"
@@ -122,6 +123,11 @@ export default function ReportPicker({ value, options, onChange, label = 'Report
         </ul>
       )}
       </div>
+      {tab && (
+        <button type="button" className={`rpk__tab${tab.on ? ' rpk__tab--on' : ''}`} onClick={tab.onPick} aria-pressed={tab.on}>
+          <i className={`ti ${tab.icon}`} aria-hidden="true" /> {tab.label}
+        </button>
+      )}
     </div>
   );
 }
