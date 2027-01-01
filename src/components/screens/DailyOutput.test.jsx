@@ -32,6 +32,14 @@ describe('the Daily Output page', () => {
     expect(text({ states: waiting })).toContain('Not saved, trying again');
     expect(text({ states: { a: { state: 'refused', body: { actual: 7 }, message: 'No access' } } })).toContain('Not saved: No access');
   });
+  it('can be filled in while today’s figures are still being read', () => {
+    const d = { lines: [line('a', 'MTR-10', { hours: null, km: null, issuedL: null, typed: true, actual: 3 })], uploaded: [] };
+    expect(text({ data: d, figures: 'reading' })).toContain('Reading hours, distance and fuel…');
+    expect(text({ data: d, figures: 'reading' })).toContain('|…|…|…|…|4 trips');
+    expect(show({ data: d, figures: 'reading' })).toContain('value="3"');
+    expect(text({ data: d, figures: 'failed' })).toMatch(/could not be read \|Try again.*\|–\|–\|–\|–\|4 trips/);
+    expect(text({ data: d })).not.toContain('…');
+  });
   it('says when there is nothing to fill in, and when the day could not be read', () => {
     expect(text({ data: { lines: [], uploaded: [] } })).toContain('No approved work plans for Wednesday');
     expect(text({ data: null })).toContain('Reading the work plans');

@@ -29,6 +29,14 @@ export function readClock(text) {
   return `${m[1].padStart(2, '0')}:${m[2] ?? '00'}`;
 }
 
+/**
+ * A read of a day with what was saved here since it was asked for (`saved`: line id → { at, line }): the read may have left
+ * before the save, and today's takes long enough for several boxes to be filled in meanwhile.
+ */
+export function withSaved(data, saved, askedAt) {
+  return { ...data, lines: data.lines.map((l) => { const s = saved.get(l.lineId); return s && s.at >= askedAt ? { ...l, ...s.line } : l; }) };
+}
+
 function match(data) {
   const lines = data?.lines ?? [];
   const typed = lines.filter((l) => l.typed && l.actual != null).map((l) => ({ lineId: l.lineId, day: l.day, machine: l.machine, actual: l.actual, unit: l.unit }));
