@@ -20,6 +20,7 @@
 import { reportNumber } from './reportLetterhead';
 import { isTestAccount, unitRef, deptName, IDLE_ENGINE_H } from './opsReport';
 import { workPlanMap, ISSUED } from './opsReportMap';
+import { outputBlocks, outputWords } from './opsOutputDoc';
 import {
   CSS, LANDSCAPE_CSS, FULL_W, FULL_W_LANDSCAPE, esc, textWidth, n0, n1, pct, kL, dm, drange, andList, proper, card, barCard, splitCard, compareCard, s1ChartW, table, fitWidths, legend, toFixedEven, footed, pctNum,
   groupedHbars, hbars, dumbbell, linesChart, runPct, runBand, runKey,
@@ -687,6 +688,8 @@ export function opsReportHtml(rep, { companyName, orgCode, logos, now = Date.now
   if (!OLD_FINDINGS && qtyTop && qty > 0) {
     says.push(`<b>${esc(qtyTop.label)} recorded the most fills with quantity discrepancies: ${n0(qtyTop.qtyFlagged)} of ${n0(qty)}.</b> It is recommended as the first fuel point to review.`);
   }
+  // 5. Output against plan, where the month has an output log (user, 1 Jan 2027)
+  if (rep.output) says.push(outputWords(rep.output));
 
   const fitTypes = fitGroups.slice(0, 2);
   // One line each where the figures allow: the action, where to start, and the count that says why
@@ -1395,7 +1398,8 @@ ${runChart}`);
   ]).filter(Boolean);
   intro('s4', 'Section 4', 'Work-plan delivery: what the trackers can confirm',
     `${n0(work.lines)} approved machine-shifts planned ${n0(work.plannedH)} h from ${dm(work.from)}. The trackers could check ${n0(judgedShifts)} of them: ${n0(st.ran)} ran and ${n0(st['not-run'])} never started. `
-    + 'The plan lines hold planned output but no actual output yet, so delivery can be measured in machine hours only.');
+    + (rep.output ? 'Actual output was reviewed for part of them and follows the machine hours.'
+      : 'The plan lines hold planned output but no actual output yet, so delivery can be measured in machine hours only.'));
   if (dd.length) {
     blk('s4', `<h2>Shifts started and planned hours worked, by department</h2>
 <div class="sub">Of the ${n0(judgedShifts)} machine-shifts the trackers could check: the share that started and the share of their planned hours worked.</div>
@@ -1405,7 +1409,8 @@ ${dumbbell(dd, { w: W, row: 21, ref: runShare })}`);
   tblk('s4', 'Planned machine-shifts by department', `<h2>Planned machine-shifts against the trackers, by department</h2>`,
   ['Department', 'Machines', 'Shifts', 'Planned h', 'No tracker h', 'Tracked h', 'Worked h', 'Worked %', 'Shifts started', 'Not started'], deptRows,
   { total: deptTotal, post: `<div class="note">${st.silent} shifts are on machines whose tracker sent no engine hours in the window and ${st.open} have no window kept yet; they count in neither column.</div>` });
-  tblk('s4', 'Planned output on the approved plans', `<h2>Planned output on the approved plans</h2>
+  // With an output log the pages after it compare planned with actual, so the plan's own quantities are not listed
+  if (!rep.output) tblk('s4', 'Planned output on the approved plans', `<h2>Planned output on the approved plans</h2>
 <div class="sub">The quantities the plan lines set out, by unit as entered. Reported and verified output are not recorded anywhere yet.</div>`,
   ['Department', 'Planned output (as entered)', 'Reported', 'Verified'], outRows, { align: ['l', 'l', 'c', 'c'], widths: ['16%', '64%', '10%', '10%'] });
   const gap4 = [
@@ -1421,11 +1426,12 @@ ${dumbbell(dd, { w: W, row: 21, ref: runShare })}`);
   ].filter(Boolean).join('\n');
   const neverTable = never.length ? table(['Machine', 'Department', 'Tracked shifts', 'Register and pump'], never, { align: ['l', 'l', 'r', 'l'], widths: ['19%', '25%', '22%', '34%'] }) : '<p class="none">Every tracked machine started at least one planned shift.</p>';
   // The "Data gap: output" box held back (user, 30 Dec 2026: "remove the whole box"); `heldBack` brings it back
-  blk('s4', heldBack ? `<h2>Planned and tracked, but never started</h2><div class="cols">
+  blk('s4', heldBack && !rep.output ? `<h2>Planned and tracked, but never started</h2><div class="cols">
 <div>${neverTable}</div>
 <div><div class="box alert"><b class="h">Data gap: output</b>
 ${gap4}</div></div>
 </div>` : `<h2>Planned and tracked, but never started</h2>${neverTable}`);
+  if (rep.output) outputBlocks(rep.output, { blk, tblk, intro, landscape });
 
   // ── Section 5: supervisors and planning discipline ──────────────────────────────────
   const ot = plans.onTime;
@@ -1503,7 +1509,8 @@ ${harshAll && br.harshMTR / harshAll > 0.5 ? `${n0(br.harshMTR)} of the ${n0(har
     ontime != null && ontime < 0.8 ? ['Planning', 'Enforce the 16:00 cut-off: late plans escalated to the department head the same day.', 'Operations Director', 'Immediate', `${pct(ontime)} on time`] : null,
     worstStart ? ['Planning', `${esc(andList([worstStart.name, ...weakest.map((g) => plural(g.group))]))}: explain the shifts that never started (breakdown, standby, no operator).`, `${esc(worstStart.name)} head, Workshop`, by14, `${n0(worstStart.notRun)} ${esc(worstStart.name)} shifts`] : null,
     high && onGroup ? ['Safety', `Seatbelt and phone use on the ${plural(onGroup.label)}: brief drivers, then name drivers per shift so alarms reach a person.`, 'HSE Manager', by14, `${n0(high)} high-severity alarms`] : null,
-    ['Data', 'Record actual output per plan line and a verification record, so delivery can be measured in output as well as hours.', 'Project Controls', byEnd, 'output unmeasured'],
+    rep.output ? ['Data', 'Record actual output for every approved shift, so delivery can be measured across the whole plan.', 'Project Controls', byEnd, `${pct(rep.output.shifts / rep.output.approved)} of shifts reviewed`]
+      : ['Data', 'Record actual output per plan line and a verification record, so delivery can be measured in output as well as hours.', 'Project Controls', byEnd, 'output unmeasured'],
   ].filter(Boolean);
   // Section 7 and the Definitions appendix taken out (user, 30 Dec 2026: "remove the last two pages, recommendations
   // and definitions"); the `actions` option, as for Recommended actions, brings them back

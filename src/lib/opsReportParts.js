@@ -192,6 +192,15 @@ h3 { font-size: 10.5pt; font-weight: 700; margin: 0 0 1.4mm }
 .card-bar span { position: absolute; top: 0; height: 100%; display: flex; align-items: center; justify-content: center; font-size: 7.6pt; font-weight: 700; white-space: nowrap }
 .card-mini { display: flex; height: 2.2mm; border-radius: 1.1mm; overflow: hidden; margin: 1.4mm 0 1.6mm; background: rgba(255,255,255,.14) }
 .card-mini div { height: 100% }
+/* planned and actual output (user, 1 Jan 2027): six cards, and bars inside tables */
+.cards.out .card { min-height: 25mm } .cards.out .card-l { min-height: 0; padding-right: 0 } .cards.out .card-v { font-size: 19pt }
+.cards.out.six .card-v { font-size: 16pt } .cards.out.six .card-v small { font-size: 9pt }
+.obar { background: ${LIGHT}; height: 2.4mm; border-radius: .5mm; overflow: hidden; margin-top: 1.1mm } .obar div { height: 100% }
+.oseg { display: flex; height: 4.6mm; border-radius: .5mm; overflow: hidden }
+.oseg div { display: flex; align-items: center; justify-content: center; font-size: 8.6pt; font-weight: 700 }
+.nw { white-space: nowrap }
+.nil { display: grid; grid-template-columns: repeat(var(--n, 3), 1fr); gap: 0 7mm; font-size: 9.4pt }
+.nil div { display: flex; justify-content: space-between; border-bottom: .4pt solid #e2e2e2; padding: 1mm 0 }
 .card-key { display: flex; flex-wrap: wrap; gap: 1mm 4.5mm; font-size: 8.6pt; margin-bottom: 1.4mm }
 .card-key i { display: inline-block; width: 2.6mm; height: 2.6mm; margin-right: 1.3mm; vertical-align: -.25mm }
 .card-cmp { display: grid; grid-template-columns: auto 1fr; gap: 1.2mm 3.5mm; align-items: center; font-size: 9pt; margin: 1.8mm 0 1.6mm }
