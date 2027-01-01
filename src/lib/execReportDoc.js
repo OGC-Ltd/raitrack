@@ -532,7 +532,7 @@ function p2(rep, ctx) {
   const all = ['All groups', F('use.units', n0(u.units)), F('use.worked', n0(u.worked)), pct(u.workedShare), F('use.km', n0(u.km)), u.kmPerWorkingDay != null ? F('use.kmPerWorkingDay', n0(u.kmPerWorkingDay)) : '–', n0(u.units - u.worked)];
   return `
 <div class="ph">Fleet utilization</div>
-${strip([[F('use.units', n0(u.units)), 'units monitored'], [F('use.worked', n0(u.worked)), 'worked (moved 1 km or more)'], [pct(u.workedShare), 'of the fleet worked'], [`${F('use.km', n0(u.km))} km`, 'distance'], [u.kmPerWorkingDay != null ? `${F('use.kmPerWorkingDay', n0(u.kmPerWorkingDay))} km` : '–', 'per working unit a day'], [F('use.silent', n0(u.silent)), 'trackers silent at month end']])}
+${strip([[F('use.units', n0(u.units)), 'units monitored'], [F('use.worked', n0(u.worked)), 'worked (moved 1 km or more, or a machine’s engine ran)'], [pct(u.workedShare), 'of the fleet worked'], [`${F('use.km', n0(u.km))} km`, 'distance'], [u.kmPerWorkingDay != null ? `${F('use.kmPerWorkingDay', n0(u.kmPerWorkingDay))} km` : '–', 'per working unit a day'], [F('use.silent', n0(u.silent)), 'trackers silent at month end']])}
 <div class="cols w">
   <div>
     <div class="blk">${head('By fleet group', '', 'clock')}${table([['Group'], ['Units', 1], ['Worked', 1], ['% worked', 1], ['Distance, km', 1], ['km per working unit a day', 1], ['Did not work', 1]],

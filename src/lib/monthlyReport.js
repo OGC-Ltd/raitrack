@@ -9,7 +9,7 @@
  * first tracker), so the groups always add up to the fleet.
  */
 
-import { fleetType, fleetTypeOptions, fleetTypeLabel } from './vehicleMap';
+import { spriteKind, fleetType, fleetTypeOptions, fleetTypeLabel } from './vehicleMap';
 import { scopeUnits, vehicleKeys, keyOf } from './fleetGroups';
 import { dayStart, fleetDay, nightWindows, overspeedRows, OVERSPEED_MIN_SEC } from './fleetReports';
 import { sectionOf } from './offlineReport';
@@ -97,10 +97,31 @@ const REPORT_CLASSES = ['Trucks', 'Tractors', 'Others'].map((label) => ({ kind: 
 /** Drawn as trucks on the map for want of a sprite, but not haulage trucks: Others (user, 31 Dec 2026). */
 const TRUCK_PLANT = /\b(CRANE|HYDRACRANE|HYDRAUKLIC|GRADER)\b/;
 
+/**
+ * A Mahindra on a road registration ("KDW 634X") is the pickup, not the tractor: theirs are KTC
+ * plates, and the one the provider typed (Kabras's KCF 057J) is a light vehicle (1 Jan 2027).
+ */
+const ROAD_PLATE = /\bK[A-D][A-Z]\s*\d{3}\s*[A-Z]\b/;
+const isPickup = (text) => /\bMAHINDRA\b/.test(text) && ROAD_PLATE.test(text);
+
+/** Machines by the map's type; a tractor works by moving, so it is not one of them. */
+const MACHINE_TYPES = new Set(['ex', 'wl', 'dz', 'bh', 'comp', 'gen']);
+/** Machines the map has no type for: by name, by maker's model or serial, or by Kenya's heavy machinery plates (KHMA). */
+const MACHINE_NAME = /PONTOON|\b(SHOVEL|GRADER|CRANE|HYDRACRANE|HYDRAUKLIC)\b|\bSEM\s?\d{3,4}|\bCAT\s?\d{3}[A-Z]?\b|\bD\dK|\bKHMA\s*\d{3}|\b(ZPB[A-Z]|CH)\d{5}\b/;
+
+/**
+ * A machine works standing still, so it counts as working when its engine ran (user, 1 Jan 2027: a
+ * West Kenya machine ran 240 hours in December and read as "did not work").
+ */
+export function isMachine(vehicle) {
+  const type = spriteKind(vehicle);
+  return MACHINE_TYPES.has(type) || (type !== 'mtr' && MACHINE_NAME.test(`${vehicle?.name ?? ''} ${vehicle?.id ?? ''} ${vehicle?.regPlate ?? ''}`.toUpperCase()));
+}
+
 /** Trucks, Tractors or Others: the map's type of the unit, all but trucks and tractors under Others. */
 export function reportClass(vehicle) {
   const type = fleetType(vehicle);
-  if (type === 'mtr') return 'rc:Tractors';
+  if (type === 'mtr') return isPickup(`${vehicle?.name ?? ''} ${vehicle?.id ?? ''} ${vehicle?.regPlate ?? ''}`.toUpperCase()) ? 'rc:Others' : 'rc:Tractors';
   return type === 'truck' && !TRUCK_PLANT.test(`${vehicle?.name ?? ''} ${vehicle?.id ?? ''}`.toUpperCase()) ? 'rc:Trucks' : 'rc:Others';
 }
 
