@@ -233,6 +233,37 @@ export function seatbeltStop(alarms, to) {
   return count >= BELT_MIN && to - last >= BELT_QUIET_MS && other > last ? last : null;
 }
 
+/** Seatbelt alarms the period's own daily rate would have given in a gap, before the gap means anything. */
+const BELT_MISSED = 10;
+
+/**
+ * When no seatbelt alarm came from the cameras: { from, to }, the last one before and the first one
+ * after (`to` null where none came again). Besides a stop to the end (seatbeltStop), the longest
+ * silence of five days or more that the cameras sent other alarms in and that, at the rate of the
+ * other days, should have held BELT_MISSED alarms. Sukari's stopped on 19 December and came back on
+ * the evening of the 31st, which seatbeltStop alone read as no stop and a 98% improvement
+ * (1 Jan 2027). Take every alarm here, those marked false too: they prove the camera was sending.
+ */
+export function seatbeltGap(alarms, to) {
+  const stop = seatbeltStop(alarms, to);
+  if (stop != null) return { from: stop, to: null };
+  const belts = []; const others = [];
+  for (const a of alarms ?? []) {
+    if (!Number.isFinite(a.occurredMs) || a.occurredMs >= to) continue;
+    (SEATBELT_CODES.has(a.code) ? belts : others).push(a.occurredMs);
+  }
+  if (belts.length < BELT_MIN) return null;
+  belts.sort((a, b) => a - b);
+  let gap = null;
+  for (let i = 1; i < belts.length; i++) {
+    if (!gap || belts[i] - belts[i - 1] > gap.to - gap.from) gap = { from: belts[i - 1], to: belts[i] };
+  }
+  const quiet = gap.to - gap.from;
+  const rest = belts[belts.length - 1] - belts[0] - quiet;
+  const missed = rest > 0 ? (belts.length / rest) * quiet : Infinity;
+  return quiet >= BELT_QUIET_MS && missed >= BELT_MISSED && others.some((t) => t > gap.from && t < gap.to) ? gap : null;
+}
+
 const alarmKind = (code) => (PHONE_CODES.has(code) ? 'phone' : SEATBELT_CODES.has(code) ? 'seatbelt' : COVER_CODES.has(code) ? 'covered' : null);
 
 /**

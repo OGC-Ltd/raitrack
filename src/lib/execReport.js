@@ -277,8 +277,9 @@ export function buildExecReport(o) {
     seatbelt: beltFrom == null ? null : {
       total: total((r) => r.seatbelt), units: rows.filter((r) => r.seatbelt > 0).length,
       from: beltFrom, whole: beltFrom <= period.from,
-      // When the cameras stopped sending this alarm, null where they did not (lib/fleetReports seatbeltStop)
-      stoppedAt: o.dashcam?.beltStop ?? null,
+      // When the cameras stopped sending this alarm, null where they did not, and when it
+      // came back, null where it did not (lib/fleetReports seatbeltGap)
+      stoppedAt: o.dashcam?.beltStop ?? null, resumedAt: o.dashcam?.beltResumed ?? null,
       top: rows.filter((r) => r.seatbelt > 0).sort((a, b) => b.seatbelt - a.seatbelt).slice(0, 5)
         .map((r) => ({ plate: r.unit.plate, group: fleetTypeLabel(r.kind), alerts: r.seatbelt })),
     },
@@ -331,10 +332,16 @@ export function buildExecReport(o) {
 
   // ── Fuel ─────────────────────────────────────────────────────────────────
   const cases = [];
+  // The drops nobody has reviewed yet: said beside the confirmed theft, which covers only reviewed
+  // ones. Counted, never in litres: most are put down to the engine's own burn (1 Jan 2027).
+  let unreviewedDrops = 0; const unreviewedUnits = new Set();
   for (const t of o.thefts ?? []) {
     const at = Date.parse(t.beganAt);
-    if (drainKind(t) !== 'confirmed' || !(at >= period.from && at < period.to)) continue;
+    if (!(at >= period.from && at < period.to)) continue;
     const u = find({ vehicleId: t.vehicleId, plate: t.vehicle?.registrationPlate ?? t.vehicle?.name });
+    const drain = drainKind(t);
+    if (drain && !t.reviewStatus && u) { unreviewedDrops += 1; unreviewedUnits.add(u.key); }
+    if (drain !== 'confirmed') continue;
     // The control room's own words on the case, and who confirmed it (FuelTheft.reviewNote, reviewedBy): the case's feedback
     const note = String(t.reviewNote ?? '').trim();
     // `feedback` is the line the live Monthly report prints, with who confirmed the case in front
@@ -348,6 +355,7 @@ export function buildExecReport(o) {
   const probeRows = rows.filter((r) => r.probe);
   const filledWeeks = o.fills ? filledByWeek(goodFills, period) : null;
   const fuel = {
+    unreviewed: { drops: unreviewedDrops, units: unreviewedUnits.size },
     theftL: sum(cases, (c) => c.litres), cases, theftUnits: rows.filter((r) => r.confirmedL > 0).length,
     theftByGroup: groups.map((g) => ({ kind: g.kind, label: g.label, value: sum(inGroup(g.kind), (r) => r.confirmedL) })),
     weeks: weeks.map((w, i) => ({ label: w.label, theftL: sum(cases.filter((c) => weekOf(c.at) === i), (c) => c.litres), filledL: filledWeeks ? filledWeeks[i] : null })),

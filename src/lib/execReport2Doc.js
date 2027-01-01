@@ -22,7 +22,7 @@
  */
 
 import { SENSOR_MAX } from './fuelProbeIssues';
-import { esc } from './letterhead';
+import { esc, withoutPhones } from './letterhead';
 import { reportNumber } from './reportLetterhead';
 import { C, n0, n1, pct, icon } from './monthlyReportDoc';
 import { timeWords } from './execReportDoc';
@@ -377,7 +377,7 @@ function overview(rep) {
       ? `, alongside ${num(n0(total))} policy ${plural(total, 'breach', 'breaches')}. `
         + `${upper(esc(ranked[0].words))} represented the largest share of policy breaches at ${num(ranked[0].share)}`
         + `${ranked.length > 1 ? `, followed by ${listWords(ranked.slice(1).map(share))}` : ''}.`
-        + `${s.seatbelt?.stoppedAt != null ? ` Seatbelt alarms were received up to ${beltDay(s.seatbelt.stoppedAt)} only, so the total is incomplete.` : ''}`
+        + `${s.seatbelt?.stoppedAt != null ? ` Seatbelt alarms were not received ${beltMissing(s.seatbelt)}, so the total is incomplete.` : ''}`
       : ', and no policy breach was recorded.'}`);
 
   // 4 ── current fuel coverage beside the selected month's Wialon sensor health
@@ -480,6 +480,14 @@ function listWords(list) {
 /** "18 December", in the fleet's own time. */
 const beltDay = (ms) => new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'Africa/Nairobi' });
 
+/** The days no seatbelt alarm came from the cameras, as the report says them. */
+const beltMissing = (b) => {
+  const from = beltDay(b.stoppedAt);
+  if (b.resumedAt == null) return `after ${from}`;
+  const to = beltDay(b.resumedAt);
+  return `between ${from.split(' ')[1] === to.split(' ')[1] ? from.split(' ')[0] : from} and ${to}`;
+};
+
 /** The policy breaches, with the words the overview uses for each and shares that add up to 100%. */
 function breachMix(s) {
   const mix = [
@@ -524,6 +532,7 @@ function trendAnalysis(rep) {
   // them change, so its percentage does not tell how the driving went (operator, 31 Dec 2026).
   // A measure that moved carries its percentage and both figures, so a large percentage off a
   // small base can be checked at once. The verb is said once per direction and not repeated.
+  // One with nothing in its first week or its last has not moved, and is not mentioned.
   const steady = []; const movers = [];
   const amount = (x, v) => `${n1(v)}${x.unit ? ` ${x.unit}` : ''}`;
   // The days a week's figure covers: none it has not reached, and none before the cameras' first
@@ -538,6 +547,7 @@ function trendAnalysis(rep) {
     const read = x.values.map((v, i) => (Number.isFinite(v) && enough(x, rep.weeks[i]) ? v / daysIn(x, rep.weeks[i]) : null)).filter(Number.isFinite);
     if (!read.length || (x.camera && read.length < 2)) continue;
     const first = read[0]; const last = read[read.length - 1];
+    if (!(first > 0) && !(last > 0)) continue;
     const d = direction(first, last);
     if (!d) { movers.push(`${x.name} from nil to ${amount(x, last)} a day`); continue; }
     if (d.word.startsWith('about the same')) { steady.push(x.name); continue; }
@@ -548,11 +558,11 @@ function trendAnalysis(rep) {
   const sentence = movers.length
     ? `On a daily average, ${listWords(movers)}`
       + `${steady.length ? `; ${listWords(steady)} remained broadly unchanged.` : '.'}`
-    : told.length
-      ? `${countWords(told.length).replace(/^\w/, (c) => c.toUpperCase())} ${plural(told.length, 'measure')} closed the period broadly where ${told.length === 1 ? 'it' : 'they'} opened.`
+    : steady.length
+      ? `${countWords(steady.length).replace(/^\w/, (c) => c.toUpperCase())} ${plural(steady.length, 'measure')} closed the period broadly where ${steady.length === 1 ? 'it' : 'they'} opened.`
       : '';
   const stopped = s.seatbelt?.stoppedAt != null
-    ? `Seatbelt alarms were not received from the cameras after ${beltDay(s.seatbelt.stoppedAt)}.` : '';
+    ? `Seatbelt alarms were not received from the cameras ${beltMissing(s.seatbelt)}.` : '';
 
   const cards = series.map((x) => {
     const top = Math.max(...x.values.filter(Number.isFinite), 0) || 1;
@@ -612,7 +622,7 @@ function casesTable(f) {
     const value = `KSh ${n0(c.litres * KES_PER_LITRE)}`;
     const remove = MARK.marks ? `<button type="button" class="del-case" data-del-case="${i}" title="Remove from report" aria-label="Remove ${esc(c.plate)} theft case">×</button> ` : '';
     return `<tr class="case"><td>${remove}${esc(dmy(c.at))}</td><td>${plate(c.plate)}</td><td>${c.driver ? esc(c.driver) : 'Not recorded'}</td><td>${esc(c.group)}</td><td>${c.where ? esc(c.where) : 'Not recorded'}</td><td class="r">${n0(c.litres)}</td></tr>
-<tr class="fb"><td colspan="5"><b>Feedback and action taken:</b> ${W(`fuel.case.${i}.feedback`, c.note ? esc(c.note) : '<i>to be recorded</i>')}</td><td class="r">${esc(value)}</td></tr>`;
+<tr class="fb"><td colspan="5"><b>Feedback and action taken:</b> ${W(`fuel.case.${i}.feedback`, c.note ? esc(withoutPhones(c.note)) : '<i>to be recorded</i>')}</td><td class="r">${esc(value)}</td></tr>`;
   });
   rows.push(...removed.map(({ c, i }) => `<tr class="case case-hidden"><td colspan="5"><em>${esc(c.plate)} — removed from report</em></td><td class="r"><button type="button" class="del-case" data-restore-case="${i}" title="Restore case">Restore</button></td></tr>`));
   const caseCount = visible.length > shown.length ? `${n0(shown.length)} of ${n0(visible.length)} included cases` : `${n0(visible.length)} ${plural(visible.length, 'case')} included`;
@@ -669,6 +679,9 @@ ${takeaway('n2.take.fuel',
     `${f.theftL > 0
       ? `Confirmed losses totalled ${num(`${n0(f.theftL)} litres`)} across ${countWords(cases.length)} ${plural(cases.length, 'case')}, valued at ${num(`KSh ${n0(f.theftL * KES_PER_LITRE)}`)}. `
       : 'No fuel theft was confirmed during the period. '}`
+    + `${f.unreviewed?.drops > 0
+      ? `${f.theftL > 0 ? 'A further ' : ''}${num(`${n0(f.unreviewed.drops)} fuel ${plural(f.unreviewed.drops, 'drop')}`)} on ${n0(f.unreviewed.units)} ${plural(f.unreviewed.units, 'unit')} ${f.unreviewed.drops === 1 ? 'has' : 'have'} not been reviewed. `
+      : ''}`
     + `${p.notReporting > 0
       ? `Detection remains limited: ${num(`${n0(p.notReporting)} ${plural(p.notReporting, 'probe')}`)} returned no data, and a probe that is not reporting cannot detect a drain.`
       : 'Every probe fitted is reporting, so the figure is as complete as the installed hardware allows.'}`)}`;
@@ -712,7 +725,7 @@ function p3(rep) {
   const breaches = breachMix(s).filter((b) => b.value > 0 || b.key === 'overspeed');
   const total = breaches.reduce((x, b) => x + b.value, 0);
   const few = s.events > 0 ? fewUnits(s) : null;
-  const beltOn = belt ? `${belt.whole ? '' : `from ${dmy(belt.from)}, `}on ${n0(belt.units)} ${plural(belt.units, 'unit')}${belt.stoppedAt != null ? `, alarms stopped on ${beltDay(belt.stoppedAt)}` : ''}` : '';
+  const beltOn = belt ? `${belt.whole ? '' : `from ${dmy(belt.from)}, `}on ${n0(belt.units)} ${plural(belt.units, 'unit')}${belt.stoppedAt != null ? `, none received ${beltMissing(belt)}` : ''}` : '';
   // A group no camera alarm of any kind came from has no count to give, which is not a nought
   const seenByCamera = (g) => g.camera || (g.seatbelt ?? 0) + (g.phone ?? 0) > 0;
   const cam = (g, x) => (seenByCamera(g) ? n0(x ?? 0) : '–');
@@ -766,7 +779,7 @@ function pOff(rep) {
   return `<h1 class="sm">Top 10 units with most policy breaches</h1>
 ${offendersTable(off, Boolean(s.seatbelt), Boolean(s.phone))}
 ${takeaway('n2.take.off', off.length
-    ? `These ${countWords(off.length)} units account for ${num(n0(theirs))} of the ${num(n0(all))} violations recorded in the period`
+    ? `These ${countWords(off.length)} units account for ${num(n0(theirs))} of the ${num(n0(all))} policy breaches recorded in the period`
       + `${all ? ` (${num(pct(theirs / all))})` : ''}. `
       + `${off[0] ? `${esc(off[0].plate)} leads the list with ${num(n0(off[0].total))}. ` : ''}`
     : 'No unit recorded a policy breach during the period, so there is no list to act on.')}`;
