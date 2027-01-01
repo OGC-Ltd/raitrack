@@ -1495,15 +1495,15 @@ describe('the checked shifts’ cumulative chart (user, 28 Dec 2026: burned fuel
     const lh = part('Fuel by machine: whole month, and monitored shifts against standard (litres per hour)');
     // Option H (user, 30 Dec 2026): litres over expected of the machines above standard, by department; MTR 12 is normal
     expect(lh.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')).toContain('Most fuel above standard Irrigation 100 L on 1 machine CTR 03 100 L Second Land Dev 40 L on 1 machine EX 18 40 L Departments with no machine above standard 1 of 3 FES');
-    expect(lh).toContain('<td class="">EX 18</td><td class="r sh">–</td><td class="r sh">200</td><td class="r sh">–</td><td class="r sh"><b>–</b></td><td class="r gap">1 of 1</td><td class="r">4.0</td><td class="r">20.0</td><td class="r">80</td><td class="r"><b>120</b></td><td class="r">30.0</td><td class="r"><b>40 L more</b></td>');
+    expect(lh).toContain('<td class="">EX 18</td><td class="r sh">–</td><td class="r sh">200</td><td class="r sh"><b>–</b></td><td class="r sh">–</td><td class="r gap">1 of 1</td><td class="r">4.0</td><td class="r">20.0</td><td class="r">80</td><td class="r"><b>120</b></td><td class="r">30.0</td><td class="r"><b>40 L more</b></td>');
     expect(lh).toContain('<th class="r">Against<br>expected</th>');
     expect(lh).toContain('<td class="r">normal</td>');
     expect(lh).not.toContain('sensor fault');
     const km = part('Fuel by machine: whole month, and monitored shifts against standard (km per litre)');
-    expect(km).toContain('<td class="">FT 01</td><td class="r sh">–</td><td class="r sh">500</td><td class="r sh">–</td><td class="r sh"><b>–</b></td><td class="r gap">3 of 3</td><td class="r">300</td><td class="r">3.0</td><td class="r">100</td><td class="r"><b>150</b></td><td class="r">2.0</td><td class="r"><b>50 L more</b></td>');
+    expect(km).toContain('<td class="">FT 01</td><td class="r sh">–</td><td class="r sh">500</td><td class="r sh"><b>–</b></td><td class="r sh">–</td><td class="r gap">3 of 3</td><td class="r">300</td><td class="r">3.0</td><td class="r">100</td><td class="r"><b>150</b></td><td class="r">2.0</td><td class="r"><b>50 L more</b></td>');
     expect(km).not.toContain('km/L below');
     expect(km.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')).toContain('Department with the most fuel above standard FES 50 L on 1 machine FT 01 50 L Machine with the most fuel above standard FT 01 50 L above standard · FES 2.0 km/L against 3.0 Distance covered 390 km by 2 machines');
-    expect(km).toContain('<td class="">FT 09</td><td class="r sh">–</td><td class="r sh">100</td><td class="r sh">–</td><td class="r sh"><b>–</b></td><td class="r gap">1 of 1</td>');
+    expect(km).toContain('<td class="">FT 09</td><td class="r sh">–</td><td class="r sh">100</td><td class="r sh"><b>–</b></td><td class="r sh">–</td><td class="r gap">1 of 1</td>');
     expect(km).toContain('138%<br>of expected');
     // Section 2 starts a new page (user, 30 Dec 2026)
     expect(html).toMatch(/data-brk="1"[^>]*><div class="kick">Section 2<\/div>/);
@@ -1533,8 +1533,8 @@ describe('the checked shifts’ cumulative chart (user, 28 Dec 2026: burned fuel
       fuel: { ...FUEL, machines: [...machines, { reference: 'FT-01', vehicleId: 'v4' }] }, tanks: { opening, closing, running: false } });
     for (const landscape of [false, true]) {
       const html = printed(opsReportHtml(rep, { companyName: 'Mufindi Paper Mills Ltd', orgCode: 'KASULU', logos: LOGOS, now: NOW, landscape }).html);
-      expect(html).toContain('<td class="">EX 18</td><td class="r sh">212</td><td class="r sh">250</td><td class="r sh">99</td><td class="r sh"><b>363</b></td><td class="r gap">1 of 1</td>');
-      expect(html).toContain('<td class="">FT 01</td><td class="r sh">–</td><td class="r sh">100</td><td class="r sh">55</td><td class="r sh"><b>–</b></td><td class="r gap">1 of 1</td>');
+      expect(html).toContain('<td class="">EX 18</td><td class="r sh">212</td><td class="r sh">250</td><td class="r sh"><b>363</b></td><td class="r sh">99</td><td class="r gap">1 of 1</td>');
+      expect(html).toContain('<td class="">FT 01</td><td class="r sh">–</td><td class="r sh">100</td><td class="r sh"><b>–</b></td><td class="r sh">55</td><td class="r gap">1 of 1</td>');
       expect(html.split('WHOLE MONTH<small>all fuel in and out of the tank</small>').length - 1).toBe(2);
       expect(html.split('MONITORED SHIFTS ONLY<small>compared with the standard</small>').length - 1).toBe(2);
       // the machine column no wider than its share: no gap after short names

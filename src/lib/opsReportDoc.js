@@ -1055,7 +1055,7 @@ Confirm ${esc(top.ref)}’s rating with a dip test${loose ? ', and re-rate the c
     const bal = (l) => (l == null ? '–' : n0(l));
     // worked from the litres printed, so the four add up on the page
     const monthUsed = (r) => (r.openingL == null || r.closingL == null ? null : whole(r.openingL) + whole(r.issuedL ?? 0) - whole(r.closingL));
-    const rows = t.rows.map((r) => [esc(r.machine), bal(r.openingL), bal(whole(r.issuedL ?? 0)), bal(r.closingL), `<b>${bal(monthUsed(r))}</b>`, `${n0(r.shifts)} of ${n0(r.planned)}`, km ? n0(r.work) : n1(r.work), n1(r.rate),
+    const rows = t.rows.map((r) => [esc(r.machine), bal(r.openingL), bal(whole(r.issuedL ?? 0)), `<b>${bal(monthUsed(r))}</b>`, bal(r.closingL), `${n0(r.shifts)} of ${n0(r.planned)}`, km ? n0(r.work) : n1(r.work), n1(r.rate),
       n0(r.standardL), `<b>${n0(r.consumedL)}</b>`, actOf(r) == null ? '–' : toFixedEven(actOf(r), 1), against(r)]);
     const tot = (k) => t.rows.reduce((s, r) => s + (r[k] ?? 0), 0);
     const [shiftsT, plannedT, workT] = [tot('shifts'), tot('planned'), tot('work')];
@@ -1110,7 +1110,7 @@ Confirm ${esc(top.ref)}’s rating with a dip test${loose ? ', and re-rate the c
       ? 'Machines rated in km per litre, on their planned shifts with tank readings at the start and end and distance travelled. Distance is the km the tracker recorded within each shift. Expected on shifts is that distance ÷ the standard km per litre; used on shifts is the fuel the tank sensors measured.'
       : 'Machines rated in litres an hour, on their planned shifts with tank readings at the start and end. Hours are the engine hours the tracker logged within each shift. Expected on shifts is the standard rate × those hours; used on shifts is the fuel the tank sensors measured.';
     tblk('s1', title, `<h2>${title}</h2><div class="sub">${sub}</div><div class="cards" style="--n:3;margin-bottom:3mm">${cards}</div>`,
-      ['Machine', `Opening<br>balance${lf}(L)`, `Fuel${lf}issued${landscape ? '<br>' : lf}(L)`, `Closing<br>balance${lf}(L)`, `Used in${landscape ? ' the<br>' : '<br>the<br>'}month (L)`, landscape ? 'Shifts measured<br>of planned' : 'Shifts<br>measured<br>of planned', km ? 'Distance<br>(km)' : 'Hours', `Standard<br>rate${lf}(${unit})`, `Expected<br>on shifts${lf}(L)`, `Used on<br>shifts${lf}(L)`, `Actual<br>${unit}`, `Against${lf}expected`], rows,
+      ['Machine', `Opening<br>balance${lf}(L)`, `Fuel${lf}issued${landscape ? '<br>' : lf}(L)`, `Used in${landscape ? ' the<br>' : '<br>the<br>'}month (L)`, `Closing<br>balance${lf}(L)`, landscape ? 'Shifts measured<br>of planned' : 'Shifts<br>measured<br>of planned', km ? 'Distance<br>(km)' : 'Hours', `Standard<br>rate${lf}(${unit})`, `Expected<br>on shifts${lf}(L)`, `Used on<br>shifts${lf}(L)`, `Actual<br>${unit}`, `Against${lf}expected`], rows,
       { align: ['l', ...Array(11).fill('r')],
         // the machine's short name takes no more than its share (user, 31 Dec 2026: "this column has a big space for nothing")
         even: true,
