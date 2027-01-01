@@ -88,6 +88,8 @@ import ReportIcon from '../shared/ReportIcon';
 // our own: a native select's option list is drawn by the browser and cannot
 // be styled.
 import ReportPicker from '../shared/ReportPicker';
+import DailyOutput from './DailyOutput';
+import { DAILY_OUTPUT } from '../../hooks/usePermissions';
 import PdfPreview from '../shared/PdfPreview';
 import { loadZones } from '../../hooks/useEstateZones';
 import { depotsFor, findDepots, depotAt } from '../../lib/movementDepots';
@@ -98,7 +100,7 @@ import JpegButton, { PreviewButton } from '../shared/JpegButton';
 import { usePdfPreview } from '../../hooks/usePdfPreview';
 import CheckPicker from './CheckPicker';
 import DateRangePicker, { pickedText } from '../layout/DateRangePicker';
-import { REPORT_NODES, chooseReport, currentReport, reportKeysFor, useCurrentReport, firstReport, hasDeliveriesTab, hasTankersTab, hasDormantTab, hasGeofencesTab, hasTatFuelTab, hasRecoveryTab, hasTripBreakdownTab, hasSpeedTab, hasProbeTab, hasAlarmDistTab, hasUnauthorizedPassengersTab, hasFuelConsumptionTab, hasFuelFilledTab, hasFuellingPlanTab, hasMachineryTab, hasShiftHoursTab, hasDashcamHealthTab, hasFleetRegisterTab, groupMovementsTabs, groupOfTab, isSoloGroup } from '../../lib/reportNav';
+import { DAILY_OUTPUT_TAB, previousReport, REPORT_NODES, chooseReport, currentReport, reportKeysFor, useCurrentReport, firstReport, hasDeliveriesTab, hasTankersTab, hasDormantTab, hasGeofencesTab, hasTatFuelTab, hasRecoveryTab, hasTripBreakdownTab, hasSpeedTab, hasProbeTab, hasAlarmDistTab, hasUnauthorizedPassengersTab, hasFuelConsumptionTab, hasFuelFilledTab, hasFuellingPlanTab, hasMachineryTab, hasShiftHoursTab, hasDashcamHealthTab, hasFleetRegisterTab, groupMovementsTabs, groupOfTab, isSoloGroup } from '../../lib/reportNav';
 // Shift hours: the day's approved shifts (FactorySuite) against the engine hours run in them
 import { dayShifts, shiftHoursRows } from '../../lib/shiftHours';
 import { getFactoryFuel } from '../../api/factoryFuel';
@@ -1712,6 +1714,9 @@ const ReportRows = memo(function ReportRows({ secs, def, ctx, columns, shown, re
   );
 });
 
+/** The tab beside the report type. */
+const OUTPUT_TAB = { label: 'Daily Output', icon: 'ti-clipboard-check', onPick: () => chooseReport(DAILY_OUTPUT_TAB) };
+
 /** Reports kept at once on the Reports tab: the rest go, oldest first, unless still running. */
 const KEPT_REPORTS = 6;
 
@@ -1731,7 +1736,8 @@ function KeptReports() {
   const { activeCompany } = useCompanies();
   const orgCode = activeCompany?.code ?? ORG_CODE_BY_COMPANY[activeCompany?.id] ?? null;
   const { can } = usePermissions();
-  const tabs = reportKeysFor(can, orgCode);
+  const output = can(DAILY_OUTPUT);
+  const tabs = [...reportKeysFor(can, orgCode), ...(output ? [DAILY_OUTPUT_TAB] : [])];
   const chosen = useCurrentReport() ?? firstReport(tabs);
   const key = tabs.includes(chosen) ? chosen : firstReport(tabs);
   const [kept, setKept] = useState([]);
@@ -1755,7 +1761,13 @@ function KeptReports() {
   return shown.map((k) => (
     <div key={k} className="rpt-kept" hidden={k !== key}>
       <Freeze frozen={k !== key}>
-        <ReportPage only={k} active={k === key} picker />
+        {k === DAILY_OUTPUT_TAB ? (
+          <div className="sp4-root rpt-root" aria-label="Daily Output">
+            <ReportPicker value={previousReport() ?? firstReport(tabs)} options={REPORT_NODES.filter((n) => tabs.includes(n.key))}
+                          onChange={chooseReport} tab={{ ...OUTPUT_TAB, on: true }} />
+            <DailyOutput key={orgId ?? 'none'} orgId={orgId} />
+          </div>
+        ) : <ReportPage only={k} active={k === key} picker />}
       </Freeze>
     </div>
   ));
@@ -2364,6 +2376,7 @@ function ReportPage({ only = null, active = true, picker = false } = {}) {
           value={key}
           options={REPORT_NODES.filter((n) => tabs.includes(n.key))}
           onChange={chooseReport}
+          tab={picker && can(DAILY_OUTPUT) ? { ...OUTPUT_TAB, on: false } : null}
         />
       )}
       {key === MONTHLY ? <MonthlyReport key={orgId ?? 'none'} orgId={orgId} orgCode={orgCode} companyName={activeCompany?.name} vehicles={vehicles} can={can} variant="v2" />

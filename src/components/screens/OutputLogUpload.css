@@ -1,8 +1,49 @@
-/* The output log's line under the filter bar (OutputLogUpload); its confirm is SaveToReportsConfirm's panel */
-.olu { padding: 8px 16px; border-bottom: 1px solid var(--sp4-line-hi); }
-.olu__bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
-.olu .stc { margin: 8px 0 4px; }
-.olu__held { margin-top: 8px; font-size: 13px; color: var(--sp4-text-2); }
-.olu__held summary { cursor: pointer; width: fit-content; }
-.olu__held summary:focus-visible { outline: 2px solid var(--sp4-accent); outline-offset: 2px; }
-.olu__scroll { max-height: 320px; margin-top: 6px; overflow: auto; }
+/* The output log's button and panel on the filter bar: DateRangePicker.css's field and card (white in either theme) */
+.olp-state {
+  padding: 1px 6px; border-radius: 999px; background: var(--vdp-hair, #eceff3);
+  font-size: 11.5px; font-variant-numeric: tabular-nums; color: var(--vdp-ink2, #4a545e);
+}
+.olp-pop { width: min(400px, calc(100vw - 32px)); max-height: max(320px, calc(100vh - 300px)); padding: 16px; overflow-y: auto; color: var(--vdp-ink, #12181f); font-size: 13px; line-height: 1.45; }
+.olp-pop p, .olp-pop dl, .olp-pop dd, .olp-pop ul { margin: 0; padding: 0; }
+.olp-head { margin-bottom: 12px; }
+.olp-title { font-size: 15px; font-weight: 600; }
+.olp-sub { color: var(--vdp-ink2, #4a545e); }
+
+.olp-note { display: flex; gap: 8px; margin-bottom: 12px !important; padding: 8px 10px !important; border-radius: 6px; }
+.olp-note .ti { flex: none; font-size: 16px; line-height: 1.2; }
+.olp-note--ok { background: #e8f5ee; color: #14532d; }
+.olp-note--bad { background: #fdecec; color: #8f1d1d; }
+
+.olp-file { display: flex; align-items: center; gap: 7px; margin-bottom: 10px !important; font-weight: 500; overflow-wrap: anywhere; }
+.olp-file .ti { flex: none; font-size: 16px; color: var(--vdp-ink2, #4a545e); }
+
+.olp-figs { display: flex; margin-bottom: 12px !important; border: 1px solid var(--vdp-border, #dfe4ea); border-radius: 6px; }
+.olp-figs > div { display: flex; flex: 1 1 0; flex-direction: column; justify-content: space-between; gap: 2px; padding: 8px 12px; }
+.olp-figs > div + div { border-left: 1px solid var(--vdp-border, #dfe4ea); }
+.olp-figs dt { font-size: 12px; line-height: 1.3; color: var(--vdp-ink2, #4a545e); }
+.olp-figs dd { font-size: 20px; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }
+
+.olp-facts > div { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 8px; padding: 2px 0; }
+.olp-facts dt { color: var(--vdp-ink2, #4a545e); }
+.olp-facts dd { overflow-wrap: anywhere; }
+
+.olp-held { margin-top: 14px; }
+.olp-held__h { font-weight: 600; }
+.olp-held ul { max-height: 228px; margin-top: 6px; overflow-y: auto; list-style: none; border-top: 1px solid var(--vdp-border, #dfe4ea); }
+.olp-held li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; padding: 7px 8px 7px 0; border-bottom: 1px solid var(--vdp-hair, #eceff3); }
+.olp-held__unit { font-weight: 500; }
+.olp-held__out, .olp-held__at { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.olp-held__why, .olp-held__at { font-size: 12px; color: var(--vdp-ink2, #4a545e); }
+
+.olp-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.olp-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 32px; padding: 0 14px;
+  border: 1px solid var(--vdp-border, #dfe4ea); border-radius: 5px; background: #fff; color: var(--vdp-ink, #12181f);
+  font: inherit; font-weight: 500; white-space: nowrap; cursor: pointer;
+}
+.olp-btn:hover:not(:disabled) { border-color: #b8c1cb; background: #f6f8fa; }
+.olp-btn--go { border-color: var(--vdp-navy, #0f2542); background: var(--vdp-navy, #0f2542); color: #fff; }
+.olp-btn--go:hover:not(:disabled) { border-color: #1b3a63; background: #1b3a63; }
+.olp-btn:focus-visible { outline: 2px solid #93c5fd; outline-offset: 2px; }
+.olp-btn:disabled { opacity: 0.6; cursor: default; }
+@media (max-width: 640px) { .olp-btn { min-height: 40px; } }

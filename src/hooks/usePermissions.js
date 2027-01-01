@@ -8,6 +8,7 @@
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { fetchVssCameraCount } from "../api/vssAlarms";
+import { getOutputLog } from "../api/outputLog";
 import { useAuth } from "../context/AuthContext";
 import { useAppSelector } from "../context/AppContext";
 import { ORG_CODE_BY_COMPANY } from "../api/org";
@@ -82,6 +83,11 @@ export const FACTORY_FUEL_ORGS = ["KASULU"];
  * keeps FactorySuite work plans, and Maintenance's own right, sensor:read.
  */
 export const WORK_PLANS = "work_plans:read";
+/**
+ * Daily Output, beside the report type on Reports: the Offgrid user group only, whatever the role (user, 1 Jan 2027),
+ * where FactorySuite keeps work plans. The server says who (planner/output-log `maySave`) and holds to it on every read.
+ */
+export const DAILY_OUTPUT = "daily_output:write";
 /** Where FactorySuite's Auto Workshop feeds the repair workflow (fleet-server
  *  factorysuite-workshop.sync): MUFINDI PAPER MILLS, our KASULU. */
 export const FACTORY_WORKSHOP_ORGS = ["KASULU"];
@@ -137,6 +143,19 @@ export function usePermissions() {
     refetchOnWindowFocus: false,
   });
   const vssOn = (vssCameras.data ?? 0) > 0;
+  const planned = FACTORY_FUEL_ORGS.includes(String(org?.code ?? "").toUpperCase()) && canHere("fuel_filling:read");
+  const outputEditor = useQuery({
+    queryKey: ["output-log", "may-save", org?.id ?? null],
+    queryFn: async () => {
+      const day = new Date().toISOString().slice(0, 10);
+      return (await getOutputLog({ orgId: org.id, from: day, to: day })).maySave === true;
+    },
+    enabled: Boolean(org?.id) && planned,
+    staleTime: 10 * 60_000,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+  const fillsOutput = planned && outputEditor.data === true;
   const can = useMemo(() => (slug) => {
     // A technician (limited to flagged units) never gets these, whatever IAM
     // says: they were rights every role got on 2026-11-14 (operator,
@@ -145,13 +164,14 @@ export function usePermissions() {
     const list = slugsFor(slug, flaggedOnly);
     if (list.length === 0) return false;
     if (vssOn && list.includes(VSS_ALARMS)) return true;
+    if (list.includes(DAILY_OUTPUT)) return fillsOutput;
     const code = String(org?.code ?? "").toUpperCase();
     if (list.includes(FACTORY_FUEL) && FACTORY_FUEL_ORGS.includes(code) && canHere(["fuel_filling:read"])) return true;
     if (list.includes(WORK_PLANS) && FACTORY_FUEL_ORGS.includes(code) && canHere(["sensor:read"])) return true;
     const plannerOn = PLANNER_ORGS.includes(code);
     const rest = list.filter((s) => s !== VSS_ALARMS && s !== FACTORY_FUEL && s !== WORK_PLANS && (plannerOn || !PLANNER_SLUGS.includes(s)));
     return rest.length > 0 && canHere(rest);
-  }, [canHere, vssOn, org?.code, flaggedOnly]);
+  }, [canHere, vssOn, fillsOutput, org?.code, flaggedOnly]);
 
   return useMemo(() => ({
     orgId: org?.id ?? null,

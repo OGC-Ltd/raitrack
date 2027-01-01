@@ -21,11 +21,11 @@ export const UNIT_SHIFTS = 4;
 export const NIL_SHIFTS = 2;
 
 /** "FT-01", "FT 1" and " ft 01" are one machine. */
-const machineKey = (s) => normRef(s).replace(/^([A-Z]+)0+(?=\d)/, '$1');
+export const machineKey = (s) => normRef(s).replace(/^([A-Z]+)0+(?=\d)/, '$1');
 /** "MTR-10" → "MTR 10" */
-const machineName = (s) => String(s ?? '').trim().toUpperCase().replace(/^([A-Z]+)[\s\-_]*(\d+)$/, '$1 $2');
+export const machineName = (s) => String(s ?? '').trim().toUpperCase().replace(/^([A-Z]+)[\s\-_]*(\d+)$/, '$1 $2');
 /** Loads are counted with trips, as the daily reports do. */
-const unitOf = (s) => { const u = outputUnit(s); return u === 'loads' ? 'trips' : u; };
+export const unitOf = (s) => { const u = outputUnit(s); return u === 'loads' ? 'trips' : u; };
 const near = (a, b) => Math.abs(a - b) < 0.05;
 
 // ── The log ─────────────────────────────────────────────────────────────────
@@ -82,6 +82,9 @@ export function readOutputLog(rows) {
   return out;
 }
 
+/** 'none' | 'short' | 'met': an output against its plan. */
+export const stateOf = (actual, planned) => (actual === 0 ? 'none' : actual >= planned - 1e-6 ? 'met' : 'short');
+
 // ── Matching ────────────────────────────────────────────────────────────────
 
 /**
@@ -92,8 +95,15 @@ export function readOutputLog(rows) {
  *  - 'twice': every line of that machine that day is taken by an earlier entry;
  *  - 'unit': the log's unit is not the plan's, so the two cannot be compared;
  *  - 'high': over FAR_ABOVE times the plan, to be confirmed.
+ *
+ * A figure typed on the Daily Output page names its plan line (`lineId`) and stands over whatever was uploaded for that
+ * line; `cleared` are the lines whose figure was emptied there, which count as not filled in.
  */
-export function matchOutput(log, outputLines) {
+export function matchOutput(entries, outputLines, cleared = []) {
+  const typed = new Map((entries ?? []).filter((e) => e.lineId).map((e) => [e.lineId, e]));
+  const taken = (id) => id != null && settled.has(id);
+  const settled = new Set([...typed.keys(), ...cleared]);
+  const log = (entries ?? []).filter((e) => !e.lineId);
   const plans = new Map();
   for (const l of outputLines ?? []) {
     if (!(Number(l.quantity) > 0)) continue;
@@ -102,10 +112,12 @@ export function matchOutput(log, outputLines) {
     plans.get(k).push({ line: l, used: false });
   }
   const kept = []; const held = [];
-  for (const e of log ?? []) {
+  for (const e of log) {
     const all = plans.get(`${e.day}|${machineKey(e.machine)}`);
-    const drop = (why, plan = null) => held.push({ ...e, machine: machineName(e.machine), why, plan });
+    const drop = (why, plan = null, lineId = null) => { if (!taken(lineId)) held.push({ ...e, machine: machineName(e.machine), why, plan }); };
     if (!all) { drop('no-plan'); continue; }
+    // every shift of the unit that day was filled in on the page: the upload has nothing left to add
+    if (all.every((p) => settled.has(p.line.lineId))) continue;
     const free = all.filter((p) => !p.used);
     if (!free.length) { drop('twice'); continue; }
     const eu = e.unit ? unitOf(e.unit) : null;
@@ -116,14 +128,27 @@ export function matchOutput(log, outputLines) {
     // Pipe hauling's trips are entered as "L" (loads) on the plan: the same quantity in the log says trips
     if (unit === 'L' && (eu === 'trips' || !eu) && e.planned != null && near(q, e.planned)) unit = 'trips';
     const plan = { quantity: q, unit };
-    if (eu && eu !== unit) { drop('unit', plan); continue; }
+    if (eu && eu !== unit) { drop('unit', plan, best.line.lineId); continue; }
     best.used = true;
+    if (taken(best.line.lineId)) continue;
     if (e.actual > q * FAR_ABOVE) { drop('high', plan); continue; }
     kept.push({
+      ...(best.line.lineId ? { lineId: best.line.lineId } : {}),
       row: e.row, day: e.day, machine: machineName(best.line.machine ?? e.machine), dept: deptName(String(best.line.department ?? '').trim().toUpperCase()), unit,
-      planned: q, actual: e.actual, state: e.actual === 0 ? 'none' : e.actual >= q - 1e-6 ? 'met' : 'short',
+      planned: q, actual: e.actual, state: stateOf(e.actual, q),
     });
   }
+  for (const { line } of [...plans.values()].flat()) {
+    const e = typed.get(line.lineId);
+    if (!e) continue;
+    typed.delete(line.lineId);
+    const q = Number(line.quantity); const unit = unitOf(line.unit);
+    const own = { lineId: line.lineId, row: null, day: line.day, machine: machineName(line.machine) };
+    if (e.actual > q * FAR_ABOVE) { held.push({ ...e, ...own, unit, why: 'high', plan: { quantity: q, unit } }); continue; }
+    kept.push({ ...own, dept: deptName(String(line.department ?? '').trim().toUpperCase()), unit, planned: q, actual: e.actual, state: stateOf(e.actual, q) });
+  }
+  // filled in, then its plan was withdrawn
+  for (const e of typed.values()) held.push({ ...e, row: null, machine: machineName(e.machine), why: 'no-plan', plan: null });
   return { kept, held };
 }
 
@@ -145,10 +170,10 @@ const byName = (a, b) => a.localeCompare(b, 'en', { numeric: true });
  * `approved` is the approved lines with a planned output on the days reviewed, so the share reviewed is never read as
  * the whole operation. Quantities are summed within a unit only.
  */
-export function outputFigures(log, outputLines, firstDay, lastDay) {
+export function outputFigures(log, outputLines, firstDay, lastDay, cleared = []) {
   const inMonth = (x) => x.day >= firstDay && x.day <= lastDay;
   const lines = (outputLines ?? []).filter((l) => inMonth(l) && Number(l.quantity) > 0);
-  const { kept, held } = matchOutput((log ?? []).filter(inMonth), lines);
+  const { kept, held } = matchOutput((log ?? []).filter(inMonth), lines, cleared);
   if (!kept.length) return null;
   const days = [...new Set(kept.map((x) => x.day))].sort();
   const seen = new Set(days);

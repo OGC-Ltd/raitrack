@@ -252,7 +252,7 @@ export default function OpsPerformanceReport({ orgId, orgCode, companyName, vehi
         return null;
       });
       // The actual output, from the daily output log. Never stops the report: without it the output pages are left out
-      const outputRead = opsRead.then(async (ops) => (ops ? (await getOutputLog({ orgId, from: firstDay, to: lastDay, signal })).entries : null)).catch(() => {
+      const outputRead = opsRead.then(async (ops) => (ops ? await getOutputLog({ orgId, from: firstDay, to: lastDay, signal }) : null)).catch(() => {
         if (!signal.aborted) missed.push('The output log could not be read, so planned and actual output is left out');
         return null;
       });
@@ -301,7 +301,7 @@ export default function OpsPerformanceReport({ orgId, orgCode, companyName, vehi
 
       const report = buildOpsReport({
         month, now: at, vehicles, units, usage, overspeeds, harsh: conduct.harsh, cam: conduct.cam, conduct: conduct.rows,
-        fuel: plans.fuel, kept: plans.kept, review, ops, weighbridge, tanks, outputLog,
+        fuel: plans.fuel, kept: plans.kept, review, ops, weighbridge, tanks, outputLog: outputLog?.entries ?? null, outputCleared: outputLog?.cleared ?? [],
       });
       over = true;
       setRun({ status: 'done', report, missed, made: Date.now(), drawing });
@@ -487,17 +487,16 @@ export default function OpsPerformanceReport({ orgId, orgCode, companyName, vehi
         )}
         <ChoicePicker icon="ti-calendar-month" label="Month" value={month}
                       options={options} onChange={(v) => pick(v ?? lastKey)} />
+        {kasulu && orgId && (
+          <OutputLogUpload key={month} orgId={orgId} from={logDays.firstDay} to={logDays.lastDay} monthLabel={monthPeriod(month, now).label}
+                           held={done && run.report.period.key === month ? run.report.output?.held : null} />
+        )}
         <button type="button" className="sp4-submit-btn frp-run rpt-run"
                 onClick={busy ? halt : execute}
                 disabled={!orgId || !vehicles.length}>
           {busy ? 'Stop' : done ? 'Run again' : 'Run report'}
         </button>
       </div>
-
-      {kasulu && orgId && (
-        <OutputLogUpload key={month} orgId={orgId} from={logDays.firstDay} to={logDays.lastDay} monthLabel={monthPeriod(month, now).label}
-                         held={done && run.report.period.key === month ? run.report.output?.held : null} />
-      )}
 
       <div className="sp4-body rpt-body mr-body">
         {run.status === 'error' ? (
