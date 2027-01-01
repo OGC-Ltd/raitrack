@@ -2,7 +2,8 @@
  * Reports › Daily Output (user, 1 Jan 2027): each unit on a day's approved work plans with what the system already knows,
  * where the Offgrid group types what it produced. Every figure saves as the person leaves the box (lib/lineSaver). A
  * working time typed here measures the hours, distance and fuel again over that time; the work plan is not changed. Past
- * days show what was uploaded from Excel. Generate report makes the Planned vs actual work PDF for the days and hours picked.
+ * days show what was uploaded from Excel. The units are listed by fuel probe and burn rate, or by department. Generate report
+ * makes the Planned vs actual work PDF for the days and hours picked, of all units or the sections and department chosen.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -11,7 +12,7 @@ import { getDailyOutput, saveDailyOutput } from '../../api/outputLog';
 import { letterheadLogos, makeFittedPdf } from '../../api/letterheadPdf';
 import { usePdfPreview } from '../../hooks/usePdfPreview';
 import { addDays } from '../../lib/dayRange';
-import { dayUnits, departments, plannedVsActual, readAmount, readClock, withSaved } from '../../lib/dailyOutput';
+import { burnRate, dayUnits, departments, groupName, machinesIn, plannedVsActual, PROBE_GROUPS, probeGroups, readAmount, readClock, reportChoices, withSaved } from '../../lib/dailyOutput';
 import { createLineSaver } from '../../lib/lineSaver';
 import { periodWords, plannedVsActualHtml, reportFileName } from '../../lib/plannedVsActualDoc';
 import DateRangePicker from '../layout/DateRangePicker';
@@ -35,6 +36,7 @@ export default function DailyOutput({ orgId }) {
   const [dept, setDept] = useState(null);
   const [find, setFind] = useState('');
   const [show, setShow] = useState('all');
+  const [group, setGroup] = useState('probe');
   const [states, setStates] = useState({});
   const client = useQueryClient();
   const keyOf = useCallback((d) => ['daily-output', orgId, d], [orgId]);
@@ -83,23 +85,23 @@ export default function DailyOutput({ orgId }) {
   const report = useRef(null);
   const preview = usePdfPreview(async () => {
     if (saver.unsaved()) throw new Error('Some figures are not saved yet. Generate the report once they are.');
-    const { from, to } = report.current;
+    const { from, to, groups, department } = report.current;
     const data = await getDailyOutput({ orgId, from: from.slice(0, 10), to: to.slice(0, 10), spans: true });
-    const r = plannedVsActual(data, { from, to });
-    if (!r) throw new Error('No output has been filled in for this period.');
+    const r = plannedVsActual(data, { from, to, groups, department });
+    if (!r) throw new Error(groups || department ? 'No output has been filled in for these units in this period.' : 'No output has been filled in for this period.');
     return makeFittedPdf(plannedVsActualHtml(r, letterheadLogos()), { filename: reportFileName(r) });
   });
   const data = read.data ?? first.data ?? null;
   const figures = read.data || !data ? null : read.isError ? 'failed' : 'reading';
-  const generate = (from, to) => { report.current = { from, to }; preview.open(); };
+  const generate = (asked) => { report.current = asked; preview.open(); };
 
   return (
     <>
       <DailyOutputView
         day={day} today={today} onDay={(d) => { setDay(d); setDept(null); }} data={data} figures={figures} error={read.error && !data ? read.error.message : null} onRetry={() => read.refetch()}
         states={states} onSave={saver.save} onSaveAgain={saver.retry}
-        dept={dept} onDept={setDept} find={find} onFind={setFind} show={show} onShow={setShow}
-        report={<ReportButton key={day} day={day} today={today} onGenerate={generate} />}
+        dept={dept} onDept={setDept} find={find} onFind={setFind} show={show} onShow={setShow} group={group} onGroup={setGroup}
+        report={<ReportButton key={day} orgId={orgId} day={day} data={data} today={today} onGenerate={generate} />}
       />
       {preview.state && (
         <PdfPreview state={preview.state} title="Planned vs actual work" caption={report.current && periodWords(report.current)}
@@ -110,12 +112,15 @@ export default function DailyOutput({ orgId }) {
 }
 
 /** The period: days on the calendar, the hours under it. A shift is in the report when it starts inside them. */
-function ReportButton({ day, today, onGenerate }) {
+function ReportButton({ orgId, day, data, today, onGenerate }) {
   const [days, setDays] = useState([day, day]);
   const [times, setTimes] = useState(['00:00', '23:59']);
+  const [groups, setGroups] = useState(PROBE_GROUPS.map((g) => g.key));
+  const [department, setDepartment] = useState(null);
   const clocks = times.map(readClock);
   const from = `${days[0]}T${clocks[0]}`; const to = `${days[1]}T${clocks[1]}`;
-  const bad = clocks.includes(null) ? 'Enter the time as HH:MM' : from >= to ? 'The end must be after the start' : null;
+  const bad = clocks.includes(null) ? 'Enter the time as HH:MM' : from >= to ? 'The end must be after the start' : !groups.length ? 'Choose at least one group of units' : null;
+  const whole = groups.length === PROBE_GROUPS.length;
   return (
     <div className="dop-gen">
       <DateRangePicker from={days[0]} to={days[1]} today={today} maxDays={MAX_DAYS} align="right" label="Report period" text="Generate report" spans={[7, MAX_DAYS]}
@@ -132,8 +137,10 @@ function ReportButton({ day, today, onGenerate }) {
                 </label>
               ))}
             </div>
+            <ReportUnits orgId={orgId} data={days[0] === day && days[1] === day ? data : null} days={days} from={from} to={to}
+                         groups={groups} onGroups={setGroups} department={department} onDepartment={setDepartment} />
             {bad && <p className="dop-bad" role="alert">{bad}</p>}
-            <button type="button" className="dop-go" disabled={Boolean(bad)} onClick={() => { close(); onGenerate(from, to); }}>Generate</button>
+            <button type="button" className="dop-go" disabled={Boolean(bad)} onClick={() => { close(); onGenerate({ from, to, groups: whole ? null : groups, department }); }}>Generate</button>
           </div>
         )}
       </DateRangePicker>
@@ -141,13 +148,44 @@ function ReportButton({ day, today, onGenerate }) {
   );
 }
 
+/** Which units the report is of. The counts are of the units on the plans of the period picked. */
+function ReportUnits({ orgId, data, days, from, to, groups, onGroups, department, onDepartment }) {
+  const other = useQuery({
+    queryKey: ['daily-output', orgId, ...days, 'choices'], enabled: !data && Boolean(orgId), staleTime: 300_000,
+    queryFn: ({ signal }) => getDailyOutput({ orgId, from: days[0], to: days[1], ready: true, signal }),
+  });
+  const { depts, counts } = useMemo(() => reportChoices(data ?? other.data, { from, to }), [data, other.data, from, to]);
+  const names = department && !depts.includes(department) ? [department, ...depts] : depts;
+  return (
+    <>
+      <p className="dop-gen__label">Units to include</p>
+      {PROBE_GROUPS.map((g) => (
+        <label key={g.key} className={`dop-gen__pick${counts && !counts[g.key] ? ' none' : ''}`}>
+          <input type="checkbox" checked={groups.includes(g.key)} onChange={(e) => onGroups((had) => (e.target.checked ? [...had, g.key] : had.filter((k) => k !== g.key)))} />
+          {groupName(g)}<b>{counts ? counts[g.key] : ''}</b>
+        </label>
+      ))}
+      <label className="dop-gen__dept">Department
+        <select value={department ?? ''} onChange={(e) => onDepartment(e.target.value || null)}>
+          <option value="">All departments</option>
+          {names.map((d) => <option key={d} value={d}>{d}</option>)}
+        </select>
+      </label>
+    </>
+  );
+}
+
 /** What is shown for each state of the day. */
-export function DailyOutputView({ day, today, onDay, data, figures = null, error = null, onRetry, states = {}, onSave, onSaveAgain, dept = null, onDept, find = '', onFind, show = 'all', onShow, report = null }) {
+export function DailyOutputView({ day, today, onDay, data, figures = null, error = null, onRetry, states = {}, onSave, onSaveAgain, dept = null, onDept, find = '', onFind, show = 'all', onShow, group = 'probe', onGroup, report = null }) {
   const { units, held } = useMemo(() => dayUnits(data), [data]);
   const depts = useMemo(() => departments(units), [units]);
   const word = find.trim().toLowerCase().replace(/[\s-]+/g, '');
   const seen = units.filter((u) => (!dept || u.dept === dept) && (show === 'all' || (show === 'filled') === (u.actual != null))
     && (!word || [u.name, u.operator].some((s) => String(s ?? '').toLowerCase().replace(/[\s-]+/g, '').includes(word))));
+  const narrowed = Boolean(dept || word) || show !== 'all';
+  const sections = group === 'probe'
+    ? probeGroups(seen).filter((g) => g.units.length || !narrowed).map((g) => ({ key: g.key, title: [g.probe, g.rate].filter(Boolean).join(' · '), units: g.units, count: g.units.length ? `${machinesIn(g.units)} ${machinesIn(g.units) === 1 ? 'unit' : 'units'}` : 'None on this day' }))
+    : [...new Set(seen.map((u) => u.dept))].map((d) => ({ key: d, title: d, units: seen.filter((u) => u.dept === d) }));
   const body = useRef(null);
   // Enter goes down the outputs, as in a spreadsheet; leaving the box is what saves it
   const next = (input) => {
@@ -190,17 +228,21 @@ export function DailyOutputView({ day, today, onDay, data, figures = null, error
             <div className="dop-seg" role="group" aria-label="Show">
               {[['all', 'All'], ['blank', 'Not filled in'], ['filled', 'Filled in']].map(([k, t]) => <button type="button" key={k} className={show === k ? 'on' : ''} aria-pressed={show === k} onClick={() => onShow(k)}>{t}</button>)}
             </div>
+            <span className="dop-by">Group by</span>
+            <div className="dop-seg" role="group" aria-label="Group by">
+              {[['department', 'Department'], ['probe', 'Fuel probe']].map(([k, t]) => <button type="button" key={k} className={group === k ? 'on' : ''} aria-pressed={group === k} onClick={() => onGroup(k)}>{t}</button>)}
+            </div>
             {figures && <span className="dop-figs" role="status">{figures === 'reading' ? 'Reading hours, distance and fuel…' : <>Hours, distance and fuel could not be read <button type="button" onClick={onRetry}>Try again</button></>}</span>}
             {saved && <span className={`dop-saved ${saved[0]}`} role="status"><i className={`ti ${saved[1]}`} aria-hidden="true" /> {saved[2]}{saved[0] === 'bad' && <button type="button" onClick={onSaveAgain}>Try now</button>}</span>}
           </div>
           <div className="dop-scroll">
             <table className="dop-table">
-              <thead><tr><th className="l">Unit</th><th className="l">Operator</th><th className="l">Working time</th><th>Engine hours</th><th>Distance (km)</th><th>Fuel issued (L)</th><th>Fuel used (L)</th><th>Planned output</th><th>Actual output</th><th className="l">Result</th></tr></thead>
+              <thead><tr><th className="l">Unit</th><th className="l">Operator</th><th className="l">Working time</th><th>Burn rate</th><th>Engine hours</th><th>Distance (km)</th><th>Fuel issued (L)</th><th>Fuel used (L)</th><th>Planned output</th><th>Actual output</th><th className="l">Result</th></tr></thead>
               <tbody ref={body}>
-                {seen.length ? seen.map((u, i) => [
-                  (i === 0 || seen[i - 1].dept !== u.dept) && <tr className="dop-g" key={`g:${u.dept}`}><td className="l" colSpan={10}>{u.dept}</td></tr>,
-                  <UnitRow key={u.lineId} u={u} reading={figures === 'reading'} save={states[u.lineId]} onSave={onSave} onNext={next} />,
-                ]) : <tr><td className="l dop-none" colSpan={10}>No unit matches.</td></tr>}
+                {seen.length ? sections.flatMap((g) => [
+                  <tr className="dop-g" key={`g:${g.key}`}><td className="l" colSpan={11}>{g.title}{g.count && <small>{g.count}</small>}</td></tr>,
+                  ...g.units.map((u) => <UnitRow key={u.lineId} u={u} sub={group === 'probe' ? u.dept : u.activity} reading={figures === 'reading'} save={states[u.lineId]} onSave={onSave} onNext={next} />),
+                ]) : <tr><td className="l dop-none" colSpan={11}>No unit matches.</td></tr>}
               </tbody>
             </table>
           </div>
@@ -219,7 +261,7 @@ export function DailyOutputView({ day, today, onDay, data, figures = null, error
 
 const RESULT = { met: ['met', 'Met plan'], short: ['short', 'Below plan'], none: ['none', 'No output'], 'no-plan': ['plain', 'No planned output'] };
 
-function UnitRow({ u, reading, save, onSave, onNext }) {
+function UnitRow({ u, sub, reading, save, onSave, onNext }) {
   // what was typed and is not saved yet stands over what was read
   const pending = { ...(save?.sent ?? {}), ...(save?.body ?? {}) };
   const start = pending.start !== undefined ? pending.start ?? u.planStart : u.start;
@@ -232,12 +274,13 @@ function UnitRow({ u, reading, save, onSave, onNext }) {
   const who = u.source === 'excel' ? 'From the Excel log' : u.savedBy ? `Saved by ${u.savedBy}, ${new Date(u.savedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : undefined;
   return (
     <tr>
-      <td className="l dop-unit"><b>{u.name}</b><span title={u.activity ?? undefined}>{u.activity ?? ''}</span></td>
+      <td className="l dop-unit"><b>{u.name}</b><span title={u.activity ?? undefined}>{sub ?? ''}</span></td>
       <td className="l dop-op">{words(u.operator) || <span className="dop-mut">–</span>}</td>
       <td className="l">
         <TimeBoxes key={`${start}|${end}`} start={start} end={end} changed={changed} name={u.name} onSave={(s, e) => onSave(u.lineId, { start: s, end: e })} />
         {changed && u.planStart && <div className="dop-was">Plan {u.planStart} to {u.planEnd} <button type="button" onClick={() => onSave(u.lineId, { start: null, end: null })}>Reset</button></div>}
       </td>
+      <td>{burnRate(u) ?? <span className="dop-mut">{u.rate !== undefined ? 'Not set' : reading ? '…' : '–'}</span>}</td>
       <td>{fig(u.hours)}</td><td>{fig(u.km, 0)}</td><td>{fig(u.issuedL)}</td><td>{fig(u.usedL)}</td>
       <td>{u.planned == null ? <span className="dop-mut">–</span> : `${num(u.planned, 2)} ${u.unit ?? ''}`}</td>
       <td title={who}><AmountBox value={pending.actual !== undefined ? pending.actual : u.actual} unit={u.unit} name={u.name} onSave={(actual) => onSave(u.lineId, { actual })} onNext={onNext} /></td>

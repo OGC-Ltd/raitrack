@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { burnBand, dayUnits, departments, plannedVsActual, readAmount, readClock, withSaved } from './dailyOutput';
+import { burnBand, dayUnits, departments, plannedVsActual, probeGroups, readAmount, readClock, reportChoices, withSaved } from './dailyOutput';
 import { matchOutput } from './opsOutput';
 import { periodWords, plannedVsActualHtml, reportFileName } from './plannedVsActualDoc';
 
@@ -94,6 +94,37 @@ describe('the Planned vs actual report', () => {
   });
   it('bands an average against the unit’s burn rate as the daily reports do', () => {
     expect([[8, 8], [3.72, 6], [16.45, 24], [5.98, 20], [8.22, 6], [37.99, 50], [17, 6]].map(([a, b]) => burnBand(a, b))).toEqual(['Within', 'Low', 'Very low', 'Extremely low', 'High', 'Extremely low', 'Extremely high']);
+  });
+  it('can be of some sections or one department, and says what it leaves out', () => {
+    const plans = [['MTR10', true, 6, 'ROADS'], ['MTR11', true, 6, 'CIVIL'], ['T1', false, 7, 'ROADS'], ['DG19', false, null, 'CIVIL']]
+      .map(([machine, probe, rate, department]) => ({ machine, at: `${DAY}T06:00`, probe, rate, department }));
+    const data = { lines: [typed('a', 'MTR-10', 4, { probe: true, department: 'ROADS' }), typed('b', 'T-1', 4, { probe: false, department: 'ROADS' })], uploaded: [], planned: plans };
+    const of = (o) => plannedVsActual(data, { ...WHOLE, ...o });
+    const names = (r) => r.measures.flatMap((m) => m.rows.map((x) => x.name));
+    expect(of({})).toMatchObject({ selection: null, onPlan: 4, worked: 2 });
+    const r = of({ groups: ['probe-rate', 'probe-none'] });
+    expect(names(r)).toEqual(['MTR 10']);
+    expect(r).toMatchObject({ reviewed: 1, onPlan: 2, fuelTotal: { units: 1 } });
+    const html = plannedVsActualHtml(r, { ogc: 'x.png' });
+    for (const s of ['1 units out of 2 units on the plan in this selection', 'Included: <b>With fuel probe</b>', 'Left out: <b>Without fuel probe: 2 units</b>']) expect(html).toContain(s);
+    expect(plannedVsActualHtml(of({ groups: ['probe-rate', 'bare-rate'] }), { ogc: 'x.png' })).toContain('Included: <b>With fuel probe (burn rate set) · Without fuel probe (burn rate set)</b></div><div>Left out: <b>Without fuel probe (no burn rate): 1 unit</b>');
+    // leaving out a section no unit is in leaves nothing out
+    expect(of({ groups: ['probe-rate', 'bare-rate', 'bare-none'] })).toMatchObject({ selection: null, onPlan: 4 });
+    const roads = of({ department: 'Roads' });
+    expect([names(roads), roads.onPlan]).toEqual([['MTR 10', 'T 1'], 2]);
+    expect(plannedVsActualHtml(roads, { ogc: 'x.png' })).toContain('All units · Roads only</b></div><div>Left out: <b>Other departments');
+    expect(of({ groups: ['bare-none'] })).toBeNull();
+    expect(plannedVsActualHtml(of({}), { ogc: 'x.png' })).not.toMatch(/Included|selection/);
+  });
+  it('keeps a unit’s two shifts in one section', () => {
+    const { units } = dayUnits({ lines: [line('a', 'MTR-10', { probe: true }), line('b', 'MTR-10', { probe: false, planStart: '18:00' })], uploaded: [] });
+    expect(probeGroups(units).map((g) => g.units.length)).toEqual([2, 0, 0, 0]);
+  });
+  it('offers the sections and departments of the shifts in the period', () => {
+    const lines = [line('a', 'MTR-10', { probe: true }), line('b', 'MTR-10', { probe: true, planStart: '18:00' }), line('c', 'DG-19', { probe: false, rate: null, department: 'CIVIL' })];
+    expect(reportChoices({ lines }, WHOLE)).toEqual({ depts: ['Civil', 'Irrigation'], counts: { 'probe-rate': 1, 'probe-none': 0, 'bare-rate': 0, 'bare-none': 1 } });
+    expect(reportChoices({ lines }, { from: `${DAY}T12:00`, to: WHOLE.to }).depts).toEqual(['Irrigation']);
+    expect(reportChoices({ lines: lines.map(({ rate: _r, ...l }) => l) }, WHOLE).counts).toBeNull();
   });
   it('says the period, and names the file for it', () => {
     expect(periodWords(WHOLE)).toBe('Wednesday 30 December 2026');

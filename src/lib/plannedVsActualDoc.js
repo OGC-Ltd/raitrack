@@ -61,7 +61,7 @@ function summary(r) {
     r.missed.length ? `The units that did not work account for a further ${list(r.missed.map((m) => amount(m.planned, m.unit)))}.` : '',
     r.fuelTotal ? `Fuel use was ${n0(r.fuelTotal.used)} of ${n0(r.fuelTotal.available)} L available (${pct1(r.fuelTotal.share)}), for the ${r.fuelTotal.units} ${s(r.fuelTotal.units, 'unit')} with a tank reading.` : '',
   ].filter(Boolean).join(' ');
-  return `<p>${when}, ${r.reviewed} of ${r.onPlan} planned units were analysed: ${r.worked} worked and ${r.idle.length} did not work.</p>`
+  return `<p>${when}, ${r.reviewed} of ${r.onPlan} planned units${r.selection ? ' in this selection' : ''} were analysed: ${r.worked} worked and ${r.idle.length} did not work.</p>`
     + (r.worked ? `<p><b class="red">${r.met} of the ${r.worked} units that worked met plan.</b> ${said.replace(/^./, (c) => c.toUpperCase())}.</p>` : '') + (last ? `<p>${last}</p>` : '');
 }
 
@@ -149,13 +149,19 @@ export function plannedVsActualHtml(r, logos) {
   const band = `<div class="band"><img src="${esc(logos.ogc)}" alt="OGC Monitoring"></div>`;
   const idleNames = list(r.idle.map((u) => u.name)).replace(/ and /, ', ');
   const first = `<div class="head"><h1>PLANNED VS ACTUAL WORK</h1><span>${r.oneDay ? 'Day report' : 'Period report'} · <b>${words}</b></span></div>
-<div class="facts"><div>Reviewed: <b>${r.reviewed} units out of ${r.onPlan} units on the plan</b></div><div>Departments: <b>${esc(r.depts.join(', '))}</b></div>
-<div>Analysed: <b>${r.units} ${s(r.units, 'unit')}</b> · Worked: <b>${r.worked} ${s(r.worked, 'unit')}</b></div><div>Did not work: <b>${esc(idleNames || 'None')}</b></div></div>
+<div class="facts"><div>Reviewed: <b>${r.reviewed} units out of ${r.onPlan} units on the plan${r.selection ? ' in this selection' : ''}</b></div><div>Departments: <b>${esc(r.depts.join(', '))}</b></div>
+<div>Analysed: <b>${r.units} ${s(r.units, 'unit')}</b> · Worked: <b>${r.worked} ${s(r.worked, 'unit')}</b></div><div>Did not work: <b>${esc(idleNames || 'None')}</b></div>${selected(r.selection)}</div>
 <h2>Summary for directors</h2><div class="sum">${summary(r)}</div>${cards(r)}`;
   const idle = r.idle.length ? `<div class="box bad"><h2>Units that did not work (${r.idle.length})</h2>${tableOf(['Unit', 'Planned output', 'Department'], r.idle.map((u) => `<tr><td><b>${esc(u.name)}</b></td><td>${amount(u.planned, u.unit)}</td><td>${esc(u.dept)}</td></tr>`), 'idle')}</div>` : '';
   const short = r.oneDay ? date(r.from.slice(0, 10), SHORT) : `${date(r.from.slice(0, 10), SHORT)} to ${date(r.to.slice(0, 10), SHORT)}`;
-  const foot = `<div class="foot">Planned vs actual work, ${short}. ${r.reviewed} of ${r.onPlan} units analysed.</div>`;
+  const foot = `<div class="foot">Planned vs actual work, ${short}. ${r.reviewed} of ${r.onPlan} units${r.selection ? ' in this selection' : ''} analysed.</div>`;
   const body = Array.from({ length: Math.max(1, pages) }, (_, i) => `<div class="page">${band}<div class="in">${i === 0 ? first : `<div class="head" style="margin-bottom:10px"><b>PLANNED VS ACTUAL WORK</b><span>${words} · page ${i + 1} of ${pages}</span></div>`}${pages ? tables(i) : ''}${i >= pages - 1 ? idle + foot : ''}</div></div>`).join('');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Planned vs actual work</title><style>${CSS}</style></head><body>${body}</body></html>`;
+}
+/** What a limited report covers and what it leaves out. */
+function selected(x) {
+  if (!x) return '';
+  const left = [...x.left.map((g) => `${g.name}: ${g.units} ${s(g.units, 'unit')}`), ...(x.department == null ? [] : ['Other departments'])];
+  return `<div>Included: <b>${esc([...x.included, ...(x.department == null ? [] : [`${x.department} only`])].join(' · '))}</b></div><div>Left out: <b>${esc(left.join(' · '))}</b></div>`;
 }
 function known(r) { return r.fuel.filter((f) => f.read); }

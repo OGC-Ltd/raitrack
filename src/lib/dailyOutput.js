@@ -71,6 +71,46 @@ export function departments(units) {
   return [...groupBy(units, (u) => u.dept)].map(([name, xs]) => ({ name, all: xs.length, filled: xs.filter((x) => x.actual != null).length }));
 }
 
+// ── Fuel probe and burn rate ────────────────────────────────────────────────
+
+/** The sections (user, 1 Jan 2027): with and without a fuel probe, each with and without a burn rate. */
+export const PROBE_GROUPS = [
+  { key: 'probe-rate', probe: 'With fuel probe', rate: 'Burn rate set' }, { key: 'probe-none', probe: 'With fuel probe', rate: 'No burn rate' },
+  { key: 'bare-rate', probe: 'Without fuel probe', rate: 'Burn rate set' }, { key: 'bare-none', probe: 'Without fuel probe', rate: 'No burn rate' },
+];
+/** While the burn rates are not read: by the probe alone. */
+const PROBE_ONLY = [{ key: 'probe', probe: 'With fuel probe' }, { key: 'bare', probe: 'Without fuel probe' }];
+export const groupName = (g) => `${g.probe}${g.rate ? `, ${g.rate.toLowerCase()}` : ''}`;
+const keyOf = (probe, rated) => `${probe ? 'probe' : 'bare'}-${rated ? 'rate' : 'none'}`;
+/** "6 L/h", "2.6 km/L"; null without one. */
+export const burnRate = (u) => (u.rate > 0 ? `${u.rate.toLocaleString('en-GB', { maximumFractionDigits: 2 })} ${hourly(u.basis) ? 'L/h' : 'km/L'}` : null);
+
+/** The sections with their units, the empty ones too. */
+export function probeGroups(units) {
+  const known = units.every((u) => u.rate !== undefined);
+  const section = sectionOf(units);
+  const by = groupBy(units, (u) => (known ? section(u.machine) : section(u.machine).split('-')[0]));
+  return (known ? PROBE_GROUPS : PROBE_ONLY).map((g) => ({ ...g, units: by.get(g.key) ?? [] }));
+}
+export const machinesIn = (units) => new Set(units.map((u) => machineKey(u.machine))).size;
+
+/** What a report of from..to can be limited to: the units on the plans in each section, and the departments. */
+export function reportChoices(data, { from, to }) {
+  const units = (data?.lines ?? []).filter((l) => { const at = `${l.day}T${l.planStart ?? '06:00'}`; return at >= from && at <= to; }).map((l) => ({ ...l, dept: dept(l.department) }));
+  const section = sectionOf(units);
+  return { depts: [...new Set(units.map((u) => u.dept))].sort(byName), counts: units.some((u) => u.rate === undefined) ? null : Object.fromEntries(PROBE_GROUPS.map((g) => [g.key, machinesIn(units.filter((u) => section(u.machine) === g.key))])) };
+}
+/** Sections in few words: both halves of "With fuel probe" are just that. */
+function named(keys) {
+  return [...groupBy(PROBE_GROUPS.filter((g) => keys.includes(g.key)), (g) => g.probe)]
+    .map(([probe, gs]) => ({ name: gs.length > 1 ? probe : `${probe} (${gs[0].rate.toLowerCase()})`, keys: gs.map((g) => g.key) }));
+}
+/** A unit is in one section for the whole period: with a probe when it had one on any of its shifts. */
+function sectionOf(rows) {
+  const by = new Map([...groupBy(rows, (r) => machineKey(r.machine))].map(([m, xs]) => [m, keyOf(xs.some((x) => x.probe), xs.some((x) => x.rate > 0))]));
+  return (machine) => by.get(machineKey(machine));
+}
+
 // ── The report ──────────────────────────────────────────────────────────────
 
 /** The register's rate for a machine rated by the hour; others are rated by the kilometre. */
@@ -87,14 +127,18 @@ const span = (l) => (l.engineFrom && l.engineTo ? (Date.parse(l.engineTo) - Date
  * The Planned vs actual work report over the shifts that start from `from` to `to` ("2026-12-30T00:00", wall clock), or null
  * when nothing was filled in for them. One day lists each shift; a longer period adds a unit's shifts together. A unit's
  * hours and fuel are counted once where two plan lines share one stretch of work (`shared`). Fuel is by unit.
+ * `groups` (keys of PROBE_GROUPS) and `department` limit it to those units; null is all of them.
  */
-export function plannedVsActual(data, { from, to }) {
+export function plannedVsActual(data, { from, to, groups = null, department = null }) {
+  const asked = (groups && PROBE_GROUPS.some((g) => !groups.includes(g.key))) || department != null;
+  const section = sectionOf([...(data?.planned ?? []), ...(data?.lines ?? [])]);
+  const wanted = (machine, d) => !asked || ((!groups || groups.includes(section(machine))) && (department == null || dept(d) === department));
   const inside = (at) => at >= from && at <= to;
   const lineOf = new Map((data?.lines ?? []).map((l) => [l.lineId, l]));
   const { kept, held } = match(data);
   const startOf = (day, line) => `${day}T${line?.planStart ?? '06:00'}`;
   const seen = new Set();
-  const shifts = kept.filter((k) => inside(startOf(k.day, lineOf.get(k.lineId))))
+  const shifts = kept.filter((k) => inside(startOf(k.day, lineOf.get(k.lineId))) && wanted(k.machine, lineOf.get(k.lineId)?.department))
     .sort((a, b) => startOf(a.day, lineOf.get(a.lineId)).localeCompare(startOf(b.day, lineOf.get(b.lineId))))
     .map((k) => {
       const l = lineOf.get(k.lineId);
@@ -156,17 +200,25 @@ export function plannedVsActual(data, { from, to }) {
     units: known.length, planned: sum(known, litres), tank: sum(known, (f) => f.tank), added: sum(known, (f) => f.added), used: sum(known, (f) => f.used), left: sum(known, (f) => f.left),
   } : null;
 
+  const plans = (data?.planned ?? []).filter((p) => inside(p.at));
+  const chosen = plans.filter((p) => wanted(p.machine, p.department));
+  const ofPlan = new Map(plans.map((p) => [p.machine, p]));
+  const counted = (keys) => named(keys).map((g) => ({ name: g.name, units: [...ofPlan.keys()].filter((m) => g.keys.includes(section(m))).length }));
+  const left = asked && groups ? counted(PROBE_GROUPS.map((g) => g.key).filter((k) => !groups.includes(k))).filter((g) => g.units) : [];
+  // a section no unit is in leaves nothing out
+  const limited = left.length > 0 || department != null;
   return {
     from, to, oneDay,
+    selection: limited ? { included: left.length ? named(groups).map((g) => g.name) : ['All units'], left, department } : null,
     days: [...new Set(shifts.map((s) => s.day))].sort(), shifts: shifts.length,
     reviewed: new Set(units.map((u) => machineKey(u.machine))).size,
-    onPlan: new Set((data?.planned ?? []).filter((p) => inside(p.at)).map((p) => p.machine)).size,
+    onPlan: new Set(chosen.map((p) => p.machine)).size,
     depts: [...new Set(shifts.map((s) => s.dept))].sort(byName),
     units: units.length, worked: worked.length, idle, met: worked.filter((u) => u.state === 'met').length, measures,
     // what the units that did not work had planned, by measure
     missed: [...groupBy(idle, (u) => u.unit)].map(([unit, us]) => ({ unit, planned: sum(us, (u) => u.planned) })),
     fuel, fuelTotal: fuelTotal && { ...fuelTotal, available: fuelTotal.tank + fuelTotal.added, share: fuelTotal.used / (fuelTotal.tank + fuelTotal.added) },
     over: measures.flatMap((m) => m.rows).filter((r) => r.hours != null && r.hours > r.shiftHours * 1.05).map((r) => r.name),
-    held: held.filter((h) => inside(startOf(h.day, lineOf.get(h.lineId))) || (!h.lineId && h.day >= from.slice(0, 10) && h.day <= to.slice(0, 10))),
+    held: held.filter((h) => wanted(h.machine, lineOf.get(h.lineId)?.department ?? h.department)).filter((h) => inside(startOf(h.day, lineOf.get(h.lineId))) || (!h.lineId && h.day >= from.slice(0, 10) && h.day <= to.slice(0, 10))),
   };
 }
