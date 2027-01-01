@@ -13,9 +13,20 @@ const text = (o) => show(o).replace(/<[^>]+>/g, '|').replace(/\|+/g, '|');
 
 describe('the Daily Output page', () => {
   it('lists the units with what the system knows and how each stands', () => {
-    const t = text();
+    const t = text({ group: 'department' });
     for (const w of ['All departments|2 |of 3', 'MTR 10|Hauling|John Doe', 'Below plan|1 trip short', 'No output|4 trips short', 'Not filled in', 'Plan 06:00 to 18:00 |Reset', 'Saved', 'Excel entries not placed (1)', 'MTR 99|2 TRIPS|No approved work plan for this unit on this day, row 12']) expect(t).toContain(w);
     expect(show()).toContain('value="3"');
+  });
+  it('lists the units by fuel probe and burn rate, and says which section is empty', () => {
+    const d = { lines: [line('a', 'MTR-10', { probe: true, rate: 6, basis: 'HOUR' }), line('b', 'T393CVU', { probe: false, rate: 7, basis: 'KM_PER_LITRE' }), line('c', 'DG-19', { probe: false, rate: null })], uploaded: [] };
+    const t = text({ data: d });
+    for (const w of ['With fuel probe · Burn rate set|1 unit|MTR 10|Roads', '|6 L/h|', 'With fuel probe · No burn rate|None on this day|Without fuel probe · Burn rate set|1 unit|T393CVU', '|7 km/L|', 'Without fuel probe · No burn rate|1 unit|DG 19', '|Not set|']) expect(t).toContain(w);
+    expect(text({ data: d, find: 'dg' })).not.toContain('None on this day');
+  });
+  it('lists by the probe alone while the burn rates are not read', () => {
+    const t = text({ data: { lines: [line('a', 'MTR-10', { probe: true })], uploaded: [] }, figures: 'reading' });
+    expect(t).toContain('|With fuel probe|1 unit|MTR 10');
+    expect(t).not.toMatch(/No burn rate|Not set/);
   });
   it('takes a 24-hour shift, 06:00 to 06:00, as the plan has it', () => {
     expect(show({ data: { lines: [line('a', 'CTR-18', { planEnd: '06:00', end: '06:00' })], uploaded: [] } })).not.toMatch(/aria-invalid="true"|Reset/);
