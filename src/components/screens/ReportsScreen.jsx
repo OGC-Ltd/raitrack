@@ -43,7 +43,7 @@ import { IncidentDialog, LoggedIncidents } from './OperatorIncidents';
 import { upsert, remove } from '../../lib/operatorLog';
 import * as conductApi from '../../api/driverConduct';
 import { moveBrowserFollowUp } from '../../lib/conductMove';
-import { CONDUCT_TABS, casesInPeriod, entriesInPeriod, ownCases, tabCounts } from '../../lib/conductTabs';
+import { CONDUCT_TABS, casesInPeriod, entriesInPeriod, inGroup, ownCases, tabCounts } from '../../lib/conductTabs';
 import { ActionDialog, FollowUpPanel } from './FollowUp';
 import { casesFromRun, falseAlarmCases, periodCases, ACTIONS as FOLLOW_UP_ACTIONS, SERVER_CASES_MAX, excludeFakeAlarms, caseTypes } from '../../lib/followUp';
 import { useAuth } from '../../context/AuthContext';
@@ -2286,10 +2286,11 @@ function ReportPage({ only = null, active = true, picker = false } = {}) {
   // cards above them never disagree. `showAllCases` sets it aside on request.
   const conductPeriod = useMemo(() => (showAllCases ? null : { from: ctx.from, to: ctx.to }), [showAllCases, ctx.from, ctx.to]);
   // Only cases about this organisation's own vehicles (lib/conductTabs ownCases)
-  const myCases = useMemo(() => ownCases(shownCases, vehicles), [shownCases, vehicles]);
-  const tabCases = useMemo(() => casesInPeriod(myCases, conductPeriod), [myCases, conductPeriod]);
-  const tabEntries = useMemo(() => entriesInPeriod(entries, conductPeriod), [entries, conductPeriod]);
-  const conductCounts = useMemo(() => tabCounts(myCases, entries, conductPeriod), [myCases, entries, conductPeriod]);
+  // and, with a group picked, only that group's cases and logged incidents (inGroup)
+  const mine = useMemo(() => inGroup(ownCases(shownCases, vehicles), entries, vehicles, groups, group), [shownCases, entries, vehicles, groups, group]);
+  const tabCases = useMemo(() => casesInPeriod(mine.cases, conductPeriod), [mine, conductPeriod]);
+  const tabEntries = useMemo(() => entriesInPeriod(mine.entries, conductPeriod), [mine, conductPeriod]);
+  const conductCounts = useMemo(() => tabCounts(mine.cases, mine.entries, conductPeriod), [mine, conductPeriod]);
   /** The report table and its notes belong to the Report tab; every other report has no tabs. */
   const onReport = !conduct || conductTab === 'report';
   const nightWords = key === 'night' ? `Night hours ${hh((done?.ctx.night ?? night).start)}hrs – ${hh((done?.ctx.night ?? night).end || 24)}hrs` : null;

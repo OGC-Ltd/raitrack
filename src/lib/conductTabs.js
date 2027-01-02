@@ -14,7 +14,7 @@
 //
 // Pure: no React, no fetching.
 import { daysCovering } from './fleetReports';
-import { vehicleKeys } from './fleetGroups';
+import { scopeUnits, vehicleKeys } from './fleetGroups';
 
 /**
  * The cases about this organisation's own vehicles. Cases from other
@@ -29,6 +29,26 @@ export function ownCases(cases, vehicles) {
   const own = new Set();
   for (const v of vehicles) for (const k of vehicleKeys(v)) own.add(k);
   return list.filter((c) => own.has(c.unitKey));
+}
+
+/**
+ * The cases and the logged incidents on the vehicles of the fleet group picked
+ * (operator, 2 Jan 2027: with Tankers picked, the tabs still counted and listed
+ * every group's). Null group, or no vehicles loaded yet: nothing is dropped.
+ * A vehicle on the group's list but not on the platform keeps what was logged for it.
+ */
+export function inGroup(cases, entries, vehicles, groups, group) {
+  const all = { cases: cases ?? [], entries: entries ?? [] };
+  if (!group || !groups || !vehicles?.length) return all;
+  const { units, missing } = scopeUnits(vehicles, groups, group);
+  const plateKey = (p) => String(p ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const keys = new Set([...units.map((u) => u.key), ...missing.map((m) => plateKey(m.plate))]);
+  const ids = new Set(units.flatMap((u) => u.vehicles.map((v) => v.vehicleId)).filter(Boolean));
+  const names = new Set(units.flatMap((u) => u.vehicles.map((v) => v.id)).filter(Boolean));
+  return {
+    cases: all.cases.filter((c) => keys.has(c.unitKey)),
+    entries: all.entries.filter((e) => ids.has(e.vehicleId) || names.has(e.plate) || keys.has(plateKey(e.plate))),
+  };
 }
 
 /** The tabs, in the order they are shown. `key` is what the page keeps. */
