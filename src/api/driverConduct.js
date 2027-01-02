@@ -31,9 +31,12 @@ export async function pendingCount(orgId) {
   return (await apiFetch(`${base(orgId)}/cases/pending-count`)).data.pending;
 }
 
-/** The cases a run found, merged on the server; answers with every case. */
-export async function sendFound(orgId, cases) {
-  const out = (await apiFetch(`${base(orgId)}/cases/found`, json('POST', { cases }))).data;
+/**
+ * The cases a run found, merged on the server, and the ids of those it left
+ * with nothing but false alarms, closed there; answers with every case.
+ */
+export async function sendFound(orgId, cases, falseAlarms = []) {
+  const out = (await apiFetch(`${base(orgId)}/cases/found`, json('POST', { cases, falseAlarms }))).data;
   changed();
   return out;
 }
