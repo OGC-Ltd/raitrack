@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import {
   casesFromRun, mergeCases, recordAction, isOverdue, needsEscalation, escalations, statusWord, periodCases,
   opensCase, incidentWords, importCases, exportCases, loadCases, saveCases, camKnown,
-  feedbackOptions, actionOptions, ACTIONS, excludeFakeAlarms,
+  feedbackOptions, actionOptions, ACTIONS, excludeFakeAlarms, falseAlarmCases,
 } from './followUp';
 import { scopeUnits } from './fleetGroups';
 import { REPORTS, dashcamWindowWords, dashcamReachWords, DASHCAM_NONE_WORDS, CORNER_MAX_MS } from './reportTables';
@@ -385,6 +385,47 @@ describe('excludeFakeAlarms', () => {
   it('is safe on no alarms at all', () => {
     expect(excludeFakeAlarms(null, new Set(['a1']))).toEqual([]);
     expect(excludeFakeAlarms(undefined, new Set(['a1']))).toEqual([]);
+  });
+});
+
+describe('cases opened on false alarms alone (2 Jan 2027)', () => {
+  const phone = alarm('v1', '2026-11-01T10:00:00', 116);
+  const belt = alarm('v1', '2026-11-01T11:00:00', 125);
+  const stored = (alarms, harsh = []) => mergeCases([], casesFromRun(units, harsh, alarms, twoDays));
+  const close = (valid, marked, cases, over = {}, harsh = []) => falseAlarmCases(units, harsh, valid, marked, { ...twoDays, stored: cases, ...over });
+  const ID = 'KCS082M|2026-11-01';
+
+  it('names a pending case whose every incident was marked false', () => {
+    expect(close([], [phone], stored([phone]))).toEqual([ID]);
+  });
+
+  it('keeps one with an incident still standing, and one only part of whose alarms are false', () => {
+    expect(close([belt], [phone], stored([phone, belt]))).toEqual([]);
+    const harsh = [1, 2, 3, 4, 5].map((m) => ev('v1', `2026-11-01T08:0${m}:00`));
+    expect(close([], [phone], stored([phone], harsh), {}, harsh)).toEqual([]);
+    // Four harsh events do not open a case by themselves
+    expect(close([], [phone], stored([phone], harsh.slice(1)), {}, harsh.slice(1))).toEqual([ID]);
+  });
+
+  it('keeps one an operator also logged by hand', () => {
+    const logged = [{ id: 'm1', kind: 'phone', at: at('2026-11-01T15:00:00'), vehicleId: 'v1', plate: 'KCS 082M' }];
+    expect(close([], [phone], stored([phone]), { logged })).toEqual([]);
+  });
+
+  it('never names one with an action recorded', () => {
+    expect(close([], [phone], recordAction(stored([phone]), ID, { action: 'Driver called' }))).toEqual([]);
+  });
+
+  it('names none the run did not see whole: a count short of the case’s, or a day not all read', () => {
+    expect(close([], [phone], stored([phone, belt]))).toEqual([]);
+    expect(close([], [phone], stored([phone]).map((c) => ({ ...c, corner: 1 })))).toEqual([]);
+    expect(close([], [phone], stored([phone]), { dashcamRead: [] })).toEqual([]);
+  });
+
+  it('names none with nothing marked false, outside the period, or on a fleet with no dashcams', () => {
+    expect(close([phone], [], stored([phone]))).toEqual([]);
+    expect(close([], [phone], stored([phone]), { from: at('2026-11-02T00:00:00') })).toEqual([]);
+    expect(close([], [phone], stored([phone]), { dashcams: false })).toEqual([]);
   });
 });
 

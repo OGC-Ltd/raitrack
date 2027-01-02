@@ -175,6 +175,54 @@ export function casesFromRun(units, harsh, alarms, { from, to, dashcams, logged,
 }
 
 /**
+ * The pending cases a run shows were opened on false alarms alone: with the
+ * alarms marked "False alarm" taken out, nothing is left that opens a case
+ * (operator, 2 Jan 2027). The server closes them (api/driverConduct sendFound).
+ *
+ * A case is named only when this run saw everything it was opened on: the
+ * day's dashcam alarms were all read, and with the false ones put back each
+ * count is at least the case's own. A run that missed something (hours picked,
+ * harsh driving that did not load, cornering over more than a day) closes none.
+ *
+ * `alarms`: the ones that count; `falseAlarms`: the ones marked false.
+ * @returns {string[]} case ids
+ */
+export function falseAlarmCases(units, harsh, alarms, falseAlarms, { from, to, dashcams, logged, runs, dashcamRead = null, stored = [] }) {
+  if (!dashcams || !falseAlarms?.length) return [];
+  const byDay = new Map();
+  for (const c of stored ?? []) {
+    if (c.status !== 'pending') continue;
+    const l = byDay.get(c.day);
+    if (l) l.push(c); else byDay.set(c.day, [c]);
+  }
+  const out = [];
+  for (const day of daysCovering(from, to)) {
+    const start = dayStart(day);
+    const a = Math.max(from, start);
+    const b = Math.min(to, start + DAY);
+    const cases = byDay.get(day);
+    const on = (t) => t >= a && t < b;
+    const marked = falseAlarms.filter((x) => on(x?.occurredMs));
+    if (!cases || !marked.length || !camKnown(dashcamRead, a, b)) continue;
+    const keys = new Set(cases.map((c) => c.unitKey));
+    const mine = units.filter((u) => keys.has(u.key));
+    const harshDay = (harsh ?? []).filter((e) => on(Date.parse(e?.ts)));
+    const alarmsDay = (alarms ?? []).filter((x) => on(x?.occurredMs));
+    const rowsOf = (list) => new Map(behaviourRows(mine, harshDay, list, { from: a, to: b, dashcams, logged, runs }).map((r) => [r.unit.key, r]));
+    const all = rowsOf([...alarmsDay, ...marked]);
+    const valid = rowsOf(alarmsDay);
+    for (const c of cases) {
+      const was = all.get(c.unitKey);
+      if (!was || !opensCase(was)) continue;
+      if (!['accel', 'brake', 'corner', ...SEEN].every((k) => (was[k] ?? 0) >= (c[k] ?? 0))) continue;
+      const now = valid.get(c.unitKey);
+      if (!now || !opensCase(now)) out.push(c.id);
+    }
+  }
+  return out;
+}
+
+/**
  * The stored cases with a run's findings folded in: counts and driver are the
  * run's (it read the records), status and action stay what operators set.
  */
