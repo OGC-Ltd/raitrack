@@ -168,9 +168,9 @@ describe('driver conduct', () => {
     // alarm, so it counts in dashcam and not in belt)
     expect(v1.days).toEqual({ '2026-11-01': { harsh: 1, dashcam: 0, belt: 0, phone: 0 }, '2026-11-02': { harsh: 1, dashcam: 1, belt: 0, phone: 1 } });
     const truck = rows.find((r) => r.unit.plate === 'KCN 901F');
-    // v2's phone alarm is not counted (no dashcam), nor in its days
-    expect(truck).toMatchObject({ accel: 2, total: 2 });
-    expect(truck.days).toEqual({ '2026-11-01': { harsh: 1, dashcam: 0, belt: 0, phone: 0 }, '2026-11-02': { harsh: 1, dashcam: 0, belt: 0, phone: 0 } });
+    // v2's phone alarm counts though the list says no dashcam, in its days too (2 Jan 2027)
+    expect(truck).toMatchObject({ accel: 2, phone: 1, total: 3 });
+    expect(truck.days).toEqual({ '2026-11-01': { harsh: 1, dashcam: 0, belt: 0, phone: 0 }, '2026-11-02': { harsh: 1, dashcam: 1, belt: 0, phone: 1 } });
     for (const r of rows) {
       const days = Object.values(r.days).reduce((t, d) => t + d.harsh + d.dashcam, 0);
       expect(days).toBe(r.total);
@@ -182,11 +182,21 @@ describe('driver conduct', () => {
     expect(rows.map((r) => [r.unit.plate, r.accel])).toEqual([['KCN 901F', 2]]);
   });
 
-  it('a vehicle without a dashcam has no seatbelt or phone count', () => {
-    const [r] = behaviourRows(units, [ev('v2', '2026-11-01T07:00:00')], [alarm('v2', '2026-11-01T08:00:00', 116)], day);
+  it('a vehicle listed without a dashcam, and sending no alarms, has no seatbelt or phone count', () => {
+    const [r] = behaviourRows(units, [ev('v2', '2026-11-01T07:00:00')], [], day);
     expect(r).toMatchObject({ dashcam: false, total: 1 });
     const none = behaviourRows(units, [ev('v1', '2026-11-01T07:00:00')], [alarm('v1', '2026-11-01T08:00:00', 116)], { ...day, dashcams: false });
     expect(none[0]).toMatchObject({ dashcam: false, total: 1 });
+  });
+
+  it('counts the camera alarms of a vehicle the list says has no dashcam (KCN 912F, 1 Jan 2027)', () => {
+    const alarms = [alarm('v2', '2026-11-01T08:00:00', 125), alarm('v2', '2026-11-01T09:00:00', 123)];
+    const [r] = behaviourRows(units, [], alarms, day);
+    expect(r).toMatchObject({ dashcam: true, seatbelt: 1, covered: 1, phone: 0, total: 2 });
+    expect(Object.values(r.days)).toEqual([{ harsh: 0, dashcam: 2, belt: 1, phone: 0 }]);
+    // An operator's entry of the same incident is still that alarm, not a second one
+    const [both] = behaviourRows(units, [], alarms, { ...day, logged: [{ id: 'x', kind: 'seatbelt', at: at('2026-11-01T08:02:00'), vehicleId: 'v2' }] });
+    expect(both).toMatchObject({ seatbelt: 1, total: 2, logged: 0 });
   });
 
   it('flags a count no driver could make', () => {

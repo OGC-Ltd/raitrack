@@ -352,6 +352,9 @@ export function reportHtml(def, done, { companyName, orgCode, groupWords, period
     ...(def.key === 'utilisation' && ctx.rated ? [['Consumption', 'As rated on the register: L/h for machines, L/km for vehicles']] : []),
     ...(def.key === 'utilisation' && !ctx.rated ? [['Consumption', esc(`${(RATES[ctx.rate] ?? RATES[DEFAULT_RATE]).label} (${(RATES[ctx.rate] ?? RATES[DEFAULT_RATE]).unit})`)]] : []),
     def.key === 'shiftHours' ? ['Shifts', esc(`${done.rows.length} on approved plans`)]
+    // Driver conduct's rows are the vehicles with incidents, not those that ran (operator, 2 Jan 2027).
+    // A row there only for an operator's uncounted entry has none.
+    : def.key === 'behaviour' ? ['Vehicles with incidents', esc(`${new Set(done.rows.filter((r) => r.total > 0).map((r) => r.unit.key)).size} of ${done.units}`)]
     : def.countWords ? ['Machines', esc(`${new Set(done.rows.map((r) => r.unit.key)).size} of ${done.units} ran`)]
       : ['Vehicles', `${done.rows.length} reported${def.key === 'utilisation' || def.key === 'night' ? ` of ${done.units}` : ''}`],
     ...(nightWords ? [['Night', esc(nightWords.replace(/^Night hours /, ''))]] : []),
