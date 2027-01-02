@@ -228,6 +228,8 @@
   border-color: color-mix(in srgb, var(--sp4-ok) 35%, var(--sp4-surface));
   color: var(--sp4-ok);
 }
+/* Reviewed by its feedback: settled, not switched off. */
+.dci-review--done:disabled { opacity: 1; cursor: default; }
 .dci-review--done:hover { background: color-mix(in srgb, var(--sp4-ok) 16%, var(--sp4-surface)); }
 
 /* Player: the stage, then a caption bar under it (camera switch + stamp). */

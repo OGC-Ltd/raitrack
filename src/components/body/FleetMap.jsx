@@ -2574,7 +2574,7 @@ export default function FleetMap() {
   // Dashcam alarms (Control Tech VSS): the rail's camera button and its count of
   // today's alarms not yet reviewed. Null where the organisation has no cameras.
   const dashcamOn = canDo("vss:alarms");
-  const dashcamBadge = useVssBadge(permOrgId, activeCompanyId, dashcamOn);
+  const dashcamBadge = useVssBadge(permOrgId, dashcamOn);
   const { publishLayers, registerFocus, registerFilter, registerPlayback, publishFilter, publishStranded, registerFocusBridge, registerReveal, unitsOpen, setUnitsOpen, strandedOpen, setStrandedOpen, fuelAlertsOpen, setFuelAlertsOpen } = useMapLayers();
   // The work plans card is the right-hand side panel while no unit's panel
   // is there (App's #wpm-dock column), on a screen wide enough for a column
