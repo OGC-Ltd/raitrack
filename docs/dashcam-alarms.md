@@ -11,7 +11,7 @@ Shown only for organisations whose vehicles carry VSS cameras.
 | `src/components/screens/DashcamIncidentsScreen.jsx` / `.css` | The screen: list on the left, clip/snapshot + details + mini map on the right. Classes prefixed `dci-`. |
 | `src/api/vssAlarms.js` | The three backend calls, and the row shape the screen uses. `VSS_BASE` is the one place the path lives. |
 | `src/lib/dashcamIncidents.js` | Filter chips, time windows, badge rule. |
-| `src/lib/dashcamReviewed.js` | "Mark reviewed", kept in the browser (localStorage) per company. |
+| `src/lib/dashcamReviewed.js` | Which alarms are reviewed (feedback or "Mark reviewed"), read from the server and shared by everyone. |
 | `src/lib/mediaDiagnose.js` | Why a clip didn't play (missing / H.265 / sign-in / refused). |
 | `src/hooks/useVssBadge.js` | The tab's red count: today's unreviewed warning/critical alarms. |
 | `src/hooks/usePermissions.js` | Grants `vss:alarms` when the backend reports ≥ 1 camera for the org. |

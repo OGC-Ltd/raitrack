@@ -165,6 +165,33 @@ export async function postAlarmFeedback(orgId, alarmId, body) {
   return res?.data?.entry ?? null
 }
 
+// ── reviewed, for everyone (operator, 2 Jan 2027) ────────────────────────────
+//
+//   GET    {VSS_BASE}/alarms/reviewed?org=<orgId>&since=<ISO>
+//          → { data: { reviewed: [{ id, by, at, feedback }] } }
+//            every alarm with feedback (`feedback: true`) or marked reviewed
+//   PUT    {VSS_BASE}/alarms/:alarmId/review?org=<orgId>   { vehicleId, plate, alarmAt }
+//   DELETE {VSS_BASE}/alarms/:alarmId/review?org=<orgId>
+
+/** The alarms reviewed since `sinceIso`, by anyone in the organisation. */
+export async function fetchReviewedAlarms({ orgId, sinceIso, signal }) {
+  const res = await apiFetch(`${VSS_BASE}/alarms/reviewed?org=${encodeURIComponent(orgId)}&since=${encodeURIComponent(sinceIso)}`,
+    signal ? { signal } : undefined)
+  const rows = Array.isArray(res?.data?.reviewed) ? res.data.reviewed : []
+  return rows.filter((r) => r?.id).map((r) => ({ id: String(r.id), by: r.by ?? '', at: r.at ?? null, feedback: Boolean(r.feedback) }))
+}
+
+/** Mark an alarm reviewed (`on`), or take the mark off. */
+export async function setAlarmReviewed(orgId, inc, plate, on) {
+  const path = `${VSS_BASE}/alarms/${encodeURIComponent(inc.id)}/review?org=${encodeURIComponent(orgId)}`
+  await apiFetch(path, on
+    ? { method: 'PUT', body: JSON.stringify({
+      vehicleId: inc.vehicleId ?? null, plate: plate ?? '',
+      alarmAt: inc.occurredMs != null ? new Date(inc.occurredMs).toISOString() : null,
+    }) }
+    : { method: 'DELETE' })
+}
+
 /**
  * Every alarm id marked "False alarm" (its newest entry says so), for a
  * report to leave out of its counts — the Dashcam Alarms page still reads

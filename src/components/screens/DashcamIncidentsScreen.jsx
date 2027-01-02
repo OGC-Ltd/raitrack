@@ -12,8 +12,9 @@
 // Data: api/vssAlarms — the backend searches VSS for the organisation's
 // alarms that came with evidence, and serves each clip and snapshot through
 // its own file route (seeking supported), so no VSS link or token ever reaches
-// the browser. A file that fails says why. "Reviewed" marks are kept in this
-// browser only (lib/dashcamReviewed); the button says so.
+// the browser. A file that fails says why. An alarm is reviewed once anyone
+// gives feedback on it or marks it (lib/dashcamReviewed), for everyone; the page
+// opens on those still waiting.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query'
@@ -23,12 +24,12 @@ import {
 import '../body/SensorPanel.css'
 import './SystemScreen.css'
 import './DashcamIncidentsScreen.css'
-import { useAppSelector, useAppActions, useCompanies } from '../../context/AppContext'
+import { useAppActions, useCompanies } from '../../context/AppContext'
 import { useFleetLiveShared } from '../../context/FleetLiveContext'
 import { usePlaceName } from '../../hooks/usePlaceName'
 import { CATEGORIES, RANGES } from '../../lib/dashcamIncidents'
 import { vssIncidentsQuery, ensureVssSession, VERDICTS, verdictWord, fetchAlarmFeedback, postAlarmFeedback } from '../../api/vssAlarms'
-import { useDashcamReviewed } from '../../lib/dashcamReviewed'
+import { useDashcamReviewed, useMarkReviewed } from '../../lib/dashcamReviewed'
 import { diagnoseMedia } from '../../lib/mediaDiagnose'
 import { loadMapEngine, maps as mapsNs } from '../../lib/mapEngine'
 import { installOsmBase, OSM_TYPE_ID, OSM_ATTRIBUTION } from '../../lib/osmBase'
@@ -78,6 +79,9 @@ const REVIEW = [
   { key: 'reviewed', label: 'Reviewed' },
 ]
 
+/** "Reviewed by Fleet 5 · Today 18:47:56", as far as it is known. */
+const reviewedBy = (r) => [r.by ? `Reviewed by ${r.by}` : 'Reviewed', r.at ? whenLabel(Date.parse(r.at)) : null].filter(Boolean).join(' · ')
+
 const EMPTY_REVIEW = {
   all:      { icon: 'ti-video-off',     title: 'No Dashcam Alarms', sub: 'No camera raised an alarm with evidence in this period.' },
   waiting:  { icon: 'ti-circle-check',  title: 'Nothing Waiting',   sub: 'Every alarm in this period has been reviewed.' },
@@ -99,7 +103,6 @@ const isFresh = (inc) => inc.occurredMs != null && Date.now() - inc.occurredMs <
 // ── the screen ──────────────────────────────────────────────────────────────
 
 export default function DashcamIncidentsScreen() {
-  const companyId = useAppSelector((a) => a.activeCompanyId)
   const { activeCompany } = useCompanies()
   const company = activeCompany?.short || activeCompany?.name || 'this organisation'
   const { setSelectedVehicleId, setPendingFocusId, setMobileActiveTab, setDesktopActiveTab } = useAppActions()
@@ -107,14 +110,15 @@ export default function DashcamIncidentsScreen() {
 
   const [range, setRange] = useState('today')
   const [category, setCategory] = useState('all')
-  const [review, setReview] = useState('all')
+  const [review, setReview] = useState('waiting')
   const [search, setSearch] = useState('')
   const [selectedId, setSelectedId] = useState(null)
   // Shared with the rail's count (hooks/useVssBadge): a mark here lowers it at once.
-  const [reviewed, toggleReviewed] = useDashcamReviewed(`vss:${companyId}`)
+  const { reviewed, ready: reviewedReady, isError: reviewedError, refetch: refetchReviewed } = useDashcamReviewed(orgId)
+  const { mark, failedPlate, noteFeedback } = useMarkReviewed(orgId)
 
   // A different organisation is a different inbox.
-  useEffect(() => { setSearch(''); setSelectedId(null); setCategory('all'); setReview('all') }, [orgId])
+  useEffect(() => { setSearch(''); setSelectedId(null); setCategory('all'); setReview('waiting') }, [orgId])
 
   const q = useQuery({
     ...vssIncidentsQuery(orgId, range),
@@ -160,6 +164,20 @@ export default function DashcamIncidentsScreen() {
   const selected = list.find((i) => i.id === selectedId) ?? list[0] ?? null
   useEffect(() => { if (selected && selected.id !== selectedId) setSelectedId(selected.id) }, [selected, selectedId])
 
+  // Once reviewed, an alarm leaves the Waiting list: the next one takes its place.
+  const stepPast = (id) => {
+    if (review !== 'waiting') return
+    const at = list.findIndex((i) => i.id === id)
+    const next = (list[at + 1] ?? list[at - 1])?.id ?? null
+    setSelectedId((now) => (now === id ? next : now))   // not when the person has moved on already
+  }
+  const onReviewed = (inc) => {
+    const on = !reviewed.has(inc.id)
+    if (on) stepPast(inc.id)
+    mark({ inc, plate: plateOf(inc), on })
+  }
+  const onFeedback = (inc, entry) => { stepPast(inc.id); noteFeedback(inc.id, entry) }
+
   // Up and down move through the inbox from anywhere in the list.
   const listRef = useRef(null)
   const onListKey = (e) => {
@@ -180,11 +198,11 @@ export default function DashcamIncidentsScreen() {
     setDesktopActiveTab('fleet')
   }
 
-  const activeCount = (category !== 'all') + (review !== 'all') + (range !== 'today')
+  const activeCount = (category !== 'all') + (review !== 'waiting') + (range !== 'today')
   const rangeWord = RANGES.find((r) => r.key === range)?.label ?? ''
 
   let body
-  if (q.isPending) {
+  if (q.isPending || (!reviewedReady && !reviewedError)) {
     body = (
       <EmptyNote icon="ti-loader-2" tone="busy" title="Reading the Dashcam Alarms">
         {company}’s cameras, {rangeWord.toLowerCase()}.
@@ -198,7 +216,7 @@ export default function DashcamIncidentsScreen() {
       </EmptyNote>
     )
   } else if (list.length === 0) {
-    const e = EMPTY_REVIEW[review]
+    const e = EMPTY_REVIEW[all.length ? review : 'all']
     body = (
       <EmptyNote icon={term ? 'ti-search' : e.icon} title={term ? 'No Matching Alarms' : e.title}
                  tone={term ? 'info' : 'ok'}
@@ -220,7 +238,8 @@ export default function DashcamIncidentsScreen() {
           {selected && (
             <Detail key={selected.id} inc={selected} orgId={orgId} company={company}
                     vehicle={byVehicle.get(selected.vehicleId)} plate={plateOf(selected)} driver={driverOf(selected)}
-                    reviewed={reviewed.has(selected.id)} onReviewed={() => toggleReviewed(selected.id)}
+                    reviewed={reviewed.get(selected.id) ?? null} onReviewed={() => onReviewed(selected)}
+                    onFeedback={(entry) => onFeedback(selected, entry)}
                     onMap={() => openOnMap(selected)}
                     onUnit={() => setSearch(plateOf(selected))} unitFiltered={term === String(plateOf(selected)).toLowerCase()} />
           )}
@@ -239,10 +258,16 @@ export default function DashcamIncidentsScreen() {
               {waiting > 0 && <> · <b>{waiting}</b> waiting</>}
               {critical > 0 && <> · <b className="dci-crit-n">{critical}</b> critical</>}
               {q.isFetching && !q.isPending && <span className="sp4-muted"> · updating…</span>}
+              {failedPlate && <span className="dci-fb__err" role="alert"> · The review of {failedPlate} was not saved. Try again.</span>}
+              {reviewedError && (
+                <span className="dci-fb__err" role="alert"> · Reviewed alarms could not be loaded.{' '}
+                  <button type="button" className="dci-fb__link" onClick={() => refetchReviewed()}>Try again</button>
+                </span>
+              )}
             </>
           }
           loading={q.isFetching}
-          onReload={() => q.refetch()}
+          onReload={() => { q.refetch(); refetchReviewed() }}
           actions={(
             <button type="button" className="sp4-ghost-btn" onClick={() => setDesktopActiveTab('fleet')}>
               <i className="ti ti-arrow-left" aria-hidden="true" /> Live Map
@@ -274,8 +299,7 @@ export default function DashcamIncidentsScreen() {
           <div className="sp4-filter-group">
             <span className="sp4-filter-label">Review</span>
             {REVIEW.map((r) => (
-              <Chip key={r.key} on={review === r.key} onClick={() => setReview(r.key)} n={counts.rev[r.key]}
-                    title={r.key === 'all' ? undefined : 'Review marks are kept in this browser only'}>{r.label}</Chip>
+              <Chip key={r.key} on={review === r.key} onClick={() => setReview(r.key)} n={counts.rev[r.key]}>{r.label}</Chip>
             ))}
           </div>
           <div className="sp4-filter-group">
@@ -336,7 +360,7 @@ function AlarmRow({ inc, on, reviewed, plate, driver, onClick }) {
   )
 }
 
-function Detail({ inc, orgId, company, vehicle, plate, driver, reviewed, onReviewed, onMap, onUnit, unitFiltered }) {
+function Detail({ inc, orgId, company, vehicle, plate, driver, reviewed, onReviewed, onFeedback, onMap, onUnit, unitFiltered }) {
   const place = usePlaceName(inc.lat, inc.lng, { enabled: inc.lat != null && inc.lng != null })
   const where = place ?? (inc.lat != null ? `${inc.lat.toFixed(4)}, ${inc.lng.toFixed(4)}` : null)
   const model = vehicle?.name ? vehicle.name.replace(vehicle.id, '').trim() : ''
@@ -357,7 +381,8 @@ function Detail({ inc, orgId, company, vehicle, plate, driver, reviewed, onRevie
         </p>
         <div className="dci-head__actions">
           <button type="button" className={`dci-review${reviewed ? ' dci-review--done' : ''}`} onClick={onReviewed}
-                  aria-pressed={reviewed} title="Saved in this browser only">
+                  aria-pressed={Boolean(reviewed)} disabled={Boolean(reviewed?.feedback)}
+                  title={reviewed ? reviewedBy(reviewed) : 'Marks it reviewed for everyone in the organisation'}>
             <i className={`ti ${reviewed ? 'ti-circle-check' : 'ti-check'}`} aria-hidden="true" />
             {reviewed ? 'Reviewed' : 'Mark reviewed'}
           </button>
@@ -402,7 +427,7 @@ function Detail({ inc, orgId, company, vehicle, plate, driver, reviewed, onRevie
               {!unitFiltered && <i className="ti ti-arrow-right" aria-hidden="true" />}
             </button>
           </div>
-          <AlarmFeedback orgId={orgId} inc={inc} plate={plate} onSaved={() => { if (!reviewed) onReviewed() }} />
+          <AlarmFeedback orgId={orgId} inc={inc} plate={plate} onSaved={onFeedback} />
           <SpeedingByDay orgId={orgId} vehicleId={inc.vehicleId} plate={plate} />
         </section>
 
@@ -422,7 +447,7 @@ function Detail({ inc, orgId, company, vehicle, plate, driver, reviewed, onRevie
  * Feedback on the alarm, beside its details (operator, 7 Nov 2026): pick what
  * it was, add a note if there is more to say, save. Shared with everyone in
  * the organisation; every entry stays, newest first, with who and when. A
- * saved verdict also marks the alarm reviewed in this browser.
+ * saved verdict also makes the alarm reviewed, for everyone.
  */
 function AlarmFeedback({ orgId, inc, plate, onSaved }) {
   const qc = useQueryClient()
@@ -438,7 +463,7 @@ function AlarmFeedback({ orgId, inc, plate, onSaved }) {
     onSuccess: (entry) => {
       if (entry) qc.setQueryData(key, (old) => [entry, ...(old ?? [])])
       setVerdict(null); setNote('')
-      onSaved?.()
+      onSaved?.(entry)
     },
   })
   const entries = q.data ?? []

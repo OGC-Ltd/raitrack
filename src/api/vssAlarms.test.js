@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 vi.mock('../services/api', () => ({ apiFetch: vi.fn(), refreshOnce: vi.fn() }))
 import { apiFetch } from '../services/api'
-import { toVssIncident, fetchVssIncidents, fetchVssCameraCount, VSS_BASE } from './vssAlarms'
+import { toVssIncident, fetchVssIncidents, fetchVssCameraCount, fetchReviewedAlarms, setAlarmReviewed, VSS_BASE } from './vssAlarms'
 
 // One alarm as the backend answers it (the contract at the top of vssAlarms.js).
 const row = (over = {}) => ({
@@ -55,5 +55,26 @@ describe('reading alarms and the camera count', () => {
     apiFetch.mockResolvedValue({ data: { cameras: 52 } })
     expect(await fetchVssCameraCount('org-1')).toBe(52)
     expect(await fetchVssCameraCount(null)).toBe(0)
+  })
+})
+
+describe('reviewed alarms, for everyone', () => {
+  beforeEach(() => apiFetch.mockReset())
+
+  it('reads who reviewed what', async () => {
+    apiFetch.mockResolvedValue({ data: { reviewed: [{ id: 'A1', by: 'Fleet 5', at: '2027-01-02T15:47:56Z', feedback: true }, {}] } })
+    expect(await fetchReviewedAlarms({ orgId: 'o 1', sinceIso: '2027-01-01T21:00:00Z' }))
+      .toEqual([{ id: 'A1', by: 'Fleet 5', at: '2027-01-02T15:47:56Z', feedback: true }])
+    expect(apiFetch.mock.calls[0][0]).toBe(`${VSS_BASE}/alarms/reviewed?org=o%201&since=2027-01-01T21%3A00%3A00Z`)
+  })
+
+  it('marks an alarm with its unit and time, and takes the mark off', async () => {
+    apiFetch.mockResolvedValue({})
+    await setAlarmReviewed('o1', { id: 'A1', vehicleId: 'v1', occurredMs: Date.parse('2027-01-02T13:59:49Z') }, 'KBY 428Q', true)
+    expect(apiFetch.mock.calls[0][0]).toBe(`${VSS_BASE}/alarms/A1/review?org=o1`)
+    expect(apiFetch.mock.calls[0][1].method).toBe('PUT')
+    expect(JSON.parse(apiFetch.mock.calls[0][1].body)).toEqual({ vehicleId: 'v1', plate: 'KBY 428Q', alarmAt: '2027-01-02T13:59:49.000Z' })
+    await setAlarmReviewed('o1', { id: 'A1' }, 'KBY 428Q', false)
+    expect(apiFetch.mock.calls[1][1]).toEqual({ method: 'DELETE' })
   })
 })

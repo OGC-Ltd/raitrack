@@ -1,43 +1,65 @@
-// "Reviewed" marks on dashcam incidents — kept in this browser, per company.
+// Which dashcam alarms have been reviewed, by anyone in the organisation
+// (operator, 2 Jan 2027: the mark used to live in the browser that made it, so
+// the count stayed at zero for everyone else).
 //
-// There is no database behind these marks yet, so a mark lives in localStorage. Two
-// places read it at once — the Alarms screen (the ✓ and "Hide
-// reviewed") and the Alarms badge in the side panel (which counts what is NOT
-// reviewed) — so it is a tiny shared store: marking on the screen updates the
-// badge immediately, and a mark made in another tab arrives via `storage`.
+// The server answers every alarm with feedback or a "Mark reviewed"
+// (api/vssAlarms fetchReviewedAlarms). The Alarms screen and the badge on the
+// map's rail share the one query, so marking on the screen lowers the badge at
+// once, and another person's mark arrives with the next read.
 
-import { useEffect, useState, useCallback } from 'react'
+import { useCallback, useMemo } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { fetchReviewedAlarms, setAlarmReviewed } from '../api/vssAlarms'
+import { INCIDENTS_REFRESH_MS, sinceFor } from './dashcamIncidents'
 
-const keyOf = (companyId) => `ft-dashcam-reviewed:${companyId}`
-const KEEP = 2000                       // newest marks kept; old ids age out
-const listeners = new Set()
+/** Always the page's longest window, so its three periods share one read. */
+export const reviewedQuery = (orgId) => ({
+  queryKey: ['vss', 'reviewed', orgId],
+  queryFn: ({ signal }) => fetchReviewedAlarms({ orgId, sinceIso: sinceFor('7d'), signal }),
+  enabled: Boolean(orgId),
+  refetchInterval: INCIDENTS_REFRESH_MS,
+  staleTime: INCIDENTS_REFRESH_MS / 2,
+})
 
-export function readReviewed(companyId) {
-  try { return new Set(JSON.parse(localStorage.getItem(keyOf(companyId)) || '[]')) } catch { return new Set() }
+/** The list with one alarm reviewed. Feedback outranks a mark. */
+export function withReviewed(list, entry) {
+  const held = (list ?? []).find((r) => r.id === entry.id)
+  if (held && (held.feedback || !entry.feedback)) return list
+  return [entry, ...(list ?? []).filter((r) => r.id !== entry.id)]
 }
 
-function write(companyId, set) {
-  try { localStorage.setItem(keyOf(companyId), JSON.stringify([...set].slice(-KEEP))) } catch { /* full or blocked */ }
-  for (const fn of listeners) fn(companyId)
+/** The list with one alarm's mark taken off; one with feedback stays reviewed. */
+export function withoutReviewed(list, id) {
+  return (list ?? []).filter((r) => r.id !== id || r.feedback)
 }
 
-export function toggleReviewed(companyId, id) {
-  const set = readReviewed(companyId)
-  if (set.has(id)) set.delete(id); else set.add(id)
-  write(companyId, set)
+/** The reviewed alarms, id → { id, by, at, feedback }, and whether they could be read. */
+export function useDashcamReviewed(orgId, enabled = true) {
+  const q = useQuery({ ...reviewedQuery(orgId), enabled: Boolean(enabled && orgId) })
+  const reviewed = useMemo(() => new Map((q.data ?? []).map((r) => [r.id, r])), [q.data])
+  return { reviewed, ready: q.data != null, isError: q.isError && q.data == null, refetch: q.refetch }
 }
 
-/** The marks for one company, kept current. Returns [Set, toggle(id)]. */
-export function useDashcamReviewed(companyId) {
-  const [set, setSet] = useState(() => readReviewed(companyId))
-  useEffect(() => {
-    setSet(readReviewed(companyId))
-    const onLocal = (cid) => { if (cid === companyId) setSet(readReviewed(companyId)) }
-    const onStorage = (e) => { if (e.key === keyOf(companyId)) setSet(readReviewed(companyId)) }
-    listeners.add(onLocal)
-    window.addEventListener('storage', onStorage)
-    return () => { listeners.delete(onLocal); window.removeEventListener('storage', onStorage) }
-  }, [companyId])
-  const toggle = useCallback((id) => toggleReviewed(companyId, id), [companyId])
-  return [set, toggle]
+/**
+ * Mark an alarm, or take its mark off: shown at once, put back if the server
+ * refuses. `noteFeedback` shows an alarm as reviewed when its feedback is saved.
+ */
+export function useMarkReviewed(orgId) {
+  const qc = useQueryClient()
+  const key = useMemo(() => ['vss', 'reviewed', orgId], [orgId])
+  const m = useMutation({
+    mutationFn: ({ inc, plate, on }) => setAlarmReviewed(orgId, inc, plate, on),
+    onMutate: async ({ inc, on }) => {
+      await qc.cancelQueries({ queryKey: key })
+      qc.setQueryData(key, (old) => (on
+        ? withReviewed(old, { id: inc.id, by: '', at: new Date().toISOString(), feedback: false })
+        : withoutReviewed(old, inc.id)))
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: key }),
+  })
+  const noteFeedback = useCallback((id, entry) => {
+    qc.setQueryData(key, (old) => withReviewed(old, { id, by: entry?.by ?? '', at: entry?.at ?? new Date().toISOString(), feedback: true }))
+    qc.invalidateQueries({ queryKey: key })
+  }, [qc, key])
+  return { mark: m.mutate, failedPlate: m.isError ? m.variables?.plate || 'this alarm' : null, noteFeedback }
 }
