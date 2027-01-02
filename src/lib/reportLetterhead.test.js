@@ -82,10 +82,9 @@ describe('report on the letterhead', () => {
     const grey = trOf('KDX 131Y');
     // Every cell of the row is shaded; the reason is said once, in the key, not on the row
     expect(grey.match(/<td/g).length).toBe(grey.match(new RegExp(`background:${NO_DISPATCH_GREY}`, 'g')).length);
-    expect(grey).not.toContain('no dispatch record');
+    expect(grey).not.toContain('Driven within the premises');
     expect(trOf('KCS 082M')).not.toContain(NO_DISPATCH_GREY);
-    expect(html.match(/no dispatch record was found/gi)).toHaveLength(1);
-    expect(html).not.toMatch(/within the premises/i);
+    expect(html.match(/Driven within the premises/gi)).toHaveLength(1);
     expect(html).toContain(NO_DISPATCH_KEY);
   });
 
