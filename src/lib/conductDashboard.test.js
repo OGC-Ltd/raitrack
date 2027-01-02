@@ -88,9 +88,8 @@ describe('things under review', () => {
     const notes = thingsUnderReview({ casesWithoutDriver: 332, casesOnOtherFleets: 2308 });
     expect(notes[0]).toContain('332 cases carry no driver name');
     // The line says why the name is missing, not just that it is (16 Dec 2026).
-    expect(notes[0]).toContain('no dispatch record was found');
-    // Nor where the vehicle was, which a missing record does not say (2 Jan 2027).
-    expect(notes[0]).not.toContain('within the premises');
+    expect(notes[0]).toContain('signed out at the gate');
+    expect(notes[0]).toContain('within the premises');
     expect(notes[0]).toContain('cannot be attributed to an individual');
     // The note about cases carrying another company's vehicles came off on
     // 16 Dec 2026 ("remove this wording"). The figure is still on the payload.

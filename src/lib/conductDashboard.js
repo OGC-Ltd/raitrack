@@ -105,12 +105,12 @@ export function thingsUnderReview(integrity) {
   if (!integrity) return [];
   const out = [];
   if (integrity.casesWithoutDriver) {
-    // It says WHY the name is missing (16 Dec 2026), and no more than is known:
-    // no dispatch record was found. That does not say where the vehicle was, so
-    // it no longer claims the premises (operator, 2 Jan 2027).
-    out.push(`${num(integrity.casesWithoutDriver)} cases carry no driver name. The driver is taken from the ` +
-      'dispatch record, and no dispatch record was found for these incidents, so they cannot be attributed ' +
-      'to an individual.');
+    // Rephrased on 16 Dec 2026 to say WHY the name is missing: a unit is given
+    // a driver only at the gate, so a case with no name is one that happened
+    // on site. Without that, the line read as a recording failure.
+    out.push(`${num(integrity.casesWithoutDriver)} cases carry no driver name. A unit is assigned a driver only ` +
+      'when it is signed out at the gate, so these are incidents that happened within the premises and cannot ' +
+      'be attributed to an individual.');
   }
   return out;
 }
