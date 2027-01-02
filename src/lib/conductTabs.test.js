@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { CONDUCT_TABS, casesInPeriod, entriesInPeriod, ownCases, tabCounts, outsideWords } from './conductTabs';
+import { CONDUCT_TABS, casesInPeriod, entriesInPeriod, inGroup, ownCases, tabCounts, outsideWords } from './conductTabs';
 
 describe('ownCases', () => {
   // As the server holds them: the unit key is the plate without spaces
@@ -18,6 +18,38 @@ describe('ownCases', () => {
   it('drops nothing while the vehicles are not loaded', () => {
     expect(ownCases([sukari, nzoia], [])).toEqual([sukari, nzoia]);
     expect(ownCases([sukari, nzoia], undefined)).toEqual([sukari, nzoia]);
+  });
+});
+
+describe('inGroup', () => {
+  const groups = [
+    { name: 'Tankers', units: [['KCN 911F', 'Tanker', 1], ['KCK 999Z', 'Tanker', 1]] },
+    { name: 'FG', units: [['KBY 012A', 'FG', 1]] },
+  ];
+  const vehicles = [
+    { vehicleId: 'v1', id: 'CPO - Menengai - KCN 911F', regPlate: 'KCN 911F' },
+    { vehicleId: 'v1b', id: 'CPO - Menengai - KCN 911F - FMB140', regPlate: 'KCN 911F' },
+    { vehicleId: 'v2', id: 'KBY 012A', regPlate: 'KBY 012A' },
+  ];
+  const cases = [{ unitKey: 'KCN911F' }, { unitKey: 'KBY012A' }];
+  const entries = [
+    { id: 'a', vehicleId: 'v1', plate: 'KCN 911F' }, { id: 'b', vehicleId: 'v2', plate: 'KBY 012A' },
+    { id: 'c', vehicleId: 'v1b', plate: 'x' }, { id: 'd', vehicleId: null, plate: 'kcn911f' },
+    { id: 'e', vehicleId: null, plate: 'KCK 999Z' },
+  ];
+  const ids = (r) => r.entries.map((e) => e.id);
+
+  it('keeps the cases and logged incidents of the group picked, whichever tracker or spelling', () => {
+    const r = inGroup(cases, entries, vehicles, groups, 'Tankers');
+    expect(r.cases).toEqual([cases[0]]);
+    expect(ids(r)).toEqual(['a', 'c', 'd', 'e']);
+    expect(ids(inGroup(cases, entries, vehicles, groups, 'FG'))).toEqual(['b']);
+  });
+
+  it('drops nothing with no group picked, no groups, or no vehicles loaded yet', () => {
+    for (const r of [inGroup(cases, entries, vehicles, groups, null), inGroup(cases, entries, vehicles, null, 'Tankers'), inGroup(cases, entries, [], groups, 'Tankers')]) {
+      expect(r).toEqual({ cases, entries });
+    }
   });
 });
 
