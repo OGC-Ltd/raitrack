@@ -451,7 +451,7 @@ export function behaviourRows(units, harsh, alarms, { from, to, dashcams = true,
     const hit = find(e);
     if (!hit) continue;
     const near = SEEN_KINDS.includes(e.kind)
-      && dashcams && hit.u.dashcam !== false
+      && dashcams
       && (alarmTimes.get(hit.u.key)?.get(e.kind) ?? []).some((t) => Math.abs(t - e.at) <= SAME_INCIDENT_MS);
     const counted = SEEN_KINDS.includes(e.kind) && !near;
     if (counted) {
@@ -484,7 +484,10 @@ export function behaviourRows(units, harsh, alarms, { from, to, dashcams = true,
     // No dashcam (from the client's list, or none in the whole fleet): its own
     // seatbelt, phone and cover counts cannot exist, so the columns say "–" —
     // unless an operator saw one, which counts whatever the unit carries.
-    const dashcam = dashcams && u.dashcam !== false;
+    // A camera alarm in the period says it has one, whatever the list says: the
+    // list is the client's of Nov 2026, and KCN 912F, listed without, lost 11
+    // alarms on 1 Jan 2027 (operator, 2 Jan 2027).
+    const dashcam = dashcams && (u.dashcam !== false || alarmTimes.has(u.key));
     const r = { unit: u, dashcam, accel: auto.accel, brake: auto.brake, corner: auto.corner, manual: m, logged: 0 };
     for (const k of SEEN_KINDS) {
       r[k] = (dashcam ? auto[k] : 0) + (m[k] ?? 0);

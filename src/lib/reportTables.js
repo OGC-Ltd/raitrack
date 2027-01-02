@@ -196,11 +196,10 @@ export const SHOW_FOLLOW_UP_COLUMN = true;
  * 16 Nov 2026). Its Driver cell is left blank and its row shaded grey; the
  * reason is said once, in NO_DISPATCH_KEY under the table, not on every row.
  */
-export const NO_DISPATCH_KEY = 'Rows shaded grey: driven within the premises - no dispatch details to get the driver details.';
+export const NO_DISPATCH_KEY = 'Rows shaded grey: no dispatch record was found, so the driver is not named.';
 /**
  * The key when the dispatch runs could not be read (ctx.runsFailed): a blank
- * driver then says nothing about where the vehicle was, so the key does not
- * claim it stayed within the premises.
+ * driver then says nothing about whether the vehicle was dispatched.
  */
 export const NO_RUNS_KEY = 'Rows shaded grey: no driver on record for these incidents - the dispatch runs could not be read.';
 export const noDispatchKey = (ctx) => (ctx?.runsFailed ? NO_RUNS_KEY : NO_DISPATCH_KEY);

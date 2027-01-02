@@ -82,9 +82,10 @@ describe('report on the letterhead', () => {
     const grey = trOf('KDX 131Y');
     // Every cell of the row is shaded; the reason is said once, in the key, not on the row
     expect(grey.match(/<td/g).length).toBe(grey.match(new RegExp(`background:${NO_DISPATCH_GREY}`, 'g')).length);
-    expect(grey).not.toContain('Driven within the premises');
+    expect(grey).not.toContain('no dispatch record');
     expect(trOf('KCS 082M')).not.toContain(NO_DISPATCH_GREY);
-    expect(html.match(/Driven within the premises/gi)).toHaveLength(1);
+    expect(html.match(/no dispatch record was found/gi)).toHaveLength(1);
+    expect(html).not.toMatch(/within the premises/i);
     expect(html).toContain(NO_DISPATCH_KEY);
   });
 
@@ -120,6 +121,17 @@ describe('report on the letterhead', () => {
     // Room to write on the printed copy: full-width ruled lines, last section
     expect(out.html.match(/<div class="rule"><\/div>/g)).toHaveLength(NOTE_LINES);
     expect(out.html).toMatch(/<h2>\d+\. Notes<\/h2>/);
+  });
+
+  it('says how many vehicles had incidents, not how many ran (2 Jan 2027)', () => {
+    const row = (plate, total) => ({ unit: unit(plate, 'Tankers'), accel: total, brake: 0, corner: 0, seatbelt: 0, phone: 0, covered: 0, total, dashcam: true, driver: 'Osero' });
+    // The third is listed only for an operator's entry that is not counted
+    const rows = [row('KCN 907F', 9), row('KCC 386Z', 4), row('KCT 512W', 0)];
+    const done = { rows, secs: sections(rows, ['Tankers'], (r) => r.total), ctx: { from: at('2026-11-01T00:00:00'), to: at('2026-11-01T13:20:00'), dashcams: true },
+                   missing: [], units: 46, failed: 0 };
+    const { parts } = reportHtml(REPORTS.behaviour, done, opts);
+    expect(parts.info).toContainEqual(['Vehicles with incidents', '2 of 46']);
+    expect(parts.info.map(([k]) => k)).not.toContain('Machines');
   });
 
   it('gives only the Driver Conduct Report a Notes section', () => {
