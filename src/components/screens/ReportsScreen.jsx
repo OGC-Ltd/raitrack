@@ -45,7 +45,7 @@ import * as conductApi from '../../api/driverConduct';
 import { moveBrowserFollowUp } from '../../lib/conductMove';
 import { CONDUCT_TABS, casesInPeriod, entriesInPeriod, ownCases, tabCounts } from '../../lib/conductTabs';
 import { ActionDialog, FollowUpPanel } from './FollowUp';
-import { casesFromRun, periodCases, ACTIONS as FOLLOW_UP_ACTIONS, SERVER_CASES_MAX, excludeFakeAlarms, caseTypes } from '../../lib/followUp';
+import { casesFromRun, falseAlarmCases, periodCases, ACTIONS as FOLLOW_UP_ACTIONS, SERVER_CASES_MAX, excludeFakeAlarms, caseTypes } from '../../lib/followUp';
 import { useAuth } from '../../context/AuthContext';
 import { usePermissions } from '../../hooks/usePermissions';
 import Freeze from '../../lib/Freeze';
@@ -2064,9 +2064,11 @@ function ReportPage({ only = null, active = true, picker = false } = {}) {
         const excludedIds = cam.cameras > 0 ? await fetchExcludedAlarmIds(orgId) : null;
         if (!live()) return;
         const alarms = excludeFakeAlarms(cam.alarms, excludedIds);
+        // Kept apart: a pending case opened on these alone is closed (lib/followUp falseAlarmCases)
+        const falseAlarms = (cam.alarms ?? []).filter((a) => excludedIds?.has(a.id));
         // The rows are worked out below, with the operators' entries, so a
         // new entry shows in the report without running it again.
-        setRun({ status: 'done', raw: { events: [...h.events, ...cornerAsHarsh(turns?.events)], alarms, dashcams: ctx.dashcams && !cam.failed, runs },
+        setRun({ status: 'done', raw: { events: [...h.events, ...cornerAsHarsh(turns?.events)], alarms, falseAlarms, dashcams: ctx.dashcams && !cam.failed, runs },
                  unitList: units, ctx, missing, failed: h.failed, units: units.length });
         return;
       } else if (key === 'overspeed') {
@@ -2195,14 +2197,22 @@ function ReportPage({ only = null, active = true, picker = false } = {}) {
       logged: entries, runs: run.raw.runs, stored: cases, storedAll: cases.length < SERVER_CASES_MAX,
     });
   }, [run, entries, cases, casesRead]);
+  // Pending cases left with nothing but alarms marked "False alarm": the server closes them
+  const onlyFalse = useMemo(() => {
+    if (run.status !== 'done' || !run.raw || !casesRead) return [];
+    return falseAlarmCases(run.unitList, run.raw.events, run.raw.alarms, run.raw.falseAlarms, {
+      ...run.ctx, dashcams: run.ctx.dashcams, dashcamRead: run.ctx.dashcams ? run.ctx.dashcamRead ?? [] : null,
+      logged: entries, runs: run.raw.runs, stored: cases,
+    });
+  }, [run, entries, cases, casesRead]);
   useEffect(() => {
-    if (!found?.length || !orgId) return;
-    const sig = `${orgId}:${JSON.stringify(found)}`;
+    if (!(found?.length || onlyFalse.length) || !orgId) return;
+    const sig = `${orgId}:${JSON.stringify([found, onlyFalse])}`;
     if (sig === sentFound.current) return;
     sentFound.current = sig;
     // The server folds them in, keeping what operators recorded, and answers with every case
-    conductApi.sendFound(orgId, found).then(setCases).catch((err) => { sentFound.current = ''; failed('The follow-up cases could not be saved')(err); });
-  }, [found, orgId]); // eslint-disable-line react-hooks/exhaustive-deps
+    conductApi.sendFound(orgId, found ?? [], onlyFalse).then(setCases).catch((err) => { sentFound.current = ''; failed('The follow-up cases could not be saved')(err); });
+  }, [found, onlyFalse, orgId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A plate an operator logged On phone, No seatbelt or Camera covered for on a
   // day: its case that day counts as shared (lib/conductShare). Shown only; the
