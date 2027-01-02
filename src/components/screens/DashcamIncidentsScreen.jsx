@@ -79,8 +79,8 @@ const REVIEW = [
   { key: 'reviewed', label: 'Reviewed' },
 ]
 
-/** "Reviewed by Fleet 5 · Today 18:47:56", as far as it is known. */
-const reviewedBy = (r) => [r.by ? `Reviewed by ${r.by}` : 'Reviewed', r.at ? whenLabel(Date.parse(r.at)) : null].filter(Boolean).join(' · ')
+/** "Reviewed by Fleet 5 · Today 18:47:56", or just "Reviewed" for a mark from before names were kept. */
+const reviewedBy = (r) => (r.by ? [`Reviewed by ${r.by}`, r.at ? whenLabel(Date.parse(r.at)) : null].filter(Boolean).join(' · ') : 'Reviewed')
 
 const EMPTY_REVIEW = {
   all:      { icon: 'ti-video-off',     title: 'No Dashcam Alarms', sub: 'No camera raised an alarm with evidence in this period.' },

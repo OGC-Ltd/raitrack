@@ -181,6 +181,19 @@ export async function fetchReviewedAlarms({ orgId, sinceIso, signal }) {
   return rows.filter((r) => r?.id).map((r) => ({ id: String(r.id), by: r.by ?? '', at: r.at ?? null, feedback: Boolean(r.feedback) }))
 }
 
+/** Send marks a browser made before they were shared, 500 at a time. */
+export async function sendOldMarks(orgId, alarms) {
+  for (let i = 0; i < alarms.length; i += 500) {
+    await apiFetch(`${VSS_BASE}/alarms/reviewed?org=${encodeURIComponent(orgId)}`, {
+      method: 'POST',
+      body: JSON.stringify({ alarms: alarms.slice(i, i + 500).map((a) => ({
+        alarmId: a.id, vehicleId: a.vehicleId ?? null, plate: a.plate ?? '',
+        alarmAt: a.occurredMs != null ? new Date(a.occurredMs).toISOString() : null,
+      })) }),
+    })
+  }
+}
+
 /** Mark an alarm reviewed (`on`), or take the mark off. */
 export async function setAlarmReviewed(orgId, inc, plate, on) {
   const path = `${VSS_BASE}/alarms/${encodeURIComponent(inc.id)}/review?org=${encodeURIComponent(orgId)}`
